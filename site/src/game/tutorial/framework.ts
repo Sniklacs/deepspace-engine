@@ -308,6 +308,29 @@ export function voiceGateResumePoint(act: TutAct): { lesson: number; step: numbe
 /** The hard cap: no rendered speech chunk, in ANY act, exceeds this. */
 export const SPEECH_CHUNK_MAX_WORDS = 40;
 
+// ============================================================================
+// §3d PACING — THE DWELL (owner ruling, Nov 13 2026, from his own run
+// through the school: "he had windows pop up, and then bam, they were
+// gone again — slow it way down"; refined the same morning: "I don't
+// mind if it goes away after a bit but goddamn. Don't make it go away
+// after 2 seconds. I don't need it sitting there staring in my face
+// either after ten minutes.").
+//
+// THE RULE: on the lesson path, a teaching surface that dismisses
+// itself — a window a demonstration opened, the radio a demonstration
+// unstashed, a confirmation/adjutant bubble standing in the guided
+// battle — dwells THIS long, then leaves on its own. A tap dismisses
+// instantly at any moment. The standing AUTO-FADE law (~1 s, Nov 9
+// 2026) governs battle ORDER CONFIRMATIONS in live play; it does not
+// reach into teaching. One constant, one place: every timed dismissal
+// on the lesson path prices itself here or justifies itself in the
+// pacing checkpoint.
+// ============================================================================
+
+/** How long a teaching surface stands in the tutorial before it
+ *  leaves on its own. Thirty seconds: time to read, not a stare. */
+export const TUTORIAL_DWELL_MS = 30_000;
+
 export function speechWordCount(text: string): number {
   return text.trim().split(/\s+/).filter(Boolean).length;
 }

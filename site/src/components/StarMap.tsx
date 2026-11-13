@@ -15,7 +15,7 @@ import {
   type ServerHealthPayload,
   type SystemWarState,
 } from "../game/portal-health";
-import { getRace, raceAttributeLabel, raceText } from "../game/races";
+import { getRace } from "../game/races";
 import { useT } from "./i18n/I18n";
 import {
   playClick,
@@ -1871,9 +1871,9 @@ export default function StarMap({ onSelect }: { onSelect: (server: KnownServer) 
             }}
           >
             {warActive ? (
-              <>⚔ {t(attackedCount === 1 ? "starmap.warOne" : "starmap.warMany", attackedCount === 1 ? "WAR — {count} world under attack" : "WAR — {count} worlds under attack", { count: attackedCount })}</>
+              <>⚔ WAR — {attackedCount} {attackedCount === 1 ? "world" : "worlds"} under attack</>
             ) : (
-              <>◌ {t("starmap.allQuiet", "ALL QUIET")}</>
+              <>◌ ALL QUIET</>
             )}
           </div>
         </div>
@@ -2103,7 +2103,7 @@ function DetailPanel({
         <div style={{ flex: 1, minWidth: 0 }}>
           <h3 style={{ margin: "0 0 2px", fontSize: 19, color: "#fff" }}>{race.name}</h3>
           <p style={{ margin: "0 0 6px", fontSize: 12, opacity: 0.7, fontStyle: "italic", color: "#dbe4f5" }}>
-            {raceText(t, race, "title", race.title)}
+            {race.title}
           </p>
           {isTestServer(planet.server) && (
             // THE TEST LABEL (Nov 12 2026 hub rebuild): the Draconians
@@ -2176,7 +2176,7 @@ function DetailPanel({
       </div>
 
       <p style={{ margin: "12px 0", fontSize: 14, lineHeight: 1.55, color: "rgba(230,236,248,0.88)" }}>
-        {raceText(t, race, "lore", race.lore)}
+        {race.lore}
       </p>
 
       {race.attributes && race.attributes.length > 0 && (
@@ -2189,7 +2189,7 @@ function DetailPanel({
               }}>
                 {attr.kind === "strength" ? "▲" : attr.kind === "weakness" ? "▼" : "◆"}
               </span>
-              {raceAttributeLabel(t, race.id, i, attr.label)}
+              {attr.label}
             </div>
           ))}
         </div>

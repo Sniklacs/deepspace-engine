@@ -66,12 +66,23 @@ export function CommsBubbles({
   onDismiss,
   className = "",
   style,
+  ttlMs,
+  maxStanding,
 }: {
   comms: CommsBubble[];
   /** bubble id → confirmed read (dismiss into the log) */
   onDismiss: (id: number) => void;
   className?: string;
   style?: CSSProperties;
+  /** Bubble lifetime override — the GUIDED battle passes
+   *  TUTORIAL_DWELL_MS (owner, Nov 13 2026): in the school these
+   *  bubbles carry the adjutant's teaching lines, and a teaching line
+   *  never dies at the live-fire second. Live battles pass nothing
+   *  and keep the Nov 8 2026 auto-close law exactly. */
+  ttlMs?: number;
+  /** Standing-cap override, companion to ttlMs (guided: the cap must
+   *  not displace a fresh teaching line at birth). */
+  maxStanding?: number;
 }) {
   useSyncExternalStore(subscribeFolds, foldSnapshot, foldServerSnapshot);
   const panel = foldPanel(PANEL_KEY);
@@ -101,20 +112,22 @@ export function CommsBubbles({
         comms.map((b) => b.id),
         birthsRef.current,
         Date.now(),
+        ttlMs,
+        maxStanding,
       );
       for (const id of ids) onDismiss(id);
     };
     pump();
     const iv = setInterval(pump, 100);
     return () => clearInterval(iv);
-  }, [comms, onDismiss]);
+  }, [comms, onDismiss, ttlMs, maxStanding]);
 
   const v = commsView(comms);
   if (v.unread === 0) return null;
   // The standing cap made visible: of the view's shown bubbles only
   // the newest BUBBLE_MAX_STANDING render; the rest already read as
   // overflow and are on their way into the log via the pump.
-  const shownBubbles = v.shown.slice(-BUBBLE_MAX_STANDING);
+  const shownBubbles = v.shown.slice(-(maxStanding ?? BUBBLE_MAX_STANDING));
   const hiddenCount = v.unread - shownBubbles.length;
 
   const countBadge = (

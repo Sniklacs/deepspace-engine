@@ -41,7 +41,7 @@ import {
   stepSpeechChunks,
   type TutStep,
 } from "../../game/tutorial/framework";
-import { useLocalizedActs } from "./useLocalizedActs";
+import { TUT_ACTS } from "../../game/tutorial/acts";
 import {
   confirmCurrentStep,
   demoStepKey,
@@ -60,7 +60,6 @@ import { setFoldMode } from "../../game/windows/folding-panel-store";
  *  speaker. Other acts keep the school's anonymous chalk voice. */
 function AdjutantSpeaker({ compact = false }: { compact?: boolean }) {
   const adjutant = usePlayerAdjutant();
-  const t = useT();
   return (
     <div className="mb-2 flex items-center gap-2.5" data-testid="tutorial-adjutant-speaker">
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -72,7 +71,7 @@ function AdjutantSpeaker({ compact = false }: { compact?: boolean }) {
       <div className="leading-tight">
         <p className={`${compact ? "text-[13px]" : "text-sm"} font-bold text-text-1`}>{adjutant.def.name}</p>
         <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-amber-200/80">
-          {t("tut.ui.adjutantGuide", "Adjutant · your guide")}
+          Adjutant · your guide
         </p>
       </div>
     </div>
@@ -183,10 +182,6 @@ export default function TutorialCard() {
   const t = useT();
   const ui = useTutorial();
   const { run } = ui;
-  // The school in the language in force, taught by this planet's
-  // adjutant — every content string below renders from this resolution
-  // (game/tutorial/localize.ts), never from the English data directly.
-  const acts = useLocalizedActs();
   // Chunk paging is the card's own state — reset per step, never part
   // of the framework's run. (Hooks stand above the early returns; the
   // step key is null-safe.)
@@ -196,9 +191,9 @@ export default function TutorialCard() {
     setPage(0);
   }, [stepKey]);
 
-  const act = run ? actById(acts, run.actId) : null;
-  const lesson = run && act ? currentLesson(acts, run) : null;
-  const step = run ? currentStep(acts, run) : null;
+  const act = run ? actById(TUT_ACTS, run.actId) : null;
+  const lesson = run && act ? currentLesson(TUT_ACTS, run) : null;
+  const step = run ? currentStep(TUT_ACTS, run) : null;
 
   // He points at what he names: the step's focus stands while it does.
   const focus = step ? focusForStep(step) : null;
@@ -228,7 +223,7 @@ export default function TutorialCard() {
         {chrome}
         {act.id === "battle" && <AdjutantSpeaker />}
         <p className="text-[11px] font-bold uppercase tracking-widest text-amber-200/80">
-          {act.title}
+          {tt(`${act.id}.title`, act.title)}
         </p>
         <p className="mt-1.5 text-sm font-semibold text-text-1">
           {tt("ui.actComplete", "Act complete. The Wall keeps what you learned — it's in Learn whenever you want it again.")}
@@ -267,18 +262,15 @@ export default function TutorialCard() {
   // step (chunked like everything else), then the step's own chunks.
   // Event and demo steps carry one more page after the speech — the
   // action page.
-  // The lesson and step come from the LOCALIZED acts, so their words
-  // are already in the language in force — chunking pages them here,
-  // in that language, under the same word cap.
   const speech: { text: string; purpose: boolean }[] = [
     ...(run.step === 0
       ? lessonPurposeChunks(lesson).map((text) => ({
-          text,
+          text: tt(`${act.id}.${lesson.id}.purpose`, text),
           purpose: true,
         }))
       : []),
     ...stepSpeechChunks(step).map((text) => ({
-      text,
+      text: tt(`${act.id}.${lesson.id}.${step.id}`, text),
       purpose: false,
     })),
   ];
@@ -327,7 +319,7 @@ export default function TutorialCard() {
           />
           <div className="min-w-0 flex-1 leading-tight">
             <p className="truncate text-[13px] font-bold text-text-1">
-              {adjutant.def.name} · {lesson.title}
+              {adjutant.def.name} · {tt(`${act.id}.${lesson.id}.title`, lesson.title)}
             </p>
             <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-amber-200/80">
               {tt("ui.lessonOf", "Lesson")} {lessonNo}/{act.lessons.length}
@@ -339,11 +331,11 @@ export default function TutorialCard() {
           {act.id === "battle" && <AdjutantSpeaker />}
           {!strip && (
             <p className="text-[11px] font-bold uppercase tracking-widest text-amber-200/80">
-              {act.title} · {tt("ui.lessonOf", "Lesson")} {lessonNo}/{act.lessons.length}
+              {tt(`${act.id}.title`, act.title)} · {tt("ui.lessonOf", "Lesson")} {lessonNo}/{act.lessons.length}
             </p>
           )}
           <h3 className={`mt-0.5 font-bold text-text-1 ${strip ? "text-sm" : "text-base"}`}>
-            {lesson.title}
+            {tt(`${act.id}.${lesson.id}.title`, lesson.title)}
           </h3>
         </>
       )}
@@ -367,7 +359,7 @@ export default function TutorialCard() {
           <span aria-hidden="true" className="inline-block h-2 w-2 flex-none animate-pulse rounded-full bg-amber-300" />
           <span>
             {tt("ui.yourMove", "Your move:")}{" "}
-            {step.doLabel ?? ""}
+            {step.doLabel ? tt(`${act.id}.${lesson.id}.${step.id}.do`, step.doLabel) : ""}
           </span>
         </p>
       ) : (
@@ -426,7 +418,7 @@ export default function TutorialCard() {
           onClick={() => requestDemoPlay()}
           className={`${strip ? "mt-1.5" : "mt-2"} ${CONTINUE_BTN}`}
         >
-          {demoPlaying ? t("tut.ui.showingYou", "{adjutant} is showing you…", { adjutant: adjutant.def.name }) : tt("ui.showMe", "Show me ▶")}
+          {demoPlaying ? tt("ui.showingYou", `${adjutant.def.name} is showing you…`) : tt("ui.showMe", "Show me ▶")}
         </button>
       ) : null}
 

@@ -17,9 +17,8 @@
 import { useEffect, useRef, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { adjutantPortrait } from "../../game/adjutant";
 import { usePlayerAdjutant } from "../usePlayerAdjutant";
-import { useT } from "../i18n/I18n";
 import { actById } from "../../game/tutorial/framework";
-import { useLocalizedActs } from "./useLocalizedActs";
+import { TUT_ACTS } from "../../game/tutorial/acts";
 import { useTutorial } from "../../game/tutorial/ui-store";
 import {
   foldPanel,
@@ -64,8 +63,6 @@ export default function LessonCardDock({
   useSyncExternalStore(subscribeFolds, foldSnapshot, foldServerSnapshot);
   const panel = foldPanel(PANEL_KEY);
   const adjutant = usePlayerAdjutant();
-  const t = useT();
-  const acts = useLocalizedActs();
   const rootRef = useRef<HTMLDivElement | null>(null);
   // The drag lives HERE, on the element the position styles apply to
   // (the dock itself) — the card's chrome bar is the grab handle, and
@@ -85,7 +82,7 @@ export default function LessonCardDock({
     onPointerCancel: drag.onPointerCancel,
   };
   const { run } = useTutorial();
-  const act = run ? actById(acts, run.actId) : null;
+  const act = run ? actById(TUT_ACTS, run.actId) : null;
   const stepKey = run ? `${run.actId}|${run.lesson}|${run.step}|${run.status}` : null;
 
   // Badge bookkeeping: a step seen open is answered; a step that lands
@@ -121,12 +118,9 @@ export default function LessonCardDock({
     const isBattleAct = run?.actId === "battle" || run?.actId === "battle-mastery";
     const lessonLabel = run
       ? run.status === "complete"
-        ? t("tut.ui.chipActComplete", "Act complete")
-        : t("tut.ui.chipLessonOf", "Lesson {n}/{total}", {
-            n: Math.min(run.lesson + 1, act?.lessons.length ?? 1),
-            total: act?.lessons.length ?? "?",
-          })
-      : t("tut.ui.lessons", "Lessons");
+        ? "Act complete"
+        : `Lesson ${Math.min(run.lesson + 1, act?.lessons.length ?? 1)}/${act?.lessons.length ?? "?"}`
+      : "Lessons";
     return (
       <div
         className={`${dock} ${usePos ? "" : ""}`}
@@ -138,7 +132,7 @@ export default function LessonCardDock({
           type="button"
           onClick={() => setFoldMode(PANEL_KEY, "open")}
           data-testid="lesson-card-chip"
-          aria-label={t("tut.ui.chipAria", "Lessons folded away. {label}. Tap to bring the lesson card back.", { label: lessonLabel })}
+          aria-label={`Lessons folded away. ${lessonLabel}. Tap to bring the lesson card back.`}
           className="pointer-events-auto flex min-h-[48px] items-center gap-2 rounded-full border border-amber-200/40 bg-[#0d1420]/95 py-1.5 pl-1.5 pr-3.5 shadow-2xl backdrop-blur transition active:scale-[0.97]"
         >
           {isBattleAct ? (
@@ -154,7 +148,7 @@ export default function LessonCardDock({
           )}
           <span className="text-left leading-tight">
             <span className="block text-[12px] font-bold text-text-1">
-              {isBattleAct ? adjutant.def.name : (act?.title ?? t("tut.ui.lessons", "Lessons"))}
+              {isBattleAct ? adjutant.def.name : (act?.title ?? "Lessons")}
             </span>
             <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-amber-200/80">
               {lessonLabel}
@@ -163,7 +157,7 @@ export default function LessonCardDock({
           {panel.badge && (
             <span
               data-testid="lesson-chip-badge"
-              aria-label={t("tut.ui.chipBadge", "A new lesson step is waiting")}
+              aria-label="A new lesson step is waiting"
               className="ml-0.5 h-2.5 w-2.5 flex-none animate-pulse rounded-full bg-amber-400"
             />
           )}

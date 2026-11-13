@@ -5,9 +5,11 @@
 import { describe, expect, test } from "bun:test";
 import {
   BUBBLE_MAX_STANDING,
+  BUBBLE_MAX_STANDING_TUTORIAL,
   BUBBLE_TTL_MS,
   planBubbleDismissals,
 } from "./bubble-lifetime";
+import { TUTORIAL_DWELL_MS } from "../tutorial/framework";
 
 const birthsOf = (ids: number[], at: (id: number) => number) =>
   new Map(ids.map((id) => [id, at(id)]));
@@ -63,5 +65,31 @@ describe("bubble lifetime — the auto-close law", () => {
 
   test("an empty queue plans nothing", () => {
     expect(planBubbleDismissals([], new Map(), 1_000)).toEqual([]);
+  });
+});
+
+describe("bubble lifetime — the tutorial dwell (owner, Nov 13 2026)", () => {
+  test("the dwell is thirty seconds — one constant, the owner's number", () => {
+    expect(TUTORIAL_DWELL_MS).toBe(30_000);
+  });
+
+  test("a guided bubble survives the live-fire second and stands to the dwell", () => {
+    const births = birthsOf([7], () => 1_000);
+    // The old death: priced live, at +1 s this bubble was already gone.
+    expect(planBubbleDismissals([7], births, 1_000 + BUBBLE_TTL_MS)).toEqual([7]);
+    expect(planBubbleDismissals([7], births, 1_000 + 2_000, TUTORIAL_DWELL_MS)).toEqual([]);
+    expect(planBubbleDismissals([7], births, 1_000 + TUTORIAL_DWELL_MS - 1, TUTORIAL_DWELL_MS)).toEqual([]);
+    expect(planBubbleDismissals([7], births, 1_000 + TUTORIAL_DWELL_MS, TUTORIAL_DWELL_MS)).toEqual([7]);
+  });
+
+  test("the guided cap does not displace a fresh teaching line at birth", () => {
+    const ids = [1, 2, 3, 4];
+    const births = birthsOf(ids, (id) => 5_000 + id);
+    // Live pricing would collapse these to the newest 2 at once.
+    expect(planBubbleDismissals(ids, births, 5_500)).toEqual([1, 2]);
+    expect(
+      planBubbleDismissals(ids, births, 5_500, TUTORIAL_DWELL_MS, BUBBLE_MAX_STANDING_TUTORIAL),
+    ).toEqual([]);
+    expect(BUBBLE_MAX_STANDING_TUTORIAL).toBeGreaterThan(BUBBLE_MAX_STANDING);
   });
 });

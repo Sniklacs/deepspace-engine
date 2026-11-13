@@ -26,6 +26,15 @@ export const BUBBLE_TTL_MS = 1000;
 /** The most confirmations that may stand at one instant. */
 export const BUBBLE_MAX_STANDING = 2;
 
+/** THE GUIDED EXCEPTION (owner, Nov 13 2026 — the tutorial dwell):
+ *  in the guided battle the same bubbles carry the adjutant's
+ *  teaching lines, so they price themselves by TUTORIAL_DWELL_MS
+ *  (game/tutorial/framework.ts) instead of the second above, and the
+ *  standing cap rises with it — a fresh teaching line must not be
+ *  displaced at birth by a cap written for live-fire bursts. The
+ *  component passes both numbers in; live battles pass neither. */
+export const BUBBLE_MAX_STANDING_TUTORIAL = 6;
+
 /**
  * Which standing bubbles should be dismissed right now.
  *

@@ -19,10 +19,19 @@
 // in. A performance whose target is missing (a window kind renamed, the
 // scout's list not ready) DEGRADES to pointing at the tab — the lesson
 // still completes, because the teaching was the showing.
+//
+// THE DWELL (owner, Nov 13 2026 — framework §3d): what a performance
+// opens STAYS OPEN to be read. The pointing is the show (seconds); the
+// standing is the teaching (TUTORIAL_DWELL_MS from the opening). Only
+// when the stand ends — the dwell runs out, or the player takes the
+// window away himself — is everything put back and the step handed to
+// the player, whose own opening must be a fresh edge the battle
+// observer can hear. Before this ruling the windows closed on the
+// pointing's own sleeps: up, pointed at, and bam — gone in ~2 s.
 // ============================================================================
 
 import { useEffect, useRef, useState } from "react";
-import type { DemoAction } from "../../game/tutorial/framework";
+import { TUTORIAL_DWELL_MS, type DemoAction } from "../../game/tutorial/framework";
 import { tutDemoDriver } from "../../game/tutorial/demo-driver";
 import {
   cancelDemoPerformance,
@@ -30,7 +39,7 @@ import {
   tutorialSnapshot,
   useTutorial,
 } from "../../game/tutorial/ui-store";
-import { closeWindowsOfKind, openWindow } from "../../game/windows/window-store";
+import { closeWindowsOfKind, openWindow, windowSnapshot } from "../../game/windows/window-store";
 import { sceneUISnapshot, setCommsStashed } from "../../game/war/battle-scene-ui-store";
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -99,15 +108,44 @@ export default function DemoRunner({ battleId }: { battleId: string }) {
     const pointAtTestid = (testid: string, holdMs: number, tap = false) =>
       pointAtEl(document.querySelector(`[data-testid="${testid}"]`), holdMs, tap);
 
-    const perform = async (act: DemoAction) => {
+    /** THE DWELL (framework §3d): stand with what the performance
+     *  opened until the dwell has run from its opening, the player
+     *  takes it away himself (closed or folded — his tap is his
+     *  "seen it", and the performance completes at once), or the
+     *  lesson moves on without this performance (skip / leave — the
+     *  request is no longer ours). Returns false only when abandoned:
+     *  a stale performance must never advance a step it no longer
+     *  belongs to. The coach hand leaves before the stand begins —
+     *  it pointed; the window is what's being read now. */
+    const holdDwell = async (openedAt: number, isGone: () => boolean): Promise<boolean> => {
+      setPointer(null);
+      while (Date.now() - openedAt < TUTORIAL_DWELL_MS) {
+        if (tutorialSnapshot().demoRequest?.key !== key) return false;
+        if (isGone()) return true;
+        await sleep(250);
+      }
+      return tutorialSnapshot().demoRequest?.key === key;
+    };
+    const windowGone = (kind: string) => () =>
+      !windowSnapshot().windows.some((w) => w.kind === kind && !w.minimized);
+
+    /** Performs the show. Resolves true when the performance honestly
+     *  completed (shown, stood its dwell or the player's dismissal,
+     *  put back) — the caller then advances the step. False when the
+     *  lesson abandoned the performance mid-stand; everything is
+     *  still put back, the step is simply not ours to advance. */
+    const perform = async (act: DemoAction): Promise<boolean> => {
       if (act === "squads-window") {
         await pointAtTestid("rail-tab-squads", 650, true);
+        const openedAt = Date.now();
         openWindow("battle-squads", { titleFallback: "Squads", props: { battleId } });
         await sleep(550);
         const row = document.querySelector('[data-testid="battle-squads-list"] > *');
         if (!(await pointAtEl(row, 1200))) await pointAtTestid("battle-squads-list", 900);
+        const held = await holdDwell(openedAt, windowGone("battle-squads"));
         closeWindowsOfKind("battle-squads");
         await sleep(300);
+        return held;
       } else if (act === "move") {
         const driver = tutDemoDriver();
         const canvas = document.querySelector("canvas");
@@ -115,11 +153,11 @@ export default function DemoRunner({ battleId }: { battleId: string }) {
           // No driver (shouldn't happen in the training scene): point
           // at the field and call it shown — never stall the lesson.
           if (canvas) await pointAtEl(canvas, 900);
-          return;
+          return true;
         }
         const squadId = driver.squadIdForVector("MAIN");
         const centroid = squadId ? driver.squadCentroid(squadId) : null;
-        if (!squadId || !centroid) return;
+        if (!squadId || !centroid) return true;
         const rect = canvas.getBoundingClientRect();
         // Select through the scene's own selection, then gesture from
         // the squad's ground toward the enemy (up-screen): the pointer
@@ -134,62 +172,80 @@ export default function DemoRunner({ battleId }: { battleId: string }) {
         await point(rect.left + rect.width * 0.5, rect.top + rect.height * 0.52, 650, true);
         driver.demoMove(squadId, dest);
         await sleep(1100);
+        return true;
       } else if (act === "enemy-forces") {
         if (!sceneUISnapshot().scoutIntelReady) {
           // The scout hasn't reported: the honest performance is the
           // pointing itself (the tab answers with its refusal today).
           await pointAtTestid("rail-tab-enemy-forces", 1300, true);
-          return;
+          return true;
         }
         await pointAtTestid("rail-tab-enemy-forces", 650, true);
+        const openedAt = Date.now();
         openWindow("battle-enemy-forces", { titleFallback: "Enemy Forces", props: { battleId } });
         await sleep(550);
         if (!(await pointAtTestid("battle-enemy-forces-list", 1100))) {
           await pointAtEl(document.querySelector('[data-kind="battle-enemy-forces"]'), 900);
         }
+        const held = await holdDwell(openedAt, windowGone("battle-enemy-forces"));
         closeWindowsOfKind("battle-enemy-forces");
         await sleep(300);
+        return held;
       } else if (act === "controls") {
         await pointAtTestid("rail-tab-controls", 650, true);
+        const openedAt = Date.now();
         openWindow("battle-controls", { titleFallback: "Battle controls", props: { battleId } });
         await sleep(550);
         await pointAtEl(document.querySelector('[data-kind="battle-controls"]'), 1100);
+        const held = await holdDwell(openedAt, windowGone("battle-controls"));
         closeWindowsOfKind("battle-controls");
         await sleep(300);
+        return held;
       } else if (act === "commands-config") {
         // THE VOICE GATE's demo (owner 2026-11-11): Vaskar opens the
         // Commands window — the full list, standard + your own — and
-        // holds it a beat, then puts it away: the player's own
-        // recording happens in the panel under the card, next step.
+        // it STANDS for the dwell to be read, then is put away: the
+        // player's own recording happens in the panel under the card,
+        // next step.
+        const openedAt = Date.now();
         openWindow("commands");
         await sleep(550);
         await pointAtEl(document.querySelector('[data-kind="commands"]'), 1400);
+        const held = await holdDwell(openedAt, windowGone("commands"));
         closeWindowsOfKind("commands");
         await sleep(300);
+        return held;
       } else if (act === "comms") {
         await pointAtTestid("rail-tab-comms", 650, true);
+        const openedAt = Date.now();
         setCommsStashed(false);
         await sleep(550);
         await pointAtTestid("voice-input", 1000);
         await pointAtTestid("voice-mic", 750);
         await pointAtTestid("comms-button", 750);
-        // Put the radio back the way it was — opening it himself is
-        // the player's very next step.
+        // The radio stands open for the dwell — it is the thing being
+        // taught — then goes back the way it was: opening it himself
+        // is the player's very next step.
+        const held = await holdDwell(openedAt, () => sceneUISnapshot().commsStashed);
         setCommsStashed(true);
         await sleep(300);
+        return held;
       }
+      return true;
     };
 
     void (async () => {
+      let completed = true;
       try {
-        await perform(action);
+        completed = await perform(action);
       } catch {
         // A performance that throws mid-show still ends the step —
         // the lesson must never wedge on its own theater.
+        completed = true;
       }
       setPointer(null);
       runningKeyRef.current = null;
-      if (tutorialSnapshot().demoRequest?.key === key) finishDemoPerformance(key);
+      if (completed && tutorialSnapshot().demoRequest?.key === key) finishDemoPerformance(key);
     })();
 
     return () => {

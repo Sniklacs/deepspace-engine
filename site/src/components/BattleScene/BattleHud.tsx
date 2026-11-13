@@ -37,6 +37,8 @@ import {
 import { battleSfx } from "../../game/war/battle-sfx";
 import { useDeviceSettings } from "../i18n/I18n";
 import { commsView, type CommsBubble } from "../../game/war/battle-comms";
+import { BUBBLE_MAX_STANDING_TUTORIAL } from "../../game/war/bubble-lifetime";
+import { TUTORIAL_DWELL_MS } from "../../game/tutorial/framework";
 import { CommsBubbles } from "./CommsBubbles";
 import { BattleSideRail } from "./BattleSideRail";
 import { BattleRadar } from "./BattleRadar";
@@ -54,6 +56,7 @@ export function BattleHud({
   variant,
   onRequestFullscreen,
   battleId,
+  guided,
 }: {
   comms: CommsBubble[];
   onDismissComms: (id: number) => void;
@@ -63,6 +66,11 @@ export function BattleHud({
   onRequestFullscreen?: () => void;
   /** Windows opened from here are pinned to this battle (owner 2026-10-14). */
   battleId?: string;
+  /** THE GUIDED SCENE (the school's drill): the comms bubbles carry
+   *  teaching lines here, so they dwell by the tutorial's clock
+   *  (TUTORIAL_DWELL_MS, owner Nov 13 2026) instead of the live-fire
+   *  second. Absent/false = a real battle, auto-close law untouched. */
+  guided?: boolean;
 }) {
   // Scene store for nothing here directly — the windows own the controls.
   // (Kept subscribed so the launcher strip re-renders with battle state.)
@@ -171,6 +179,8 @@ export function BattleHud({
         onDismiss={onDismissComms}
         className={fs ? "" : "top-2"}
         style={commsStyle}
+        ttlMs={guided ? TUTORIAL_DWELL_MS : undefined}
+        maxStanding={guided ? BUBBLE_MAX_STANDING_TUTORIAL : undefined}
       />
 
       {/* THE SIDE RAIL (owner 2026-10-24): comms + the three battle
