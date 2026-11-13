@@ -19,7 +19,7 @@ export default function OracleHallDoorButton({ onClick }: { onClick: () => void 
       aria-haspopup="dialog"
       aria-label={t("oracle.door", "The Oracle Hall — your standing with the Oracles")}
       onClick={onClick}
-      className="btn-std inline-flex flex-none items-center justify-center gap-1.5 rounded-xl border border-fuchsia-300/40 bg-fuchsia-400/15 text-sm font-bold text-fuchsia-100 shadow-[0_2px_10px_rgba(232,121,249,0.25)] transition-all hover:bg-fuchsia-400/25 active:scale-[0.98] active:brightness-90"
+      className="inline-flex min-h-[44px] flex-none items-center justify-center gap-1.5 rounded-xl border border-fuchsia-300/40 bg-fuchsia-400/15 px-3 text-sm font-bold text-fuchsia-100 shadow-[0_2px_10px_rgba(232,121,249,0.25)] transition-all hover:bg-fuchsia-400/25 active:scale-[0.98] active:brightness-90"
     >
       <span aria-hidden="true">🔮</span>
       {t("oracle.doorShort", "Oracle")}

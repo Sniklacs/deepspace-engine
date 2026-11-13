@@ -27,11 +27,26 @@
 // TEACHING ANCHORS: rack-slot-<type>-<id> (filled slots),
 // rack-tile-<type>-<id> (inventory tiles), rack-page-prev /
 // rack-page-next, rack-capacity, rack-nothing-to-load.
+//
+// ON HIS BACK (belt loop repair, Nov 12 2026): a third place a
+// pack can live — the player's own back (packsOnPerson). The
+// section below the rack names it, counts it against its cap, and
+// stows back onto this rack; pack slots and inventory tiles carry
+// a 🎒 door that takes one pack onto the back. Before this, a pack
+// taken off a rack fell into colony inventory where no ground
+// could see it and planting silently became impossible — the
+// owner's "I don't have a backpack on me" break.
+// Anchors: rack-person, rack-take-person-<id> (from this rack),
+// rack-take-person-inv-<id> (from inventory),
+// rack-stow-person-<id> (back onto this rack).
 import { useMemo, useState } from "react";
 import type { GameState } from "../../game/types";
 import { useT } from "../i18n/I18n";
 import {
   crewFor,
+  packsOnPersonOf,
+  PERSON_PACK_CAP,
+  personPackTotal,
   rackCapacityFor,
   rackItems,
   rackPackSpec,
@@ -97,6 +112,11 @@ export function RackContainerPanel({ state, vehicle, fit, packs, doChange }: Rac
     return list;
   }, [packs, state]);
 
+  /** ON HIS BACK — the person-level carry, read off the colony. */
+  const onBack = packsOnPersonOf(state);
+  const backEntries = Object.entries(onBack).filter(([, n]) => n > 0);
+  const backTotal = personPackTotal(state);
+
   const pages = Math.max(1, Math.ceil(loadable.length / RACK_PAGE));
   const pageSafe = Math.min(page, pages - 1);
   const pageTiles = loadable.slice(pageSafe * RACK_PAGE, pageSafe * RACK_PAGE + RACK_PAGE);
@@ -150,22 +170,69 @@ export function RackContainerPanel({ state, vehicle, fit, packs, doChange }: Rac
             }
             const item = { type: e.type, id: e.id };
             return (
-              <button
-                key={`${e.type}-${e.id}`}
-                type="button"
-                data-testid={`rack-slot-${e.type}-${e.id}`}
-                aria-label={`${label} — ${t("vehicle.unload")}`}
-                onClick={() => doChange({ type: "unload-rack", item, qty: 1 })}
-                className="flex min-h-[56px] flex-col items-center justify-center gap-0.5 rounded-lg border border-amber-300/40 bg-amber-400/10 px-1 py-1 hover:bg-amber-400/20"
-              >
-                <span aria-hidden className="text-base leading-none">{glyph}</span>
-                <span className="w-full truncate text-center text-[10px] font-semibold text-text-1">{label}</span>
-                <span className="text-[10px] text-text-3">× {e.qty}</span>
-              </button>
+              <div key={`${e.type}-${e.id}`} className="flex flex-col gap-1">
+                <button
+                  type="button"
+                  data-testid={`rack-slot-${e.type}-${e.id}`}
+                  aria-label={`${label} — ${t("vehicle.unload")}`}
+                  onClick={() => doChange({ type: "unload-rack", item, qty: 1 })}
+                  className="flex min-h-[56px] flex-col items-center justify-center gap-0.5 rounded-lg border border-amber-300/40 bg-amber-400/10 px-1 py-1 hover:bg-amber-400/20"
+                >
+                  <span aria-hidden className="text-base leading-none">{glyph}</span>
+                  <span className="w-full truncate text-center text-[10px] font-semibold text-text-1">{label}</span>
+                  <span className="text-[10px] text-text-3">× {e.qty}</span>
+                </button>
+                {e.type === "pack" ? (
+                  <button
+                    type="button"
+                    data-testid={`rack-take-person-${e.id}`}
+                    aria-label={`${label} — ${t("vehicle.rack.takeToBack", "Take onto your back")}`}
+                    onClick={() => doChange({ type: "take-pack-person", item: { type: "pack", id: e.id }, from: "rack" })}
+                    className="min-h-[28px] rounded-lg border border-sky-300/40 bg-sky-400/10 px-1 text-[10px] font-semibold text-sky-100 hover:bg-sky-400/20"
+                  >
+                    🎒 {t("vehicle.rack.takeShort", "Take")}
+                  </button>
+                ) : null}
+              </div>
             );
           })}
         </div>
       )}
+
+      {/* ON HIS BACK — what HE carries, named and reversible */}
+      <div className="mt-3 rounded-lg border border-sky-300/30 bg-sky-400/5 px-2.5 py-2" data-testid="rack-person">
+        <div className="flex items-center justify-between gap-2">
+          <h5 className="text-[11px] font-semibold uppercase tracking-wider text-sky-200">
+            🎒 {t("vehicle.rack.onYourBack", "On your back")}
+          </h5>
+          <span className="text-[11px] text-text-3">
+            {backTotal} / {PERSON_PACK_CAP}
+          </span>
+        </div>
+        {backEntries.length === 0 ? (
+          <p className="mt-1 text-xs text-text-3">
+            {t("vehicle.rack.backEmpty", "Your back is empty. Take a pack onto it and the pack rides YOU — off the rack, onto any ground you walk, plantable from your own hands.")}
+          </p>
+        ) : (
+          <div className="mt-1.5 flex flex-col gap-1.5">
+            {backEntries.map(([id, n]) => (
+              <div key={id} className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-text-1">
+                  {glyphFor({ type: "pack", id })} {nameFor({ type: "pack", id })} × {n}
+                </span>
+                <button
+                  type="button"
+                  data-testid={`rack-stow-person-${id}`}
+                  onClick={() => doChange({ type: "stow-pack-person", item: { type: "pack", id } })}
+                  className="min-h-[28px] rounded-lg border border-white/15 px-2 text-[11px] font-semibold text-text-1 hover:bg-white/10"
+                >
+                  {t("vehicle.rack.stowBack", "Stow on this rack")}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* THE INVENTORY GRID — owned kinds only, tap to load */}
       <div className="mt-3 flex items-center justify-between gap-2">
@@ -203,18 +270,30 @@ export function RackContainerPanel({ state, vehicle, fit, packs, doChange }: Rac
       ) : (
         <div className="mt-1.5 grid grid-cols-4 gap-1.5">
           {pageTiles.map(({ item, count }) => (
-            <button
-              key={`${item.type}-${item.id}`}
-              type="button"
-              data-testid={`rack-tile-${item.type}-${item.id}`}
-              aria-label={`${nameFor(item)} — ${t("vehicle.rack.tapToLoad", "Tap to load")}`}
-              onClick={() => doChange({ type: "load-rack", item, qty: 1 })}
-              className="flex min-h-[56px] flex-col items-center justify-center gap-0.5 rounded-lg border border-white/10 bg-black/20 px-1 py-1 hover:bg-white/5"
-            >
-              <span aria-hidden className="text-base leading-none">{glyphFor(item)}</span>
-              <span className="w-full truncate text-center text-[10px] font-semibold text-text-1">{nameFor(item)}</span>
-              <span className="text-[10px] text-text-3">× {count}</span>
-            </button>
+            <div key={`${item.type}-${item.id}`} className="flex flex-col gap-1">
+              <button
+                type="button"
+                data-testid={`rack-tile-${item.type}-${item.id}`}
+                aria-label={`${nameFor(item)} — ${t("vehicle.rack.tapToLoad", "Tap to load")}`}
+                onClick={() => doChange({ type: "load-rack", item, qty: 1 })}
+                className="flex min-h-[56px] flex-col items-center justify-center gap-0.5 rounded-lg border border-white/10 bg-black/20 px-1 py-1 hover:bg-white/5"
+              >
+                <span aria-hidden className="text-base leading-none">{glyphFor(item)}</span>
+                <span className="w-full truncate text-center text-[10px] font-semibold text-text-1">{nameFor(item)}</span>
+                <span className="text-[10px] text-text-3">× {count}</span>
+              </button>
+              {item.type === "pack" ? (
+                <button
+                  type="button"
+                  data-testid={`rack-take-person-inv-${item.id}`}
+                  aria-label={`${nameFor(item)} — ${t("vehicle.rack.takeToBack", "Take onto your back")}`}
+                  onClick={() => doChange({ type: "take-pack-person", item: { type: "pack", id: item.id }, from: "inventory" })}
+                  className="min-h-[28px] rounded-lg border border-sky-300/40 bg-sky-400/10 px-1 text-[10px] font-semibold text-sky-100 hover:bg-sky-400/20"
+                >
+                  🎒 {t("vehicle.rack.takeShort", "Take")}
+                </button>
+              ) : null}
+            </div>
           ))}
         </div>
       )}

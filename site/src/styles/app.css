@@ -1264,12 +1264,7 @@ html[dir="rtl"] {
    and the tutorial corner floats (the first-visit walkthrough card,
    the settings-beat card, the lesson card dock — TutorialHost
    renders them as siblings of the shell, so they are named here
-   explicitly; the dial drive caught them standing outside). The
-   SAME standing-outside defect was found on the Return-to-Avatar
-   floater (Nov 12 2026, the small-buttons pass): play.tsx mounts it
-   as a sibling of the shell too, at a fixed 48px the dials could not
-   reach — its root ([data-testid="return-to-avatar-float"]) is named
-   here now, and its sizes ride the compact standard below.
+   explicitly; the dial drive caught them standing outside).
    THE FOLD-IN (owner, Nov 10 2026 — "Fold it into the dials too")
    adds one more named root: .i18n-gate, the first-run language
    picker — a fixed overlay outside the shell, and the one text
@@ -1303,7 +1298,6 @@ html[dir="rtl"] {
 .app-shell,
 .sheet-backdrop,
 .i18n-gate,
-[data-testid="return-to-avatar-float"],
 [data-testid="walkthrough-card-float"],
 [data-testid="settings-beat-float"],
 [data-testid="tutorial-card-float"] {
@@ -1435,80 +1429,4 @@ html[dir="rtl"] {
 }
 .app-shell[data-ground-mode="on"] .win-tray {
   bottom: 0.5rem;
-}
-
-/* ==========================================================================
-   THE COMPACT STANDARD (owner, Nov 12 2026 — from his phone on the
-   Armory: "I don't like the return to your avatar big button like
-   that. I don't know why we have such big buttons. I'm working with
-   a small screen and big buttons everywhere.")
-   --------------------------------------------------------------------------
-   ONE named size law for the shell's and the module pages' action
-   buttons, priced by the player's Display dials like everything
-   else on those surfaces:
-
-     · .btn-std          — an everyday action: at dial 1 it stands
-                           36px tall (min-height 2.25rem), padded
-                           6px × 12px; the label rides the text
-                           dial through the type tokens as always.
-     · .btn-primary-std  — a page's headline door: 40px at dial 1
-                           (min-height 2.5rem), padded 8px × 16px.
-     · .fab-dial         — the floating round doors (Atlas, comms,
-                           Battles): 44px at dial 1, sized by the
-                           --fab-size token so the stack's offsets
-                           in AppShell ride the same number.
-
-   Heights and paddings are calc'd on --hud-s, so a player who
-   steps his HUD scale down steps every button down with it — at
-   0.6 the standard button stands ~22px, the primary ~24px, the
-   FAB ~26px. (The ground HUD, the battle rail and the cockpit keep
-   their own pre-existing max() floors and are NOT priced here —
-   named in the crew checkpoint.) The classes are unlayered on
-   purpose, the .dial-panel precedent: they must win over the size
-   utilities (min-h-tap, py-3, px-5 …) a call site may still carry
-   from the 44/48/56 era, so adopting the standard is one class,
-   not a class-string audit at every site.
-
-   NAMED EXCEPTIONS — buttons that stay big on purpose, by the
-   owner's own rulings: the tutorial's big red Continue (the
-   tutorial-rebuild ruling: a new player's next step is never a
-   hunt); the ribbon's and nav's frame geometry (priced by the
-   Nov 10 dial block with its own floors — the frame is not a
-   button). Everything else on the shell and module pages answers
-   to this standard.
-   ========================================================================== */
-.btn-std {
-  min-height: calc(2.25rem * var(--hud-s, 1));
-  padding-block: calc(0.375rem * var(--hud-s, 1));
-  padding-inline: calc(0.75rem * var(--hud-s, 1));
-}
-.btn-primary-std {
-  min-height: calc(2.5rem * var(--hud-s, 1));
-  padding-block: calc(0.5rem * var(--hud-s, 1));
-  padding-inline: calc(1rem * var(--hud-s, 1));
-}
-.app-shell {
-  --fab-size: calc(2.75rem * var(--hud-s, 1));
-}
-.fab-dial {
-  width: var(--fab-size, 2.75rem);
-  height: var(--fab-size, 2.75rem);
-}
-/* THE STAND CHIP (owner, Nov 12 2026): the presence stand line
-   ("Your avatar stands on … — away N min") rendered RAW over page
-   content buries whatever it crosses — in the owner's Armory shot
-   it sat across a weapon card's stat row, unreadable and in the
-   way. The line now sits in this small backed chip wherever the
-   presence system prints it outside a frame: the floater and the
-   claimed door slots (the Cradle's). One class, one backing, sized
-   by the dials like the buttons it stands beside. The transient
-   ALERTS (the fell line, the poke notices) are NOT chipped — they
-   stay bare text under the TEXT NOT BOXES law, as ruled. */
-.stand-chip {
-  border: 1px solid rgb(255 255 255 / 0.1);
-  background: rgb(0 0 0 / 0.7);
-  border-radius: 0.375rem;
-  padding-block: calc(0.25rem * var(--hud-s, 1));
-  padding-inline: calc(0.5rem * var(--hud-s, 1));
-  backdrop-filter: blur(4px);
 }

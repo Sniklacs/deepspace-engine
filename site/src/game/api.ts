@@ -1886,35 +1886,6 @@ const jumpShipFn = createServerFn({ method: "POST" }).validator(
   return { ok: true, state: publicState(st) };
 });
 
-/** SOLO FLIGHT (owner, Nov 13 2026): the personal cross-world
- *  crossing — one man, his ship, no rally. Two doors on one verb:
- *  { toWorldId } departs for a probed world from the star map's
- *  planet sheet; { home: true } flies home from a foreign ground —
- *  probe-free and unconditional (the owner's correction). The whole
- *  judgement lives in engine.departSoloFlight / solo-flight.ts; the
- *  landing settles in advance() like every other timed arrival. */
-const soloFlightFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    toWorldId: z.string().max(64).optional(),
-    home: z.boolean().optional(),
-  })
-).handler(async ({ data }): Promise<GameResult> => {
-  const accountId = await accountForToken(data.token);
-  if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const st = await loadActiveState(accountId);
-  if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const dest = data.home
-    ? ({ kind: "home" } as const)
-    : ({ kind: "out", toWorldId: data.toWorldId ?? "" } as const);
-  const res = engine.departSoloFlight(st, dest, Date.now());
-  if (res.ok && res.state) {
-    const saved = await saveActiveState(accountId, res.state);
-    if (!saved) return { ok: false, error: "Couldn't save your progress — she never left." };
-  }
-  return { ok: res.ok, error: res.error, state: res.state ? publicState(res.state) : undefined };
-});
-
 // ---- extractors (Phase 2) ------------------------------------------------
 // The settle: the extractor tick is lazy and needs the world's
 // remaining capacity, which only this layer may read. Read the budget
@@ -2536,6 +2507,8 @@ const vehicleFitChangeSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("fit-plating"), tier: z.number() }),
   z.object({ type: z.literal("load-rack"), item: z.object({ type: z.enum(["pack", "resource"]), id: z.string() }), qty: z.number() }),
   z.object({ type: z.literal("unload-rack"), item: z.object({ type: z.enum(["pack", "resource"]), id: z.string() }), qty: z.number() }),
+  z.object({ type: z.literal("take-pack-person"), item: z.object({ type: z.literal("pack"), id: z.string() }), from: z.enum(["rack", "inventory"]) }),
+  z.object({ type: z.literal("stow-pack-person"), item: z.object({ type: z.literal("pack"), id: z.string() }) }),
   z.object({ type: z.literal("seat"), heroId: z.string().nullable() }),
   z.object({
     type: z.literal("seat-station"),
@@ -7841,7 +7814,6 @@ export {
   victorSettleFn,
   victorRecallFn,
   jumpShipFn,
-  soloFlightFn,
   sitePlantExtractorFn,
   siteLoadExtractorFn,
   siteServiceExtractorFn,

@@ -237,13 +237,10 @@ describe("Exit Law — the Hall has a visible working exit", () => {
 });
 
 describe("the doors — one Hall behind every door", () => {
-  // RE-PINNED Nov 12 2026 (small-buttons pass, geometry only): the
-  // door's fixed 44px became the compact standard's .btn-std (36px at
-  // dial 1, dial-priced) by the owner's small-screen order.
-  test("the pinned-cluster door is a Button-Law button at the compact standard", () => {
+  test("the pinned-cluster door is a Button-Law button ≥44px", () => {
     const src = read("../components/GameHallDoorButton.tsx");
     expect(has(src, 'data-testid="game-hall-door"')).toBe(true);
-    expect(has(src, "btn-std")).toBe(true);
+    expect(has(src, "min-h-[44px]")).toBe(true);
     expect(has(src, "border")).toBe(true);
   });
 

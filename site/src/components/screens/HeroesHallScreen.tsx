@@ -426,7 +426,7 @@ function AppointBlock({
         aria-disabled={busy}
         aria-expanded={open}
         onClick={onAppointTap}
-        className="btn-std flex w-full items-center justify-center gap-1.5 rounded-md border border-line bg-surf-3 text-xs font-semibold text-text-1 disabled:opacity-70"
+        className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md border border-line bg-surf-3 px-3 py-2 text-xs font-semibold text-text-1 disabled:opacity-70"
       >
         <Icon name="march" size={14} className="shrink-0 text-ember-soft" />
         {t("hall.appoint", "Appoint")}
@@ -450,7 +450,7 @@ function AppointBlock({
                 disabled={busy}
                 aria-disabled={busy}
                 onClick={() => onPickField(field)}
-                className="btn-std flex w-full items-center justify-between gap-2 rounded-md border border-line bg-surf-3/60 text-left disabled:opacity-70"
+                className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-md border border-line bg-surf-3/60 px-3 py-2 text-left disabled:opacity-70"
               >
                 <span className="min-w-0">
                   <span className="block truncate text-xs font-semibold capitalize text-text-1">
@@ -490,7 +490,7 @@ function ClaimButton({ testid, busy, label, onTap }: {
       disabled={busy}
       aria-disabled={busy}
       onClick={onTap}
-      className="btn-std flex w-full items-center justify-center gap-1.5 rounded-md border border-amber-300/40 bg-amber-400/15 text-xs font-semibold text-amber-100 hover:bg-amber-400/25 disabled:opacity-70"
+      className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md border border-amber-300/40 bg-amber-400/15 px-3 py-2 text-xs font-semibold text-amber-100 hover:bg-amber-400/25 disabled:opacity-70"
     >
       <Icon name="scroll" size={14} className="shrink-0 text-ember-soft" />
       {label}
@@ -724,7 +724,7 @@ export default function HeroesHallScreen({
                                     setPackGateKey(null);
                                   }
                                 }}
-                                className="btn-std flex w-full items-center justify-center gap-1.5 rounded-md border border-line bg-surf-3 text-xs font-semibold text-text-1 disabled:opacity-70"
+                                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md border border-line bg-surf-3 px-3 py-2 text-xs font-semibold text-text-1 disabled:opacity-70"
                               >
                                 <Icon name="scroll" size={14} className="shrink-0 text-ember-soft" />
                                 {busy
@@ -859,7 +859,7 @@ export default function HeroesHallScreen({
                   type="button"
                   data-testid="hall-xp-get"
                   onClick={onOpenStore}
-                  className="btn-std flex w-full items-center justify-center gap-1.5 rounded-md border border-line bg-surf-3 text-xs font-semibold text-text-1"
+                  className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md border border-line bg-surf-3 px-3 py-2 text-xs font-semibold text-text-1"
                 >
                   <Icon name="ledger" size={14} className="shrink-0 text-ember-soft" />
                   {t("hall.xp.get", "Get packs in the Ledger")}

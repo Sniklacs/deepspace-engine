@@ -218,6 +218,9 @@ export function emptyVehicleLoadouts(): VehicleLoadoutsState {
  *  pilot-skills pattern: this module never imports GameState. */
 export interface VehicleFitHolder {
   vehicleFits?: VehicleLoadoutsState;
+  /** ON HIS BACK (belt loop repair, Nov 12 2026): the packs the
+   *  player carries on his person — see packsOnPersonOf below. */
+  packsOnPerson?: Record<string, number> | null;
   resources: {
     hazmat?: number;
     mechkit?: number;
@@ -452,6 +455,120 @@ export function unloadRack(
     setRes(holder, item.id, res(holder, item.id) + n);
   }
   return { ok: true, note: "Off the rack." };
+}
+
+// ---- ON HIS BACK: the person-level carry (belt loop repair, Nov 12 2026) ----
+//
+// THE BREAK THIS ANSWERS: the owner took an extractor pack off his
+// ship's rack and it vanished from his world — "I don't have a
+// backpack on me, I don't know where my inventory is or what
+// happened to it." There was no person in the carriage truth at
+// all: a pack could ride a RACK (an intent against inventory) or
+// sit in colony inventory, and planting read racks only — unload
+// the pack the intuitive way and it became unplantable and
+// invisible from every ground.
+//
+// THE SMALLEST HONEST RECORD: `packsOnPerson` on the colony —
+// pack id → count on his back. It follows the pack family's own
+// doctrine: a carried pack is a CLAIM on an inventory pack (the
+// count itself leaves inventory only when a verb SPENDS it —
+// planting, deploying), so taking a pack onto his back from a rack
+// MOVES the claim (rack entry off, back on) and taking one from
+// inventory ADDS the claim; stowing reverses it. The cap is a
+// PENCIL: a man carries two packs, not a warehouse.
+
+/** PENCIL: how many packs one person carries on his back. */
+export const PERSON_PACK_CAP = 2;
+
+function sanitizePacksOnPerson(raw: Record<string, number> | null | undefined): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const [id, n] of Object.entries(raw)) {
+    if (typeof n !== "number" || !Number.isFinite(n)) continue;
+    const qty = Math.floor(n);
+    if (qty > 0) out[id] = qty;
+  }
+  return out;
+}
+
+/** The packs on his back — get-or-create, sanitized. The record
+ *  rides the colony state beside vehicleFits (the applyVehicleFit
+ *  channel writes it; planting spends from it). */
+export function packsOnPersonOf(holder: VehicleFitHolder): Record<string, number> {
+  holder.packsOnPerson = sanitizePacksOnPerson(holder.packsOnPerson);
+  return holder.packsOnPerson;
+}
+
+/** How many of one pack kind ride his back right now. */
+export function personPackCount(holder: VehicleFitHolder, packId: string): number {
+  return packsOnPersonOf(holder)[packId] ?? 0;
+}
+
+/** Everything on his back, all kinds. */
+export function personPackTotal(holder: VehicleFitHolder): number {
+  return Object.values(packsOnPersonOf(holder)).reduce((sum, n) => sum + n, 0);
+}
+
+/** TAKE A PACK ONTO HIS BACK. From the rack, the claim moves (the
+ *  rack entry comes off — the pack now rides HIM, and the container
+ *  says so). From inventory, the claim is added (the count still
+ *  leaves inventory only when the pack is spent). Either way the
+ *  back's cap is the wall, and the refusal names it. */
+export function takePackToPerson(
+  holder: VehicleFitHolder,
+  vehicle: VehicleId,
+  item: { type: "pack"; id: string },
+  from: "rack" | "inventory",
+): FitResult {
+  const spec = rackPackSpec(item.id);
+  if (!spec) return { ok: false, error: "No such turret in the array." };
+  if (personPackTotal(holder) >= PERSON_PACK_CAP) {
+    return {
+      ok: false,
+      error: `Your back is full — ${PERSON_PACK_CAP} packs is what a man carries.`,
+      ledger: [ledgerLine("Room on your back (packs)", 1, 0)],
+    };
+  }
+  if (from === "rack") {
+    const fit = coreOf(holder, vehicle);
+    if (rackCount(fit, "pack", item.id) < 1) {
+      return { ok: false, error: `No ${spec.name} pack rides this rack to take.`, ledger: [ledgerLine(`${spec.name} packs on the rack`, 1, 0)] };
+    }
+    rackRemove(fit, "pack", item.id, 1);
+  } else {
+    const have = packCount(packsOf(holder), item.id);
+    if (have < 1) {
+      return { ok: false, error: `Not enough ${spec.name} packs in inventory.`, ledger: [ledgerLine(`${spec.name} packs`, 1, have)] };
+    }
+  }
+  const on = packsOnPersonOf(holder);
+  on[item.id] = (on[item.id] ?? 0) + 1;
+  return { ok: true, note: `${spec.name} pack on your back.` };
+}
+
+/** STOW A PACK BACK ONTO A RACK — the reverse door: what he
+ *  carries returns to the named rack (its capacity permitting), so
+ *  the back is never a one-way pocket. */
+export function stowPackFromPerson(
+  holder: VehicleFitHolder,
+  vehicle: VehicleId,
+  item: { type: "pack"; id: string },
+): FitResult {
+  const spec = rackPackSpec(item.id);
+  if (!spec) return { ok: false, error: "No such turret in the array." };
+  if (personPackCount(holder, item.id) < 1) {
+    return { ok: false, error: `No ${spec.name} pack rides your back.`, ledger: [ledgerLine(`${spec.name} packs on your back`, 1, 0)] };
+  }
+  const fit = coreOf(holder, vehicle);
+  const room = rackCapacityFor(vehicle) - rackItems(fit);
+  if (room < 1) {
+    return { ok: false, error: "The rack is full — that won't ride.", ledger: [ledgerLine("Rack room (items)", 1, Math.max(0, room))] };
+  }
+  const on = packsOnPersonOf(holder);
+  on[item.id] -= 1;
+  if (on[item.id] <= 0) delete on[item.id];
+  rackAdd(fit, "pack", item.id, 1);
+  return { ok: true, note: `${spec.name} pack back on the rack.` };
 }
 
 // ---- the mount's backing --------------------------------------------------------------
@@ -822,6 +939,8 @@ export type VehicleFitChange =
   | { type: "fit-plating"; tier: number }
   | { type: "load-rack"; item: { type: "pack" | "resource"; id: string }; qty: number }
   | { type: "unload-rack"; item: { type: "pack" | "resource"; id: string }; qty: number }
+  | { type: "take-pack-person"; item: { type: "pack"; id: string }; from: "rack" | "inventory" }
+  | { type: "stow-pack-person"; item: { type: "pack"; id: string } }
   | { type: "seat"; heroId: string | null }
   | { type: "seat-station"; station: Exclude<ShipStation, "pilot">; heroId: string | null }
   | { type: "hazard-duty"; duty: "radiation" | null }
@@ -840,6 +959,8 @@ export function applyVehicleFit(
     case "fit-plating": return fitPlating(holder, vehicle, change.tier, ctx);
     case "load-rack": return loadRack(holder, vehicle, change.item, change.qty);
     case "unload-rack": return unloadRack(holder, vehicle, change.item, change.qty);
+    case "take-pack-person": return takePackToPerson(holder, vehicle, change.item, change.from);
+    case "stow-pack-person": return stowPackFromPerson(holder, vehicle, change.item);
     case "seat": return seatPerson(holder, vehicle, change.heroId);
     case "seat-station":
       // Stations live on the ship alone; a buggy "station" change is

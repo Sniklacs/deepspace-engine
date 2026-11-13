@@ -4045,7 +4045,7 @@ export default function BeachheadView({
             type="button"
             data-testid="beachhead-take-ground"
             onClick={() => { sound.click(); setFbOpen(false); setFbPlacing(false); setFbSpot(null); setOnGround(true); }}
-            className="btn-primary-std absolute bottom-3 right-3 z-30 flex items-center gap-2 rounded-lg border border-amber-300/40 bg-black/70 text-sm font-semibold text-amber-100 shadow-xl"
+            className="absolute bottom-3 right-3 z-30 flex min-h-[48px] items-center gap-2 rounded-lg border border-amber-300/40 bg-black/70 px-4 text-sm font-semibold text-amber-100 shadow-xl"
           >
             {t("beachhead.takeTheGround", "🥾 Take the ground")}
           </button>
@@ -4056,7 +4056,7 @@ export default function BeachheadView({
             data-testid="beachhead-fb-open"
             aria-pressed={fbOpen}
             onClick={() => { sound.click(); setFbOpen((o) => !o); }}
-            className="btn-primary-std absolute bottom-[76px] right-3 z-30 flex items-center gap-2 rounded-lg border border-amber-300/40 bg-black/70 text-sm font-semibold text-amber-100 shadow-xl"
+            className="absolute bottom-[76px] right-3 z-30 flex min-h-[48px] items-center gap-2 rounded-lg border border-amber-300/40 bg-black/70 px-4 text-sm font-semibold text-amber-100 shadow-xl"
           >
             🏕️ {t("forwardBase.title", "Forward bases")}
             {fbSites.length > 0 ? ` · ${fbSites.length}` : ""}
@@ -4068,7 +4068,7 @@ export default function BeachheadView({
             data-testid="beachhead-defenses-open"
             aria-pressed={defOpen}
             onClick={() => { sound.click(); setDefOpen((o) => !o); setDefMin(false); }}
-            className="btn-primary-std absolute bottom-[140px] right-3 z-30 flex items-center gap-2 rounded-lg border border-amber-300/40 bg-black/70 text-sm font-semibold text-amber-100 shadow-xl"
+            className="absolute bottom-[140px] right-3 z-30 flex min-h-[48px] items-center gap-2 rounded-lg border border-amber-300/40 bg-black/70 px-4 text-sm font-semibold text-amber-100 shadow-xl"
           >
             🛡️ {t("defense.title", "Defenses")}
             {defenseRows.length > 0 ? ` · ${defenseRows.length}` : ""}
@@ -4080,7 +4080,7 @@ export default function BeachheadView({
             data-testid="beachhead-layers-open"
             aria-pressed={layersOpen}
             onClick={() => { sound.click(); setLayersOpen((o) => !o); setLayersMin(false); }}
-            className="btn-primary-std absolute bottom-[204px] right-3 z-30 flex items-center gap-2 rounded-lg border border-sky-300/40 bg-black/70 text-sm font-semibold text-sky-100 shadow-xl"
+            className="absolute bottom-[204px] right-3 z-30 flex min-h-[48px] items-center gap-2 rounded-lg border border-sky-300/40 bg-black/70 px-4 text-sm font-semibold text-sky-100 shadow-xl"
           >
             🗺️ {t("beachhead.layers", "Layers")}
           </button>

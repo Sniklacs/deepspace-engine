@@ -27,7 +27,7 @@ export default function SettingsDoorButton({ onClick }: { onClick: () => void })
       aria-haspopup="dialog"
       aria-label={t("settings.open", "Settings")}
       onClick={onClick}
-      className="btn-std inline-flex flex-none items-center justify-center gap-1.5 rounded-xl border border-line bg-surf-2 text-sm font-bold text-text-1 shadow-[0_2px_10px_rgba(0,0,0,0.35)] transition-all hover:bg-surf-3 active:scale-[0.98] active:brightness-90"
+      className="inline-flex min-h-[44px] flex-none items-center justify-center gap-1.5 rounded-xl border border-line bg-surf-2 px-3 text-sm font-bold text-text-1 shadow-[0_2px_10px_rgba(0,0,0,0.35)] transition-all hover:bg-surf-3 active:scale-[0.98] active:brightness-90"
     >
       <Icon name="gear" size={16} aria-hidden="true" className="text-ember-soft" />
       {t("settings.open", "Settings")}

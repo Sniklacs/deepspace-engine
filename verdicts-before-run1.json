@@ -1,0 +1,205 @@
+{
+  "build": "1b53b33",
+  "account": "Beltloop426682",
+  "results": [
+    {
+      "id": "0.0",
+      "name": "stamp: /api/health serverBuild == tree HEAD",
+      "status": "PASS",
+      "note": "serverBuild=1b53b33"
+    },
+    {
+      "id": "0.1",
+      "name": "land, sign up, found, in game",
+      "status": "PASS",
+      "note": "account Beltloop426682 founded; serverBuild=1b53b33"
+    },
+    {
+      "id": "0.5",
+      "name": "settle: leave guided battle, walk founding walkthrough",
+      "status": "PASS",
+      "note": "colony settled"
+    },
+    {
+      "id": "0.7",
+      "name": "seed: ready scout at the door + extractor packs (2 in inventory, 1 on the ship rack)",
+      "status": "PASS",
+      "note": "seeded + reloaded (scout at the door; packs 2 in inventory, 1 on the rack)"
+    },
+    {
+      "id": "R1",
+      "name": "the container: what's on the rack, what an unload does, where a pack can live",
+      "status": "FAIL",
+      "note": "the rack container never stood on the Loadout surface"
+    },
+    {
+      "id": "0.8",
+      "name": "enter the home ground; the ship stands on it",
+      "status": "PASS",
+      "note": "ground open (tap); the Machines door stands"
+    },
+    {
+      "id": "B1",
+      "name": "at his own ship on foot: the doors that stand there (board?)",
+      "status": "FAIL",
+      "note": "CONVICTED (owner's break #2): at his ship the only in-world offer is \"🛠️ Work the Ashen Eye\" (workVisible=true) — no board door stands; he boarded only through the Machines window's take-ship"
+    },
+    {
+      "id": "F1",
+      "name": "throttle by touch, takeoff by the stick, climb to orbit",
+      "status": "FAIL",
+      "note": "the climb fell short — probe alt=363.7 mode=flying"
+    },
+    {
+      "id": "O1",
+      "name": "in orbit, the belt stand: belts only — or rocks to pick?",
+      "status": "FAIL",
+      "note": "the belt stand never stood framed in orbit"
+    },
+    {
+      "id": "T1",
+      "name": "pick a mining rock — the transit flies him TO it",
+      "status": "FAIL",
+      "note": "no destination row of any kind in the stand"
+    },
+    {
+      "id": "A1",
+      "name": "arrival: where is he, what stands here — does the scene SAY it?",
+      "status": "FAIL",
+      "note": "CONVICTED (owner's break #1): arrival read is \"\" — he was set down at the belt's anonymous heart with nothing in reach and no scene naming where he is (belt-where=null, cutter disabled=null)"
+    },
+    {
+      "id": "C1",
+      "name": "work the rock: start cutting, the hold fills",
+      "status": "FAIL",
+      "note": "the cutter cannot start (belt-cut disabled=null) — nothing here can be worked"
+    },
+    {
+      "id": "X1",
+      "name": "descend and park mid-belt-visit: the landing speaks the truth",
+      "status": "FAIL",
+      "note": "no Descend door in the orbit stand"
+    },
+    {
+      "id": "B2",
+      "name": "reboard at the parked ship and climb back to orbit",
+      "status": "PASS",
+      "note": "orbit again"
+    },
+    {
+      "id": "T2",
+      "name": "pick a Victor rock — arrival in landing reach, the Land door live",
+      "status": "FAIL",
+      "note": "CONVICTED: no Victor row exists to pick; after a belt-only arrival the Land door reads disabled=true — a Victor rock can never be reached by the stand, only stumbled into"
+    },
+    {
+      "id": "R2",
+      "name": "land on the Victor: the claim, the work, the door out",
+      "status": "FAIL",
+      "note": "blocked: no Victor was reachable (T2)"
+    },
+    {
+      "id": "J1",
+      "name": "leave the home ground by its door",
+      "status": "FAIL",
+      "note": "the home door step never stood (doorDist=3011.4)"
+    },
+    {
+      "id": "J2",
+      "name": "Circuit: a site node's sheet carries the Walk-this-site door",
+      "status": "FAIL",
+      "note": "no nav-circuit door on the shell"
+    },
+    {
+      "id": "J3",
+      "name": "through the door: the site ground stands, spawn at the pickup point",
+      "status": "FAIL",
+      "note": "the door would not tap"
+    },
+    {
+      "id": "P1",
+      "name": "at a lawful deposit: the carry read, the deposit seen, the plant",
+      "status": "FAIL",
+      "note": "no deposit rows with coordinates on the bench (0 rows read)"
+    },
+    {
+      "id": "P2",
+      "name": "leave through the pickup point — the visit closes, the machine stands",
+      "status": "FAIL",
+      "note": "the walk home stalled: doorDist=2508.1"
+    }
+  ],
+  "exceptions": [],
+  "camSamples": [
+    {
+      "tag": "liftoff",
+      "at": "2026-11-13T04:19:56.367Z",
+      "poseYaw": -0.02,
+      "posePitch": 0,
+      "shipHeading": -0.02,
+      "shipMode": "flying",
+      "alt": 21.62,
+      "mode": "ship"
+    },
+    {
+      "tag": "midclimb",
+      "at": "2026-11-13T04:21:14.867Z",
+      "poseYaw": -0.03,
+      "posePitch": 0,
+      "shipHeading": -0.03,
+      "shipMode": "flying",
+      "alt": 221.56,
+      "mode": "ship"
+    },
+    {
+      "tag": "orbit",
+      "at": "2026-11-13T04:24:09.884Z",
+      "poseYaw": -0.05,
+      "posePitch": 0,
+      "shipHeading": -0.05,
+      "shipMode": "flying",
+      "alt": 363.7,
+      "mode": "ship"
+    },
+    {
+      "tag": "in-belt",
+      "at": "2026-11-13T04:26:50.102Z",
+      "poseYaw": -0.05,
+      "posePitch": 0,
+      "shipHeading": -0.05,
+      "shipMode": "flying",
+      "alt": 363.72,
+      "mode": "ship"
+    },
+    {
+      "tag": "liftoff",
+      "at": "2026-11-13T04:28:20.916Z",
+      "poseYaw": -0.05,
+      "posePitch": 0,
+      "shipHeading": -0.05,
+      "shipMode": "flying",
+      "alt": 363.72,
+      "mode": "ship"
+    },
+    {
+      "tag": "midclimb",
+      "at": "2026-11-13T04:28:25.719Z",
+      "poseYaw": -0.05,
+      "posePitch": 0,
+      "shipHeading": -0.05,
+      "shipMode": "flying",
+      "alt": 363.72,
+      "mode": "ship"
+    },
+    {
+      "tag": "transit-victor",
+      "at": "2026-11-13T04:31:10.623Z",
+      "poseYaw": -0.02,
+      "posePitch": 0,
+      "shipHeading": -0.02,
+      "shipMode": "flying",
+      "alt": 400,
+      "mode": "ship"
+    }
+  ]
+}

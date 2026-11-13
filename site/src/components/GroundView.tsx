@@ -185,6 +185,7 @@ import {
   emptyHold,
   holdCapacity,
   landableRock,
+  nearestRock,
   rockRemaining,
   stepMining,
   troopLift,
@@ -509,6 +510,7 @@ import {
   applyBuggyFit,
   applyShipFit,
   fitOf,
+  rackCount,
   shipEngineerRepairRate,
   shipSeatMultipliers,
   unbackedFittedKind,
@@ -538,6 +540,7 @@ import { WindowFrame } from "./windows/WindowFrame";
 import { artCanvas, buggyArtSrcFor, buggySkinFor, BUGGY_ANGLES, stripeSrcX, type BuggyAngle, type BuggySkin } from "../game/ground/buggy-skins";
 import { EXTRACTOR_DRAW_HEIGHT_M, EXTRACTOR_FRAME_COUNT, EXTRACTOR_FRAME_MS, extractorSkinFor, type ExtractorSkin } from "../game/ground/extractor-art";
 import { EXTRACTOR_PLANT_RANGE_M, type ExtractorStatus } from "../game/site-extractors";
+import type { SectionDepositKind } from "../game/site-sections";
 import {
   beachheadHills,
   createRoamHeightSampler,
@@ -556,6 +559,7 @@ import { placeTrees, swayOffset } from "../game/ground/ground-trees";
 import {
   deployGate,
   emptyTurretPackState,
+  EXTRACTOR_PACK_KIND,
   fieldedWrecked,
   packCount,
   packInventory,
@@ -581,6 +585,15 @@ import { viewFov, VIEW_SCALE_DEFAULT } from "../game/ground/view-projection";
 // in. Cockpit framing is a separate surface and does not read this.
 const FOV = viewFov(VIEW_SCALE_DEFAULT);
 const FAR = 300; // meters — the ashen haze closes here
+/** Deposit glow colors by yield kind (Site Art Law — the ground
+ *  shows its yield; belt loop repair, Nov 12 2026). */
+const DEPOSIT_GLOW: Record<SectionDepositKind, string> = {
+  embers: "255,147,54",
+  chipsets: "64,224,208",
+  warplate: "168,205,255",
+  "relic-dust": "192,132,252",
+  "relic-core": "255,224,130",
+};
 // The stick's travel radius lives in game/ground/ground-stick.ts now
 // (STICK_TRAVEL_PX at size 1, scaled by the player's stick size).
 // The look's rates live in game/ground/ground-look.ts now (LOOK_YAW_RATE
@@ -1890,8 +1903,6 @@ export default function GroundView({
   onPresenceStand,
   waypoints,
   onWaypoints,
-  homeWaypoint,
-  onFlyHome,
   resumePose,
   machineRace,
 }: {
@@ -2076,7 +2087,7 @@ export default function GroundView({
    *  the hero stands at an unclaimed deposit (in person, like the
    *  door's step), and the tap calls back with the hero's own pose
    *  for the server verb's range check. */
-  siteDeposits?: ReadonlyArray<{ idx: number; x: number; z: number; claimed: boolean }> | null;
+  siteDeposits?: ReadonlyArray<{ idx: number; x: number; z: number; kind?: SectionDepositKind; claimed: boolean }> | null;
   onPlantExtractor?: ((depositIdx: number, x: number, z: number) => void) | null;
   /** SITE TURRETS (Site Build Phase 3): this section's deposit spots
    *  for the Build panel (each carries its section spotId), the
@@ -2110,14 +2121,6 @@ export default function GroundView({
    *  (a ground whose host never wired the record). */
   waypoints?: WaypointBook | null;
   onWaypoints?: ((book: WaypointBook) => void) | null;
-  /** THE PERMANENT HOME WAYPOINT (owner, Nov 13 2026;
-   *  game/solo-flight.ts homeWaypointRead): the synthetic mark that
-   *  always stands in the Nav panel — never stored in the book,
-   *  never deletable, never capped. The host computes the read for
-   *  its ground; the FLY HOME door rides it only where the host
-   *  hands onFlyHome (a foreign arrival ground). */
-  homeWaypoint?: { id: string; name: string; here: boolean; abroad: boolean } | null;
-  onFlyHome?: (() => void) | null;
   /** PRESENCE: the server stand's pose for THIS ground, offered by
    *  the host when a fresh session has no pose of its own — the
    *  return-to-the-spot seed. A held session's pose always wins;
@@ -2618,6 +2621,11 @@ export default function GroundView({
     /** The nearest Victor rock's persisted claim (follow-ons):
      *  whose hands hold it — satellite-honest: holder yes/no only. */
     victorClaim: "yours" | "other" | "open" | null;
+    /** The nearest rock of ANY kind + its distance (belt loop
+     *  repair, Nov 12 2026): the location chip's honest answer when
+     *  nothing is in working range — where the nearest thing is. */
+    nearName: string | null;
+    nearDist: number;
   } | null>(null);
   /** THE ROCK GROUND (Phase 4, session truth): standing on a Victor
    *  rock — the ground record the fight would read, the claim this
@@ -2630,7 +2638,10 @@ export default function GroundView({
   /** THE TRANSIT READ (Phase 2): a jump in progress — destination
    *  and the honest fraction of the standing travel clock flown. */
   const [transitHud, setTransitHud] = useState<{ destName: string; pct: number } | null>(null);
-  const transitRef = useRef<{ destBelt: SpaceBelt; startedAt: number; endsAt: number } | null>(null);
+  /** A transit's destination is a THING (waypoint ruling, Nov 12
+   *  2026): the belt, and the rock he picked in it when he picked
+   *  one — arrival puts her AT that rock, not at the belt's heart. */
+  const transitRef = useRef<{ destBelt: SpaceBelt; destRock: SpaceRock | null; startedAt: number; endsAt: number } | null>(null);
   /** Touch pitch hold for the ship (-1 push · 0 · +1 pull), read by
    *  the loop as stick pitch — the panel's Climb/Descend buttons:
    *  since the jet stick (Nov 10 2026) they hold the NOSE, and the
@@ -2994,6 +3005,14 @@ export default function GroundView({
   const vehPromptRef = useRef<HTMLDivElement | null>(null);
   const [vehNearName, setVehNearName] = useState<string | null>(null);
   const vehNearNameRef = useRef<string | null>(null);
+  // THE BOARD DOOR (belt loop repair, Nov 12 2026): the same loop
+  // drives a second prompt at the machine — BOARD her, in words.
+  // The wheel's "Work the {name}" was the only in-world offer at
+  // his own ship, and it never said the way in; the owner stood at
+  // his ship on a belt rock with no door back inside.
+  const boardPromptRef = useRef<HTMLDivElement | null>(null);
+  const [vehNearKind, setVehNearKind] = useState<VehicleId | null>(null);
+  const vehNearKindRef = useRef<VehicleId | null>(null);
   // The wheel standing at a machine, and the motion snapshot taken
   // when it opened (the fit window's field gates judge by it).
   const [vehWheel, setVehWheel] = useState<VehicleId | null>(null);
@@ -3291,7 +3310,7 @@ export default function GroundView({
   siteTurretRef.current = siteTurrets ?? [];
   // The plant offer's mirror: deposits + the host's verb, read by the
   // loop beside the door's own offer.
-  const plantRef = useRef<{ deposits: ReadonlyArray<{ idx: number; x: number; z: number; claimed: boolean }>; onPlant: ((depositIdx: number, x: number, z: number) => void) | null; target: number | null }>({
+  const plantRef = useRef<{ deposits: ReadonlyArray<{ idx: number; x: number; z: number; kind?: SectionDepositKind; claimed: boolean }>; onPlant: ((depositIdx: number, x: number, z: number) => void) | null; target: number | null }>({
     deposits: siteDeposits ?? [],
     onPlant: onPlantExtractor ?? null,
     target: null,
@@ -6120,18 +6139,65 @@ export default function GroundView({
                 veh.machineDue = true; // the park moved — new truth syncs home
               }
             }
+            // PARK = HOME (belt loop repair, Nov 12 2026): landing
+            // is the belt visit's honest end — the same settle the
+            // belt window's Leave door performs (the hold unloads
+            // into the colony stores, the worked lives sync home),
+            // the belt read clears, and a plain note says where he
+            // is: home. Before this, parking mid-visit left the
+            // belt fiction standing in the session, unowned.
+            if (veh.belt && sh.mode === "parked" && (shipModeBefore === "flying" || shipModeBefore === "landing")) {
+              const beltNow = veh.belt;
+              veh.belt = null;
+              setBeltHud(null);
+              const holdP = beltNow.hold;
+              setVehNote(t("belt.homeAgain", "Home again — down and parked. The belt is astern."));
+              const tokP = vehPropsRef.current.beltToken;
+              if ((holdP.embers > 0 || holdP.alloys > 0) && tokP) {
+                const sent = { embers: holdP.embers, alloys: holdP.alloys };
+                void beltUnloadFn({ data: { token: tokP, embers: sent.embers, alloys: sent.alloys } })
+                  .then((res) => {
+                    const r = res as { ok?: boolean; moved?: { embers: number; alloys: number } };
+                    if (r.ok && r.moved) {
+                      holdP.embers = 0;
+                      holdP.alloys = 0;
+                      holdP.units = 0;
+                      setVehNote(t("belt.unloaded", "Unloaded at home: {e} embers · {a} alloys, in the colony stores.", { e: r.moved.embers, a: r.moved.alloys }));
+                    }
+                  })
+                  .catch(() => setVehNote(t("belt.unloadFailed", "The unload call failed — the ore is still aboard.")));
+              }
+              if (tokP && Object.keys(beltNow.lives).length > 0) {
+                const lives: Record<string, number> = {};
+                for (const [rockId, life] of Object.entries(beltNow.lives)) lives[rockId] = life.workedUnits;
+                void beltLivesSyncFn({ data: { token: tokP, lives } }).catch(() => {});
+              }
+            }
             // THE BELT WORK (space chapter Phase 3): while she holds
             // station at a workable rock with the cutter running,
             // the judge cuts — hold fills in the rock's kind, the
             // rock wears, the read below mirrors it. The transit
-            // clock also lands here: a finished jump ARRIVES — the
-            // belt becomes where she is, at its heart.
+            // clock also lands here: a finished jump ARRIVES.
+            // WAYPOINT ARRIVAL (owner ruling, Nov 12 2026): the
+            // destination was a THING he clicked — the picked rock,
+            // or (a belt-only pick) the belt's heart-nearest mining
+            // rock — and arrival puts her AT it, in reach, with the
+            // arrival note naming the ground. Before this she
+            // arrived at the belt's anonymous heart, hundreds of
+            // meters from anything, and the scene said nothing
+            // about where she was (the owner's first belt walk).
             if (transitRef.current && Date.now() >= transitRef.current.endsAt) {
               const dest = transitRef.current.destBelt;
+              const picked = transitRef.current.destRock;
               transitRef.current = null;
               setTransitHud(null);
-              veh.belt = { belt: dest, x: 0, z: 0, hold: veh.belt?.hold ?? emptyHold(), lives: { ...(beltLedgerRef.current?.rockLives ?? {}), ...(veh.belt?.lives ?? {}) }, cutting: false, lastCut: 0 };
-              setVehNote(t("belt.arrived", "You've arrived — {belt}. The field is yours to work.", { belt: dest.name }));
+              const at = picked ?? nearestRock(dest, 0, 0, "mining")?.rock ?? null;
+              veh.belt = { belt: dest, x: at?.x ?? 0, z: at?.z ?? 0, hold: veh.belt?.hold ?? emptyHold(), lives: { ...(beltLedgerRef.current?.rockLives ?? {}), ...(veh.belt?.lives ?? {}) }, cutting: false, lastCut: 0 };
+              setVehNote(
+                at
+                  ? t("belt.arrivedAt", "You've arrived — {belt}: {rock}. She's in reach — the field is yours to work.", { belt: dest.name, rock: at.name })
+                  : t("belt.arrived", "You've arrived — {belt}. The field is yours to work.", { belt: dest.name }),
+              );
             }
             if (veh.belt) {
               const b = veh.belt;
@@ -6289,6 +6355,7 @@ export default function GroundView({
               const b = veh.belt;
               const rock = workableRock(b.belt, b.x, b.z, b.lives);
               const victor = landableRock(b.belt, b.x, b.z);
+              const near = nearestRock(b.belt, b.x, b.z);
               const victorClaimRec = victor
                 ? beltLedgerRef.current?.claims.find((c) => c.rockId === victor.id)
                 : undefined;
@@ -6309,12 +6376,14 @@ export default function GroundView({
                       : "other"
                     : "open"
                   : null,
+                nearName: near?.rock.name ?? null,
+                nearDist: near?.dist ?? 0,
               });
             } else if (beltHud) setBeltHud(null);
             if (transitRef.current) {
               const tr = transitRef.current;
               setTransitHud({
-                destName: tr.destBelt.name,
+                destName: tr.destRock ? `${tr.destBelt.name} — ${tr.destRock.name}` : tr.destBelt.name,
                 pct: Math.max(0, Math.min(100, Math.round(((Date.now() - tr.startedAt) / (tr.endsAt - tr.startedAt)) * 100))),
               });
             }
@@ -8215,6 +8284,59 @@ export default function GroundView({
         }
       }
 
+      // ---------- the site's deposits, PAINTED (Site Art Law) ----
+      // An unclaimed deposit SHOWS ITS YIELD (owner, Oct 25 2026):
+      // a breathing glow on the ground in its kind's own color,
+      // with a seam of light at its heart, so a plantable place
+      // can be SEEN and walked to from across the section. Before
+      // this, deposits were never drawn at all: the owner's site
+      // read as an empty field with "no plantables" (belt loop
+      // repair, Nov 12 2026). Claimed deposits are not painted —
+      // the machine stands there.
+      {
+        const g2 = bufCtx;
+        if (g2 && plantRef.current.deposits.length > 0) {
+          const pulse = 0.7 + 0.3 * Math.sin(ts / 460);
+          for (const d of plantRef.current.deposits) {
+            if (d.claimed) continue;
+            const p = projectPt(d.x, d.z, 0);
+            if (!p) continue;
+            const edge = projectPt(d.x + 2.4, d.z, 0);
+            const r = Math.max(2.5, Math.min(64, edge ? Math.abs(edge.x - p.x) : 10));
+            // Each yield kind burns its own color (Site Art Law):
+            // embers orange, chipsets teal, warplate steel,
+            // relic-dust violet, relic-core gold.
+            const core = DEPOSIT_GLOW[d.kind ?? "embers"] ?? "255,147,54";
+            const grad = g2.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+            grad.addColorStop(0, `rgba(${core},${0.5 * pulse})`);
+            grad.addColorStop(0.55, `rgba(${core},${0.22 * pulse})`);
+            grad.addColorStop(1, `rgba(${core},0)`);
+            g2.fillStyle = grad;
+            g2.beginPath();
+            g2.ellipse(p.x, p.y, r, r * 0.42, 0, 0, Math.PI * 2);
+            g2.fill();
+            g2.strokeStyle = `rgba(${core},${0.75 * pulse})`;
+            g2.lineWidth = Math.max(1, r * 0.07);
+            g2.beginPath();
+            g2.ellipse(p.x, p.y, r * 0.62, r * 0.26, 0, 0, Math.PI * 2);
+            g2.stroke();
+            // The seam of light at the heart — the drill point.
+            const topP = projectPt(d.x, d.z, 2.6);
+            if (topP) {
+              g2.strokeStyle = `rgba(${core},${0.4 * pulse})`;
+              g2.lineWidth = Math.max(1, r * 0.05);
+              g2.beginPath();
+              g2.moveTo(p.x, p.y);
+              g2.lineTo(topP.x, topP.y);
+              g2.stroke();
+              g2.fillStyle = `rgba(${core},${0.9 * pulse})`;
+              g2.beginPath();
+              g2.arc(topP.x, topP.y, Math.max(1.2, r * 0.09), 0, Math.PI * 2);
+              g2.fill();
+            }
+          }
+        }
+      }
       // ---------- the site extractors (Site Build Phase 2) ----------
       // The planted machines ride the same figure seam as the buggy:
       // the working state animates through the design's spritesheet
@@ -8987,7 +9109,7 @@ export default function GroundView({
           }
         }
         plantRef.current.target = target;
-        const want = target !== null ? "block" : "none";
+        const want = target !== null ? "flex" : "none";
         if (plantPromptRef.current.style.display !== want) plantPromptRef.current.style.display = want;
       }
 
@@ -9062,6 +9184,12 @@ export default function GroundView({
         vehNearRef.current = nearVeh;
         const el = vehPromptRef.current;
         if (el) el.style.display = nearVeh ? "flex" : "none";
+        const boardEl = boardPromptRef.current;
+        if (boardEl) boardEl.style.display = nearVeh ? "flex" : "none";
+        if (nearVeh !== vehNearKindRef.current) {
+          vehNearKindRef.current = nearVeh;
+          setVehNearKind(nearVeh);
+        }
         const nearVehName = nearVeh === "buggy"
           ? vehPropsRef.current.buggyName
           : nearVeh === "ship"
@@ -9852,22 +9980,50 @@ export default function GroundView({
             {beltHud ? `🪨 ${beltHud.beltName}` : t("belt.title", "Asteroid belts")}
           </div>
           {!beltHud && beltsOfWorld(WORLD_CONFIG_PUBLIC.worldId).map((b) => (
-            <button
-              key={b.id}
-              type="button"
-              data-testid={`belt-jump-${b.index}`}
-              className="flex min-h-[44px] items-center justify-between rounded-md border border-sky-300/40 px-3 text-left"
-              onClick={() => {
-                sound.click();
-                transitRef.current = { destBelt: b, startedAt: Date.now(), endsAt: Date.now() + 300_000 };
-                setTransitHud({ destName: b.name, pct: 0 });
-              }}
-            >
-              <span>{b.name}</span>
-              <span className="text-sky-300">
-                {b.rocks.filter((r) => r.kind === "mining").length} {t("belt.rocks", "rocks")} · {b.rocks.filter((r) => r.kind === "victor").length} {t("belt.victors", "Victor rocks")}
-              </span>
-            </button>
+            <div key={b.id} className="flex flex-col gap-1">
+              <button
+                type="button"
+                data-testid={`belt-jump-${b.index}`}
+                className="flex min-h-[44px] items-center justify-between rounded-md border border-sky-300/40 px-3 text-left"
+                onClick={() => {
+                  sound.click();
+                  transitRef.current = { destBelt: b, destRock: null, startedAt: Date.now(), endsAt: Date.now() + 300_000 };
+                  setTransitHud({ destName: b.name, pct: 0 });
+                }}
+              >
+                <span>{b.name}</span>
+                <span className="text-sky-300">
+                  {b.rocks.filter((r) => r.kind === "mining").length} {t("belt.rocks", "rocks")} · {b.rocks.filter((r) => r.kind === "victor").length} {t("belt.victors", "Victor rocks")}
+                </span>
+              </button>
+              {/* WAYPOINTS (owner ruling, Nov 12 2026): destinations
+                  are THINGS — every rock in the belt is a row he can
+                  click, and the ship flies him TO that rock: a
+                  mining rock arrives in cutting reach, a Victor in
+                  landing reach. The belt row above still flies the
+                  belt (arrival at its heart-nearest mining rock,
+                  named on arrival). */}
+              {b.rocks.map((rock) => (
+                <button
+                  key={rock.id}
+                  type="button"
+                  data-testid={`belt-jump-rock-${rock.id}`}
+                  className="ml-4 flex min-h-[40px] items-center justify-between rounded-md border border-sky-300/20 bg-sky-400/5 px-3 text-left"
+                  onClick={() => {
+                    sound.click();
+                    transitRef.current = { destBelt: b, destRock: rock, startedAt: Date.now(), endsAt: Date.now() + 300_000 };
+                    setTransitHud({ destName: `${b.name} — ${rock.name}`, pct: 0 });
+                  }}
+                >
+                  <span>{rock.kind === "victor" ? "👑" : "⛏"} {rock.name}</span>
+                  <span className="text-sky-300">
+                    {rock.kind === "victor"
+                      ? t("belt.victorRow", "Victor — land to claim")
+                      : `${rock.yieldKind === "embers" ? "🔥" : "⚙"} ${Math.floor(rockRemaining(rock, beltLedgerRef.current?.rockLives?.[rock.id])).toLocaleString()} ${t("belt.left", "left")}`}
+                  </span>
+                </button>
+              ))}
+            </div>
           ))}
           {beltHud && (
             <>
@@ -10072,6 +10228,28 @@ export default function GroundView({
           <div className="font-mono">{transitHud.pct}%</div>
         </div>
       )}
+      {/* WHERE HE IS IN THE BELT (belt loop repair, Nov 12 2026):
+          the scene-header law for the belt stay — while the belt
+          fiction stands, this read stands with it, naming the belt
+          and what is in reach (or the nearest rock + its distance
+          when nothing is). Before this, the only location truth in
+          the belt lived inside a window he had to open, and the
+          scene header kept naming his home ground. Bare text with
+          a shadow (the bare-text law), not a box on the field. */}
+      {beltHud && !transitHud && (
+        <div
+          data-testid="belt-where"
+          className="pointer-events-none absolute left-1/2 top-[3.4rem] z-30 -translate-x-1/2 whitespace-nowrap font-bold tracking-wide text-sky-100"
+          style={{ fontSize: "max(12px, calc(0.875rem * var(--hud-ts)))", textShadow: "0 1px 4px rgba(0,0,0,0.9), 0 0 2px rgba(0,0,0,0.9)" }}
+        >
+          🪨 {beltHud.beltName}
+          {beltHud.rockName
+            ? ` — ⛏ ${beltHud.rockName}`
+            : beltHud.nearName
+              ? ` — ${t("belt.nearest", "nearest rock {rock}, {dist} m", { rock: beltHud.nearName, dist: Math.round(beltHud.nearDist).toLocaleString() })}`
+              : ""}
+        </div>
+      )}
       {/* THE SUPPLY COUNT — one count for the seat you're in; it
           survives the hot switch (it is fight-critical chrome, not
           decoration). See supplyChipNow for the ledger rules. */}
@@ -10249,11 +10427,15 @@ export default function GroundView({
         </button>
       </div>
       {/* THE PLANT — offered by the loop while the hero stands at an
-          unclaimed deposit (≥48px; stacks below the door's offer). */}
+          unclaimed deposit (≥48px; stacks below the door's offer).
+          THE CARRY READ (belt loop repair, Nov 12 2026): under the
+          offer, the NEED / HAVE in plain words — what the plant
+          will spend and where it rides — BEFORE the tap, so a
+          refusal never ambushes him at the deposit. */}
       <div
         ref={plantPromptRef}
         style={{ display: "none" }}
-        className="absolute bottom-52 left-1/2 z-30 -translate-x-1/2"
+        className="absolute bottom-52 left-1/2 z-30 -translate-x-1/2 flex-col items-center gap-1"
       >
         <button
           type="button"
@@ -10270,6 +10452,29 @@ export default function GroundView({
         >
           ⛏️ {t("site.extractor.plantPrompt", "Plant the extractor here")}
         </button>
+        {(() => {
+          const fitsNow = vehicleFits?.vehicleFits ?? null;
+          const personN = Math.max(0, Math.floor(vehicleFits?.packsOnPerson?.[EXTRACTOR_PACK_KIND] ?? 0));
+          const shipN = fitsNow ? rackCount(fitsNow.ship, "pack", EXTRACTOR_PACK_KIND) : 0;
+          const buggyN = fitsNow ? rackCount(fitsNow.buggy, "pack", EXTRACTOR_PACK_KIND) : 0;
+          const line =
+            personN > 0
+              ? t("site.extractor.carryPerson", "🎒 On your back: Extractor Pack ×{n} — the plant spends it from your back.", { n: personN })
+              : shipN > 0
+                ? t("site.extractor.carryShip", "⛏ On the ship's rack ×{n} — the plant spends it from the rack.", { n: shipN })
+                : buggyN > 0
+                  ? t("site.extractor.carryBuggy", "⛏ On the buggy's rack ×{n} — the plant spends it from the rack.", { n: buggyN })
+                  : t("site.extractor.carryNone", "⛏ No extractor pack carried — build one in the Armory, then bring it on your back or a rack.");
+          return (
+            <div
+              data-testid="ground-plant-carry"
+              className="whitespace-nowrap font-semibold text-orange-100"
+              style={{ fontSize: "max(11px, calc(0.75rem * var(--hud-ts)))", textShadow: "0 1px 4px rgba(0,0,0,0.9), 0 0 2px rgba(0,0,0,0.9)" }}
+            >
+              {line}
+            </div>
+          );
+        })()}
       </div>
       {/* FORWARD BASE DOOR — offered by the loop while the hero stands
           at a base's shore-face door (≥44px, the Button Law); the tap
@@ -10341,6 +10546,34 @@ export default function GroundView({
           }}
         >
           🛠️ {t("ground.turret.work", "Work the {name}", { name: vehNearName ?? "" })}
+        </button>
+      </div>
+      {/* THE BOARD DOOR (belt loop repair, Nov 12 2026) — offered
+          by the same loop, one line above the work wheel: the way
+          BACK IN, standing at the machine itself, in the words a
+          stranded player looks for. The tap calls the standing
+          take/mount verbs (their distance gates answer plainly);
+          the wheel beside it keeps the fitting. Stands on every
+          host where vehicles stand (Wizard + Exit laws). */}
+      <div
+        ref={boardPromptRef}
+        data-hud-chrome=""
+        style={{ display: "none" }}
+        className="absolute bottom-[20rem] left-1/2 z-30 -translate-x-1/2"
+      >
+        <button
+          type="button"
+          data-testid="ground-board-prompt"
+          className="flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-lg border border-emerald-300/60 bg-black/75 px-4 text-sm font-bold text-emerald-100 shadow-xl"
+          onClick={() => {
+            const v = vehNearRef.current;
+            if (v === "ship") vehTakeShip();
+            else if (v === "buggy") vehMountBuggy();
+          }}
+        >
+          {vehNearKind === "buggy"
+            ? <>🛞 {t("ground.board.buggy", "Drive {name}", { name: vehNearName ?? "" })}</>
+            : <>🚀 {t("ground.board.ship", "Board {name}", { name: vehNearName ?? "" })}</>}
         </button>
       </div>
       {/* THE BATTLES DOOR (owner 2026-11-12): Battles left the bottom
@@ -11020,8 +11253,6 @@ export default function GroundView({
         >
           <WaypointNav
             book={wpBook}
-            homeWaypoint={homeWaypoint ?? null}
-            onFlyHome={onFlyHome ?? undefined}
             heroPose={navPose}
             sectorCount={beachhead.sectors?.length ?? 1}
             navMode={device.navMode}

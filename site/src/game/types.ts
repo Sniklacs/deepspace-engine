@@ -414,6 +414,15 @@ export interface GameState {
    *  the rack, the seated people, presets, and the Appointed Keeper's
    *  asks + draw ledger. Optional + backfilled by ensureVehicleFits. */
   vehicleFits?: import("./vehicle-loadouts").VehicleLoadoutsState;
+  /** ON HIS BACK (belt loop repair, Nov 12 2026; game/vehicle-
+   *  loadouts.ts): the packs the player carries on his person —
+   *  pack id → count. A carried pack is a claim on an inventory
+   *  pack (the count leaves inventory only when a verb spends it);
+   *  written through the applyVehicleFit channel's take/stow
+   *  changes and spent by planting (extractor-pack.ts). Optional +
+   *  backfilled by packsOnPersonOf. Ships whole in publicState —
+   *  the player's own back, the vehicleFits precedent. */
+  packsOnPerson?: Record<string, number>;
   /** VEHICLE PERSISTENCE (Nov 6 2026; game/vehicle-persistence.ts):
    *  where the colony's machines STAND — the buggy's and the ship's
    *  parked records (ground, position, heading; the ship's hull,
@@ -443,13 +452,6 @@ export interface GameState {
    *  publicState — the player's own marks, the presence precedent.
    *  Optional: absent = no marks set anywhere yet. */
   waypoints?: import("./waypoints").WaypointState;
-  /** SOLO FLIGHT (owner, Nov 13 2026; game/solo-flight.ts): the one
-   *  personal cross-world crossing in flight — the man himself, his
-   *  ship, no rally. Written by the solo-flight server verb, landed
-   *  by engine.advance's settle; absent/null = he is not crossing.
-   *  Ships whole in publicState — his own flight, the presence
-   *  precedent. */
-  soloFlight?: import("./solo-flight").SoloFlightRecord | null;
   /** MUSTER RALLY NOTICES (owner, Nov 11 2026; game/war/rally-muster.ts):
    *  plain one-line notices delivered into the member's own save when a
    *  rally ends around him (leader-closed, disbanded, kicked,

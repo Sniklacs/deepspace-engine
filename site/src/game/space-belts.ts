@@ -230,6 +230,29 @@ export function workableRock(
   return best;
 }
 
+/** The nearest rock of a belt to a belt-frame point (any kind, or
+ *  one kind when named) — the read the arrival and the location
+ *  chip speak: where the nearest THING is, and how far. Null only
+ *  for a belt with no rocks of the kind. */
+export function nearestRock(
+  belt: SpaceBelt,
+  shipX: number,
+  shipZ: number,
+  kind?: "mining" | "victor",
+): { rock: SpaceRock; dist: number } | null {
+  let best: SpaceRock | null = null;
+  let bestD = Infinity;
+  for (const rock of belt.rocks) {
+    if (kind && rock.kind !== kind) continue;
+    const d = rockDistance(shipX, shipZ, rock);
+    if (d < bestD) {
+      best = rock;
+      bestD = d;
+    }
+  }
+  return best ? { rock: best, dist: bestD } : null;
+}
+
 export interface MiningStep {
   /** Units cut this step (0 when nothing could be cut). */
   cut: number;

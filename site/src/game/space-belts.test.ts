@@ -12,6 +12,7 @@ import {
   holdCapacity,
   landableRock,
   mayCutVictor,
+  nearestRock,
   resolveVictorClaim,
   rockRemaining,
   rockRichnessNow,
@@ -180,5 +181,40 @@ describe("the rock ground (Phase 4)", () => {
     expect(spots.near.z > victor.z).toBe(true);
     expect(spots.far.z < victor.z).toBe(true);
     expect(spots.near.x).toBe(victor.x);
+  });
+});
+
+// WAYPOINT ARRIVAL (belt loop repair, Nov 12 2026): the transit's
+// destination is a rock, and arrival stands AT it. These pins hold
+// the two facts the repair rides: every belt HAS a heart-nearest
+// mining rock to arrive at on a belt-only pick, and that rock sits
+// FAR outside cutting range of the heart — the old arrival point —
+// which is why the owner's first walk found nothing in reach.
+describe("waypoint arrival reads", () => {
+  test("nearestRock at a rock is that rock, at distance zero", () => {
+    const belt = spaceBelt("watchers-beta", 0);
+    const rock = belt.rocks[5];
+    const near = nearestRock(belt, rock.x, rock.z);
+    expect(near?.rock.id).toBe(rock.id);
+    expect(near?.dist).toBe(0);
+  });
+  test("the heart-nearest mining rock is a mining rock, and the heart itself holds nothing in range", () => {
+    for (const belt of beltsOfWorld("watchers-beta")) {
+      const near = nearestRock(belt, 0, 0, "mining");
+      expect(near).not.toBeNull();
+      expect(near!.rock.kind).toBe("mining");
+      // The old arrival (the heart) could never work anything:
+      // the nearest workable thing is beyond MINING_RANGE_M.
+      expect(near!.dist).toBeGreaterThan(MINING_RANGE_M);
+      expect(workableRock(belt, 0, 0, {})).toBeNull();
+      // Arrival AT the rock puts it in cutting reach.
+      expect(workableRock(belt, near!.rock.x, near!.rock.z, {})?.id).toBe(near!.rock.id);
+    }
+  });
+  test("nearestRock honors the kind filter", () => {
+    const belt = spaceBelt("watchers-beta", 0);
+    const victor = belt.rocks.find((r) => r.kind === "victor")!;
+    expect(nearestRock(belt, victor.x, victor.z, "victor")?.rock.id).toBe(victor.id);
+    expect(nearestRock(belt, victor.x, victor.z, "mining")?.rock.kind).toBe("mining");
   });
 });

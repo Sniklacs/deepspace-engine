@@ -6,16 +6,9 @@
 // node — every one of them read as information, not as a door. The restyle
 // routes every Lab action through the shared button classes in
 // components/ui/button-classes.ts (ActionButton's dialect: filled accents,
-// rounded-xl, the Click Law press dip). These source locks pin the treatment so the
+// rounded-xl, min-h-tap 44px floor / min-h-tap-lg 48px for primary doors,
+// the Click Law press dip). These source locks pin the treatment so the
 // camouflage cannot creep back.
-// RE-PINNED Nov 12 2026 (small-buttons pass, geometry only): the size
-// half of the law moved to THE COMPACT STANDARD by the owner's order
-// ("big buttons everywhere" on a small screen) — the shared classes
-// now carry .btn-primary-std (40px at dial 1) and .btn-std (36px),
-// priced by the HUD dial, in place of the min-h-tap 44px floor /
-// min-h-tap-lg 48px primary fixed sizes. The law's other half —
-// every clickable thing LOOKS like a button — is unchanged and
-// still pinned below.
 // Run: bun test site/src/game/lab-button-law.test.ts
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -30,18 +23,18 @@ const play = readFileSync(join(here, "../routes/play.tsx"), "utf-8");
 const count = (s: string, sub: string) => s.split(sub).length - 1;
 
 describe("the shared button classes carry the law", () => {
-  test("primary doors wear the compact primary, filled ember/cyan with the press dip", () => {
+  test("primary doors are 48px filled ember/cyan with the press dip", () => {
     expect(classes.includes("BTN_PRIMARY")).toBe(true);
-    expect(classes.includes("btn-primary-std")).toBe(true);
+    expect(classes.includes("min-h-tap-lg")).toBe(true);
     expect(classes.includes("bg-ember")).toBe(true);
     expect(classes.includes("bg-cyan-400")).toBe(true);
   });
 
-  test("research + secondary buttons meet the compact standard, bordered or filled", () => {
+  test("research + secondary buttons meet the 44px floor, bordered or filled", () => {
     expect(classes.includes("BTN_RESEARCH")).toBe(true);
     expect(classes.includes("bg-purple-400")).toBe(true);
     expect(classes.includes("BTN_SECONDARY")).toBe(true);
-    expect(classes.includes("btn-std")).toBe(true);
+    expect(classes.includes("min-h-tap")).toBe(true);
     expect(classes.includes("border")).toBe(true);
   });
 
@@ -78,9 +71,9 @@ describe("the Lab tab (play.tsx) — Deploy AI and the view doors", () => {
     expect(lab.includes("rounded-lg bg-cyan-400 px-3 py-2")).toBe(false);
   });
 
-  test("the balance chips that open explanation sheets meet the compact standard", () => {
-    expect(lab.includes("btn-std items-center gap-1 rounded-lg bg-ember/10")).toBe(true);
-    expect(lab.includes("btn-std items-center gap-1 rounded-lg bg-purple-400/10")).toBe(true);
+  test("the balance chips that open explanation sheets meet the control floor", () => {
+    expect(lab.includes("min-h-tap items-center gap-1 rounded-lg bg-ember/10")).toBe(true);
+    expect(lab.includes("min-h-tap items-center gap-1 rounded-lg bg-purple-400/10")).toBe(true);
   });
 
   test("the Revelation choice cards (the Lab's modal) are 44px pressable doors", () => {

@@ -262,7 +262,7 @@ export default function TroopsTab({ state, now, onMuster, onGoToResearch, onRena
           type="button"
           onClick={onOpenWarRoom}
           data-testid="troops-war-room-door"
-          className="btn-primary-std flex w-full items-center gap-3 rounded-xl border border-amber-400/40 bg-zinc-900/60 text-left hover:border-amber-300/70"
+          className="flex min-h-[44px] w-full items-center gap-3 rounded-xl border border-amber-400/40 bg-zinc-900/60 px-4 py-3 text-left hover:border-amber-300/70"
         >
           <span aria-hidden className="text-xl">🛡️</span>
           <span className="min-w-0 flex-1">
@@ -505,7 +505,7 @@ export default function TroopsTab({ state, now, onMuster, onGoToResearch, onRena
                       type="button"
                       onClick={onGoToResearch}
                       data-testid={`go-research-${type}`}
-                      className="btn-std mt-2 w-full rounded-xl border border-amber-300/40 bg-amber-400/15 text-sm font-bold text-amber-100 hover:bg-amber-400/25"
+                      className="mt-2 min-h-[44px] w-full rounded-xl border border-amber-300/40 bg-amber-400/15 px-3 py-2.5 text-sm font-bold text-amber-100 hover:bg-amber-400/25"
                     >
                       {t("troops.goResearch", "Go to Muster research →")}
                     </button>

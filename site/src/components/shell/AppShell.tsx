@@ -247,23 +247,19 @@ export default function AppShell({
           title={t("app.atlas", "Atlas — open the world map")}
           data-testid="atlas-fab"
           style={{ bottom: "calc(var(--spacing-nav) + var(--dock-h, 0px) + env(safe-area-inset-bottom, 0px) + 52px)" }}
-          className="fab-dial fixed right-4 z-40 flex items-center justify-center rounded-full border border-amber-300/40 bg-[#141007]/90 text-2xl shadow-lg backdrop-blur-sm active:scale-95"
+          className="fixed right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full border border-amber-300/40 bg-[#141007]/90 text-2xl shadow-lg backdrop-blur-sm active:scale-95"
         >
           <span aria-hidden>🌍</span>
         </button>
       )}
       {/* COMMS (owner 2026-10-23 — "make it a floating button just like
           the world"): the 📻 rides the same right-column stack, one band
-          above the Atlas (52 + the FAB size + 12 gap), and raises the comms
+          above the Atlas (52 + 56 + 12 gap = 120), and raises the comms
           window — the same channel, host and doors the battle console
           and the debrief strip drive, now reachable from every main
           play surface. It pulses while the channel's ear stands open.
           The battle scene keeps its own comms button; the full-screen
-          battle (z-60) covers this stack while it stands.
-          THE FAB SIZE (owner, Nov 12 2026 — the compact standard): the
-          stack's buttons are .fab-dial — 44px at dial 1 in place of
-          the fixed 56px — and the offsets below are computed from
-          var(--fab-size) so the whole stack shrinks with the dial. */}
+          battle (z-60) covers this stack while it stands. */}
       {tab !== "world" && !groundMode && (
         <button
           type="button"
@@ -276,8 +272,8 @@ export default function AppShell({
           data-testid="comms-fab"
           data-open={comms.open ? "yes" : "no"}
           data-incoming={incoming.any ? "yes" : "no"}
-          style={{ bottom: "calc(var(--spacing-nav) + var(--dock-h, 0px) + env(safe-area-inset-bottom, 0px) + 64px + var(--fab-size, 2.75rem))" }}
-          className={`fab-dial fixed right-4 z-40 flex items-center justify-center rounded-full border bg-[#0a141f]/90 text-2xl shadow-lg backdrop-blur-sm active:scale-95 ${
+          style={{ bottom: "calc(var(--spacing-nav) + var(--dock-h, 0px) + env(safe-area-inset-bottom, 0px) + 120px)" }}
+          className={`fixed right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full border bg-[#0a141f]/90 text-2xl shadow-lg backdrop-blur-sm active:scale-95 ${
             incoming.any
               ? "report-blink border-amber-300/80"
               : comms.open
@@ -290,7 +286,7 @@ export default function AppShell({
       )}
       {/* BATTLES (owner 2026-11-11/12 — off the bottom nav, onto every
           surface): the ⚔️ rides the same right-column stack one band
-          above the comms button (52 + 2 × (the FAB size + 12 gap)). Unlike the
+          above the comms button (120 + 56 + 12 gap = 188). Unlike the
           Atlas and comms buttons it does NOT stand down on the world
           tab — a battle can call a commander home from anywhere, the
           map included. In ground mode the shell stack stands down as
@@ -314,8 +310,8 @@ export default function AppShell({
           title={t("battlesWin.fabLabel", "Battles")}
           data-testid="battles-fab"
           data-live={battlesGoing ? "yes" : "no"}
-          style={{ bottom: "calc(var(--spacing-nav) + var(--dock-h, 0px) + env(safe-area-inset-bottom, 0px) + 76px + (var(--fab-size, 2.75rem) * 2))" }}
-          className={`fab-dial fixed right-4 z-40 flex items-center justify-center rounded-full border text-2xl shadow-lg backdrop-blur-sm active:scale-95 ${
+          style={{ bottom: "calc(var(--spacing-nav) + var(--dock-h, 0px) + env(safe-area-inset-bottom, 0px) + 188px)" }}
+          className={`fixed right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full border text-2xl shadow-lg backdrop-blur-sm active:scale-95 ${
             battlesGoing
               ? "report-blink border-ember/80 bg-[#1c0f04]/95"
               : "border-white/25 bg-[#101018]/90"

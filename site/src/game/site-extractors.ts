@@ -358,7 +358,7 @@ export function plantExtractor(
   if (!consumeCarriedExtractorPack(state)) {
     return {
       ok: false,
-      error: "No extractor pack aboard — build one in the Armory, load it onto the ship's rack, and fly it out here.",
+      error: "No extractor pack aboard — build one in the Armory, then carry it out here: on your back, or on the ship's rack, and fly it out.",
     };
   }
   const ex: SiteExtractor = {

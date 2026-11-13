@@ -9,7 +9,7 @@ import { getZone } from "./zones";
 import { beginSiteVisit, ensureSiteWorks } from "./site-works";
 import { siteGroundDeposits } from "./site-ground";
 import { plantExtractor } from "./site-extractors";
-import { applyVehicleFit, ensureVehicleFits } from "./vehicle-loadouts";
+import { applyVehicleFit, ensureVehicleFits, packsOnPersonOf, PERSON_PACK_CAP } from "./vehicle-loadouts";
 import { resolvePackBuilds, turretPackStateOf } from "./turret-packs";
 import {
   EXTRACTOR_PACK_KIND,
@@ -18,6 +18,7 @@ import {
   extractorPackLedger,
   extractorPacksCarried,
   extractorPacksHeld,
+  extractorPacksOnPerson,
   startExtractorPackBuild,
 } from "./extractor-pack";
 
@@ -151,5 +152,99 @@ describe("plant — the pack is the price", () => {
     ensureVehicleFits(s).buggy.rack.push({ type: "pack", id: EXTRACTOR_PACK_KIND, qty: 1 });
     expect(consumeCarriedExtractorPack(s)).toBe("buggy");
     expect(consumeCarriedExtractorPack(s)).toBeNull();
+  });
+});
+
+// THE BACK (belt loop repair, Nov 12 2026): the owner's first belt
+// walk — a pack taken off the rack vanished into colony inventory,
+// unplantable and invisible. The person-level carry is the fix:
+// take it onto his back and it rides HIM, named, reversible, and
+// planting spends from the back first.
+describe("the back — the pack rides the man", () => {
+  const CTX = { atBase: true, moving: false };
+  function carriedState(): GameState {
+    const s = richState();
+    s.turretPacks = { packs: { extractor: 2 }, building: [], fielded: [] };
+    ensureVehicleFits(s).ship.rack.push({ type: "pack", id: EXTRACTOR_PACK_KIND, qty: 1 });
+    return s;
+  }
+
+  test("take from the rack MOVES the claim: rack empties, back fills, inventory untouched", () => {
+    const s = carriedState();
+    const r = applyVehicleFit(s, "ship", { type: "take-pack-person", item: { type: "pack", id: EXTRACTOR_PACK_KIND }, from: "rack" }, CTX);
+    expect(r.ok).toBe(true);
+    expect(extractorPacksCarried(s).ship).toBe(0);
+    expect(extractorPacksOnPerson(s)).toBe(1);
+    // A claim moved — the inventory count itself is unspent.
+    expect(extractorPacksHeld(s)).toBe(2);
+  });
+
+  test("take from inventory adds the claim without touching any rack", () => {
+    const s = carriedState();
+    const r = applyVehicleFit(s, "ship", { type: "take-pack-person", item: { type: "pack", id: EXTRACTOR_PACK_KIND }, from: "inventory" }, CTX);
+    expect(r.ok).toBe(true);
+    expect(extractorPacksOnPerson(s)).toBe(1);
+    expect(extractorPacksCarried(s).ship).toBe(1);
+  });
+
+  test("the back has a cap, and the refusal names it", () => {
+    const s = richState();
+    s.turretPacks = { packs: { extractor: 9 }, building: [], fielded: [] };
+    for (let i = 0; i < PERSON_PACK_CAP; i++) {
+      const r = applyVehicleFit(s, "ship", { type: "take-pack-person", item: { type: "pack", id: EXTRACTOR_PACK_KIND }, from: "inventory" }, CTX);
+      expect(r.ok).toBe(true);
+    }
+    const over = applyVehicleFit(s, "ship", { type: "take-pack-person", item: { type: "pack", id: EXTRACTOR_PACK_KIND }, from: "inventory" }, CTX);
+    expect(over.ok).toBe(false);
+    if (!over.ok) expect(over.error).toContain("back is full");
+    expect(extractorPacksOnPerson(s)).toBe(PERSON_PACK_CAP);
+  });
+
+  test("stow reverses the take — the pack is back on the named rack", () => {
+    const s = carriedState();
+    applyVehicleFit(s, "ship", { type: "take-pack-person", item: { type: "pack", id: EXTRACTOR_PACK_KIND }, from: "rack" }, CTX);
+    const r = applyVehicleFit(s, "ship", { type: "stow-pack-person", item: { type: "pack", id: EXTRACTOR_PACK_KIND } }, CTX);
+    expect(r.ok).toBe(true);
+    expect(extractorPacksOnPerson(s)).toBe(0);
+    expect(extractorPacksCarried(s).ship).toBe(1);
+  });
+
+  test("the spend order is back, then ship, then buggy", () => {
+    const s = richState();
+    s.turretPacks = { packs: { extractor: 3 }, building: [], fielded: [] };
+    const fits = ensureVehicleFits(s);
+    fits.ship.rack.push({ type: "pack", id: EXTRACTOR_PACK_KIND, qty: 1 });
+    fits.buggy.rack.push({ type: "pack", id: EXTRACTOR_PACK_KIND, qty: 1 });
+    packsOnPersonOf(s)[EXTRACTOR_PACK_KIND] = 1;
+    expect(consumeCarriedExtractorPack(s)).toBe("person");
+    expect(consumeCarriedExtractorPack(s)).toBe("ship");
+    expect(consumeCarriedExtractorPack(s)).toBe("buggy");
+    expect(consumeCarriedExtractorPack(s)).toBeNull();
+    expect(extractorPacksHeld(s)).toBe(0);
+  });
+
+  test("a pack on his back plants — the owner's road, walked in the small", () => {
+    const s = richState();
+    beginSiteVisit(s, zone, null, T0);
+    ensureSiteWorks(s, zone.id, T0).setupUntil = T0;
+    s.turretPacks = { packs: { extractor: 1 }, building: [], fielded: [] };
+    const take = applyVehicleFit(s, "ship", { type: "take-pack-person", item: { type: "pack", id: EXTRACTOR_PACK_KIND }, from: "inventory" }, CTX);
+    expect(take.ok).toBe(true);
+    const dep = siteGroundDeposits(zone)[0];
+    const r = plantExtractor(s, zone, 0, { x: dep.x, z: dep.z }, T0);
+    expect(r.ok).toBe(true);
+    expect(extractorPacksOnPerson(s)).toBe(0);
+    expect(extractorPacksHeld(s)).toBe(0);
+  });
+
+  test("the refusal names the back as one of the roads", () => {
+    const s = richState();
+    beginSiteVisit(s, zone, null, T0);
+    ensureSiteWorks(s, zone.id, T0).setupUntil = T0;
+    s.turretPacks = { packs: { extractor: 1 }, building: [], fielded: [] };
+    const dep = siteGroundDeposits(zone)[0];
+    const r = plantExtractor(s, zone, 0, { x: dep.x, z: dep.z }, T0);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toContain("on your back");
   });
 });

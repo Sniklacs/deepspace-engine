@@ -1,12 +1,10 @@
 // OriginBackBar — THE ORIGIN LAW's back control (owner 2026-10-24:
 // "everything should remember where it came from and what it came for —
 // the back button only goes back to the previous, where they came
-// from"). One control, one idiom, every module page: a button at the
-// COMPACT STANDARD's size (owner, Nov 12 2026 — it stood at 44/48px
-// fixed) that names its destination ("Back to World") and walks the
-// player one step back along the trail they actually travelled
-// (game/nav-origin.ts owns the trail; this file is only the
-// furniture).
+// from"). One control, one idiom, every module page: a ≥44px button
+// that names its destination ("Back to World") and walks the player
+// one step back along the trail they actually travelled (game/
+// nav-origin.ts owns the trail; this file is only the furniture).
 //
 // Two skins, same control: the header row on the shell's scroll pages
 // (rendered by AppShell at the top of the screen body, above the
@@ -29,7 +27,7 @@ export default function OriginBackBar({
         type="button"
         data-testid="origin-back"
         onClick={onBack}
-        className="btn-primary-std pointer-events-auto rounded-full border border-white/25 bg-black/60 text-[13px] font-bold text-white backdrop-blur-sm"
+        className="pointer-events-auto min-h-[48px] rounded-full border border-white/25 bg-black/60 px-5 py-3 text-[13px] font-bold text-white backdrop-blur-sm"
       >
         ← {label}
       </button>
@@ -47,7 +45,7 @@ export default function OriginBackBar({
         type="button"
         data-testid="origin-back"
         onClick={onBack}
-        className="btn-std inline-flex items-center gap-1.5 rounded-full border border-line bg-surf-2 text-[13px] font-semibold text-text-2 shadow-lg shadow-black/30 hover:text-text-1"
+        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-line bg-surf-2 px-4 py-2 text-[13px] font-semibold text-text-2 shadow-lg shadow-black/30 hover:text-text-1"
       >
         <span aria-hidden="true">←</span> {label}
       </button>

@@ -24,13 +24,9 @@ describe("the Oracle Hall — door, room, wiring", () => {
     expect(ribbon.includes("<OracleHallDoorButton onClick={onOracle} />")).toBe(true);
   });
 
-  // RE-PINNED Nov 12 2026 (small-buttons pass, geometry only): the
-  // door's fixed 44px became the compact standard's .btn-std (36px at
-  // dial 1, dial-priced) by the owner's small-screen order. Labelled
-  // and reads-as-a-door stand as pinned.
-  test("the door meets the Button Law: labelled, the compact standard, reads as a door", () => {
+  test("the door meets the Button Law: labelled, ≥44px, reads as a door", () => {
     expect(door.includes('data-testid="oracle-hall-door"')).toBe(true);
-    expect(door.includes("btn-std")).toBe(true);
+    expect(door.includes("min-h-[44px]")).toBe(true);
     expect(door.includes('t("oracle.door"')).toBe(true);
     expect(door.includes('t("oracle.doorShort"')).toBe(true);
   });

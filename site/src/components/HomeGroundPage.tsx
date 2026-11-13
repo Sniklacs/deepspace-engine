@@ -34,7 +34,6 @@ import type { VehicleMachinesState } from "../game/vehicle-persistence";
 import { cradleTier } from "../game/engine";
 import { assignedEscortId } from "../game/escort";
 import { homeGroundOf } from "../game/home-ground";
-import { homeWaypointRead } from "../game/solo-flight";
 import { musterCheckInFor } from "../game/war/rally-muster";
 import { defenseSystemsLevelOf, turretPackStateOf } from "../game/turret-packs";
 import { pilotLevelOf } from "../game/pilot-skills";
@@ -180,7 +179,6 @@ export default function HomeGroundPage({
                 presenceStandFn({ data: { token, stand } }).catch(() => {});
               }}
               waypoints={state.waypoints?.[hg.id] ?? null}
-              homeWaypoint={homeWaypointRead(state, hg.id)}
               onWaypoints={(book) => {
                 // WAYPOINTS (Nov 9 2026): the book's way home —
                 // fire and forget, like the stand beside it.

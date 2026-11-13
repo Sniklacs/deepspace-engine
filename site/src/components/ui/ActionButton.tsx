@@ -4,12 +4,7 @@
 // effect, never buried in a tooltip. An action that can become unavailable is
 // rendered with `aria-disabled` and a VISIBLE reason line — never the HTML
 // `disabled` attribute (battles-panel-and-narration-spec §A.3, generalised).
-// Sizes ride THE COMPACT STANDARD (owner, Nov 12 2026 — "big buttons
-// everywhere" on his small screen): sm = the standard height (36px
-// at dial 1), md/lg = the primary height (40px at dial 1) — the old
-// 44/48/56 ladder is retired; lg no longer buys height, only the
-// primary treatment — and every size is priced by the player's
-// HUD dial thereafter (styles/app.css § "THE COMPACT STANDARD"). Nothing here is purchasable: the
+// Sizes: sm 44 · md 48 (default) · lg 56. Nothing here is purchasable: the
 // gold variant exists for the storefront's single gold CTA and is unused by the
 // shell's own screens (G4).
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -29,14 +24,9 @@ const VARIANT: Record<ActionVariant, string> = {
 };
 
 const SIZE: Record<ActionSize, string> = {
-  // The compact standard's heights, priced by the same --hud-s calc
-  // (styles/app.css § "THE COMPACT STANDARD"). Not the .btn-* classes
-  // themselves: this button's face is TWO lines by design, so it
-  // carries no block padding of its own — the height floor is the
-  // standard's, the content stands inside it.
-  sm: "min-h-[calc(2.25rem*var(--hud-s,1))] rounded-xl px-3 text-[13px]",
-  md: "min-h-[calc(2.5rem*var(--hud-s,1))] rounded-xl px-4 text-sm",
-  lg: "min-h-[calc(2.5rem*var(--hud-s,1))] rounded-xl px-4 text-sm",
+  sm: "min-h-tap rounded-xl px-3 text-[13px]",
+  md: "min-h-tap-lg rounded-xl px-4 text-sm",
+  lg: "min-h-[56px] rounded-xl px-5 text-base",
 };
 
 export function ActionButton({

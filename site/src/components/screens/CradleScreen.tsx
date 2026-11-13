@@ -730,7 +730,7 @@ export default function CradleScreen({
             {doorSlotStands && standLine && (
               <p
                 data-testid="cradle-stand-line"
-                className="stand-chip text-center text-xs font-medium text-white/85"
+                className="text-center text-xs font-medium text-white/85 [text-shadow:0_1px_3px_rgba(0,0,0,0.95),0_0_14px_rgba(0,0,0,0.8)]"
               >
                 {standLine}
               </p>
@@ -740,7 +740,7 @@ export default function CradleScreen({
                 type="button"
                 data-testid="cradle-return-to-avatar"
                 onClick={() => { sound.click(); requestReturnToAvatar(foreignStand.groundId); }}
-                className="btn-primary-std pointer-events-auto flex items-center justify-center gap-2 rounded-lg border border-amber-300/50 bg-black/75 text-sm font-bold text-amber-100 shadow-lg backdrop-blur-sm"
+                className="pointer-events-auto flex min-h-[48px] items-center justify-center gap-2 rounded-lg border border-amber-300/50 bg-black/75 px-4 text-sm font-bold text-amber-100 shadow-lg backdrop-blur-sm"
               >
                 <span aria-hidden="true">🧍</span>
                 {t("presence.return", "Return to your avatar")}
@@ -750,7 +750,7 @@ export default function CradleScreen({
               type="button"
               data-testid="cradle-home-ground-door"
               onClick={() => { sound.tab(); setGroundOpen(true); }}
-              className="btn-primary-std pointer-events-auto flex items-center justify-center gap-2 rounded-lg border border-emerald-300/40 bg-black/70 text-sm font-bold text-emerald-100 shadow-lg backdrop-blur-sm"
+              className="pointer-events-auto flex min-h-[48px] items-center justify-center gap-2 rounded-lg border border-emerald-300/40 bg-black/70 px-4 text-sm font-bold text-emerald-100 shadow-lg backdrop-blur-sm"
             >
               🥾 {t("cradle.homeGround.door", "Step onto the home ground")}
             </button>
@@ -769,7 +769,7 @@ export default function CradleScreen({
             {doorSlotStands && standLine && (
               <p
                 data-testid="cradle-stand-line"
-                className="stand-chip text-center text-xs font-medium text-white/85"
+                className="text-center text-xs font-medium text-white/85 [text-shadow:0_1px_3px_rgba(0,0,0,0.95),0_0_14px_rgba(0,0,0,0.8)]"
               >
                 {standLine}
               </p>
@@ -779,7 +779,7 @@ export default function CradleScreen({
                 type="button"
                 data-testid="cradle-return-to-avatar"
                 onClick={() => { sound.click(); requestReturnToAvatar(foreignStand.groundId); }}
-                className="btn-primary-std flex w-full items-center justify-center gap-2 rounded-lg border border-amber-300/50 bg-black/75 text-sm font-bold text-amber-100 shadow-lg"
+                className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-amber-300/50 bg-black/75 px-4 text-sm font-bold text-amber-100 shadow-lg"
               >
                 <span aria-hidden="true">🧍</span>
                 {t("presence.return", "Return to your avatar")}
@@ -789,7 +789,7 @@ export default function CradleScreen({
               type="button"
               data-testid="cradle-home-ground-door-fallback"
               onClick={() => { sound.tab(); setGroundOpen(true); }}
-              className="btn-primary-std flex w-full items-center justify-center gap-2 rounded-lg border border-emerald-300/40 bg-black/70 text-sm font-bold text-emerald-100"
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-emerald-300/40 bg-black/70 px-4 text-sm font-bold text-emerald-100"
             >
               🥾 {t("cradle.homeGround.door", "Step onto the home ground")}
             </button>

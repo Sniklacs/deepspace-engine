@@ -5,7 +5,6 @@ import {
   cancelAccountDeletionFn, accountDeletionStatusFn,
   launchFn, studyFn, deployFn, purifyFn, craftFn, beginResearchFn, crateVerbFn, chooseRevelationFn,
   buildProbeFn, launchProbeFn, launchProbePairFn, collectProbeFn,
-  soloFlightFn,
   startBuildingTierFn,
   claimHuskFn,
   createRaidFn, setRaidTargetFn, clearRaidTargetFn, assignRaidShipsFn, loadRaidTroopsFn, loadRaidSuppliesFn, launchRaidFn, deployRaidFn, tacticalRoundFn, quickResolveTacticalFn, joinRaidFn, hireDesertersFn, dismissDesertersFn,
@@ -130,7 +129,7 @@ import { siteYieldLines } from "../game/site-yields";
 import RaceStats from "../components/RaceStats";
 import {
   raceFamilies, ARMORY_FAMILY_TECH, weaponStats, weaponCost, weaponTimeMs, modelName, STAT_LABELS,
-  ARMORY_CONFIG, ARMORY_BUILD_SLOTS, tierWord, TIER_LANGUAGES,
+  ARMORY_CONFIG, ARMORY_BUILD_SLOTS,
 } from "../game/armory";
 import { ARMORY_TREE } from "../game/research";
 import { sound } from "../game/sound";
@@ -176,7 +175,6 @@ import { ForgedRack } from "../components/ForgeViews";
 import TurretPackBench from "../components/TurretPackBench";
 import { JournalButton } from "../components/JournalButton";
 import { CircuitPage } from "../components/CircuitPage";
-import ArrivalPage from "../components/ArrivalPage";
 import WorldMapView from "../components/WorldMapView";
 import type { GlobeFocusTarget } from "../components/WorldGlobe";
 import { requestGlobeFocus, subscribeGlobeFocus, takeGlobeFocus } from "../game/globe-focus-store";
@@ -707,7 +705,6 @@ function PlayPage() {
       if (gid === homeGroundOf(state)?.id || gid.startsWith("subsec-")) switchTab("colony");
       else if ((state.beachheads ?? []).some((b) => b.id === gid)) switchTab("beachhead");
       else if (gid.startsWith(SITE_GROUND_PREFIX)) switchTab("circuit");
-      else if (gid.startsWith("xw:")) setArrivalWorldId(gid.slice(3).split(":")[0] ?? null);
     };
     route();
     return subscribeReturnRequests(route);
@@ -1114,9 +1111,6 @@ function PlayPage() {
   // stage and hand the target down; the World view flies the camera and
   // the globe pings the landing point.
   const [worldFocus, setWorldFocus] = useState<GlobeFocusTarget | null>(null);
-  // SOLO FLIGHT (owner, Nov 13 2026): the arrival ground's host —
-  // the world id of the `xw:` ground the player asked to return to.
-  const [arrivalWorldId, setArrivalWorldId] = useState<string | null>(null);
   useEffect(
     () =>
       subscribeGlobeFocus(() => {
@@ -1683,15 +1677,6 @@ function PlayPage() {
           void act(() => deferFieldAssignmentFn({ data: { token: token!, field: ADJUTANT_FIELD } }), "escort")
         }
       />
-      {arrivalWorldId && (
-        <ArrivalPage
-          state={state}
-          now={now}
-          token={token ?? undefined}
-          worldId={arrivalWorldId}
-          onClose={() => setArrivalWorldId(null)}
-        />
-      )}
       {tab === "circuit" ? (
         <CircuitPage
           state={state}
@@ -1959,8 +1944,6 @@ function PlayPage() {
           onLaunchProbe={(sid) => act(() => launchProbeFn({ data: { token: token!, serverId: sid } }), "launchProbe")}
           onLaunchProbePair={(a, b) => act(() => launchProbePairFn({ data: { token: token!, serverIdA: a, serverIdB: b } }), "launchProbe")}
           onCollectProbe={(pid) => act(() => collectProbeFn({ data: { token: token!, probeId: pid } }), "collectProbe")}
-          onFlyThere={(sid) => act(() => soloFlightFn({ data: { token: token!, toWorldId: sid } }), "soloFlight")}
-          onFlyHome={() => act(() => soloFlightFn({ data: { token: token!, home: true } }), "soloFlight")}
           onBuildTier={(id) => act(() => startBuildingTierFn({ data: { token: token!, buildingId: id } }), "build")}
           onGoCradle={() => switchTab("colony")}
         />
@@ -3683,7 +3666,7 @@ function ExpeditionTab({ state, now, zoneId, arrivalZoneId, onDismissArrival, on
             data-testid="expedition-market-enter"
             data-primary-action="enter"
             onClick={onOpenStore}
-            className="btn-primary-std flex flex-none items-center gap-1.5 rounded-lg border border-amber-200/50 bg-surf-3 text-sm font-bold text-amber-100"
+            className="flex min-h-tap flex-none items-center gap-1.5 rounded-lg border border-amber-200/50 bg-surf-3 px-4 py-2 text-sm font-bold text-amber-100"
           >
             <Icon name="ledger" size={15} className="shrink-0 text-amber-300" aria-hidden="true" />
             {t("exp.market.enter", "Enter the War Market")}
@@ -3739,9 +3722,9 @@ function ExpeditionTab({ state, now, zoneId, arrivalZoneId, onDismissArrival, on
             aria-expanded={pickerOpen}
             onClick={() => { setPickerOpen((o) => !o); sound.click(); }}
             style={{ backgroundImage: `linear-gradient(rgba(4,6,10,.78), rgba(4,6,10,.78)), url(/art/exploration/${state.race}-skin.webp)`, backgroundSize: "cover", backgroundPosition: "center" }}
-            className="btn-primary-std flex w-full scroll-mt-24 items-center gap-3 rounded-xl border border-amber-400/40 bg-black/60 text-left hover:border-amber-300"
+            className="flex min-h-[56px] w-full scroll-mt-24 items-center gap-3 rounded-xl border border-amber-400/40 bg-black/60 px-3 py-2 text-left hover:border-amber-300"
           >
-            <img src={zoneThumb(selZone)} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover" />
+            <img src={zoneThumb(selZone)} alt="" className="h-11 w-11 shrink-0 rounded-lg object-cover" />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-semibold text-white">{selZone.name}{isDeepZone(selZone.radiationLevel) ? " ☢️" : ""}</span>
               <span className="block truncate text-[11px] uppercase text-text-3">{ownerLine(selZone)}</span>
@@ -3775,9 +3758,9 @@ function ExpeditionTab({ state, now, zoneId, arrivalZoneId, onDismissArrival, on
                       data-testid={`site-row-${z.id}`}
                       aria-current={isSel || undefined}
                       onClick={() => { setSel(z.id); setPickerOpen(false); sound.tab(); }}
-                      className="btn-primary-std flex w-full items-center gap-3 text-left hover:bg-white/5"
+                      className="flex min-h-[56px] w-full items-center gap-3 px-3 py-2 text-left hover:bg-white/5"
                     >
-                      <img src={zoneThumb(z)} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover" />
+                      <img src={zoneThumb(z)} alt="" className="h-11 w-11 shrink-0 rounded-lg object-cover" />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-medium text-white">{z.name}{isDeepZone(z.radiationLevel) ? " ☢️" : ""}</span>
                         <span className="block text-[11px] text-gray-300">{yl.guaranteed}</span>
@@ -4167,8 +4150,8 @@ function LabTab({ state, now, onStudy, onDeploy, onBeginResearch, onAllocatePoin
       </div>
 
       <div className="mt-4 flex flex-wrap gap-3 items-center text-sm">
-        <Tooltip content={tipT(t, "resource", "insight", RESOURCE_TIPS.insight)}><button type="button" onClick={() => openMaterialSheet({ id: "insight", count: Math.round(state.insight) })} className="inline-flex btn-std items-center gap-1 rounded-lg bg-ember/10 border border-ember/30 text-ember-soft transition-all hover:bg-ember/20 active:scale-[0.98]">{t("play.lab.insight", "Insight: {n}", { n: Math.round(state.insight) })} <span aria-hidden="true" className="opacity-70">ⓘ</span></button></Tooltip>
-        <Tooltip content={tipT(t, "resource", "codices", RESOURCE_TIPS.codices)}><button type="button" onClick={() => openMaterialSheet({ id: "codices", count: state.codices })} className="inline-flex btn-std items-center gap-1 rounded-lg bg-purple-400/10 border border-purple-400/30 text-purple-200 transition-all hover:bg-purple-400/20 active:scale-[0.98]">{t("play.lab.codices", "📜 Codices: {n}", { n: state.codices })} <span aria-hidden="true" className="opacity-70">ⓘ</span></button></Tooltip>
+        <Tooltip content={tipT(t, "resource", "insight", RESOURCE_TIPS.insight)}><button type="button" onClick={() => openMaterialSheet({ id: "insight", count: Math.round(state.insight) })} className="inline-flex min-h-tap items-center gap-1 rounded-lg bg-ember/10 border border-ember/30 px-3 py-1.5 text-ember-soft transition-all hover:bg-ember/20 active:scale-[0.98]">{t("play.lab.insight", "Insight: {n}", { n: Math.round(state.insight) })} <span aria-hidden="true" className="opacity-70">ⓘ</span></button></Tooltip>
+        <Tooltip content={tipT(t, "resource", "codices", RESOURCE_TIPS.codices)}><button type="button" onClick={() => openMaterialSheet({ id: "codices", count: state.codices })} className="inline-flex min-h-tap items-center gap-1 rounded-lg bg-purple-400/10 border border-purple-400/30 px-3 py-1.5 text-purple-200 transition-all hover:bg-purple-400/20 active:scale-[0.98]">{t("play.lab.codices", "📜 Codices: {n}", { n: state.codices })} <span aria-hidden="true" className="opacity-70">ⓘ</span></button></Tooltip>
         <Tooltip content={tipT(t, "lab", "scientists", LAB_TIPS.scientists)}><span className="rounded-lg bg-white/5 border border-white/10 px-3 py-1.5 text-gray-300">{t("play.lab.scientists", "Scientists: {n}", { n: state.scientists })} <span className="text-text-3">{t("play.lab.scientistsBusy", "({busy} busy / {cap} cap)", { busy: studying.length, cap: engineHelpers.scientistCap(state) })}</span></span></Tooltip>
       </div>
 
@@ -4337,23 +4320,6 @@ function LabTab({ state, now, onStudy, onDeploy, onBeginResearch, onAllocatePoin
 }
 
 /* ---------------- Armory tab (V6 — colony-side war hardware, earn-only) ---------------- */
-/** The one plain purpose line per weapon line (owner 2026-11-12: "I don't
- *  even know what these weapons are for"). Keyed by war role, rendered via
- *  play.armory.purpose.<role> with this English as the fallback. Wording is
- *  what the code does TODAY: the battle engine prices a committed weapon
- *  kit at its family's stats × this line's tier multiplier (battle-engine
- *  kitPower), and the colony's kits field at the tier this line has reached
- *  (the Act 1 front commits them straight from armory state; arena bouts
- *  take committed kits). It does NOT claim marches/sieges read the lines
- *  yet — the tab footer's "(later)" note owns that gap. */
-const ARMORY_PURPOSE_FALLBACK: Record<string, string> = {
-  frontline: "Your colony's frontline weapon line — the frontline kits you field in battle fight with this tier's power.",
-  assault: "Your colony's assault weapon line — the assault kits you field in battle fight with this tier's power.",
-  precision: "Your colony's precision weapon line — the precision kits you field in battle fight with this tier's power.",
-  siege: "Your colony's siege weapon line — the siege kits you field in battle fight with this tier's power.",
-  engine: "Your colony's engine weapon line — the engine kits you field in battle fight with this tier's power.",
-};
-
 function ArmoryTab({ state, now, onBuild, onBuildPack, onBuildExtractorPack, onRefine, onForgeMelt, busy, onGoToResearch, onBuildTier, onGoCradle }: {
   state: GameState; now: number;
   onBuild: (familyId: string) => void;
@@ -4412,7 +4378,7 @@ function ArmoryTab({ state, now, onBuild, onBuildPack, onBuildExtractorPack, onR
           <p className="text-amber-200 font-semibold">{t("play.armory.notOpened", "🔒 The Armory hasn't been opened.")}</p>
           <p className="mt-1 text-xs text-gray-400">{t("play.armory.forgesAnswer", "The forges answer only to the Cradle's command. Research ")}<b className="text-purple-300">{t("play.armory.armoryWord", "🏛️ Armory")}</b>{t("play.armory.forgesTail", " in the Lab (🌳 Research — the amber section) to begin building weapon families.")}</p>
           {onGoToResearch && (
-            <button type="button" onClick={() => { sound.click(); onGoToResearch("lab-armory-research"); }} className="btn-std mt-3 rounded-xl border border-amber-300/40 bg-amber-400/15 text-sm font-bold text-amber-100 hover:bg-amber-400/25">
+            <button type="button" onClick={() => { sound.click(); onGoToResearch("lab-armory-research"); }} className="mt-3 min-h-[44px] rounded-xl border border-amber-300/40 bg-amber-400/15 px-4 py-2.5 text-sm font-bold text-amber-100 hover:bg-amber-400/25">
               {t("play.armory.goResearch", "Go to Armory research →")}
             </button>
           )}
@@ -4449,7 +4415,7 @@ function ArmoryTab({ state, now, onBuild, onBuildPack, onBuildExtractorPack, onR
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <p role="status" className="text-xs font-medium text-amber-200">{t("play.armory.refineHint", "Research Plasma Refinement in the Lab.")}</p>
               {onGoToResearch && (
-                <button type="button" onClick={() => { sound.click(); onGoToResearch("lab-armory-research"); }} className="btn-std rounded-xl border border-amber-300/40 bg-amber-400/15 text-sm font-bold text-amber-100 hover:bg-amber-400/25">
+                <button type="button" onClick={() => { sound.click(); onGoToResearch("lab-armory-research"); }} className="min-h-[44px] rounded-xl border border-amber-300/40 bg-amber-400/15 px-3 py-2.5 text-sm font-bold text-amber-100 hover:bg-amber-400/25">
                   {t("play.armory.goToResearch", "Go to research →")}
                 </button>
               )}
@@ -4509,43 +4475,21 @@ function ArmoryTab({ state, now, onBuild, onBuildPack, onBuildExtractorPack, onR
                         <span className="text-[11px] uppercase tracking-wider text-text-3">{f.role}</span>
                       </div>
                       <p className="mt-0.5 text-[11px] italic text-gray-400">{f.identity}</p>
-                      {/* what this line IS and whose fighting it strengthens
-                          (owner 2026-11-12) — plain words under the flavor */}
-                      <p className="mt-1 text-[11px] leading-snug text-gray-300">{t(`play.armory.purpose.${f.id}`, ARMORY_PURPOSE_FALLBACK[f.id] ?? "")}</p>
                     </div>
                   </div>
-                  {/* the tier in plain words + pips with state (owner
-                      2026-11-12: "I can't tell what tier this is"). Pips:
-                      owned tiers lit, the CURRENT tier ringed white, the
-                      in-forge target pulsing purple, a queued next tier
-                      outlined purple, the rest dim. */}
-                  <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                    <span className="text-xs font-bold tracking-wide text-white">{t("play.armory.tierOf", "TIER {n} of 4", { n: tier })}</span>
-                    {tier < 1 && !build && <span className="text-[11px] text-text-3">· {t("play.armory.notBuilt", "Not built yet")}</span>}
-                    {[1, 2, 3, 4].map((n) => {
-                      const owned = tier >= n;
-                      const isCurrent = tier >= 1 && n === tier;
-                      const isTarget = !!build && n === build.targetTier && !owned;
-                      const isQueued = !!build?.queuedTargetTier && n === build.queuedTargetTier;
-                      return (
-                        <span key={n} className={`flex h-5 w-5 items-center justify-center rounded text-[11px] font-bold ${owned ? "bg-ember text-black" : isTarget ? "animate-pulse bg-purple-400 text-black" : "bg-white/10 text-text-3"} ${isCurrent ? "ring-2 ring-white" : ""} ${isQueued ? "ring-1 ring-purple-300" : ""}`}>{n}</span>
-                      );
-                    })}
-                    {build && (
-                      <span className="text-[11px] font-semibold text-purple-300">
-                        {tier < 1
-                          ? t("play.armory.tierForging", "Forging TIER {n}", { n: build.targetTier })
-                          : t("play.armory.tierUpgrading", "Upgrading to TIER {n}", { n: build.targetTier })}
-                        {build.queuedTargetTier ? ` · ${t("play.armory.tierQueued", "TIER {n} queued", { n: build.queuedTargetTier })}` : ""}
-                      </span>
-                    )}
+                  {/* tier pips 1-4 */}
+                  <div className="mt-3 flex items-center gap-1.5">
+                    <span className="text-[11px] uppercase tracking-wider text-text-3">{t("play.armory.tier", "Tier")}</span>
+                    {[1, 2, 3, 4].map((t) => (
+                      <span key={t} className={`flex h-5 w-5 items-center justify-center rounded text-[11px] font-bold ${tier >= t ? "bg-ember text-black" : "bg-white/10 text-text-3"}`}>{t}</span>
+                    ))}
                     {build && <span className="ms-auto text-[11px] text-purple-300">{t("play.armory.timeLeft", "{dur} left", { dur: fmtDuration(t, leftMs) })}</span>}
                   </div>
                   {!unlocked ? (
                     <div className="mt-3 rounded-lg border border-purple-400/20 bg-purple-400/5 p-2.5 text-[11px] text-purple-200">
                       {t("play.armory.lockedA", "🔒 Forges locked — research ")}<b>{unlockTech ? `${unlockTech.icon} ${unlockTech.name}` : t("play.armory.lockedFallback", "the family's forge")}</b>{t("play.armory.lockedB", " in the Lab to unlock.")}
                       {onGoToResearch && (
-                        <button type="button" onClick={() => { sound.click(); onGoToResearch("lab-armory-research"); }} className="btn-std mt-2 w-full rounded-lg border border-purple-300/40 bg-purple-400/15 text-xs font-bold text-purple-100 hover:bg-purple-400/25">
+                        <button type="button" onClick={() => { sound.click(); onGoToResearch("lab-armory-research"); }} className="mt-2 min-h-[44px] w-full rounded-lg border border-purple-300/40 bg-purple-400/15 px-3 py-2 text-xs font-bold text-purple-100 hover:bg-purple-400/25">
                           {t("play.armory.goResearch", "Go to Armory research →")}
                         </button>
                       )}
@@ -4553,11 +4497,11 @@ function ArmoryTab({ state, now, onBuild, onBuildPack, onBuildExtractorPack, onR
                   ) : tier < 1 ? (
                     <div className="mt-3 space-y-2">
                       {/* T1 preview + build */}
-                      <StatsRow stats={weaponStats(f.id, 1)} label={`T1 ${tierWord(t, state.race ?? "watchers", 1, TIER_LANGUAGES[state.race ?? "watchers"][0])} Mk I`} />
+                      <StatsRow stats={weaponStats(f.id, 1)} label={t("play.armory.t1Primer", "T1 Primer Mk I")} />
                       {cost && <CostRow cost={cost} r={r} />}
                       <button onClick={() => { sound.click(); if (!canAfford) { setFamilyHint(f.id); } else { setFamilyHint(null); onBuild(f.id); } }} disabled={!!build}
                         className="mt-1 w-full rounded-lg bg-ember px-3 py-2 text-sm font-semibold text-black hover:brightness-110 disabled:opacity-40">
-                        {build ? t("play.armory.forgingTier", "Forging TIER {tier} — {dur} left", { tier: build.targetTier, dur: fmtDuration(t, leftMs) }) : t("play.armory.forgeTier", "Forge TIER {tier} ({dur})", { tier: 1, dur: fmtDuration(t, weaponTimeMs(1)) })}
+                        {build ? t("play.armory.forging", "Forging — {dur}", { dur: fmtDuration(t, leftMs) }) : t("play.armory.build", "Build ({dur})", { dur: fmtDuration(t, weaponTimeMs(1)) })}
                       </button>
                       {!build && familyHint === f.id && shortParts.length > 0 && (
                         <p className="mt-1 text-[11px] font-medium text-amber-200" data-testid={`armory-shortage-${f.id}`}>{t("play.armory.shortage", "Not yet — short {list}.", { list: shortParts.join(" · ") })}</p>
@@ -4573,7 +4517,7 @@ function ArmoryTab({ state, now, onBuild, onBuildPack, onBuildExtractorPack, onR
                           {cost && <CostRow cost={cost} r={r} />}
                           <button onClick={() => { sound.click(); if (!canAfford) { setFamilyHint(f.id); } else { setFamilyHint(null); onBuild(f.id); } }} disabled={!!build}
                             className="mt-1 w-full rounded-lg bg-ember px-3 py-2 text-sm font-semibold text-black hover:brightness-110 disabled:opacity-40">
-                            {build ? t("play.armory.upgradingTier", "Upgrading to TIER {tier} — {dur} left", { tier: build.targetTier, dur: fmtDuration(t, leftMs) }) : t("play.armory.upgradeTier", "Upgrade to TIER {tier} ({dur})", { tier: nextTier, dur: fmtDuration(t, weaponTimeMs(nextTier)) })}
+                            {build ? t("play.armory.upgrading", "Upgrading — {dur}", { dur: fmtDuration(t, leftMs) }) : t("play.armory.upgrade", "Upgrade ({dur})", { dur: fmtDuration(t, weaponTimeMs(nextTier)) })}
                           </button>
                           {!build && familyHint === f.id && shortParts.length > 0 && (
                             <p className="mt-1 text-[11px] font-medium text-amber-200" data-testid={`armory-shortage-${f.id}`}>{t("play.armory.shortage", "Not yet — short {list}.", { list: shortParts.join(" · ") })}</p>

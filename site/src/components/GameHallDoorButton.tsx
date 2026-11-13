@@ -22,7 +22,7 @@ export default function GameHallDoorButton({ onClick }: { onClick?: () => void }
       aria-haspopup="dialog"
       aria-label={t("hall.door", "The Game Hall — the season's games, banners, and Book")}
       onClick={onClick ?? (() => openGameHall())}
-      className="btn-std inline-flex flex-none items-center justify-center gap-1.5 rounded-xl border border-violet-300/40 bg-violet-400/15 text-sm font-bold text-violet-100 shadow-[0_2px_10px_rgba(167,139,250,0.25)] transition-all hover:bg-violet-400/25 active:scale-[0.98] active:brightness-90"
+      className="inline-flex min-h-[44px] flex-none items-center justify-center gap-1.5 rounded-xl border border-violet-300/40 bg-violet-400/15 px-3 text-sm font-bold text-violet-100 shadow-[0_2px_10px_rgba(167,139,250,0.25)] transition-all hover:bg-violet-400/25 active:scale-[0.98] active:brightness-90"
     >
       <span aria-hidden="true">🏆</span>
       {t("hall.doorShort", "Hall")}

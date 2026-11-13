@@ -188,7 +188,6 @@ import {
 import { applyTithe, ensureStockpile } from "./shipyard";
 import { advanceRallies, ensureRallies } from "./war/rallies";
 import { advanceMusterRallies } from "./war/rally-muster";
-import { beginSoloFlight, settleSoloFlight, type SoloFlightDest } from "./solo-flight";
 import { ensureArena, expireArenaChallenges, resolveArenaBattles } from "./war/arena";
 import { ensureDuels, expireDuels, resolveDuelBattles } from "./war/duels";
 import {
@@ -2888,11 +2887,6 @@ export function advance(state: GameState, now = Date.now()): GameState {
   // enters its open-ended field phase; a muster nobody joined
   // auto-cancels. Canonical-account only, like advanceRallies.
   advanceMusterRallies(state, now);
-  // SOLO FLIGHT (solo-flight.ts; owner, Nov 13 2026): a personal
-  // crossing whose touchdown came due lands — the stand is written,
-  // his parked machines cross with him, and the record clears.
-  // Nothing lands early, ever (the crossing judge is the rally's).
-  settleSoloFlight(state, now);
   // HERO EARN ENGINE (hero-earn.ts; heroes-design-brief §3/§4): with every
   // battle resolver above done, fold each newly resolved battle's facts
   // into the deed ledger — participating heroes earn the published
@@ -4751,31 +4745,6 @@ export function collectScoutProbe(
   const r = res.report!;
   const found = res.discovered?.length ?? 0;
   log(state, `🔭 Probe report from ${r.serverId}: ${r.playerCount} players, ${r.colonyCount} colonies (${r.abandonedCount} abandoned) — ${found} charted on your map. Odds, not guarantees.`);
-  return { ok: true, state };
-}
-
-/**
- * SOLO FLIGHT (owner, Nov 13 2026; game/solo-flight.ts): the personal
- * cross-world crossing — depart alone for a probed world, or fly home
- * from a foreign ground, probe-free. The judgement (gates, ship,
- * timing, landing) lives in solo-flight.ts on the rally crossing's
- * grain; this wrapper advances first (a due earlier crossing lands
- * before a new one is judged) and writes the chronicle line.
- */
-export function departSoloFlight(
-  state: GameState,
-  dest: SoloFlightDest,
-  now = Date.now(),
-): { ok: boolean; error?: string; state: GameState } {
-  advance(state, now);
-  const res = beginSoloFlight(state, dest, now);
-  if (!res.ok) return fail(res.error);
-  log(
-    state,
-    res.record.kind === "home"
-      ? `🚀 You lifted for home — ${res.record.toWorldName} in 2 minutes. The crossing is the ruled one: a minute out, a minute in.`
-      : `🚀 You lifted for ${res.record.toWorldName} — touchdown at its arrival section in 2 minutes. A minute out of the atmosphere, a minute coming in.`,
-  );
   return { ok: true, state };
 }
 

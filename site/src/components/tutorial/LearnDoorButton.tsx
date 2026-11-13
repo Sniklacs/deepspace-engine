@@ -22,7 +22,7 @@ export default function LearnDoorButton({ onClick }: { onClick?: () => void }) {
       aria-haspopup="dialog"
       aria-label={t("tut.ui.learnDoor", "Learn — the game's lessons")}
       onClick={onClick ?? (() => openLearn())}
-      className="btn-std inline-flex flex-none items-center justify-center gap-1.5 rounded-xl border border-amber-300/40 bg-amber-400/15 text-sm font-bold text-amber-100 shadow-[0_2px_10px_rgba(245,176,77,0.25)] transition-all hover:bg-amber-400/25 active:scale-[0.98] active:brightness-90"
+      className="inline-flex min-h-[44px] flex-none items-center justify-center gap-1.5 rounded-xl border border-amber-300/40 bg-amber-400/15 px-3 text-sm font-bold text-amber-100 shadow-[0_2px_10px_rgba(245,176,77,0.25)] transition-all hover:bg-amber-400/25 active:scale-[0.98] active:brightness-90"
     >
       <span aria-hidden="true">📚</span>
       {t("tut.ui.learnDoorShort", "Learn")}

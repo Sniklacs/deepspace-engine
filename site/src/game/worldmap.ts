@@ -157,12 +157,6 @@ export interface ScoutReport {
   colonyCount: number;
   abandonedCount: number; // subset of colonyCount
   receivedAt: number;
-  /** The sites the probe charted on that world (owner, Nov 13 2026:
-   *  the probe carries the sites — a visitor flies for the Tier-1
-   *  relic-dust ground). Copied whole from the world's own census
-   *  answer; absent on reports filed before the census carried
-   *  sites — every read defaults it to an empty list. */
-  sites?: import("./census").CensusSite[];
 }
 
 /** A gleaning expedition to an abandoned colony. No battle — no defenders. */
@@ -408,7 +402,6 @@ export function scoutReportFromCensus(census: WorldCensus, now: number, probeId:
     colonyCount: census.colonies.length,
     abandonedCount: census.colonies.filter((c) => c.status === "abandoned").length,
     receivedAt: now,
-    sites: (census.sites ?? []).map((s) => ({ zoneId: s.zoneId, name: s.name, tier: s.tier })),
   };
 }
 

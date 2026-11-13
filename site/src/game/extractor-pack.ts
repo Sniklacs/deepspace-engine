@@ -38,7 +38,7 @@ import {
   type TurretPackState,
   type TurretStores,
 } from "./turret-packs";
-import { ensureVehicleFits, rackCount, type VehicleId } from "./vehicle-loadouts";
+import { ensureVehicleFits, packsOnPersonOf, rackCount, type VehicleId } from "./vehicle-loadouts";
 import type { GameState } from "./types";
 
 export { EXTRACTOR_PACK_KIND, EXTRACTOR_PACK_SPEC };
@@ -109,28 +109,44 @@ export function extractorPacksCarried(state: GameState): Record<VehicleId, numbe
   };
 }
 
+/** Extractor packs on his BACK right now (belt loop repair,
+ *  Nov 12 2026) — the person-level carriage beside the racks. */
+export function extractorPacksOnPerson(state: GameState): number {
+  return packsOnPersonOf(state)[EXTRACTOR_PACK_KIND] ?? 0;
+}
+
 /**
  * SPEND one carried extractor pack (the planting's price): one pack
- * leaves the inventory and one rack entry leaves the carrying
- * vehicle's rack — the ship first (she is the site transport of the
- * owner's journey), then the buggy. Returns the vehicle it rode, or
- * null when no carried pack exists to spend. Mutates the real
- * records (the same rack-entry edit the rack verbs perform).
+ * leaves the inventory and one carriage claim leaves with it — HIS
+ * BACK first (what a man carries on his own back is spent before
+ * what rides a rack), then the ship's rack (she is the site
+ * transport of the owner's journey), then the buggy's. Returns
+ * where it rode ("person" | vehicle), or null when no carried pack
+ * exists to spend. Mutates the real records (the same edits the
+ * rack/person verbs perform).
  */
-export function consumeCarriedExtractorPack(state: GameState): VehicleId | null {
-  const carried = extractorPacksCarried(state);
-  const vehicle: VehicleId | null = carried.ship > 0 ? "ship" : carried.buggy > 0 ? "buggy" : null;
-  if (!vehicle) return null;
+export function consumeCarriedExtractorPack(state: GameState): VehicleId | "person" | null {
   if (extractorPacksHeld(state) <= 0) return null;
+  const onPerson = extractorPacksOnPerson(state);
+  const carried = extractorPacksCarried(state);
+  const from: VehicleId | "person" | null =
+    onPerson > 0 ? "person" : carried.ship > 0 ? "ship" : carried.buggy > 0 ? "buggy" : null;
+  if (!from) return null;
   const packs = turretPackStateOf(state);
   packs.packs[EXTRACTOR_PACK_KIND] = Math.max(0, (packs.packs[EXTRACTOR_PACK_KIND] ?? 0) - 1);
   state.turretPacks = packs;
+  if (from === "person") {
+    const on = packsOnPersonOf(state);
+    on[EXTRACTOR_PACK_KIND] -= 1;
+    if (on[EXTRACTOR_PACK_KIND] <= 0) delete on[EXTRACTOR_PACK_KIND];
+    return "person";
+  }
   const fits = ensureVehicleFits(state);
-  const fit = vehicle === "ship" ? fits.ship : fits.buggy;
+  const fit = from === "ship" ? fits.ship : fits.buggy;
   const entry = fit.rack.find((e) => e.type === "pack" && e.id === EXTRACTOR_PACK_KIND);
   if (entry) {
     entry.qty -= 1;
     if (entry.qty <= 0) fit.rack = fit.rack.filter((e) => e !== entry);
   }
-  return vehicle;
+  return from;
 }

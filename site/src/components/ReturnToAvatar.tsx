@@ -9,23 +9,13 @@
 // tree, so the button stands there too. It YIELDS while a ground
 // view stands (ground mode owns the screen — and while he stands
 // on his ground he is already at the avatar). What it renders:
-//   · the button itself — a control, so it wears a frame, sized by
-//     THE COMPACT STANDARD (app.css): 36px at dial 1, riding the
-//     player's HUD dial like every other shell button;
-//   · ONE state line in a small backed chip (.stand-chip): where
-//     the avatar stands, how long unattended, or how much of the
-//     ghost is left. (Before Nov 12 2026 the line printed RAW over
-//     the page — in the owner's Armory shot it sat across a weapon
-//     card's stat row. Never raw over content again.)
-//   · POKE NOTICES, bare text likewise (TEXT, NOT BOXES stands for
-//     the alerts): who poked him, and where his avatar stands —
-//     they reach him wherever his attention is, which is the
-//     poke's whole point.
-// This root stands OUTSIDE .app-shell (play.tsx mounts it as a
-// sibling), so it is named into the dial scope by its testid —
-// app.css § "THE DIALS GO EVERYWHERE"; without that naming its
-// fixed sizes ignored the dials entirely, which is the defect the
-// owner's small-buttons order (Nov 12 2026) was about.
+//   · the button itself — a control, so it wears a frame;
+//   · ONE state line, bare text on the scene (TEXT, NOT BOXES,
+//     Nov 9 2026): where the avatar stands, how long unattended,
+//     or how much of the ghost is left;
+//   · POKE NOTICES, bare text likewise: who poked him, and where
+//     his avatar stands — they reach him wherever his attention is,
+//     which is the poke's whole point.
 // The tap raises the return request (game/presence-return.ts);
 // play.tsx routes the tab, the ground's host opens the ground, and
 // the ground seeds from the server stand — this component carries
@@ -88,7 +78,7 @@ export default function ReturnToAvatar({ state, token }: { state: GameState; tok
   const stateLine = presenceStandLine(view, t);
 
   return (
-    <div data-testid="return-to-avatar-float" className="pointer-events-none fixed right-3 bottom-[calc(var(--spacing-nav)+var(--dock-h,0px)+env(safe-area-inset-bottom)+12px)] z-50 flex max-w-[min(92vw,340px)] flex-col items-end gap-1.5">
+    <div className="pointer-events-none fixed right-3 bottom-[calc(var(--spacing-nav)+var(--dock-h,0px)+env(safe-area-inset-bottom)+12px)] z-50 flex max-w-[min(92vw,340px)] flex-col items-end gap-1.5">
       {view.fell && (
         <p className="text-right text-sm font-bold text-red-300 [text-shadow:0_1px_3px_rgba(0,0,0,0.95),0_0_14px_rgba(0,0,0,0.8)]">
           {t("presence.fell", "Your avatar fell while you were gone.")}
@@ -114,13 +104,13 @@ export default function ReturnToAvatar({ state, token }: { state: GameState; tok
             setDismissedAt(Date.now());
             if (token) presencePokesSeenFn({ data: { token } }).catch(() => {});
           }}
-          className="btn-std pointer-events-auto rounded-md text-xs font-semibold text-white/85 [text-shadow:0_1px_3px_rgba(0,0,0,0.95)]"
+          className="pointer-events-auto min-h-[36px] rounded-md px-2 text-xs font-semibold text-white/85 [text-shadow:0_1px_3px_rgba(0,0,0,0.95)]"
         >
           {t("presence.pokesDismiss", "Got it")}
         </button>
       )}
       {!claimed && stateLine && (
-        <p className="stand-chip text-right text-xs font-medium text-white/85">
+        <p className="text-right text-xs font-medium text-white/85 [text-shadow:0_1px_3px_rgba(0,0,0,0.95),0_0_14px_rgba(0,0,0,0.8)]">
           {stateLine}
         </p>
       )}
@@ -132,7 +122,7 @@ export default function ReturnToAvatar({ state, token }: { state: GameState; tok
             sound.click();
             requestReturnToAvatar(stand.groundId);
           }}
-          className="btn-std pointer-events-auto flex items-center gap-2 rounded-lg border border-amber-300/50 bg-black/75 text-sm font-bold text-amber-100 shadow-lg backdrop-blur-sm"
+          className="pointer-events-auto flex min-h-[48px] items-center gap-2 rounded-lg border border-amber-300/50 bg-black/75 px-3 text-sm font-bold text-amber-100 shadow-lg backdrop-blur-sm"
         >
           <span aria-hidden="true">🧍</span>
           {t("presence.return", "Return to your avatar")}

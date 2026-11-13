@@ -212,10 +212,7 @@ describe("the Learn door — shell seams (source pins)", () => {
   test("the door button is a real Button-Law button with a label", () => {
     const src = read("../../components/tutorial/LearnDoorButton.tsx");
     expect(has(src, 'data-testid="learn-door"')).toBe(true);
-    // RE-PINNED Nov 12 2026 (small-buttons pass, geometry only): the
-    // door's fixed 44px became the compact standard's .btn-std (36px
-    // at dial 1, dial-priced) by the owner's small-screen order.
-    expect(has(src, "btn-std")).toBe(true);
+    expect(has(src, "min-h-[44px]")).toBe(true);
     expect(has(src, "active:scale-[0.98]")).toBe(true);
     expect(has(src, "Learn")).toBe(true);
   });

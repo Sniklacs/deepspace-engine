@@ -1384,8 +1384,6 @@ export default function WorldMapView({
   onLaunchProbe,
   onLaunchProbePair,
   onCollectProbe,
-  onFlyThere,
-  onFlyHome,
   onBuildTier,
   onGoCradle,
   onBack,
@@ -1407,10 +1405,6 @@ export default function WorldMapView({
   /** BUILDING TIERS (§13): the Station T5 paired launch. */
   onLaunchProbePair?: (serverIdA: string, serverIdB: string) => void;
   onCollectProbe?: (probeId: string) => void;
-  /** SOLO FLIGHT (owner, Nov 13 2026): the planet sheet's doors —
-   *  fly himself to a probed world / fly home from a foreign one. */
-  onFlyThere?: (serverId: string) => void;
-  onFlyHome?: () => void;
   /** BUILDING TIERS: raise a house's tier (the Probe Station card). */
   onBuildTier?: (id: import("../game/building-tiers").ColonyBuildingId) => void;
   onGoCradle?: () => void;
@@ -2152,8 +2146,6 @@ export default function WorldMapView({
           onLaunchProbe={onLaunchProbe}
           onLaunchProbePair={onLaunchProbePair}
           onCollectProbe={onCollectProbe}
-          onFlyThere={onFlyThere}
-          onFlyHome={onFlyHome}
           onGoToResearch={() => { setSelectedPlanetId(null); onOpenLab?.(); }}
           onEnterHome={() => {
             setEnterHomeNonce((n) => n + 1);

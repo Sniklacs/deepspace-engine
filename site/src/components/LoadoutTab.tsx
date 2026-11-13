@@ -521,7 +521,7 @@ function FieldAssignmentDesk({
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <select
                   data-testid={`escort-select-${field}`}
-                  className="btn-std rounded-lg border border-white/15 bg-black/40 text-sm text-text-1"
+                  className="min-h-[44px] rounded-lg border border-white/15 bg-black/40 px-2 text-sm text-text-1"
                   value={chosen}
                   onChange={(e) => setPick((p) => ({ ...p, [field]: e.target.value }))}
                 >
@@ -540,7 +540,7 @@ function FieldAssignmentDesk({
                   data-testid={`escort-assign-${field}`}
                   disabled={busy || !chosen || chosen === currentId}
                   onClick={() => chosen && onAssignField(field, chosen)}
-                  className="btn-std rounded-lg border border-cyan-300/40 bg-cyan-400/15 text-sm font-semibold text-cyan-100 disabled:opacity-40"
+                  className="min-h-[44px] rounded-lg border border-cyan-300/40 bg-cyan-400/15 px-3 text-sm font-semibold text-cyan-100 disabled:opacity-40"
                 >
                   {t("escort.assign")}
                 </button>
@@ -553,7 +553,7 @@ function FieldAssignmentDesk({
                       setPick((p) => ({ ...p, [field]: "" }));
                       onAssignField(field, null);
                     }}
-                    className="btn-std rounded-lg border border-white/15 text-sm text-text-2 disabled:opacity-40"
+                    className="min-h-[44px] rounded-lg border border-white/15 px-3 text-sm text-text-2 disabled:opacity-40"
                   >
                     {t("escort.clear")}
                   </button>
