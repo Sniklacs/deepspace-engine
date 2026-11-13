@@ -443,13 +443,6 @@ export interface GameState {
    *  publicState — the player's own marks, the presence precedent.
    *  Optional: absent = no marks set anywhere yet. */
   waypoints?: import("./waypoints").WaypointState;
-  /** SOLO FLIGHT (owner, Nov 13 2026; game/solo-flight.ts): the one
-   *  personal cross-world crossing in flight — the man himself, his
-   *  ship, no rally. Written by the solo-flight server verb, landed
-   *  by engine.advance's settle; absent/null = he is not crossing.
-   *  Ships whole in publicState — his own flight, the presence
-   *  precedent. */
-  soloFlight?: import("./solo-flight").SoloFlightRecord | null;
   /** MUSTER RALLY NOTICES (owner, Nov 11 2026; game/war/rally-muster.ts):
    *  plain one-line notices delivered into the member's own save when a
    *  rally ends around him (leader-closed, disbanded, kicked,

@@ -12,13 +12,11 @@
 import { useRef, useState } from "react";
 import type { GameState } from "../game/types";
 import { buildPlanets, fmtEtaMs, probeGate, type PlanetDef } from "../game/system-view";
-import { soloFlightLeg, soloFlightOf } from "../game/solo-flight";
 import { probeTierFx } from "../game/building-tiers";
 import { SCOUT_TECH_ID } from "../game/worldmap";
 import { useT } from "./i18n/I18n";
 import { sound } from "../game/sound";
 import { Bdi } from "./ui/Bdi";
-import ReportDoors from "./ReportDoors";
 import { useSheetMobility } from "./use-sheet-mobility";
 import type { PanelRect } from "../game/windows/sheet-mobility";
 
@@ -33,10 +31,6 @@ export default function PlanetSheet({
   onCollectProbe,
   onGoToResearch,
   onEnterHome,
-  onFlyThere,
-  onFlyHome,
-  onRaidReport,
-  onRallyReport,
 }: {
   planet: PlanetDef;
   /** WORLD_CONFIG.worldId of this deployment — the enterable world. */
@@ -45,17 +39,6 @@ export default function PlanetSheet({
   now: number;
   onClose: () => void;
   onLaunchProbe?: (serverId: string) => void;
-  /** SOLO FLIGHT (owner, Nov 13 2026): fly himself to this probed
-   *  world — one tap, no rally. Offered only with a report in hand. */
-  onFlyThere?: (serverId: string) => void;
-  /** THE RETURN (owner correction, Nov 13 2026): fly home from a
-   *  foreign ground — probe-free, unconditional. Home sheet only. */
-  onFlyHome?: () => void;
-  /** REPORT DOORS (Nov 13 2026): the live report's Raid door — focus
-   *  the raid desk on this world; its Rally door — the muster board
-   *  preset to this world. The Fly door is onFlyThere above. */
-  onRaidReport?: (serverId: string) => void;
-  onRallyReport?: (serverId: string) => void;
   /** BUILDING TIERS (§13): the Station T5 paired launch — this world
    *  plus a second, two probes, one tap. */
   onLaunchProbePair?: (serverIdA: string, serverIdB: string) => void;
@@ -157,35 +140,11 @@ export default function PlanetSheet({
           pb-5) breathing room. Padding on this inner wrapper — not the
           scroll container — so every browser counts it in the scroll height. */}
       <div className="px-4 pb-[calc(var(--spacing-nav)+var(--dock-h,0px)+env(safe-area-inset-bottom)+1.25rem)]">
-        <CrossingLine state={state} now={now} />
         {planet.isHome ? (
           <div>
             <p className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-[12px] leading-relaxed text-gray-300">
               {t("planetsheet.homeBlurb", "This is your world. Your colony, your colonies-to-be, your war. Zoom back in and drive it.")}
             </p>
-            {/* THE RETURN (owner correction, Nov 13 2026): standing on
-                a foreign ground, the home sheet's first door is FLY
-                HOME — probe-free, unconditional, any time. */}
-            {(() => {
-              const standGround = state.presence?.stand?.groundId ?? "";
-              const abroad = standGround.startsWith("xw:");
-              if (!abroad || soloFlightOf(state)) return null;
-              return (
-                <>
-                  <button
-                    type="button"
-                    data-testid="planet-fly-home"
-                    onClick={() => { sound.click(); onFlyHome?.(); }}
-                    className="mt-2 min-h-[44px] w-full rounded-xl border border-emerald-300/50 bg-emerald-400/15 px-3 py-2.5 text-sm font-bold text-emerald-100 hover:bg-emerald-400/25"
-                  >
-                    🚀 {t("solo.flyHome", "Fly home")}
-                  </button>
-                  <p className="mt-1 text-[11px] leading-snug text-gray-400">
-                    {t("solo.flyHomeSub", "No probe, no questions — the way home is always open.")}
-                  </p>
-                </>
-              );
-            })()}
             <button
               type="button"
               onClick={() => { sound.click(); onEnterHome?.(); }}
@@ -205,9 +164,6 @@ export default function PlanetSheet({
             onLaunchProbePair={onLaunchProbePair}
             onCollectProbe={onCollectProbe}
             onGoToResearch={onGoToResearch}
-            onFlyThere={onFlyThere}
-            onRaidReport={onRaidReport}
-            onRallyReport={onRallyReport}
             hint={hint}
             setHint={setHint}
           />
@@ -221,25 +177,6 @@ export default function PlanetSheet({
       </>
       )}
     </div>
-  );
-}
-
-/** THE CROSSING, WHILE IT LASTS (owner, Nov 13 2026): honest state
- *  on every sheet — where he is, which leg, how long is left. */
-function CrossingLine({ state, now }: { state: GameState; now: number }) {
-  const t = useT();
-  const rec = soloFlightOf(state);
-  if (!rec) return null;
-  const leg = soloFlightLeg(rec, now);
-  return (
-    <p
-      data-testid="planet-crossing"
-      className="mb-2 rounded-lg border border-sky-300/30 bg-sky-400/10 px-3 py-2 text-[12px] font-semibold text-sky-100"
-    >
-      🚀 {leg.leg === "out"
-        ? t("solo.crossingOut", "Crossing to {world} — out of the atmosphere · {eta} left", { world: rec.toWorldName, eta: fmtEtaMs(leg.msLeft) })
-        : t("solo.crossingIn", "Crossing to {world} — coming in · {eta} left", { world: rec.toWorldName, eta: fmtEtaMs(leg.msLeft) })}
-    </p>
   );
 }
 
@@ -317,9 +254,6 @@ function ProbeSection({
   onLaunchProbePair,
   onCollectProbe,
   onGoToResearch,
-  onFlyThere,
-  onRaidReport,
-  onRallyReport,
   hint,
   setHint,
 }: {
@@ -332,9 +266,6 @@ function ProbeSection({
   onLaunchProbePair?: (serverIdA: string, serverIdB: string) => void;
   onCollectProbe?: (probeId: string) => void;
   onGoToResearch?: () => void;
-  onFlyThere?: (serverId: string) => void;
-  onRaidReport?: (serverId: string) => void;
-  onRallyReport?: (serverId: string) => void;
   hint: string | null;
   setHint: (h: string | null) => void;
 }) {
@@ -499,21 +430,6 @@ function ProbeSection({
           )}
         </p>
       )}
-      {/* THE REPORT'S DOORS (owner, Nov 13 2026): the live report
-          carries Raid and Rally on its face, preset to this world —
-          its Fly door is the FLY THERE section below, same verb.
-          The same doors stand on every archived copy (the shelf). */}
-      {report && (
-        <ReportDoors
-          state={state}
-          report={report}
-          worldName={planet.name}
-          includeFly={false}
-          onRaidReport={onRaidReport}
-          onRallyReport={onRallyReport}
-          idPrefix="planet"
-        />
-      )}
       {launchButton}
       {hint === null && gate.probesReady < 1 && (
         <p className="mt-1 text-[10px] text-gray-500">
@@ -521,46 +437,6 @@ function ProbeSection({
         </p>
       )}
       <PairLaunch planet={planet} state={state} homeWorldId={homeWorldId} onLaunchProbePair={onLaunchProbePair} setHint={setHint} />
-      {/* SOLO FLIGHT (owner, Nov 13 2026): the probe came back — now
-          GO there. The report is the ticket: with one in hand the
-          FLY THERE door stands on the sheet, over the sites the
-          probe charted (the Tier-1 dust ground leads the list). */}
-      {report && !soloFlightOf(state) && (
-        <div className="mt-3 border-t border-white/10 pt-3" data-testid="planet-fly-section">
-          {(report.sites ?? []).length > 0 && (
-            <div className="mb-2">
-              <p className="text-[12px] font-semibold text-gray-200">
-                🛰 {t("planetsheet.sitesTitle", "Sites a visitor can enter")}
-              </p>
-              <ul className="mt-1 space-y-0.5" data-testid="planet-charted-sites">
-                {(report.sites ?? []).slice(0, 6).map((s) => (
-                  <li key={s.zoneId} className="flex items-baseline justify-between gap-2 text-[12px] text-gray-300">
-                    <span className="min-w-0 truncate">
-                      {t("planetsheet.siteLine", "{name} — Tier {tier}", { name: s.name, tier: s.tier })}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              {(report.sites ?? []).length > 6 && (
-                <p className="mt-0.5 text-[10px] text-gray-500">
-                  {t("planetsheet.moreSites", "…and {n} more in the full report", { n: (report.sites ?? []).length - 6 })}
-                </p>
-              )}
-            </div>
-          )}
-          <button
-            type="button"
-            data-testid="planet-fly-there"
-            onClick={() => { sound.click(); onFlyThere?.(planet.id); }}
-            className="min-h-[44px] w-full rounded-xl border border-emerald-300/50 bg-emerald-400/15 px-3 py-2.5 text-sm font-bold text-emerald-100 hover:bg-emerald-400/25"
-          >
-            🚀 {t("planetsheet.flyThere", "Fly to {world}", { world: planet.name })}
-          </button>
-          <p className="mt-1 text-[11px] leading-snug text-gray-400">
-            {t("planetsheet.flyThereSub", "Your ship, your crossing — two minutes, and you stand on its arrival ground.")}
-          </p>
-        </div>
-      )}
     </div>
   );
 }

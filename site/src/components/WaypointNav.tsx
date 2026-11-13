@@ -31,8 +31,6 @@ import { courseToScenePoint } from "../game/ground/cockpit-dash";
 
 export default function WaypointNav({
   book,
-  homeWaypoint,
-  onFlyHome,
   heroPose,
   sectorCount,
   navMode,
@@ -47,16 +45,6 @@ export default function WaypointNav({
   onClear,
 }: {
   book: WaypointBook;
-  /** THE PERMANENT HOME WAYPOINT (owner, Nov 13 2026): the
-   *  synthetic colony mark — computed by the host from
-   *  solo-flight's homeWaypointRead, never part of `book`: it
-   *  renders pinned above the marks, offers no rename/delete/
-   *  navigate (it is not a route mark), and never counts toward
-   *  the cap. Absent = the host didn't wire the read. */
-  homeWaypoint?: { id: string; name: string; here: boolean; abroad: boolean } | null;
-  /** The FLY HOME door riding the home mark — handed only on a
-   *  foreign (arrival) ground, where the flight home is the verb. */
-  onFlyHome?: () => void;
   /** The hero's live pose (the disc tick's 4 Hz feed while the
    *  panel stands); null until the first tick lands. */
   heroPose: { x: number; z: number; yaw: number } | null;
@@ -205,38 +193,6 @@ export default function WaypointNav({
           </p>
         )}
       </div>
-
-      {/* THE HOME MARK — pinned above the route, always (owner,
-          Nov 13 2026: "There's always a waypoint back to my
-          colony"). Not a book mark: no number, no delete, no cap. */}
-      {homeWaypoint && (
-        <div
-          data-testid="ground-nav-home-row"
-          className="flex items-center gap-1.5 rounded-lg border border-emerald-300/50 bg-emerald-400/10 px-2 py-1.5"
-        >
-          <span aria-hidden="true" className="text-emerald-300">⌂</span>
-          <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-white">
-            {homeWaypoint.name}
-          </span>
-          <span className="whitespace-nowrap text-[11px] text-emerald-100/80">
-            {homeWaypoint.here
-              ? t("nav.homeHere", "Your colony — you stand on its ground")
-              : homeWaypoint.abroad
-                ? t("nav.homeAbroad", "Your colony — one flight home")
-                : t("nav.homeAway", "Your colony — on your home world")}
-          </span>
-          {homeWaypoint.abroad && onFlyHome && (
-            <button
-              type="button"
-              data-testid="ground-nav-fly-home"
-              onClick={() => onFlyHome()}
-              className="flex min-h-[36px] flex-none items-center rounded-md border border-emerald-300/60 bg-emerald-400/20 px-2 text-[12px] font-bold text-emerald-100"
-            >
-              🚀 {t("solo.flyHome", "Fly home")}
-            </button>
-          )}
-        </div>
-      )}
 
       {/* THE MARKS — order is the route */}
       <div className="flex max-h-56 flex-col gap-1 overflow-y-auto">

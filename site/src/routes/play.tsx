@@ -5,7 +5,6 @@ import {
   cancelAccountDeletionFn, accountDeletionStatusFn,
   launchFn, studyFn, deployFn, purifyFn, craftFn, beginResearchFn, crateVerbFn, chooseRevelationFn,
   buildProbeFn, launchProbeFn, launchProbePairFn, collectProbeFn,
-  soloFlightFn,
   startBuildingTierFn,
   claimHuskFn,
   createRaidFn, setRaidTargetFn, clearRaidTargetFn, assignRaidShipsFn, loadRaidTroopsFn, loadRaidSuppliesFn, launchRaidFn, deployRaidFn, tacticalRoundFn, quickResolveTacticalFn, joinRaidFn, hireDesertersFn, dismissDesertersFn,
@@ -176,7 +175,6 @@ import { ForgedRack } from "../components/ForgeViews";
 import TurretPackBench from "../components/TurretPackBench";
 import { JournalButton } from "../components/JournalButton";
 import { CircuitPage } from "../components/CircuitPage";
-import ArrivalPage from "../components/ArrivalPage";
 import WorldMapView from "../components/WorldMapView";
 import type { GlobeFocusTarget } from "../components/WorldGlobe";
 import { requestGlobeFocus, subscribeGlobeFocus, takeGlobeFocus } from "../game/globe-focus-store";
@@ -707,7 +705,6 @@ function PlayPage() {
       if (gid === homeGroundOf(state)?.id || gid.startsWith("subsec-")) switchTab("colony");
       else if ((state.beachheads ?? []).some((b) => b.id === gid)) switchTab("beachhead");
       else if (gid.startsWith(SITE_GROUND_PREFIX)) switchTab("circuit");
-      else if (gid.startsWith("xw:")) setArrivalWorldId(gid.slice(3).split(":")[0] ?? null);
     };
     route();
     return subscribeReturnRequests(route);
@@ -1114,9 +1111,6 @@ function PlayPage() {
   // stage and hand the target down; the World view flies the camera and
   // the globe pings the landing point.
   const [worldFocus, setWorldFocus] = useState<GlobeFocusTarget | null>(null);
-  // SOLO FLIGHT (owner, Nov 13 2026): the arrival ground's host —
-  // the world id of the `xw:` ground the player asked to return to.
-  const [arrivalWorldId, setArrivalWorldId] = useState<string | null>(null);
   useEffect(
     () =>
       subscribeGlobeFocus(() => {
@@ -1683,15 +1677,6 @@ function PlayPage() {
           void act(() => deferFieldAssignmentFn({ data: { token: token!, field: ADJUTANT_FIELD } }), "escort")
         }
       />
-      {arrivalWorldId && (
-        <ArrivalPage
-          state={state}
-          now={now}
-          token={token ?? undefined}
-          worldId={arrivalWorldId}
-          onClose={() => setArrivalWorldId(null)}
-        />
-      )}
       {tab === "circuit" ? (
         <CircuitPage
           state={state}
@@ -1959,8 +1944,6 @@ function PlayPage() {
           onLaunchProbe={(sid) => act(() => launchProbeFn({ data: { token: token!, serverId: sid } }), "launchProbe")}
           onLaunchProbePair={(a, b) => act(() => launchProbePairFn({ data: { token: token!, serverIdA: a, serverIdB: b } }), "launchProbe")}
           onCollectProbe={(pid) => act(() => collectProbeFn({ data: { token: token!, probeId: pid } }), "collectProbe")}
-          onFlyThere={(sid) => act(() => soloFlightFn({ data: { token: token!, toWorldId: sid } }), "soloFlight")}
-          onFlyHome={() => act(() => soloFlightFn({ data: { token: token!, home: true } }), "soloFlight")}
           onBuildTier={(id) => act(() => startBuildingTierFn({ data: { token: token!, buildingId: id } }), "build")}
           onGoCradle={() => switchTab("colony")}
         />

@@ -48,8 +48,6 @@ import MemorialsView from "./MemorialsView";
 import WorldGlobe, { type GlobeFocusTarget } from "./WorldGlobe";
 import WorldIntelPanel from "./WorldIntelPanel";
 import ProbeStation from "./ProbeStation";
-import ProbeReportsShelf from "./ProbeReportsShelf";
-import { requestRallyPreset } from "../game/rally-entry";
 import PlanetSheet from "./PlanetSheet";
 import { planetDefById } from "../game/system-view";
 import { globeViewStore } from "../game/globe-view-store";
@@ -1386,8 +1384,6 @@ export default function WorldMapView({
   onLaunchProbe,
   onLaunchProbePair,
   onCollectProbe,
-  onFlyThere,
-  onFlyHome,
   onBuildTier,
   onGoCradle,
   onBack,
@@ -1409,10 +1405,6 @@ export default function WorldMapView({
   /** BUILDING TIERS (§13): the Station T5 paired launch. */
   onLaunchProbePair?: (serverIdA: string, serverIdB: string) => void;
   onCollectProbe?: (probeId: string) => void;
-  /** SOLO FLIGHT (owner, Nov 13 2026): the planet sheet's doors —
-   *  fly himself to a probed world / fly home from a foreign one. */
-  onFlyThere?: (serverId: string) => void;
-  onFlyHome?: () => void;
   /** BUILDING TIERS: raise a house's tier (the Probe Station card). */
   onBuildTier?: (id: import("../game/building-tiers").ColonyBuildingId) => void;
   onGoCradle?: () => void;
@@ -1521,25 +1513,6 @@ export default function WorldMapView({
     { kind: "raid"; id: string } | { kind: "colony"; key: string } | null
   >(null);
   const colonyEntryRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  // REPORT RAID DOOR (owner, Nov 13 2026): a probe report's Raid door
-  // lands here — the desk opens on the raid panel with the report's
-  // world focused: a banner names where the aim came from, that
-  // world's colonies sort first in the list below, and picking the
-  // target stays the player's act (the colony card's own Raid flow).
-  const [raidFocusServerId, setRaidFocusServerId] = useState<string | null>(null);
-  const raidPanelRef = useRef<HTMLDivElement | null>(null);
-  const handleReportRaid = (serverId: string) => {
-    sound.click();
-    setDeskOpen(true);
-    setRaidFocusServerId(serverId);
-  };
-  useEffect(() => {
-    if (!deskOpen || !raidFocusServerId) return;
-    const id = window.setTimeout(() => {
-      raidPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 60);
-    return () => window.clearTimeout(id);
-  }, [deskOpen, raidFocusServerId]);
 
   // EXIT LAW: the desk always has a way back — its back button, and
   // Escape on keyboards.
@@ -1573,19 +1546,11 @@ export default function WorldMapView({
 
   const colonies = useMemo(() => {
     if (!wm) return [];
-    let all = sortColonies(Object.values(wm.known));
-    // A report's Raid door focused a world: its colonies stand first
-    // (stable partition — the sort inside each side is untouched).
-    if (raidFocusServerId) {
-      all = [
-        ...all.filter((c) => c.serverId === raidFocusServerId),
-        ...all.filter((c) => c.serverId !== raidFocusServerId),
-      ];
-    }
+    const all = sortColonies(Object.values(wm.known));
     const q = searchQuery.trim().toLowerCase();
     if (!q) return all;
     return all.filter((c) => (c.ownerName ?? "").toLowerCase().includes(q));
-  }, [wm, searchQuery, raidFocusServerId]);
+  }, [wm, searchQuery]);
 
   const selected = selectedKey ? (wm?.known[selectedKey] ?? null) : null;
 
@@ -1849,16 +1814,6 @@ export default function WorldMapView({
         onGoCradle={onGoCradle}
       />
 
-      {/* THE PROBE REPORT ARCHIVE (owner, Nov 13 2026): every collected
-          report, filed by planet and date, re-openable with its doors —
-          the shelf stands with the rest of the probe paperwork. */}
-      <ProbeReportsShelf
-        state={state}
-        onFlyThere={onFlyThere}
-        onRaidReport={handleReportRaid}
-        onRallyReport={(serverId) => requestRallyPreset(serverId)}
-      />
-
       {/* WORLD INTEL (owner 2026-10-04, WS D): planet flavor (labeled as
           flavor, never telemetry), live colony/alliance counts, and the
           Chorus reverb ladder. Alliance rows snap the globe to their turf
@@ -1889,31 +1844,6 @@ export default function WorldMapView({
               })}
             </p>
           ))}
-        </div>
-      )}
-
-      {/* The report Raid door's landing mark: where the aim came
-          from, in one line, with its own way to clear it. */}
-      {raidFocusServerId && (
-        <div
-          ref={raidPanelRef}
-          data-testid="report-raid-focus"
-          className="flex items-center justify-between gap-2 rounded-xl border border-amber-300/40 bg-amber-400/10 p-3"
-        >
-          <p className="text-[12px] leading-relaxed text-amber-100">
-            ⚔{" "}
-            {t("reports.raidFocusLine", "From the {world} report — pick a colony below and tap Raid on its card.", {
-              world: planetDefById(raidFocusServerId, WORLD_CONFIG_PUBLIC.worldId)?.name ?? raidFocusServerId,
-            })}
-          </p>
-          <button
-            type="button"
-            aria-label="Clear"
-            onClick={() => { sound.click(); setRaidFocusServerId(null); }}
-            className="shrink-0 rounded-md border border-white/15 bg-white/5 px-2 py-1 text-[12px] text-gray-200"
-          >
-            ✕
-          </button>
         </div>
       )}
 
@@ -2216,10 +2146,6 @@ export default function WorldMapView({
           onLaunchProbe={onLaunchProbe}
           onLaunchProbePair={onLaunchProbePair}
           onCollectProbe={onCollectProbe}
-          onFlyThere={onFlyThere}
-          onFlyHome={onFlyHome}
-          onRaidReport={(serverId) => { setSelectedPlanetId(null); handleReportRaid(serverId); }}
-          onRallyReport={(serverId) => requestRallyPreset(serverId)}
           onGoToResearch={() => { setSelectedPlanetId(null); onOpenLab?.(); }}
           onEnterHome={() => {
             setEnterHomeNonce((n) => n + 1);

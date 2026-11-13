@@ -19,7 +19,7 @@
 // Strings ride the t() fallback pattern (English in place) — the rally.*
 // keys are listed in the build checkpoint for the catalogue pass.
 // ============================================================================
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState } from "react";
 import { useT } from "./i18n/I18n";
 import type { GameState } from "../game/types";
 import type { Alliance } from "../game/war/alliances";
@@ -35,12 +35,6 @@ import {
   rallyNoticesOf,
   rallyNoticeText,
 } from "../game/war/rally-muster";
-import {
-  clearRallyPreset,
-  rallyPresetServerSnapshot,
-  rallyPresetSnapshot,
-  subscribeRallyEntry,
-} from "../game/rally-entry";
 import { snapshotHero } from "../game/prologue/act1-battle";
 import type { BattleHeroSnapshot } from "../game/war/war-types";
 import {
@@ -345,31 +339,6 @@ export function RallyMusterPanel({ state, now, me, alliance, token, onAction }: 
         ? `xw-section:${xwWorld}:${Math.trunc(Number(xwCol)) || 0}:${Math.trunc(Number(xwRow)) || 0}`
         : (xwColony || xwColonies[0]?.optionId || "");
   const xwBlocked = xwActive && xwKind === "colony" && xwColonies.length === 0;
-
-  // REPORT RALLY DOOR (owner, Nov 13 2026): a probe report's Rally
-  // door presets this board through game/rally-entry — the form
-  // opens with the cross-planet target already standing on the
-  // report's world, the blind jump preselected (a report counts a
-  // world's colonies, it does not name them; charted colonies stay
-  // one tap away in the kind picker). Applied once, then ACKed by
-  // seq so a stale preset can never refire on a later mount.
-  const rallyPreset = useSyncExternalStore(
-    subscribeRallyEntry,
-    rallyPresetSnapshot,
-    rallyPresetServerSnapshot,
-  );
-  useEffect(() => {
-    if (!rallyPreset) return;
-    if (xwWorlds.some((w) => w.worldId === rallyPreset.worldId)) {
-      setKind("standard");
-      setXwWorld(rallyPreset.worldId);
-      setXwKind("blind");
-      setXwColony("");
-    }
-    clearRallyPreset(rallyPreset.worldId, rallyPreset.seq);
-    // xwWorlds is a constant memo — the preset object is the trigger.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rallyPreset]);
 
   const leadMs = customHours.trim()
     ? Math.round(Number(customHours) * 3600_000)

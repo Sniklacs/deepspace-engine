@@ -1890,8 +1890,6 @@ export default function GroundView({
   onPresenceStand,
   waypoints,
   onWaypoints,
-  homeWaypoint,
-  onFlyHome,
   resumePose,
   machineRace,
 }: {
@@ -2110,14 +2108,6 @@ export default function GroundView({
    *  (a ground whose host never wired the record). */
   waypoints?: WaypointBook | null;
   onWaypoints?: ((book: WaypointBook) => void) | null;
-  /** THE PERMANENT HOME WAYPOINT (owner, Nov 13 2026;
-   *  game/solo-flight.ts homeWaypointRead): the synthetic mark that
-   *  always stands in the Nav panel — never stored in the book,
-   *  never deletable, never capped. The host computes the read for
-   *  its ground; the FLY HOME door rides it only where the host
-   *  hands onFlyHome (a foreign arrival ground). */
-  homeWaypoint?: { id: string; name: string; here: boolean; abroad: boolean } | null;
-  onFlyHome?: (() => void) | null;
   /** PRESENCE: the server stand's pose for THIS ground, offered by
    *  the host when a fresh session has no pose of its own — the
    *  return-to-the-spot seed. A held session's pose always wins;
@@ -11020,8 +11010,6 @@ export default function GroundView({
         >
           <WaypointNav
             book={wpBook}
-            homeWaypoint={homeWaypoint ?? null}
-            onFlyHome={onFlyHome ?? undefined}
             heroPose={navPose}
             sectorCount={beachhead.sectors?.length ?? 1}
             navMode={device.navMode}

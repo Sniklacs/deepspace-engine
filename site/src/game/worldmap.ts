@@ -157,12 +157,6 @@ export interface ScoutReport {
   colonyCount: number;
   abandonedCount: number; // subset of colonyCount
   receivedAt: number;
-  /** The sites the probe charted on that world (owner, Nov 13 2026:
-   *  the probe carries the sites — a visitor flies for the Tier-1
-   *  relic-dust ground). Copied whole from the world's own census
-   *  answer; absent on reports filed before the census carried
-   *  sites — every read defaults it to an empty list. */
-  sites?: import("./census").CensusSite[];
 }
 
 /** A gleaning expedition to an abandoned colony. No battle — no defenders. */
@@ -196,15 +190,6 @@ export interface WorldMapState {
   inflight: ScoutProbe[];
   /** Latest report per serverId. */
   reports: Record<string, ScoutReport>;
-  /** PROBE REPORT ARCHIVE (owner, Nov 13 2026 — "the report is the
-   *  door, not just reading material"): every report ever collected,
-   *  filed at collect time by fileReportInArchive and NEVER rewritten
-   *  — `reports` above keeps only the latest word per world, but the
-   *  archive keeps the whole file, so any report can be re-opened any
-   *  time from the shelf (game/report-archive.ts reads this).
-   *  Optional for migration: saves filed before the archive existed
-   *  carry none, and ensureWorldMap defaults it to an empty file. */
-  reportArchive?: ScoutReport[];
   /** Colonies revealed by scouts/visits. Key: `${serverId}:${colonyId}`. */
   known: Record<string, KnownColony>;
   /** Gleaning expeditions in flight. */
@@ -270,7 +255,6 @@ export function emptyWorldMap(now: number): WorldMapState {
     probes: 0,
     inflight: [],
     reports: {},
-    reportArchive: [],
     known: {},
     gleanRuns: [],
     visited: [],
@@ -288,7 +272,6 @@ export function ensureWorldMap(state: { worldMap?: WorldMapState }, now: number 
   if (!Array.isArray(wm.raids)) wm.raids = [];
   if (!Array.isArray(wm.raidWarnings)) wm.raidWarnings = [];
   if (!Array.isArray(wm.incomingRaids)) wm.incomingRaids = [];
-  if (!Array.isArray(wm.reportArchive)) wm.reportArchive = [];
   // Piloted-jump records (follow-ons F3): re-sanitized whole on every
   // ensure — a malformed arrival reads as absent, never half-trusted.
   wm.shipArrivals = Array.isArray(wm.shipArrivals)
@@ -401,29 +384,8 @@ export function collectProbe(
   probe.status = "returned";
   const report = scoutReportFromCensus(census, now, probe.id);
   wm.reports[probe.targetServerId] = report;
-  fileReportInArchive(wm, report);
   const discovered = learnColoniesFromCensus(wm, census, now, excludeGameId);
   return { ok: true, report, discovered };
-}
-
-/**
- * FILE A REPORT IN THE ARCHIVE (owner, Nov 13 2026): collectProbe is
- * the one choke point every collect walks (planet sheet, Probe
- * Station, Lab card — all the same server fn), so the filing lives
- * here and no surface can collect a report without filing it. The
- * archived copy is a DEEP copy taken at filing time: `reports` keeps
- * only the latest word per world and later probes overwrite it, but
- * an archived copy never changes — re-probing a world files a NEW
- * entry beside the old ones, it never edits them. Filing the same
- * report id twice files it once (a retried collect is one report).
- */
-export function fileReportInArchive(wm: WorldMapState, report: ScoutReport): void {
-  if (!Array.isArray(wm.reportArchive)) wm.reportArchive = [];
-  if (wm.reportArchive.some((r) => r.id === report.id)) return;
-  wm.reportArchive.push({
-    ...report,
-    sites: report.sites ? report.sites.map((s) => ({ ...s })) : undefined,
-  });
 }
 
 // ---------------------------------------------------------------------------
@@ -440,7 +402,6 @@ export function scoutReportFromCensus(census: WorldCensus, now: number, probeId:
     colonyCount: census.colonies.length,
     abandonedCount: census.colonies.filter((c) => c.status === "abandoned").length,
     receivedAt: now,
-    sites: (census.sites ?? []).map((s) => ({ zoneId: s.zoneId, name: s.name, tier: s.tier })),
   };
 }
 

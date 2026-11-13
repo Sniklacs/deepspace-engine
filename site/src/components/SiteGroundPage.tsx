@@ -46,8 +46,6 @@ import {
   turretPackDismantleFn,
 } from "../game/api";
 import { registerSiteGroundZone, siteBeachheadRecord, siteGroundDeposits } from "../game/site-ground";
-import { homeWaypointRead } from "../game/solo-flight";
-import { siteTier } from "../game/globe-layers";
 import { noteTutEvent } from "../game/tutorial/framework";
 import { sitePoolBalance, siteWorksOf } from "../game/site-works";
 import {
@@ -253,9 +251,7 @@ export default function SiteGroundPage({
         </button>
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-lg font-semibold leading-tight text-text-1">{zone.name}</h1>
-          <p className="truncate text-sm leading-tight text-text-3" data-testid="site-tier-line">
-            {t("site.tierLine", "Tier {tier} site", { tier: siteTier(zone.risk) })}
-            {" — "}
+          <p className="truncate text-sm leading-tight text-text-3">
             {t("site.sub", "One true section — worked in person, left by the pickup point")}
           </p>
         </div>
@@ -707,7 +703,6 @@ export default function SiteGroundPage({
               presenceStandFn({ data: { token, stand } }).catch(() => {});
             }}
             waypoints={state.waypoints?.[siteBeachheadRecord(zone).id] ?? null}
-            homeWaypoint={homeWaypointRead(state, siteBeachheadRecord(zone).id)}
             onWaypoints={(book) => {
               // WAYPOINTS (Nov 9 2026): the book's way home —
               // fire and forget, like every ground heartbeat.

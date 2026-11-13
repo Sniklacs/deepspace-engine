@@ -22,9 +22,10 @@ import { describe, expect, test } from "bun:test";
 import { TUT_ACTS, COMMS_VOCAB, COMMS_UNSAYABLE } from "./acts";
 import { localizeActs, vocabSlug } from "./localize";
 import { rawTranslate } from "../i18n/translate";
+import type { LangCode } from "../i18n/types";
 
-const LANGS: string[] = ["en", "es", "fa", "pt-BR", "ru"];
-const NON_EN: string[] = ["es", "fa", "pt-BR", "ru"];
+const LANGS: LangCode[] = ["en", "es", "fa", "pt-BR", "ru"];
+const NON_EN: LangCode[] = ["es", "fa", "pt-BR", "ru"];
 
 const isBuiltStep = (stepId: string) => stepId === "the-sayable" || stepId === "the-unsayable";
 

@@ -30,10 +30,9 @@
 
 import type { GameState, RaceId } from "./types";
 import type { AccountSaves } from "./store";
-import { currentHomeGlobePosition, siteTier } from "./globe-layers";
+import { currentHomeGlobePosition } from "./globe-layers";
 import { isAbandoned } from "./worldmap";
 import { defenseSystemsLevel } from "./research";
-import { ZONES } from "./zones";
 
 /** Public defense summary of one colony — hardware a satellite may
  *  truthfully report. Counts of DEFENSES (public), never of troops. */
@@ -65,19 +64,6 @@ export interface CensusColony {
   defenseLevel: number;
 }
 
-/** One enterable SITE on the answering world, as its own census
- *  reports it (owner, Nov 13 2026: "that's all gotta be in the probe
- *  information"). A site is a PLACE, not a headcount: its zone id
- *  (the site ground's own key), its name, and its tier (siteTier —
- *  globe-layers' one truth). Nothing about who works it, what its
- *  pool holds, or what remains to mine ever crosses — satellite
- *  honesty: places yes, stores and headcounts never. */
-export interface CensusSite {
-  zoneId: string;
-  name: string;
-  tier: 1 | 2 | 3;
-}
-
 /** A world's full answer to "who is here?" */
 export interface WorldCensus {
   worldId: string;
@@ -87,21 +73,6 @@ export interface WorldCensus {
    *  crosses the wire; no per-holder data beyond the colonies listed. */
   holderCount: number;
   colonies: CensusColony[];
-  /** The world's enterable sites (Nov 13 2026). Optional on the wire
-   *  so an older world answering without them still reads clean —
-   *  its prober simply charts no sites. */
-  sites?: CensusSite[];
-}
-
-/** The answering world's site list: the standing zone catalog read
- *  at census grade — every zone a visitor may enter, tiered by
- *  siteTier, Tier 1 first (the relic-dust ground a visitor flies
- *  for), then by name. Pure and deterministic: the same world
- *  answers the same list until its catalog changes. */
-export function censusSites(): CensusSite[] {
-  return ZONES
-    .map((z) => ({ zoneId: z.id, name: z.name, tier: siteTier(z.risk) as 1 | 2 | 3 }))
-    .sort((a, b) => a.tier - b.tier || a.name.localeCompare(b.name));
 }
 
 /** This server's own world id (same env + default as /api/health). */
@@ -189,7 +160,7 @@ export function buildWorldCensus(
     }
   }
   colonies.sort((a, b) => a.gameId.localeCompare(b.gameId));
-  return { worldId, takenAt: now, holderCount: holders.size, colonies, sites: censusSites() };
+  return { worldId, takenAt: now, holderCount: holders.size, colonies };
 }
 
 /** Keys that must NEVER appear anywhere in a census payload: stores,
@@ -234,15 +205,6 @@ export function isWorldCensus(x: unknown): x is WorldCensus {
         typeof col.position.lat === "number" &&
         typeof col.position.lon === "number" &&
         !!col.defenses,
-    ) &&
-    (c.sites === undefined ||
-      (Array.isArray(c.sites) &&
-        c.sites.every(
-          (s) =>
-            s &&
-            typeof s.zoneId === "string" &&
-            typeof s.name === "string" &&
-            (s.tier === 1 || s.tier === 2 || s.tier === 3),
-        )))
+    )
   );
 }
