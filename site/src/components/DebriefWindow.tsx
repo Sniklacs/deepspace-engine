@@ -67,7 +67,7 @@ import {
   type CommsCtx,
   type CommsRouteResult,
 } from "../game/comms";
-import { applyCommsResult, buildCommsHost, deskHelm, makeCommsCtx, sendCommsLine } from "./comms-host";
+import { applyCommsResult, buildCommsHost, buildNetFacts, deskHelm, makeCommsCtx, sendCommsLine } from "./comms-host";
 import { buildRoutableBattles } from "../game/war/comms-router";
 import { publishRoutableBattles } from "../game/war/comms-router-store";
 import { RouterQuestionChips } from "./RouterQuestionChips";
@@ -318,7 +318,7 @@ export function DebriefWindow({ state, token, onAction }: Props) {
     // Nov 11–12 2026): a squad order routes across the player's
     // live battles — it is questioned, delivered, stood for its
     // field, or answered plainly. No silent fail-closed.
-    sendCommsLine(lang, host, deskHelm(state), line, routerBattles);
+    sendCommsLine(lang, host, deskHelm(state), line, routerBattles, buildNetFacts(state));
   };
 
   const lineText = (l: DebriefLine): string => {

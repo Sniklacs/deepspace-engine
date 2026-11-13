@@ -20,6 +20,21 @@
 // Push-to-talk law holds: the mic is never left open — the recognizer
 // ends on the first final transcript, on any error, or on a second
 // press, and unmounting the surface stops it cold.
+//
+// Nov 13 2026 (the answering net) — three owner rulings land here:
+//   · THE WINDOW: a press opens the ruled 20-second listening window
+//     (MIC_LISTEN_WINDOW_MS) instead of the browser's ~5 s mercy.
+//     Phrases dispatch as they land; a second press ends the
+//     transmission at once; the window closing with nothing heard
+//     says so in its own line ("window-done").
+//   · BARGE-IN + ANSWER TIME NEVER CHARGED: keying the mic cancels a
+//     playing net answer instantly (cancelSpokenAnswers), and while
+//     an answer plays the window clock PAUSES (answerPlaying) — his
+//     time is his.
+//   · SNAPPING: the transcript AND its alternatives reach the surface
+//     through onHeard, so the surface can snap the raw engine output
+//     to the closed vocabulary before the router judges it. Surfaces
+//     that pass only onTranscript keep the plain best-guess line.
 
 import { useEffect, useRef, useState } from "react";
 import {
@@ -29,6 +44,7 @@ import {
 } from "../game/war/voice-recognizer";
 import { micPermissionState, requestMicAccess } from "../game/war/mic-access";
 import { claimCommsDuck } from "../game/audio/comms-duck";
+import { cancelSpokenAnswers, netAnswerSpeaking } from "./comms-host";
 
 /** Which one-line explanation the surface owes the player, if any.
  *  Every recognizer death gets its OWN line (Nov 10 2026): a denial is
@@ -41,17 +57,27 @@ export type MicNote =
   | "error"
   | "network"
   | "no-speech"
-  | "no-device";
+  | "no-device"
+  | "window-done";
 
 export function useVoiceMic(
   lang: string,
   onTranscript: (text: string) => void,
   onKeySound?: () => void,
+  opts?: {
+    /** The full heard event: best transcript + the engine's other
+     *  guesses. When given, it replaces onTranscript for spoken lines
+     *  (the snap seam); onTranscript still serves surfaces that never
+     *  opt in. */
+    onHeard?: (text: string, alternatives: string[]) => void;
+  },
 ) {
   const [listening, setListening] = useState(false);
   const [note, setNote] = useState<MicNote>("none");
   const recRef = useRef<VoiceRecognizer | null>(null);
   const askingRef = useRef(false);
+  const heardRef = useRef(opts?.onHeard);
+  heardRef.current = opts?.onHeard;
   const available = browserSpeechCtor() !== null;
 
   // Never leave a mic open past the surface (push-to-talk law).
@@ -89,6 +115,9 @@ export function useVoiceMic(
     if (askingRef.current) return; // a press mid-ask is not a second ask
     askingRef.current = true;
     setNote("none");
+    // BARGE-IN (owner, Nov 13 2026): keying the mic cuts a playing
+    // net answer off instantly — his transmission outranks playback.
+    cancelSpokenAnswers();
     try {
       // The ask, on the player's own gesture (owner 2026-10-24): until
       // the browser has granted the mic, pressing talk IS the request.
@@ -103,9 +132,12 @@ export function useVoiceMic(
       }
       const rec = createVoiceRecognizer(
         lang,
-        (transcript) => {
+        (transcript, alternatives) => {
           // A spoken line is just a typed line with a different pen.
-          onTranscript(transcript);
+          // The full heard event (transcript + alternatives) goes to
+          // surfaces that snap; the plain line serves the rest.
+          if (heardRef.current) heardRef.current(transcript, alternatives ?? []);
+          else onTranscript(transcript);
         },
         () => {
           recRef.current = null;
@@ -129,8 +161,14 @@ export function useVoiceMic(
           );
         },
         {
-          // The session ended with NO transcript and no error — the
-          // silent blink. It is owed the no-speech line, not silence.
+          // THE WINDOW (Nov 13 2026): the ruled 20 s, pausing while a
+          // net answer plays — answer time is never charged.
+          windowed: true,
+          answerPlaying: () => netAnswerSpeaking(),
+          onWindowEnd: () => setNote("window-done"),
+          // A session that ends with NO transcript and no error (the
+          // silent blink, off-window paths) is owed the no-speech
+          // line, not silence.
           onNoResult: () => setNote("no-speech"),
         },
       );

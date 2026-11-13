@@ -21,8 +21,13 @@ const appShell = read("./shell/AppShell.tsx");
 
 describe("the battle scene's doors", () => {
   test("the fast lane is checked before comms, routing and dispatch", () => {
-    const fast = battleScene.indexOf("answerPendingQuestion(rawText, lang)");
-    const comms = battleScene.indexOf("routeCommsLine(rawText, mkCtx())");
+    // Nov 13 2026: the judged variable is `text` — the line after the
+    // answering net's snap has had its chance to repair it (a typed
+    // line reaches here unrewritten). The ORDER the pin protects is
+    // unchanged: fast lane, then comms, then the router lane, then
+    // dispatch.
+    const fast = battleScene.indexOf("answerPendingQuestion(text, lang)");
+    const comms = battleScene.indexOf("routeCommsLine(text, mkCtx())");
     const lane = battleScene.indexOf("routeSceneOrderLine(effective)");
     const dispatch = battleScene.indexOf("dispatchBattleOrders(effective)");
     expect(fast).toBeGreaterThan(-1);

@@ -27,6 +27,8 @@ import { useLang, useT } from "../i18n/I18n";
 import { useKeyboardClamp } from "./ChatWindowBody";
 import {
   buildCommsHost,
+  buildNetFacts,
+  buildSnapVocabFor,
   deskHelm,
   sendCommsLine,
   useCommsChannel,
@@ -34,6 +36,7 @@ import {
   type Act,
 } from "../comms-host";
 import { buildRoutableBattles } from "../../game/war/comms-router";
+import { snapTranscript } from "../../game/war/voice-snap";
 import { publishRoutableBattles } from "../../game/war/comms-router-store";
 import { RouterQuestionChips } from "../RouterQuestionChips";
 
@@ -71,7 +74,7 @@ export function CommsWindowBody({
   const send = (raw: string) => {
     const line = raw.trim();
     if (!line) return;
-    sendCommsLine(lang, host, deskHelm(state), line, routerBattles);
+    sendCommsLine(lang, host, deskHelm(state), line, routerBattles, buildNetFacts(state));
   };
 
   // Push-to-talk: the shared lane (components/use-voice-mic.ts) — the
@@ -84,6 +87,25 @@ export function CommsWindowBody({
       send(transcript);
     },
     () => sound.click(),
+    {
+      // CLOSED-VOCABULARY SNAPPING (Nov 13 2026): the spoken line is
+      // scored against the closed world before the desk chain judges
+      // it; the echo on the rail shows raw → snapped.
+      onHeard: (transcript, alternatives) => {
+        const snapped = snapTranscript(
+          [transcript, ...alternatives],
+          buildSnapVocabFor(state, lang),
+        );
+        if (snapped.text !== snapped.raw) {
+          pushCommsLine(
+            null,
+            t("voice.heardSnap", { raw: snapped.raw, snapped: snapped.text }),
+            true,
+          );
+        }
+        send(snapped.text);
+      },
+    },
   );
 
   const submit = () => {
@@ -221,6 +243,15 @@ export function CommsWindowBody({
             {t("voice.micNoDevice")}
           </p>
         )}
+        {mic.note === "window-done" && (
+          <p data-testid="comms-window-mic-windowdone" className="mt-1.5 text-[11px] text-amber-200">
+            {t("voice.micWindowDone")}
+          </p>
+        )}
+        {/* WHICH NET IS WHICH (Nov 13 2026): this window carries two
+            mics — the room mic at the top and this command mic. The
+            command ear names itself in plain words. */}
+        <p className="mt-1.5 text-[11px] text-cyan-100/70">{t("voice.signCommandEar")}</p>
       </div>
 
       {/* the typed lane + push-to-talk */}

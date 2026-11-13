@@ -45,11 +45,15 @@ import { useTutFocus } from "../../game/tutorial/ui-store";
 interface Props {
   /** BattleScene parses + dispatches the line through the order doors. */
   onCommand: (text: string) => void;
+  /** A SPOKEN line, with the recognizer's alternatives (Nov 13 2026):
+   *  BattleScene snaps it against the closed vocabulary before
+   *  judging. Absent = spoken lines ride onCommand unsnapped. */
+  onVoiceCommand?: (raw: string, alternatives: string[]) => void;
   /** Practice battles carry the teaching hint line. */
   practice: boolean;
 }
 
-export function VoiceConsole({ onCommand, practice }: Props) {
+export function VoiceConsole({ onCommand, onVoiceCommand, practice }: Props) {
   const t = useT();
   // The tutorial's pointing hand: the comms lesson rings the type box
   // while its steps are about it (null outside the school).
@@ -68,6 +72,12 @@ export function VoiceConsole({ onCommand, practice }: Props) {
       onCommand(transcript);
     },
     () => battleSfx.blip(),
+    {
+      onHeard: (transcript, alternatives) => {
+        if (onVoiceCommand) onVoiceCommand(transcript, alternatives);
+        else onCommand(transcript);
+      },
+    },
   );
 
   // ---- COMMS (owner 2026-10-22): the channel button, its honest
@@ -187,6 +197,11 @@ export function VoiceConsole({ onCommand, practice }: Props) {
             🎙
           </button>
         </form>
+        {/* WHICH NET IS WHICH (owner's live report, Nov 13 2026 —
+            the room mic and this command mic wore the same 🎙 face):
+            the command ear names itself in plain words, and the room
+            strip below names itself too. */}
+        <p className="mt-1.5 text-[11px] text-cyan-100/70">{t("voice.signCommandEar")}</p>
         {/* A standing router question's tappable answers (owner
             doctrine, Nov 11–12 2026): the question's text stands on
             the comms rail below in the asking unit's voice; its
@@ -221,6 +236,11 @@ export function VoiceConsole({ onCommand, practice }: Props) {
         {mic.note === "no-speech" && (
           <p data-testid="voice-mic-nospeech" className="mt-1.5 text-[11px] text-amber-200">
             {t("voice.micNoSpeech")}
+          </p>
+        )}
+        {mic.note === "window-done" && (
+          <p data-testid="voice-mic-windowdone" className="mt-1.5 text-[11px] text-amber-200">
+            {t("voice.micWindowDone")}
           </p>
         )}
         {mic.note === "no-device" && (

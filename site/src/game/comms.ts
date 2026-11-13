@@ -516,6 +516,11 @@ export interface CommsDoors {
 export interface CommsHost {
   snapshot: CommsSnapshot;
   doors: CommsDoors;
+  /** The answering net's facts (Nov 13 2026), built from the same
+   *  state by the host's builder — the adjutant, the crew seats, the
+   *  hail-able squads. Optional: a host built without them leaves
+   *  the net to the surfaces' own facts. */
+  netFacts?: import("./war/answering-net").NetFacts;
 }
 
 export interface CommsRouteResult {

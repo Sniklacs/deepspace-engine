@@ -150,6 +150,16 @@ export function VoiceCommsSection({ compact = false }: { compact?: boolean }) {
                 {t("vchat.noSpeech")}
               </p>
             ))}
+          {/* WHICH NET IS WHICH (owner's live report, Nov 13 2026):
+              this mic feeds the ROOM — other players, never the
+              game's command ear. While it stands open, the line says
+              so plainly, so nobody broadcasts orders into an empty
+              room believing the game is listening. */}
+          {voice.micOpen && (
+            <p className="text-[11px] font-semibold text-amber-100/90" data-testid="vchat-ear-off">
+              {t("vchat.roomEarOff")}
+            </p>
+          )}
 
           {/* the roster — presence + the proven read, media named */}
           <div className="space-y-1" data-testid="vchat-roster">

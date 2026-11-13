@@ -11,8 +11,6 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { noteTutEvent } from "../../game/tutorial/framework";
-import { deviceSnapshot } from "../../game/i18n/device";
-import { translate } from "../../game/i18n/translate";
 import { commsDuckFactor } from "../../game/audio/comms-duck";
 import { registerTutDemoDriver } from "../../game/tutorial/demo-driver";
 import { useRegisterControlSurface } from "../../game/windows/float-yield";
@@ -214,6 +212,7 @@ import {
   siegeFalloffFor,
   wardenRegenTick,
 } from "../../game/war/capstones";
+import { translate } from "../../game/i18n/translate";
 import {
   routeCommsLine,
   routeCommsOverhear,
@@ -221,8 +220,10 @@ import {
   type CommsHost,
   type CommsRouteResult,
 } from "../../game/comms";
-import { applyCommsResult, makeCommsCtx } from "../comms-host";
-import { commsChannelSnapshot, touchCommsChannel } from "../../game/comms-store";
+import { applyCommsResult, applyNetLine, makeCommsCtx, snapVocabFromFacts } from "../comms-host";
+import { snapTranscript } from "../../game/war/voice-snap";
+import type { NetFacts } from "../../game/war/answering-net";
+import { commsChannelSnapshot, pushCommsLine, touchCommsChannel } from "../../game/comms-store";
 import { useLang } from "../i18n/I18n";
 import { VoiceConsole } from "./VoiceConsole";
 // FRAME-TIME TELEMETRY (Phase 2, slice 14, spec §9): the battle frame loop
@@ -1654,13 +1655,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
     // channel, first to speak. One greeting per run; the lessons (the
     // card) carry his voice from there.
     if (scene.id === "guided-first-battle") {
-      // His greeting speaks the player's language and names THIS
-      // planet's adjutant (tut.greeting carries {adjutant}; the record's
-      // own English line is the fallback).
-      postComms(
-        "adjutant",
-        translate(deviceSnapshot().lang, "tut.greeting", adjutant.greeting, { adjutant: adjutant.def.name }),
-      );
+      postComms("adjutant", adjutant.greeting);
     }
     setRevealed(false);
     watchesRef.current = [];
@@ -6187,7 +6182,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
    *  (routeCommsOverhear) before it dies as "not heard". A handled
    *  comms exchange is channel activity: it opens the ten-second
    *  window if it stood closed and refreshes it while it stands. */
-  const dispatchVoiceCommand = (rawText: string) => {
+  const dispatchVoiceCommand = (rawText: string, voice?: { alternatives: string[] }) => {
     const host = commsHostRef.current;
     // The context builder and result applier are the shared ones
     // (components/comms-host.ts) — the battle console, the debrief
@@ -6198,22 +6193,63 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       makeCommsCtx(lang, host, { manual: sceneUISnapshot().manual, escortName: escort?.name ?? null });
     const applyComms = (r: CommsRouteResult): boolean =>
       applyCommsResult(lang, host, r, () => battleSfx.blip());
+    // THE ANSWERING NET (Nov 13 2026): the net's facts for this
+    // scene — the host's (built from colony state) when one stands,
+    // else the honest fallback: the planet's adjutant from the
+    // standing record and this scene's own squads, with the crew
+    // stations unread (a hostless scene — the guided drill — has no
+    // fitted ship to read, and the adjutant answers its station
+    // hails as empty, which there is true).
+    const netFacts: NetFacts = host?.netFacts ?? {
+      adjutant: { id: adjutant.def.id, name: adjutant.def.name },
+      seats: { pilot: null, engineer: null, gunner: null, logistics: null, driver: null },
+      squads: buildSquads(unitsRef.current).filter(isDrivable).map((s) => ({ name: s.name })),
+      heroNames: [adjutant.def.name],
+    };
+    // CLOSED-VOCABULARY SNAPPING (Job 1B, Nov 13 2026): a SPOKEN line
+    // is scored against the closed world before any judge reads it —
+    // the recognizer's mangling of a name or a station is repaired
+    // to the nearest legal call, and the echo on the rail shows
+    // raw → snapped (the honesty law: never a silent rewrite). A
+    // typed line is deliberate and is never rewritten.
+    let text = rawText;
+    if (voice) {
+      const snapped = snapTranscript(
+        [rawText, ...voice.alternatives],
+        snapVocabFromFacts(netFacts, lang),
+      );
+      text = snapped.text;
+      if (snapped.text !== snapped.raw) {
+        pushCommsLine(
+          null,
+          translate(lang, "voice.heardSnap", { raw: snapped.raw, snapped: snapped.text }),
+          true,
+        );
+      }
+    }
     // THE ROUTER'S FAST LANE (owner doctrine, Nov 11–12 2026): a
     // standing question's answer is heard BEFORE normal dispatch —
     // the unit that asked is waiting on this word, and a bare "yes"
     // meant for it must never be re-parsed as an order. A line that
     // does not answer the question falls through untouched (and a
     // "yes" with no question standing was never claimed here).
-    if (answerPendingQuestion(rawText, lang)) {
+    if (answerPendingQuestion(text, lang)) {
       if (commsChannelSnapshot().open) touchCommsChannel();
       return;
     }
-    const first = routeCommsLine(rawText, mkCtx());
+    // THE ANSWERING PARTY: hails by adjutant name, by crew station,
+    // and by squad name are answered by their party (chirp via the
+    // handled seam) before the channel reads the line.
+    if (applyNetLine(lang, host, netFacts, text, () => battleSfx.blip())) {
+      if (commsChannelSnapshot().open) touchCommsChannel();
+      return;
+    }
+    const first = routeCommsLine(text, mkCtx());
     if (applyComms(first)) return;
     // THE ROUTER'S ORDER LANE: on a real battle's field the parse is
     // routed whole (context, a named other field, or a question
     // back) before the standing dispatch applies anything.
-    const effective = first.passthroughText ?? rawText;
+    const effective = first.passthroughText ?? text;
     if (routeSceneOrderLine(effective)) {
       if (commsChannelSnapshot().open) touchCommsChannel();
       return;
@@ -6223,7 +6259,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       if (commsChannelSnapshot().open) touchCommsChannel();
       return;
     }
-    const second = routeCommsOverhear(rawText, mkCtx());
+    const second = routeCommsOverhear(text, mkCtx());
     if (applyComms(second)) return;
     // Nobody claimed the line. If the battle lane parsed it and
     // refused, its refusal speaks with the echo + nearest-order chips;
@@ -7191,7 +7227,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
             as a draggable, minimizable window when summoned. The typed
             + mic lanes inside are untouched. */}
         <BattleCommsPanel variant="fullscreen">
-          <VoiceConsole onCommand={dispatchVoiceCommand} practice={scene.tier === "Practice"} />
+          <VoiceConsole onCommand={dispatchVoiceCommand} onVoiceCommand={(raw, alternatives) => dispatchVoiceCommand(raw, { alternatives })} practice={scene.tier === "Practice"} />
         </BattleCommsPanel>
 
         {/* The floating glass deck's summon button used to squat here as
@@ -7597,7 +7633,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
             lanes, summoned over the field's edge instead of squatting in
             the deck under it. */}
         <BattleCommsPanel variant="embedded">
-          <VoiceConsole onCommand={dispatchVoiceCommand} practice={scene.tier === "Practice"} />
+          <VoiceConsole onCommand={dispatchVoiceCommand} onVoiceCommand={(raw, alternatives) => dispatchVoiceCommand(raw, { alternatives })} practice={scene.tier === "Practice"} />
         </BattleCommsPanel>
       </div>
 

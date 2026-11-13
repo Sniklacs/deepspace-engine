@@ -511,10 +511,21 @@ import {
   fitOf,
   shipEngineerRepairRate,
   shipSeatMultipliers,
+  stationHeroOf,
   unbackedFittedKind,
   type VehicleFitHolder,
   type VehicleId,
 } from "../game/vehicle-loadouts";
+import { currentAdjutantRecord } from "./usePlayerAdjutant";
+import {
+  routeNetAnswer,
+  stationAddressed,
+  type NetFacts,
+  type NetPending,
+  type NetStation,
+} from "../game/war/answering-net";
+import { buildSnapVocab, snapTranscript } from "../game/war/voice-snap";
+import { loadCommandBook, normalizePhrase } from "../game/war/command-book";
 import { engineerSeatBends } from "../game/mech-skills";
 import {
   applyShipRecord,
@@ -3031,8 +3042,83 @@ export default function GroundView({
     base: "stand",
     lean: 0,
   });
+  // THE ANSWERING NET ON THE GROUND (Nov 13 2026): the party radio
+  // answered squads only — a hero's name or a station died as "which
+  // squad?", and with no party down the line died SILENTLY. The net's
+  // facts from what this surface honestly holds: the adjutant from
+  // the standing record, the crew seats from the fit record (a seat
+  // filled by a hero this surface cannot name is answered by the
+  // adjutant as MANNED — never as empty, never silence), and the
+  // party's own squads.
+  const groundNetPendingRef = useRef<NetPending | null>(null);
+  const groundNetFacts = (): { facts: NetFacts; filledUnnamed: Partial<Record<NetStation, boolean>> } => {
+    const adj = currentAdjutantRecord();
+    const fits = vehPropsRef.current.fits;
+    const seats: NetFacts["seats"] = { pilot: null, engineer: null, gunner: null, logistics: null, driver: null };
+    const filledUnnamed: Partial<Record<NetStation, boolean>> = {};
+    if (fits) {
+      for (const st of ["pilot", "engineer", "gunner", "logistics"] as const) {
+        const id = stationHeroOf(fits, st);
+        if (id === adj.def.id) seats[st] = adj.def.name;
+        else if (id) filledUnnamed[st] = true;
+      }
+      const driverId = (fitOf(fits, "buggy") as { driverId?: string | null }).driverId;
+      if (driverId === adj.def.id) seats.driver = adj.def.name;
+      else if (driverId) filledUnnamed.driver = true;
+    }
+    return {
+      facts: {
+        adjutant: { id: adj.def.id, name: adj.def.name },
+        seats,
+        squads: (partyRef.current?.squads ?? []).map((sq) => ({ name: `Squad ${sq.n}` })),
+        heroNames: [adj.def.name],
+      },
+      filledUnnamed,
+    };
+  };
+
   const sendHail = (text: string) => {
-    const party = partyRef.current; if (!party) return;
+    const pushNetLines = (lines: { key: string; params?: Record<string, string> }[]) => {
+      const entries = lines.map((l) => ({ from: 0, key: l.key, params: l.params }));
+      const party = partyRef.current;
+      if (party) {
+        party.log.push(...entries);
+        setRadioLog([...party.log]);
+      } else {
+        setRadioLog((prev) => [...prev, ...entries]);
+      }
+      setCommsOpen(true);
+      sound.click();
+    };
+    const { facts, filledUnnamed } = groundNetFacts();
+    const st = stationAddressed(normalizePhrase(text).split(" ").filter(Boolean));
+    if (st && filledUnnamed[st] && facts.adjutant) {
+      pushNetLines([
+        {
+          key: "net.seatFilledRelay",
+          params: { name: facts.adjutant.name, station: t(`net.station.${st}`) },
+        },
+      ]);
+      return;
+    }
+    const net = routeNetAnswer(text, facts, lang, groundNetPendingRef.current);
+    if (net.netPending !== undefined) groundNetPendingRef.current = net.netPending;
+    // The party engine owns its REPORT orders ("Squad 1, report
+    // status" is an order here, not a hail) — a squad hail reading
+    // never steals them.
+    const reportOrder = /\breport\b/i.test(text);
+    if (net.handled && !(reportOrder && net.lines.every((l) => l.key === "net.squadAnswer"))) {
+      pushNetLines(net.lines);
+      setHailSuggest(null);
+      return;
+    }
+    const party = partyRef.current;
+    if (!party) {
+      // SILENCE IS BANNED (Nov 13 2026): no party on this ground is
+      // an answer too — nobody stands here to take the order.
+      pushNetLines([{ key: "ground.comms.noPartyStanding" }]);
+      return;
+    }
     // The crosshair's current mark rides every hail; only the ATTACK
     // order reads it (the designation), the rest ignore it.
     const r = partyHail(party, scene, fightRef.current, poseRef.current ?? scene.spawn, text, aimIdRef.current);
@@ -3056,6 +3142,44 @@ export default function GroundView({
       if (transcript.trim()) sendHail(transcript.trim());
     },
     () => sound.click(),
+    {
+      // CLOSED-VOCABULARY SNAPPING (Nov 13 2026): a spoken hail is
+      // scored against this ground's closed world (his book, the
+      // adjutant, the stations, the party's squads) before the radio
+      // judges it; a snapped line leaves its echo in the log.
+      onHeard: (transcript, alternatives) => {
+        const { facts } = groundNetFacts();
+        const snapped = snapTranscript(
+          [transcript, ...alternatives],
+          buildSnapVocab({
+            bookPhrases: loadCommandBook().commands.map((c) => c.phrase),
+            heroNames: facts.heroNames,
+            adjutantName: facts.adjutant?.name ?? null,
+            stationWords: ["pilot", "engineer", "engineering", "gunner", "gunnery", "logistics", "driver"],
+            fieldWords: [],
+            squadNames: facts.squads.map((s) => s.name),
+          }),
+        );
+        const line = snapped.text.trim();
+        if (!line) return;
+        if (snapped.text !== snapped.raw) {
+          const party = partyRef.current;
+          const entry = {
+            from: 0,
+            key: "voice.heardSnap",
+            params: { raw: snapped.raw, snapped: snapped.text },
+          };
+          if (party) {
+            party.log.push(entry);
+            setRadioLog([...party.log]);
+          } else {
+            setRadioLog((prev) => [...prev, entry]);
+          }
+          setCommsOpen(true);
+        }
+        sendHail(line);
+      },
+    },
   );
 
   // QUICK ORDERS (item 5): the standing basic set as buttons — the
@@ -11182,6 +11306,9 @@ export default function GroundView({
           )}
           {mic.note === "no-device" && (
             <p className="mt-1 text-[11px] text-amber-200">{t("voice.micNoDevice")}</p>
+          )}
+          {mic.note === "window-done" && (
+            <p className="mt-1 text-[11px] text-amber-200">{t("voice.micWindowDone")}</p>
           )}
           <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (hailText.trim()) { sendHail(hailText.trim()); setHailText(""); } }}>
             <input data-testid="ground-comms-input" value={hailText} onChange={(e) => setHailText(e.target.value)}
