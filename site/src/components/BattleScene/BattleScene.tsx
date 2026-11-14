@@ -11,8 +11,6 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { noteTutEvent } from "../../game/tutorial/framework";
-import { deviceSnapshot } from "../../game/i18n/device";
-import { translate } from "../../game/i18n/translate";
 import { commsDuckFactor } from "../../game/audio/comms-duck";
 import { registerTutDemoDriver } from "../../game/tutorial/demo-driver";
 import { useRegisterControlSurface } from "../../game/windows/float-yield";
@@ -214,6 +212,7 @@ import {
   siegeFalloffFor,
   wardenRegenTick,
 } from "../../game/war/capstones";
+import { translate } from "../../game/i18n/translate";
 import {
   routeCommsLine,
   routeCommsOverhear,
@@ -1654,13 +1653,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
     // channel, first to speak. One greeting per run; the lessons (the
     // card) carry his voice from there.
     if (scene.id === "guided-first-battle") {
-      // His greeting speaks the player's language and names THIS
-      // planet's adjutant (tut.greeting carries {adjutant}; the record's
-      // own English line is the fallback).
-      postComms(
-        "adjutant",
-        translate(deviceSnapshot().lang, "tut.greeting", adjutant.greeting, { adjutant: adjutant.def.name }),
-      );
+      postComms("adjutant", adjutant.greeting);
     }
     setRevealed(false);
     watchesRef.current = [];

@@ -18,7 +18,6 @@ import { SCOUT_TECH_ID } from "../game/worldmap";
 import { useT } from "./i18n/I18n";
 import { sound } from "../game/sound";
 import { Bdi } from "./ui/Bdi";
-import ReportDoors from "./ReportDoors";
 import { useSheetMobility } from "./use-sheet-mobility";
 import type { PanelRect } from "../game/windows/sheet-mobility";
 
@@ -35,8 +34,6 @@ export default function PlanetSheet({
   onEnterHome,
   onFlyThere,
   onFlyHome,
-  onRaidReport,
-  onRallyReport,
 }: {
   planet: PlanetDef;
   /** WORLD_CONFIG.worldId of this deployment — the enterable world. */
@@ -51,11 +48,6 @@ export default function PlanetSheet({
   /** THE RETURN (owner correction, Nov 13 2026): fly home from a
    *  foreign ground — probe-free, unconditional. Home sheet only. */
   onFlyHome?: () => void;
-  /** REPORT DOORS (Nov 13 2026): the live report's Raid door — focus
-   *  the raid desk on this world; its Rally door — the muster board
-   *  preset to this world. The Fly door is onFlyThere above. */
-  onRaidReport?: (serverId: string) => void;
-  onRallyReport?: (serverId: string) => void;
   /** BUILDING TIERS (§13): the Station T5 paired launch — this world
    *  plus a second, two probes, one tap. */
   onLaunchProbePair?: (serverIdA: string, serverIdB: string) => void;
@@ -206,8 +198,6 @@ export default function PlanetSheet({
             onCollectProbe={onCollectProbe}
             onGoToResearch={onGoToResearch}
             onFlyThere={onFlyThere}
-            onRaidReport={onRaidReport}
-            onRallyReport={onRallyReport}
             hint={hint}
             setHint={setHint}
           />
@@ -318,8 +308,6 @@ function ProbeSection({
   onCollectProbe,
   onGoToResearch,
   onFlyThere,
-  onRaidReport,
-  onRallyReport,
   hint,
   setHint,
 }: {
@@ -333,8 +321,6 @@ function ProbeSection({
   onCollectProbe?: (probeId: string) => void;
   onGoToResearch?: () => void;
   onFlyThere?: (serverId: string) => void;
-  onRaidReport?: (serverId: string) => void;
-  onRallyReport?: (serverId: string) => void;
   hint: string | null;
   setHint: (h: string | null) => void;
 }) {
@@ -498,21 +484,6 @@ function ProbeSection({
             "Unscouted — no probe has charted this world yet. All anyone knows is what's written above. Launch a probe to learn more.",
           )}
         </p>
-      )}
-      {/* THE REPORT'S DOORS (owner, Nov 13 2026): the live report
-          carries Raid and Rally on its face, preset to this world —
-          its Fly door is the FLY THERE section below, same verb.
-          The same doors stand on every archived copy (the shelf). */}
-      {report && (
-        <ReportDoors
-          state={state}
-          report={report}
-          worldName={planet.name}
-          includeFly={false}
-          onRaidReport={onRaidReport}
-          onRallyReport={onRallyReport}
-          idPrefix="planet"
-        />
       )}
       {launchButton}
       {hint === null && gate.probesReady < 1 && (
