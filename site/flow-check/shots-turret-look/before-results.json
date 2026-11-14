@@ -1,0 +1,393 @@
+{
+  "pfx": "before-",
+  "spritesFetched": [
+    "chaingun.webp",
+    "rocket-turret.webp",
+    "longeye-post.webp",
+    "supply-turret.webp",
+    "plasma-lance.webp",
+    "emp-turret.webp",
+    "flak-turret.webp",
+    "thunder-turret.webp",
+    "targeting-array.webp",
+    "aegis-interceptor.webp",
+    "radar-tower.webp",
+    "graviton-turret.webp",
+    "trebuchet.webp",
+    "chaingun-wreck.webp",
+    "thunder-turret-wreck.webp",
+    "plasma-lance-wreck.webp",
+    "emp-turret-wreck.webp",
+    "flak-turret-wreck.webp",
+    "aegis-interceptor-wreck.webp",
+    "longeye-post-wreck.webp",
+    "supply-turret-wreck.webp",
+    "rocket-turret-wreck.webp",
+    "targeting-array-wreck.webp",
+    "radar-tower-wreck.webp",
+    "trebuchet-wreck.webp",
+    "graviton-turret-wreck.webp"
+  ],
+  "frameCost": {
+    "frames": 16,
+    "avgMs": 392.34,
+    "p95Ms": 483.3,
+    "maxMs": 483.3,
+    "fps": 2.5
+  },
+  "stepLog": [
+    {
+      "leg": "west-0",
+      "prompt": "Flak Turret"
+    },
+    {
+      "leg": "west-1",
+      "prompt": null
+    },
+    {
+      "leg": "west-2",
+      "prompt": "EMP Turret"
+    },
+    {
+      "leg": "west-3",
+      "prompt": null
+    },
+    {
+      "leg": "west-4",
+      "prompt": null
+    },
+    {
+      "leg": "west-5",
+      "prompt": null
+    },
+    {
+      "leg": "west-6",
+      "prompt": null
+    },
+    {
+      "leg": "west-7",
+      "prompt": null
+    },
+    {
+      "leg": "west-8",
+      "prompt": null
+    },
+    {
+      "leg": "west-9",
+      "prompt": null
+    },
+    {
+      "leg": "west-10",
+      "prompt": null
+    },
+    {
+      "leg": "west-11",
+      "prompt": null
+    },
+    {
+      "leg": "west-12",
+      "prompt": null
+    },
+    {
+      "leg": "west-13",
+      "prompt": null
+    },
+    {
+      "leg": "west-14",
+      "prompt": null
+    },
+    {
+      "leg": "west-15",
+      "prompt": null
+    },
+    {
+      "leg": "west-16",
+      "prompt": null
+    },
+    {
+      "leg": "west-17",
+      "prompt": "Double Chaingun Turret"
+    },
+    {
+      "leg": "west-18",
+      "prompt": null
+    },
+    {
+      "leg": "west-19",
+      "prompt": null
+    },
+    {
+      "leg": "west-20",
+      "prompt": "Double Chaingun Turret"
+    },
+    {
+      "leg": "west-21",
+      "prompt": null
+    },
+    {
+      "leg": "west-22",
+      "prompt": null
+    },
+    {
+      "leg": "west-23",
+      "prompt": null
+    },
+    {
+      "leg": "west-24",
+      "prompt": null
+    },
+    {
+      "leg": "west-25",
+      "prompt": null
+    },
+    {
+      "leg": "west-26",
+      "prompt": null
+    },
+    {
+      "leg": "west-27",
+      "prompt": null
+    },
+    {
+      "leg": "west-28",
+      "prompt": null
+    },
+    {
+      "leg": "west-29",
+      "prompt": null
+    },
+    {
+      "leg": "east-0",
+      "prompt": null
+    },
+    {
+      "leg": "east-1",
+      "prompt": null
+    },
+    {
+      "leg": "east-2",
+      "prompt": null
+    },
+    {
+      "leg": "east-3",
+      "prompt": null
+    },
+    {
+      "leg": "east-4",
+      "prompt": null
+    },
+    {
+      "leg": "east-5",
+      "prompt": null
+    },
+    {
+      "leg": "east-6",
+      "prompt": null
+    },
+    {
+      "leg": "east-7",
+      "prompt": null
+    },
+    {
+      "leg": "east-8",
+      "prompt": null
+    },
+    {
+      "leg": "east-9",
+      "prompt": null
+    },
+    {
+      "leg": "east-10",
+      "prompt": null
+    },
+    {
+      "leg": "east-11",
+      "prompt": null
+    },
+    {
+      "leg": "east-12",
+      "prompt": "Double Chaingun Turret"
+    },
+    {
+      "leg": "east-13",
+      "prompt": null
+    },
+    {
+      "leg": "east-14",
+      "prompt": "Rocket Turret — The Thresher"
+    },
+    {
+      "leg": "east-15",
+      "prompt": "Rocket Turret — The Thresher"
+    },
+    {
+      "leg": "east-16",
+      "prompt": null
+    },
+    {
+      "leg": "east-17",
+      "prompt": "Longeye Post"
+    },
+    {
+      "leg": "east-18",
+      "prompt": "Longeye Post"
+    },
+    {
+      "leg": "east-19",
+      "prompt": "Longeye Post"
+    },
+    {
+      "leg": "east-20",
+      "prompt": null
+    },
+    {
+      "leg": "east-21",
+      "prompt": null
+    },
+    {
+      "leg": "east-22",
+      "prompt": "Supply Turret"
+    },
+    {
+      "leg": "east-23",
+      "prompt": "Supply Turret"
+    },
+    {
+      "leg": "east-24",
+      "prompt": "Supply Turret"
+    },
+    {
+      "leg": "east-25",
+      "prompt": "Supply Turret"
+    },
+    {
+      "leg": "east-26",
+      "prompt": null
+    },
+    {
+      "leg": "east-27",
+      "prompt": null
+    },
+    {
+      "leg": "east-28",
+      "prompt": null
+    },
+    {
+      "leg": "east-29",
+      "prompt": "Plasma Lance"
+    },
+    {
+      "leg": "east-30",
+      "prompt": "Plasma Lance"
+    },
+    {
+      "leg": "east-31",
+      "prompt": "Plasma Lance"
+    },
+    {
+      "leg": "east-32",
+      "prompt": "Plasma Lance"
+    },
+    {
+      "leg": "east-33",
+      "prompt": null
+    },
+    {
+      "leg": "east-34",
+      "prompt": null
+    },
+    {
+      "leg": "east-35",
+      "prompt": null
+    },
+    {
+      "leg": "east-36",
+      "prompt": "EMP Turret"
+    },
+    {
+      "leg": "east-37",
+      "prompt": null
+    },
+    {
+      "leg": "east-38",
+      "prompt": null
+    },
+    {
+      "leg": "east-39",
+      "prompt": null
+    },
+    {
+      "leg": "east-40",
+      "prompt": null
+    },
+    {
+      "leg": "east-41",
+      "prompt": null
+    },
+    {
+      "leg": "east-42",
+      "prompt": null
+    },
+    {
+      "leg": "east-43",
+      "prompt": null
+    },
+    {
+      "leg": "east-44",
+      "prompt": null
+    },
+    {
+      "leg": "east-45",
+      "prompt": null
+    },
+    {
+      "leg": "east-46",
+      "prompt": null
+    },
+    {
+      "leg": "east-47",
+      "prompt": null
+    },
+    {
+      "leg": "east-48",
+      "prompt": null
+    },
+    {
+      "leg": "east-49",
+      "prompt": null
+    },
+    {
+      "leg": "east-50",
+      "prompt": null
+    },
+    {
+      "leg": "east-51",
+      "prompt": null
+    },
+    {
+      "leg": "east-52",
+      "prompt": null
+    },
+    {
+      "leg": "east-53",
+      "prompt": null
+    },
+    {
+      "leg": "east-54",
+      "prompt": null
+    },
+    {
+      "leg": "east-55",
+      "prompt": null
+    },
+    {
+      "leg": "east-56",
+      "prompt": null
+    },
+    {
+      "leg": "east-57",
+      "prompt": null
+    }
+  ],
+  "exceptions": []
+}

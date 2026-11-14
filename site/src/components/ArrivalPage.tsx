@@ -13,7 +13,7 @@
 // Law's discipline — the header's Return asks the ground for its
 // door while the hero stands; the page closes when he steps
 // through it, or falls and is reported.
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { liveFights } from "../game/nav-badges";
 import type { GameState, Zone } from "../game/types";
 import {
@@ -30,8 +30,6 @@ import {
   homeWaypointRead,
 } from "../game/solo-flight";
 import { planetDefById } from "../game/system-view";
-import { consumeSiteDoor, siteDoorSnapshot, subscribeSiteDoors } from "../game/site-door";
-import { zoneDefFor } from "../game/living-sites";
 import { WORLD_CONFIG_PUBLIC } from "../game/world-config";
 import { getZone } from "../game/zones";
 import { pilotLevelOf } from "../game/pilot-skills";
@@ -68,25 +66,6 @@ export default function ArrivalPage({
 
   const planet = planetDefById(worldId, WORLD_CONFIG_PUBLIC.worldId);
   const worldName = planet?.name ?? worldId;
-
-  // THE SITE DOOR (Nov 14 2026): a GO door raised on a refused
-  // entry elsewhere left an intent naming the occupying visit's
-  // site on THIS world — the return machinery brought the player
-  // to this arrival ground, and the intent opens that site's own
-  // ground here, so the door lands him on the visit itself.
-  useEffect(() => {
-    const open = () => {
-      const intent = siteDoorSnapshot();
-      if (!intent || intent.worldId !== worldId) return;
-      const zone = zoneDefFor(state.siteEcology, intent.zoneId);
-      if (zone) {
-        consumeSiteDoor(intent.nonce);
-        setSiteZone(zone);
-      }
-    };
-    open();
-    return subscribeSiteDoors(open);
-  }, [worldId, state.siteEcology]);
   const record = arrivalBeachheadRecord(worldId, worldName);
   const sites = chartedSiteReads(state, worldId);
   const helmId = assignedEscortId(state, "helm");
@@ -330,11 +309,7 @@ export default function ArrivalPage({
           same page the Circuit opens at home). Closing it returns
           here, to the arrival ground he still stands on. */}
       {siteZone && (
-        /* Keyed by zone, CircuitPage's rule (THE SITE DOOR,
-           Nov 14 2026): a site-door intent (or a bench chart tap)
-           can swap the zone under a mounted page — the new site's
-           page must be born fresh, never wearing the old refusal. */
-        <SiteGroundPage key={siteZone.id} state={state} now={now} token={token} zone={siteZone} worldId={worldId} onClose={() => setSiteZone(null)} />
+        <SiteGroundPage state={state} now={now} token={token} zone={siteZone} onClose={() => setSiteZone(null)} />
       )}
     </div>
   );

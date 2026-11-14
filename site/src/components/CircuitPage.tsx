@@ -31,7 +31,7 @@ import { getRace, raceText } from "../game/races";
 import { getZone, zoneFlavor, zoneName, ZONES } from "../game/zones";
 import { SITE_GROUND_PREFIX } from "../game/site-ground";
 import { consumeReturnRequest, returnRequestSnapshot, subscribeReturnRequests } from "../game/presence-return";
-import { currentZoneForSlot, slotIdOf, snapshotGhosts, zoneDefFor } from "../game/living-sites";
+import { currentZoneForSlot, slotIdOf, snapshotGhosts } from "../game/living-sites";
 import { sectionRuinFor } from "../game/site-sections";
 import { siteFormForZone, siteFormGlyph } from "../game/ground/site-terrain";
 import { hash01 } from "../game/ground/ground-model";
@@ -226,15 +226,11 @@ export function CircuitPage({
   const [siteGroundZone, setSiteGroundZone] = useState<Zone | null>(null);
   // PRESENCE — RETURN TO AVATAR (Nov 9 2026): when the shell's
   // return request names a site ground, open that site's ground.
-  // THE SITE DOOR (Nov 14 2026): the def resolves through the
-  // ecology snapshot, not the catalog alone — a risen site's id
-  // (`slot~gen`) is a real ground a visit can stand on, and a
-  // return (or a refusal's GO door) naming it must open it too.
   useEffect(() => {
     const open = () => {
       const req = returnRequestSnapshot();
       if (!req || !req.groundId.startsWith(SITE_GROUND_PREFIX)) return;
-      const zone = zoneDefFor(state.siteEcology, req.groundId.slice(SITE_GROUND_PREFIX.length));
+      const zone = getZone(req.groundId.slice(SITE_GROUND_PREFIX.length));
       if (zone) {
         consumeReturnRequest(req.nonce);
         setSiteGroundZone(zone);
@@ -242,7 +238,7 @@ export function CircuitPage({
     };
     open();
     return subscribeReturnRequests(open);
-  }, [state.siteEcology]);
+  }, []);
   // CIRCUIT SIGNPOST ARRIVAL (owner 2026-10-24): the node a site's button
   // carried the player to — ringed on arrival, cleared by the player's
   // next interaction (tap, drag, zoom) so it never becomes clutter.
@@ -1053,13 +1049,7 @@ export function CircuitPage({
 
       {/* THE SITE BUILD: the site's own ground, walked in person. */}
       {siteGroundZone && (
-        /* Keyed by zone (THE SITE DOOR, Nov 14 2026): a refusal's
-           GO door swaps this zone under a MOUNTED page — unkeyed,
-           React reuses the instance and the new site's page is born
-           wearing the old site's refusal (the proof drive's
-           Franken-page: Cinder's card under Hearth Lanes' banner).
-           A different site's page is a different page. */
-        <SiteGroundPage key={siteGroundZone.id} state={state} now={now ?? Date.now()} token={token} zone={siteGroundZone} onClose={() => setSiteGroundZone(null)} />
+        <SiteGroundPage state={state} now={now ?? Date.now()} token={token} zone={siteGroundZone} onClose={() => setSiteGroundZone(null)} />
       )}
     </div>
   );

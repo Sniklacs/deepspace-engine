@@ -1,0 +1,61 @@
+{
+  "pfx": "beforeM-",
+  "spritesFetched": [
+    "chaingun.webp",
+    "rocket-turret.webp",
+    "longeye-post.webp",
+    "supply-turret.webp",
+    "plasma-lance.webp",
+    "emp-turret.webp",
+    "flak-turret.webp",
+    "thunder-turret.webp",
+    "targeting-array.webp",
+    "radar-tower.webp",
+    "aegis-interceptor.webp",
+    "graviton-turret.webp",
+    "trebuchet.webp",
+    "chaingun-wreck.webp",
+    "thunder-turret-wreck.webp",
+    "plasma-lance-wreck.webp",
+    "emp-turret-wreck.webp",
+    "flak-turret-wreck.webp",
+    "longeye-post-wreck.webp",
+    "supply-turret-wreck.webp",
+    "aegis-interceptor-wreck.webp",
+    "rocket-turret-wreck.webp",
+    "targeting-array-wreck.webp",
+    "radar-tower-wreck.webp",
+    "graviton-turret-wreck.webp",
+    "trebuchet-wreck.webp"
+  ],
+  "frameCost": {
+    "frames": 17,
+    "avgMs": 376.11,
+    "p95Ms": 433.3,
+    "maxMs": 433.3,
+    "fps": 2.7
+  },
+  "stepLog": [
+    {
+      "leg": "poll-1",
+      "prompt": "Flak Turret"
+    },
+    {
+      "leg": "poll-8",
+      "prompt": "Thunder Turret"
+    },
+    {
+      "leg": "poll-21",
+      "prompt": "Targeting Array"
+    },
+    {
+      "leg": "poll-34",
+      "prompt": "Aegis Interceptor"
+    },
+    {
+      "leg": "hits",
+      "prompt": "Flak Turret | Thunder Turret | Targeting Array | Aegis Interceptor"
+    }
+  ],
+  "exceptions": []
+}

@@ -22,10 +22,7 @@
 // launch makes. The Fall releases it (drop-back-in is a fresh
 // enter). A refused enter never mounts the ground: the refusal
 // stands on the page with a plain Close — the hero never stepped in,
-// so no door law is owed. THE SITE DOOR (Nov 14 2026): a refusal
-// that names an occupying visit ALSO carries the GO door back to
-// that visit's ground, and the page under the refusal renders the
-// site itself as a sheet — never an empty black page.
+// so no door law is owed.
 import { useEffect, useRef, useState } from "react";
 import { liveFights } from "../game/nav-badges";
 import type { GameState, Zone } from "../game/types";
@@ -48,14 +45,11 @@ import {
   recoveryVerbFn,
   turretPackDismantleFn,
 } from "../game/api";
-import { registerSiteGroundZone, siteBeachheadRecord, siteGroundDeposits, siteGroundId } from "../game/site-ground";
+import { registerSiteGroundZone, siteBeachheadRecord, siteGroundDeposits } from "../game/site-ground";
 import { homeWaypointRead } from "../game/solo-flight";
-import { requestReturnToAvatar } from "../game/presence-return";
-import { requestSiteDoor } from "../game/site-door";
-import { WORLD_CONFIG_PUBLIC } from "../game/world-config";
 import { siteTier } from "../game/globe-layers";
 import { noteTutEvent } from "../game/tutorial/framework";
-import { sitePoolBalance, siteWorksOf, visitSiteName } from "../game/site-works";
+import { sitePoolBalance, siteWorksOf } from "../game/site-works";
 import {
   EXTRACTOR_MODIFIERS,
   EXTRACTOR_RACK_CELLS,
@@ -94,18 +88,12 @@ export default function SiteGroundPage({
   now,
   token,
   zone,
-  worldId,
   onClose,
 }: {
   state: GameState;
   now: number;
   token?: string;
   zone: Zone;
-  /** The world this page stands on (the arrival ground's world
-   *  abroad; absent = the home world). Stamped onto the visit at
-   *  entry — THE SITE DOOR (Nov 14 2026): a refusal must be able
-   *  to name the world that holds the occupying visit. */
-  worldId?: string;
   onClose: () => void;
 }) {
   const t = useT();
@@ -209,7 +197,7 @@ export default function SiteGroundPage({
     if (!token) return;
     setEnterPhase("entering");
     setEnterError(null);
-    void enterSiteFn({ data: { token, zoneId: zone.id, ...(worldId ? { worldId } : {}) } }).then((res: GameResult) => {
+    void enterSiteFn({ data: { token, zoneId: zone.id } }).then((res: GameResult) => {
       if (res.ok) {
         setEnterPhase("in");
       } else {
@@ -238,39 +226,6 @@ export default function SiteGroundPage({
 
   const doLeave = () => {
     if (token) void leaveSiteFn({ data: { token } });
-  };
-
-  // THE SITE DOOR (Nov 14 2026): a refusal that names an occupying
-  // visit carries its own way back — the ledger of where the open
-  // visit stands, and the GO door onto that ground. The door rides
-  // the presence-return machinery: same world → the site ground's
-  // own return (the Circuit host opens it, already standing in the
-  // visit); another world → the arrival ground's return, with a
-  // site-door intent left for the ArrivalPage to open this ground
-  // on landing. A refusal over THIS site (the visit is the
-  // player's own, here) offers the step back in instead — no new
-  // claim is owed for a ground he never left.
-  const openVisit = state.siteVisit ?? null;
-  const occupying = enterPhase === "refused" && openVisit && openVisit.zoneId !== zone.id ? openVisit : null;
-  const selfVisit = enterPhase === "refused" && openVisit?.zoneId === zone.id;
-  const occupyingName = occupying ? visitSiteName(state, occupying) : "";
-  const goToOccupying = () => {
-    if (!occupying) return;
-    sound.click();
-    const w = occupying.worldId;
-    // ORDER IS THE LAW HERE: close THIS page first, raise the
-    // return second. The return store emits synchronously — the
-    // host consuming the request opens the occupying ground DURING
-    // the raise, and a close called after it would null the host's
-    // fresh page in the same tick (the first proof drive's bare
-    // Circuit map: the door opened and the close slammed it).
-    onClose();
-    if (w && w !== WORLD_CONFIG_PUBLIC.worldId) {
-      requestSiteDoor(occupying.zoneId, w);
-      requestReturnToAvatar(`xw:${w}`);
-    } else {
-      requestReturnToAvatar(siteGroundId(occupying.zoneId));
-    }
   };
 
   return (
@@ -324,21 +279,8 @@ export default function SiteGroundPage({
       {enterPhase === "refused" && (
         <div className="mx-3 mt-3 rounded-lg border border-red-500/50 bg-red-950/30 px-3 py-2" data-testid="site-enter-refused">
           <p className="text-[13px] font-medium text-red-200">{enterError}</p>
-          {occupying && (
-            <div className="mt-1.5 space-y-0.5 text-[13px] text-red-100" data-testid="site-refused-ledger">
-              <p>{t("site.refused.openVisit", "Open visit: {site}", { site: occupyingName })}</p>
-              {occupying.worldName && <p>{t("site.refused.world", "World: {world}", { world: occupying.worldName })}</p>}
-              <p>{t("site.refused.visitOpenLine", "That visit is still open. Step out through its pickup point to close it.")}</p>
-            </div>
-          )}
           <div className="mt-2 flex gap-2">
-            {occupying ? (
-              <ActionButton size="sm" icon="send" label={t("site.refused.goDoor", "Go to {site}", { site: occupyingName })} onClick={goToOccupying} testid="site-enter-go-door" />
-            ) : selfVisit ? (
-              <ActionButton size="sm" icon="send" label={t("site.refused.stepBackIn", "Step back in")} onClick={() => setEnterPhase("in")} testid="site-enter-step-back-in" />
-            ) : (
-              <ActionButton size="sm" icon="send" label={t("site.enter.retry", "Try the way in again")} onClick={doEnter} testid="site-enter-retry" />
-            )}
+            <ActionButton size="sm" icon="send" label={t("site.enter.retry", "Try the way in again")} onClick={doEnter} testid="site-enter-retry" />
             <ActionButton size="sm" icon="x" label={t("site.enter.close", "Close")} onClick={onClose} testid="site-enter-close" />
           </div>
         </div>
@@ -718,16 +660,8 @@ export default function SiteGroundPage({
           </p>
         </div>
       )}
-      {/* THE GROUND — the same engine as every beachhead. THE
-          SCENE IS PRIMARY (Window Law corollary, Nov 13–14 2026):
-          a tap on the ground folds the bench — the bench standing
-          open over the scene ate the player's movement on Nov 13
-          until he closed it by hand; now the first touch on the
-          scene itself puts the scene back in charge. */}
-      <div
-        className="relative min-h-0 flex-1"
-        onPointerDownCapture={() => { if (benchOpen) setBenchOpen(false); }}
-      >
+      {/* THE GROUND — the same engine as every beachhead. */}
+      <div className="relative min-h-0 flex-1">
         {enterPhase === "in" && onGround ? (
           <GroundView
             battlesLive={liveFights(state)}
@@ -804,40 +738,6 @@ export default function SiteGroundPage({
           <p className="p-4 text-sm text-text-2" data-testid="site-entering">
             {t("site.entering", "Stepping onto the section…")}
           </p>
-        ) : enterPhase === "refused" ? (
-          /* THE REFUSED PAGE RENDERS THE SITE (THE SITE DOOR,
-             Nov 14 2026): the ground he asked for, read as a sheet —
-             its name, its tier, what it is, what stands in it —
-             never the empty black page of exhibit 1381. Read-only:
-             the visit verbs belong to the visit, and this page
-             holds none. */
-          <div className="h-full overflow-y-auto px-3 py-3" data-testid="site-refused-card">
-            <h2 className="text-base font-semibold text-text-1">{zone.name}</h2>
-            <p className="mt-0.5 text-sm text-text-3">
-              {t("site.tierLine", "Tier {tier} site", { tier: siteTier(zone.risk) })}
-              {" — "}
-              {t("site.sub", "One true section — worked in person, left by the pickup point")}
-            </p>
-            {zone.flavor && <p className="mt-2 text-[13px] leading-snug text-text-2">{zone.flavor}</p>}
-            <h3 className="mt-3 text-[13px] font-semibold text-text-1">{t("site.deposits.title", "Deposits in this section")}</h3>
-            <ul className="mt-1 space-y-0.5" data-testid="site-refused-deposits">
-              {deposits.map((d) => (
-                <li key={d.idx} className="flex items-baseline justify-between gap-2 text-[12px] text-text-2">
-                  <span>{t(`site.deposit.${d.kind}`, d.kind)}</span>
-                  <Bdi dir="ltr" className="num text-text-3">
-                    {Math.round(d.x)}, {Math.round(d.z)}
-                  </Bdi>
-                </li>
-              ))}
-            </ul>
-            <p className="mt-3 text-[12px] text-text-2" data-testid="site-refused-standing">
-              {t("site.refused.standingHere", "Standing here: {extractors} extractors · {troops} troops · {embers} embers banked in the pool", {
-                extractors: works?.extractors.length ?? 0,
-                troops: garrisonHeadsNow,
-                embers: Math.floor(poolEmbers).toLocaleString(),
-              })}
-            </p>
-          </div>
         ) : null}
       </div>
 

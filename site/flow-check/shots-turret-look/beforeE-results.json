@@ -1,0 +1,69 @@
+{
+  "pfx": "beforeE-",
+  "spritesFetched": [
+    "chaingun.webp",
+    "rocket-turret.webp",
+    "longeye-post.webp",
+    "supply-turret.webp",
+    "emp-turret.webp",
+    "plasma-lance.webp",
+    "flak-turret.webp",
+    "thunder-turret.webp",
+    "targeting-array.webp",
+    "aegis-interceptor.webp",
+    "radar-tower.webp",
+    "graviton-turret.webp",
+    "trebuchet.webp",
+    "thunder-turret-wreck.webp",
+    "chaingun-wreck.webp",
+    "emp-turret-wreck.webp",
+    "plasma-lance-wreck.webp",
+    "flak-turret-wreck.webp",
+    "longeye-post-wreck.webp",
+    "aegis-interceptor-wreck.webp",
+    "supply-turret-wreck.webp",
+    "rocket-turret-wreck.webp",
+    "targeting-array-wreck.webp",
+    "graviton-turret-wreck.webp",
+    "radar-tower-wreck.webp",
+    "trebuchet-wreck.webp"
+  ],
+  "frameCost": {
+    "frames": 17,
+    "avgMs": 373.12,
+    "p95Ms": 450,
+    "maxMs": 450,
+    "fps": 2.7
+  },
+  "stepLog": [
+    {
+      "leg": "poll-1",
+      "prompt": "Flak Turret"
+    },
+    {
+      "leg": "poll-16",
+      "prompt": "Targeting Array"
+    },
+    {
+      "leg": "poll-33",
+      "prompt": "Radar Tower"
+    },
+    {
+      "leg": "poll-42",
+      "prompt": "Graviton Turret"
+    },
+    {
+      "leg": "poll-51",
+      "prompt": "Trebuchet"
+    },
+    {
+      "leg": "poll-60",
+      "prompt": "Thunder Turret"
+    },
+    {
+      "leg": "hits",
+      "prompt": "Flak Turret | Targeting Array | Radar Tower | Graviton Turret | Trebuchet | Thunder Turret"
+    }
+  ],
+  "exceptions": []
+}
