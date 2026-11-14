@@ -15,23 +15,14 @@
 // going), and the guided-battle offer rides here too, now that the
 // nav slot that used to advertise it is gone.
 //
-// OPERATIONS ride at the top (owner Nov 13 2026 23:38: this window
-// "should be our operations"): operationRows in the same module —
-// raids/rallies in transit with target world + countdown, and a
-// touched-down raid as a fight whose row is the JOIN door.
-//
 // Without a shell ctx (the pre-account door's host) there is no
 // account state to list: the body renders the guided row alone —
 // in the door, that battle is the only one there is.
-import { useEffect, useState } from "react";
 import type { WindowCtx } from "./WindowHost";
 import { useT } from "../i18n/I18n";
 import { Icon } from "../icons";
-import { battlesWindowRows, operationRows, type OperationRow } from "../../game/battles-window";
+import { battlesWindowRows } from "../../game/battles-window";
 import { fmtClock } from "../../game/battle-decisions";
-import { fmtEtaMs } from "../../game/system-view";
-import { requestCrossingReturn } from "../../game/crossing-return";
-import { requestRallyBoard } from "../../game/rally-entry";
 import { closeWindow } from "../../game/windows/window-store";
 import { startTutorialAct, useTutorial } from "../../game/tutorial/ui-store";
 import { isActComplete } from "../../game/tutorial/framework";
@@ -53,22 +44,10 @@ export function BattlesWindowBody({ windowId, ctx }: { windowId: string; ctx: Wi
   const t = useT();
   const tut = useTutorial();
   const rows = ctx ? battlesWindowRows(ctx.state, ctx.now) : [];
-  // OPERATIONS (owner Nov 13 2026 23:38: the Battles window "should
-  // be our operations"): raids and rallies in transit list here with
-  // the target world named and the countdown running, and a raid
-  // that has touched down lists as a fight with a JOIN door. The 1 s
-  // tick is display-only (the TransitLine pattern) so the countdowns
-  // move while the window stands.
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => setTick((x) => x + 1), 1000);
-    return () => clearInterval(id);
-  }, []);
-  const ops = ctx ? operationRows(ctx.state, Date.now()) : [];
   const guidedLive = tut.battleOpen;
   const showOffer =
     !guidedLive && !tut.progress.offerDismissed && !isActComplete(tut.progress, BATTLE_ACT);
-  const empty = rows.length === 0 && ops.length === 0 && !guidedLive && !showOffer;
+  const empty = rows.length === 0 && !guidedLive && !showOffer;
 
   const join = (battleId: string) => {
     sound.click();
@@ -79,76 +58,8 @@ export function BattlesWindowBody({ windowId, ctx }: { windowId: string; ctx: Wi
     ctx?.onEnterBattle?.(battleId);
   };
 
-  // An operation row's door is the crossing-return signal — the same
-  // door the transit line's tap walks: a raid (flying or fighting)
-  // routes to its desk panel, a rally to its muster board.
-  const goOperation = (op: OperationRow) => {
-    sound.click();
-    closeWindow(windowId);
-    if (op.kind === "raid" && op.raidId) requestCrossingReturn({ kind: "raid", raidId: op.raidId });
-    else requestRallyBoard();
-  };
-
-  const opLine = (op: OperationRow): string => {
-    const eta = fmtEtaMs(op.msLeft);
-    if (op.phase === "fight") {
-      return op.targetLabel
-        ? t("ops.raidFightTarget", "Raid on {target} — the fight is ON at {world}", { target: op.targetLabel, world: op.targetWorldName })
-        : t("ops.raidFight", "Raid — the fight is ON at {world}", { world: op.targetWorldName });
-    }
-    if (op.kind === "raid") {
-      return op.targetLabel
-        ? t("transit.raidOutTarget", "Raid on {target} — flying to {world} · {eta} left", { target: op.targetLabel, world: op.targetWorldName, eta })
-        : t("transit.raidOut", "Raid flying to {world} · {eta} left", { world: op.targetWorldName, eta });
-    }
-    return op.leg === "in"
-      ? t("transit.rallyIn", "Rally crossing to {world} — coming in · {eta} left", { world: op.targetWorldName, eta })
-      : t("transit.rallyOut", "Rally crossing to {world} — out of the atmosphere · {eta} left", { world: op.targetWorldName, eta });
-  };
-
-  const opDoor = (op: OperationRow): string =>
-    op.phase === "fight"
-      ? t("ops.joinFight", "Join the fight")
-      : op.kind === "raid"
-        ? t("ops.goToParty", "Go to the party")
-        : t("ops.goToRally", "Go to the rally");
-
   return (
     <div className="space-y-2 p-3" data-testid="battles-window-body">
-      {ops.length > 0 && (
-        <div className="space-y-2" data-testid="battles-window-ops">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-text-3">
-            {t("battlesWin.operations", "Operations")}
-          </p>
-          {ops.map((op) => (
-            <button
-              key={op.key}
-              type="button"
-              data-testid={`battles-window-op-${op.key}`}
-              onClick={() => goOperation(op)}
-              className={
-                "w-full rounded-lg border p-3 text-start transition-colors " +
-                (op.phase === "fight"
-                  ? "border-red-400/40 bg-red-950/25 hover:bg-red-950/40"
-                  : "border-sky-400/30 bg-sky-950/20 hover:bg-sky-950/35")
-              }
-            >
-              <span className="flex items-center justify-between gap-2">
-                <span className="truncate text-sm font-medium text-text-1">
-                  {op.kind === "raid" ? "⚔ " : "🛡 "}
-                  {opLine(op)}
-                </span>
-                {op.phase === "fight" && (
-                  <span className="report-blink h-2 w-2 shrink-0 rounded-full bg-ember" aria-hidden="true" />
-                )}
-              </span>
-              <span className="mt-1 block text-right text-xs font-bold uppercase tracking-wider text-ember-soft">
-                {opDoor(op)}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
       {guidedLive && (
         <button
           type="button"

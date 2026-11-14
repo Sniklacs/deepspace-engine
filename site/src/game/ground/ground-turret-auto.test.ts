@@ -23,6 +23,7 @@ import {
   drainTurretAutoEvents,
   isAutoGunKind,
   stepTurretAuto,
+  syncTurretAuto,
   type TurretAutoEvent,
   type TurretAutoState,
 } from "./ground-turret-auto";
@@ -433,5 +434,50 @@ describe("sporadic — never a shared volley clock", () => {
     const evs = run(r, 5);
     expect(evs.length).toBe(0);
     expect(r.supply.get("bk-4")!.ledger.frontStockpile).toBe(500);
+  });
+});
+
+// ---- MID-SESSION AUTO SYNC (Nov 14 2026 — the turret-deploy fix) ----
+// The auto layer's other half of the seam fix: gun sets reconcile BY
+// ID against the live scene, so a pack turret fielded while the
+// player stands on the ground joins the layer in the same session,
+// and a standing gun's clock/dry state survives the sync.
+describe("mid-session auto sync (Nov 14 2026)", () => {
+  function manual(boxes: GroundBox[]) {
+    const bh = beachheadOf([bunker("bk-mine-1", ME, 50)]);
+    const scene = sceneOf(boxes);
+    const supply = new Map<string, FightTurretSupply>();
+    const auto = createTurretAutoState(scene, bh, ME, supply);
+    return { bh, scene, supply, auto };
+  }
+
+  test("a chaingun fielded mid-session joins the layer; its bunker's ledger is struck", () => {
+    const { bh, scene, supply, auto } = manual([]);
+    expect(auto.turrets.length).toBe(0);
+    scene.boxes.push(turretBox("gp-pt-chaingun", "chaingun", 4, -9.5, "bk-mine-1"));
+    expect(syncTurretAuto(auto, scene, bh, ME, supply)).toBe(true);
+    expect(auto.turrets.map((t) => t.id)).toContain("gp-pt-chaingun");
+    expect(supply.has("bk-mine-1")).toBe(true);
+  });
+
+  test("a standing gun keeps its object, shot count and dry state across a sync", () => {
+    const { bh, scene, supply, auto } = manual([turretBox("gt-bk1-0", "chaingun", 0, 0, "bk-mine-1")]);
+    const gun = auto.turrets[0];
+    gun.shots = 3;
+    gun.dry = true;
+    scene.boxes.push(turretBox("gp-pt-rocket", "rocket-turret", 6, -9.5, "bk-mine-1"));
+    expect(syncTurretAuto(auto, scene, bh, ME, supply)).toBe(true);
+    expect(auto.turrets.find((t) => t.id === "gt-bk1-0")).toBe(gun);
+    expect(gun.shots).toBe(3);
+    expect(gun.dry).toBe(true);
+    expect(syncTurretAuto(auto, scene, bh, ME, supply)).toBe(false);
+  });
+
+  test("a taken-off gun is struck from the layer", () => {
+    const { bh, scene, supply, auto } = manual([turretBox("gp-pt-chaingun", "chaingun", 4, -9.5, "bk-mine-1")]);
+    expect(auto.turrets.length).toBe(1);
+    scene.boxes = [];
+    expect(syncTurretAuto(auto, scene, bh, ME, supply)).toBe(true);
+    expect(auto.turrets.length).toBe(0);
   });
 });

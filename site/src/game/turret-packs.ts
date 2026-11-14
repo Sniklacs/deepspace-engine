@@ -396,8 +396,6 @@ export function fieldedCount(packState: TurretPackState): number {
 export interface DeployRequest {
   kind: string;
   spotId: string;
-  /** Is this ground held by the player? The caller's held-ground seam. */
-  held: boolean;
   chair: "bench" | "ground";
   /** Free placement: the chosen ground position, stamped onto the
    *  fielded record (see FieldedTurret.groundPos). */
@@ -418,7 +416,17 @@ export function deployGate(packState: TurretPackState, level: number, req: Deplo
         : `The ${spec.name} is locked.`,
     };
   }
-  if (!req.held) return { ok: false, error: "Turrets deploy only on ground you hold." };
+  // THE OWNERSHIP GATE IS STRUCK (owner ruling, Nov 14 2026): a
+  // player standing on ANY ground — home, a foreign arrival, ground
+  // he holds nothing on — may deploy any pack he carries. There is
+  // no held-ground check in this gate any more, by his word: "I
+  // don't know if I necessarily need to own the ground — I just
+  // build it, it's here, so I think I should just be able to build
+  // it, and I should be able to build anything." What still governs
+  // is below and unchanged: the unlock, the site ladder, the place
+  // caps, the 21 ceiling, and a pack actually in inventory. SUPPLY
+  // still governs FIRING, not building — a gun with no feed is
+  // honest about it at the fire/inspect reads, never at this gate.
   // THE SITE SURFACE (Site Build, Nov 7 2026): a section spot answers
   // to the SITE ladder (3 at base → 7 by Defense Systems), counted per
   // section — not to the colony-wide field cap. The spot parse stays

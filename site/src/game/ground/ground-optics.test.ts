@@ -34,6 +34,7 @@ import {
   seatReadyIn,
   selectOpticsSeat,
   stepOptics,
+  syncOpticsSeats,
 } from "./ground-optics";
 
 const ME = "me-colony";
@@ -490,5 +491,68 @@ describe("fresh fights", () => {
     expect(cyc.queued).toBeNull();
     expect(seatReadyFraction(state, treb, 0)).toBe(1);
     expect(opticsSeat(state, treb.id)?.kind).toBe("trebuchet");
+  });
+});
+
+// ---- MID-SESSION SEAT SYNC (Nov 14 2026 — the turret-deploy fix) ----
+// The owner deployed a Thunder on his home ground and Optics read it
+// NOT HERE: the rail's seats were derived once, at entry, from a
+// scene the mid-session deploy never joined. syncOpticsSeats is the
+// rail's half of the seam fix: seats reconcile BY ID against the
+// live scene, so a late-joining gun seats in the same session and a
+// standing gun's cycle survives the sync.
+describe("mid-session seat sync (Nov 14 2026)", () => {
+  const gpThunder = (): GroundBox => ({
+    id: "gp-pt-thunder", kind: "turret", cx: 4, cz: -9.5, hw: 0.85, hd: 0.85,
+    height: 2, tex: 0, bunkerId: "bk-mine-1", kitKind: "thunder-turret",
+  });
+  const localScene = (extra: GroundBox[] = []): GroundScene => ({ ...SCENE, boxes: [...BOXES, ...extra] });
+
+  test("a thunder fielded mid-session gains its seat; the missing card clears", () => {
+    const scene = localScene();
+    const state = createOpticsState(scene, BEACHHEAD, ME);
+    expect(missingRailKinds(state)).toContain("thunder-turret");
+    scene.boxes.push(gpThunder());
+    expect(syncOpticsSeats(state, scene, BEACHHEAD, ME)).toBe(true);
+    const seat = opticsSeat(state, "gp-pt-thunder");
+    expect(seat?.kind).toBe("thunder-turret");
+    expect(missingRailKinds(state)).not.toContain("thunder-turret");
+    expect(state.cycles.has("gp-pt-thunder")).toBe(true);
+    expect(state.supply.has("bk-mine-1")).toBe(true);
+  });
+
+  test("a standing seat keeps its object and its cycle across a sync", () => {
+    const scene = localScene();
+    const state = createOpticsState(scene, BEACHHEAD, ME);
+    const treb = state.seats.find((s) => s.kind === "trebuchet")!;
+    state.cycles.get(treb.id)!.readyAt = 42;
+    scene.boxes.push(gpThunder());
+    syncOpticsSeats(state, scene, BEACHHEAD, ME);
+    expect(state.seats.find((s) => s.id === treb.id)).toBe(treb);
+    expect(state.cycles.get(treb.id)?.readyAt).toBe(42);
+    expect(syncOpticsSeats(state, scene, BEACHHEAD, ME)).toBe(false);
+  });
+
+  test("a taken-off turret loses its seat, its cycle, and the selection; the Eye never moves", () => {
+    const scene = localScene([gpThunder()]);
+    const state = createOpticsState(scene, BEACHHEAD, ME);
+    state.selectedId = "gp-pt-thunder";
+    scene.boxes = scene.boxes.filter((b) => b.id !== "gp-pt-thunder");
+    expect(syncOpticsSeats(state, scene, BEACHHEAD, ME)).toBe(true);
+    expect(opticsSeat(state, "gp-pt-thunder")).toBeNull();
+    expect(state.cycles.has("gp-pt-thunder")).toBe(false);
+    expect(state.selectedId).toBeNull();
+    expect(missingRailKinds(state)).toContain("thunder-turret");
+    expect(state.seats[state.seats.length - 1]?.id).toBe(GODS_EYE_SEAT_ID);
+  });
+
+  test("a building gun's seat stands down when its build completes", () => {
+    const building = { ...gpThunder(), buildProgress: 0.4 };
+    const scene = localScene([building]);
+    const state = createOpticsState(scene, BEACHHEAD, ME);
+    expect(opticsSeat(state, "gp-pt-thunder")?.building).toBe(true);
+    const doneScene = localScene([{ ...gpThunder() }]);
+    expect(syncOpticsSeats(state, doneScene, BEACHHEAD, ME)).toBe(true);
+    expect(opticsSeat(state, "gp-pt-thunder")?.building).toBe(false);
   });
 });

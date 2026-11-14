@@ -200,11 +200,15 @@ export interface OpticsState {
  *  as a local feed ledger, plus the God's Eye's seat — always
  *  present, always last. Everything starts READY (these guns have
  *  fired nothing on this ground yet). */
-export function createOpticsState(
+/** The turret seats a scene carries, in rail order (WITHOUT the
+ *  God's Eye — the caller appends it). The ONE derivation both the
+ *  entry build and the mid-session sync read, so a turret that joins
+ *  the scene late seats exactly as one that stood at entry. */
+export function deriveOpticsSeats(
   scene: GroundScene,
   beachhead: Beachhead,
   viewerColonyId: string,
-): OpticsState {
+): OpticsSeat[] {
   const ownBunkers = new Set(
     beachhead.bunkers.filter((b) => holderOf(b, viewerColonyId) === "mine").map((b) => b.id),
   );
@@ -241,7 +245,11 @@ export function createOpticsState(
       (kindRank.get(a.kind as TurretKind) ?? 99) - (kindRank.get(b.kind as TurretKind) ?? 99) ||
       a.x - b.x,
   );
-  seats.push({
+  return seats;
+}
+
+function godsEyeSeat(): OpticsSeat {
+  return {
     id: GODS_EYE_SEAT_ID,
     kind: "gods-eye",
     family: "eye",
@@ -250,12 +258,17 @@ export function createOpticsState(
     bunkerId: null,
     commandable: true,
     building: false,
-  });
-  const cycles = new Map<string, SeatCycle>();
-  for (const s of seats) {
-    if (s.commandable) cycles.set(s.id, { readyAt: 0, queued: null });
-  }
-  const supply = new Map<string, FightTurretSupply>();
+  };
+}
+
+/** Strike a depot ledger for every commandable seat's bunker that
+ *  does not carry one yet (the entry build and the sync share it, so
+ *  a late-joining gun's feed is struck the same way). */
+function strikeOpticsSupply(
+  supply: Map<string, FightTurretSupply>,
+  seats: OpticsSeat[],
+  beachhead: Beachhead,
+): void {
   for (const s of seats) {
     if (!s.commandable || s.kind === "gods-eye" || !s.bunkerId || supply.has(s.bunkerId)) continue;
     const bunker = beachhead.bunkers.find((b) => b.id === s.bunkerId);
@@ -264,7 +277,76 @@ export function createOpticsState(
       book: createTurretFeedBook(),
     });
   }
+}
+
+export function createOpticsState(
+  scene: GroundScene,
+  beachhead: Beachhead,
+  viewerColonyId: string,
+): OpticsState {
+  const seats: OpticsSeat[] = [...deriveOpticsSeats(scene, beachhead, viewerColonyId), godsEyeSeat()];
+  const cycles = new Map<string, SeatCycle>();
+  for (const s of seats) {
+    if (s.commandable) cycles.set(s.id, { readyAt: 0, queued: null });
+  }
+  const supply = new Map<string, FightTurretSupply>();
+  strikeOpticsSupply(supply, seats, beachhead);
   return { on: false, selectedId: null, seats, cycles, supply, events: [], nowT: 0 };
+}
+
+/** MID-SESSION SEAT SYNC (Nov 14 2026 — the turret-deploy fix): the
+ *  ground scene is built once per entry, but a pack turret fielded
+ *  WHILE the player stands on the ground joins the scene late (the
+ *  view's scene sync pushes its box in). The rail must learn of it
+ *  in the same session: seats are re-derived from the scene and
+ *  reconciled BY ID — a standing seat keeps its object (its cycle,
+ *  its queued order, its wreck flag all survive), a new box gains a
+ *  fresh READY seat with its bunker's ledger struck, a vanished box
+ *  loses its seat (and the selection, if it pointed there). The
+ *  God's Eye never moves. Returns true when anything changed. */
+export function syncOpticsSeats(
+  state: OpticsState,
+  scene: GroundScene,
+  beachhead: Beachhead,
+  viewerColonyId: string,
+): boolean {
+  const desired = deriveOpticsSeats(scene, beachhead, viewerColonyId);
+  const existing = new Map(state.seats.map((s) => [s.id, s] as const));
+  let changed = false;
+  const seats: OpticsSeat[] = [];
+  for (const d of desired) {
+    const ex = existing.get(d.id);
+    if (ex) {
+      if (ex.building !== d.building) {
+        ex.building = d.building;
+        changed = true;
+      }
+      seats.push(ex);
+    } else {
+      seats.push(d);
+      changed = true;
+    }
+  }
+  seats.push(existing.get(GODS_EYE_SEAT_ID) ?? godsEyeSeat());
+  const keep = new Set(seats.map((s) => s.id));
+  for (const s of state.seats) {
+    if (!keep.has(s.id)) changed = true;
+  }
+  for (const id of [...state.cycles.keys()]) {
+    if (!keep.has(id)) state.cycles.delete(id);
+  }
+  for (const s of seats) {
+    if (s.commandable && !state.cycles.has(s.id)) {
+      state.cycles.set(s.id, { readyAt: 0, queued: null });
+    }
+  }
+  strikeOpticsSupply(state.supply, seats, beachhead);
+  if (state.selectedId && !keep.has(state.selectedId)) {
+    state.selectedId = null;
+    changed = true;
+  }
+  state.seats = seats;
+  return changed;
 }
 
 /** The rail kinds with NO standing seat of the player's on this

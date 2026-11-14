@@ -75,14 +75,14 @@ describe("surface independence — site guns never eat the home cap", () => {
     // guns ate none of it. (The pre-3C pin drove bunker spots against
     // a per-player home total; that total is retired law — bunker
     // spots answer to the bunker's mount law + the 21 ceiling.)
-    const h1 = deployTurretPack(s, { kind: "chaingun", spotId: "place:bh-home", held: true, chair: "bench" }, T0 + 10);
+    const h1 = deployTurretPack(s, { kind: "chaingun", spotId: "place:bh-home", chair: "bench" }, T0 + 10);
     expect(h1.ok).toBe(true);
-    const h2 = deployTurretPack(s, { kind: "chaingun", spotId: "place:bh-home", held: true, chair: "bench" }, T0 + 11);
+    const h2 = deployTurretPack(s, { kind: "chaingun", spotId: "place:bh-home", chair: "bench" }, T0 + 11);
     expect(h2.ok).toBe(true);
-    const h3 = deployTurretPack(s, { kind: "chaingun", spotId: "place:bh-home", held: true, chair: "bench" }, T0 + 12);
+    const h3 = deployTurretPack(s, { kind: "chaingun", spotId: "place:bh-home", chair: "bench" }, T0 + 12);
     expect(h3.ok).toBe(false); // the PLACE cap still binds at the place
     // …while a beachhead bunker is not the home place and still takes a gun.
-    const b1 = deployTurretPack(s, { kind: "chaingun", spotId: "bunker-a", held: true, chair: "bench" }, T0 + 13);
+    const b1 = deployTurretPack(s, { kind: "chaingun", spotId: "bunker-a", chair: "bench" }, T0 + 13);
     expect(b1.ok).toBe(true);
   });
 });

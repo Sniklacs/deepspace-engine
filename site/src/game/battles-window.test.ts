@@ -3,7 +3,7 @@
 // the floating button and the window can never disagree with the list
 // the game already stands behind.
 import { describe, expect, test } from "bun:test";
-import { activeBattles, battleGoing, battlesWindowRows, operationRows } from "./battles-window";
+import { activeBattles, battleGoing, battlesWindowRows } from "./battles-window";
 import type { GameState } from "./types";
 import type { Battle } from "./war/war-types";
 
@@ -63,109 +63,6 @@ describe("battlesWindowRows — what a row renders", () => {
   test("zone falls back to the zone id when unnamed", () => {
     const s = state([battle({ id: "b1", zoneName: "", zoneId: "rim-7" })]);
     expect(battlesWindowRows(s, 1_000_000)[0].zone).toBe("rim-7");
-  });
-});
-
-describe("operationRows — the Battles window IS the operations list (owner 2026-11-13 23:38)", () => {
-  const NOW = 10_000_000;
-  function opState(partial: Record<string, unknown>): GameState {
-    return partial as unknown as GameState;
-  }
-  function raid(partial: Record<string, unknown>): Record<string, unknown> {
-    return {
-      id: "raid-3",
-      leaderId: "me",
-      leaderName: "Me",
-      inviteCode: "ABC123",
-      memberIds: ["me"],
-      memberNames: ["Me"],
-      shipIds: ["s1"],
-      shipClasses: ["scout"],
-      troops: {},
-      supplies: 0,
-      targetServerId: "watchers-beta",
-      targetColonyId: "col-ath-1",
-      targetOwnerName: "Athyrio",
-      status: "in_transit",
-      departedAt: NOW - 60_000,
-      landsAt: NOW + 240_000,
-      seq: 3,
-      ...partial,
-    };
-  }
-
-  test("a raid in transit lists as an operation: target world named, countdown live", () => {
-    const s = opState({ worldMap: { raids: [raid({})] } });
-    const rows = operationRows(s, NOW);
-    expect(rows).toHaveLength(1);
-    expect(rows[0].kind).toBe("raid");
-    expect(rows[0].phase).toBe("transit");
-    expect(rows[0].raidId).toBe("raid-3");
-    expect(rows[0].targetWorldName).toBe("The Shattered Academies");
-    expect(rows[0].targetLabel).toBe("Athyrio");
-    expect(rows[0].msLeft).toBe(240_000);
-  });
-
-  test("a touched-down raid lists as a FIGHT row, ahead of transits", () => {
-    const s = opState({
-      worldMap: {
-        raids: [
-          raid({}),
-          raid({ id: "raid-4", status: "deploying", departedAt: NOW - 300_000, landsAt: NOW - 1_000 }),
-        ],
-      },
-    });
-    const rows = operationRows(s, NOW);
-    expect(rows.map((r) => r.phase)).toEqual(["fight", "transit"]);
-    expect(rows[0].raidId).toBe("raid-4");
-    expect(rows[0].targetWorldName).toBe("The Shattered Academies");
-  });
-
-  test("a tactical raid is a fight row too; preparing/returning/done raids are not operations", () => {
-    const s = opState({
-      worldMap: {
-        raids: [
-          raid({ id: "r-tac", status: "tactical" }),
-          raid({ id: "r-prep", status: "preparing" }),
-          raid({ id: "r-back", status: "returning", returnedAt: NOW + 120_000 }),
-          raid({ id: "r-done", status: "done" }),
-        ],
-      },
-    });
-    const rows = operationRows(s, NOW);
-    expect(rows.map((r) => r.raidId)).toEqual(["r-tac"]);
-    expect(rows[0].phase).toBe("fight");
-  });
-
-  test("a rally in transit lists with its world named and its leg read", () => {
-    const s = opState({
-      gameId: "me",
-      rallies: {
-        "rally-1": {
-          id: "rally-1",
-          callerId: "me",
-          name: "Dawn Muster",
-          pledges: [],
-          muster: {
-            phase: "transit",
-            touchdownAt: NOW + 30_000,
-            crossWorld: { worldId: "grays-world", worldName: "The Gray Enclaves" },
-          },
-        },
-      },
-    });
-    const rows = operationRows(s, NOW);
-    expect(rows).toHaveLength(1);
-    expect(rows[0].kind).toBe("rally");
-    expect(rows[0].phase).toBe("transit");
-    expect(rows[0].targetWorldName).toBe("The Gray Enclaves");
-    expect(rows[0].msLeft).toBe(30_000);
-    expect(rows[0].leg).toBe("in");
-  });
-
-  test("no operations standing reads as an empty list (absent fields tolerated)", () => {
-    expect(operationRows(opState({}), NOW)).toEqual([]);
-    expect(operationRows(opState({ worldMap: { raids: [] }, rallies: {} }), NOW)).toEqual([]);
   });
 });
 

@@ -24,7 +24,7 @@ import type { GameState } from "../game/types";
 import { renderScale } from "../game/graphics-quality";
 import { useRegisterControlSurface } from "../game/windows/float-yield";
 import type { GameResult } from "../game/api";
-import { awardPilotXpFn, beachheadOrderFn, forwardBaseLaunchFn, forwardBaseShipFn, presenceStandFn, recoveryVerbFn, turretPackClearWreckFn, turretPackDeployFn, turretPackDismantleFn, turretPackWreckFn, waypointsSyncFn } from "../game/api";
+import { awardPilotXpFn, beachheadOrderFn, forwardBaseLaunchFn, forwardBaseShipFn, presenceStandFn, recoveryVerbFn, turretPackClearWreckFn, turretPackDeployAtFn, turretPackDeployFn, turretPackDismantleFn, turretPackWreckFn, waypointsSyncFn } from "../game/api";
 import { pactRefusalLine, relationToward } from "../game/diplomacy";
 import { consumeReturnRequest, returnRequestSnapshot, subscribeReturnRequests } from "../game/presence-return";
 import { resolvePresence } from "../game/presence";
@@ -1368,7 +1368,7 @@ export default function BeachheadView({
       // anything is committed.
       if (placingKind && selectedId === b.id) {
         const gate = deployGate(packState, defenseLevel, {
-          kind: placingKind, spotId: b.id, held: bunkerWorkable(b), chair: "bench",
+          kind: placingKind, spotId: b.id, chair: "bench",
         });
         ring.push({ kind: placingKind, ghost: true, ghostOk: gate.ok });
       }
@@ -2986,7 +2986,7 @@ export default function BeachheadView({
   // the big card both carry the picking now.
   const panelPlacing = canBuild && selected && selectedRead && token && onAction && placingKind ? (() => {
     const kind = placingKind;
-    const gate = deployGate(packState, defenseLevel, { kind, spotId: selected.id, held: true, chair: "bench" });
+    const gate = deployGate(packState, defenseLevel, { kind, spotId: selected.id, chair: "bench" });
     const spec = turretPackSpec(kind);
     return (
       <div className="mt-3 border-t border-line pt-3" data-testid="turret-place-block">
@@ -3242,7 +3242,7 @@ export default function BeachheadView({
       );
     };
     const packGate = (kind: TurretKind, forReplace: boolean): boolean => {
-      const g = deployGate(packState, defenseLevel, { kind, spotId: b.id, held: bunkerWorkable(b), chair: "bench" });
+      const g = deployGate(packState, defenseLevel, { kind, spotId: b.id, chair: "bench" });
       if (g.ok) return true;
       // A swap frees its gun first (the chained act takes the old
       // one off before deploying), so the cap alone never blocks it.
@@ -3263,7 +3263,7 @@ export default function BeachheadView({
     const ghostGateWhy = (() => {
       if (!bigGhost || ghostGateOk) return null;
       if (bigGhost.family === "pack") {
-        const g = deployGate(packState, defenseLevel, { kind: bigGhost.kind, spotId: b.id, held: bunkerWorkable(b), chair: "bench" });
+        const g = deployGate(packState, defenseLevel, { kind: bigGhost.kind, spotId: b.id, chair: "bench" });
         return g.error ?? t("defense.gateRefused", "That swap can't stand here.");
       }
       const spec = TURRETS[bigGhost.kind];
@@ -4293,7 +4293,7 @@ export default function BeachheadView({
                   : { ok: true };
               };
               const packGateOf = (k: TurretKind): { ok: boolean; why?: string } => {
-                const g = deployGate(packState, defenseLevel, { kind: k, spotId: b.id, held: bunkerWorkable(b), chair: "bench" });
+                const g = deployGate(packState, defenseLevel, { kind: k, spotId: b.id, chair: "bench" });
                 if (g.ok) return { ok: true };
                 // A swap frees its gun first (the chained act takes the
                 // old one off before deploying) — the cap alone never
@@ -4707,6 +4707,27 @@ export default function BeachheadView({
               onAction(
                 () => turretPackDeployFn({ data: { token, kind, beachheadId: bh.id, bunkerId, chair: "ground" } }),
                 t("ground.build.deploy", "Deploy the pack here"),
+              );
+            }}
+            freePlacement={
+              // FREE PLACEMENT ON FOREIGN GROUND (owner ruling,
+              // Nov 14 2026): a player who holds NO bunker on this
+              // beachhead still builds — the panel offers plant-
+              // where-you-stand instead of the old refusal. A player
+              // who holds bunkers keeps the spot row he knows (the
+              // panel is either/or by design).
+              !bh.bunkers.some(
+                (b) =>
+                  b.controller?.colonyId === viewer.colonyId ||
+                  b.garrison?.owner?.colonyId === viewer.colonyId ||
+                  b.conversion?.by?.colonyId === viewer.colonyId,
+              )
+            }
+            onDeployPackAt={(kind, x, z) => {
+              if (!token || !onAction) return;
+              onAction(
+                () => turretPackDeployAtFn({ data: { token, kind, beachheadId: bh.id, x, z, chair: "ground" } }),
+                t("ground.build.deployFree", "Plant the pack on this ground"),
               );
             }}
             onTurretDown={(ref) => {

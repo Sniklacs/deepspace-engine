@@ -185,10 +185,7 @@ import { siteTier, worldSiteGlobePosition } from "../game/globe-layers";
 import BattlesTab from "../components/BattlesTab";
 import BeachheadPage from "../components/BeachheadPage";
 import ReturnToAvatar from "../components/ReturnToAvatar";
-import TransitLine from "../components/TransitLine";
 import { subscribeReturnRequests, returnRequestSnapshot } from "../game/presence-return";
-import { subscribeCrossingReturns, crossingReturnSnapshot } from "../game/crossing-return";
-import { globeViewStore } from "../game/globe-view-store";
 import { homeGroundOf } from "../game/home-ground";
 import { SITE_GROUND_PREFIX } from "../game/site-ground";
 import RiskModal from "../components/RiskModal";
@@ -714,24 +711,6 @@ function PlayPage() {
     };
     route();
     return subscribeReturnRequests(route);
-  }, [state]);
-
-  // TRANSIT LINE — TAP ROUTING (Nov 13 2026): the line's tap names
-  // a crossing; this walks the shell to the tab that owns it. The
-  // World desk consumes the request itself (it selects the
-  // destination planet / focuses the raid's entry) — this effect
-  // only changes the tab and, for a solo crossing, pre-seeds the
-  // desk's persisted planet selection so a fresh mount opens the
-  // destination's sheet directly.
-  useEffect(() => {
-    const route = () => {
-      const req = crossingReturnSnapshot();
-      if (!req) return;
-      if (req.kind === "solo" && req.worldId) globeViewStore.selectedPlanetId = req.worldId;
-      switchTab("world");
-    };
-    route();
-    return subscribeCrossingReturns(route);
   }, [state]);
 
   // THE PLAYER'S ADJUTANT (per-race postings, Nov 12 2026): keep the
@@ -1686,12 +1665,6 @@ function PlayPage() {
           it — whenever his avatar stands in the field and he is not
           on the ground with it. It renders nothing without a stand. */}
       <ReturnToAvatar state={state} token={token ?? undefined} />
-      {/* THE TRANSIT LINE (owner, Nov 13 2026): a crossing in
-          progress stands on every surface — destination, countdown,
-          leg — and its tap walks back to the owning sheet/panel.
-          Mounted at the root like ReturnToAvatar, over every branch
-          the shell hosts; the read is game/crossings.ts's one read. */}
-      <TransitLine state={state} />
       <TutorialHost crew={crewFromHeroes(state.prologue?.heroes)} attackerRace={state.race} currentTab={tab} appointmentDue={adjutantAppointmentDue} />
       {/* THE APPOINTMENT (the Adjutant, Nov 1 2026): the first-entry
           card that teaches the appointment verb by spending it on him.

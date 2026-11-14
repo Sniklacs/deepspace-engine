@@ -1216,13 +1216,14 @@ export function buildExtractorPack(
 
 /** DEPLOY A TURRET PACK (Wave 2 WS4) — the SAME verb from both chairs:
  *  `chair` is stamped on the record, nothing else differs (same gates,
- *  same clock; the pack already carried the cost). `held` is the
- *  caller's held-ground verdict for `spotId` (API computes it from the
- *  beachhead's real controller/garrison/conversion). Deployment starts
- *  construction: silent and non-feeding until it stands live. */
+ *  same clock; the pack already carried the cost). NO ownership gate
+ *  (owner ruling, Nov 14 2026): any ground the player stands on —
+ *  or views from the bench — takes his packs; supply governs the
+ *  firing, never the building. Deployment starts construction:
+ *  silent and non-feeding until it stands live. */
 export function deployTurretPack(
   state: GameState,
-  req: { kind: string; spotId: string; held: boolean; chair: "bench" | "ground" },
+  req: { kind: string; spotId: string; chair: "bench" | "ground"; groundPos?: { x: number; z: number } },
   now = Date.now(),
 ): { ok: boolean; error?: string; state: GameState } {
   advance(state, now);
@@ -1308,7 +1309,6 @@ export function deploySectionTurret(
   const res = deployPack(state.turretPacks!, level, {
     kind: req.kind,
     spotId: gate.spotId,
-    held: true,
     chair: req.chair,
   }, now);
   if (!res.ok) return fail(res.error ?? "The deployment was refused.");

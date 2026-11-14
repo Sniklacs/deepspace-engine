@@ -67,8 +67,7 @@ describe("packs at home", () => {
     const plot = hg.bunkers[0];
     const ps = emptyTurretPackState();
     ps.packs["chaingun"] = 1;
-    const held = plot.controller?.colonyId === ARGS.colonyId;
-    const res = deployPack(ps, 3, { kind: "chaingun", spotId: plot.id, held, chair: "ground" }, ARGS.now);
+    const res = deployPack(ps, 3, { kind: "chaingun", spotId: plot.id, chair: "ground" }, ARGS.now);
     expect(res.ok).toBe(true);
     expect(ps.fielded).toHaveLength(1);
     expect(ps.fielded[0].spotId).toBe(plot.id);

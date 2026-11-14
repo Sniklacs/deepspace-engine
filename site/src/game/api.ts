@@ -3347,10 +3347,11 @@ const extractorPackBuildFn = createServerFn({ method: "POST" }).validator(
     return res.ok ? { ok: true } : { ok: false, error: res.error ?? "The pack build was refused." };
   })
 );
-// TURRET PACKS (Wave 2 WS4): deploy a pack — the same verb from BOTH
-// chairs (bench = beachhead view, ground = boots on the ground); the
-// held verdict is computed HERE from the bunker's real controller /
-// garrison / conversion, never trusted from the client.
+// TURRET PACKS (Wave 2 WS4): deploy a pack onto a bunker spot — the
+// same verb from BOTH chairs (bench = beachhead view, ground = boots
+// on the ground). No ownership verdict is computed here any more
+// (owner ruling, Nov 14 2026 — the held gate is struck; see
+// deployGate in turret-packs.ts).
 const turretPackDeployFn = createServerFn({ method: "POST" }).validator(
   z.object({
     token: z.string(),
@@ -3374,13 +3375,62 @@ const turretPackDeployFn = createServerFn({ method: "POST" }).validator(
     if (!bh) return { ok: false, error: "No such beachhead." };
     const bunker = bh.bunkers.find((b) => b.id === data.bunkerId);
     if (!bunker) return { ok: false, error: "No such bunker on this beachhead." };
-    const held =
-      bunker.controller?.colonyId === ctx.colonyId ||
-      bunker.garrison?.owner?.colonyId === ctx.colonyId ||
-      bunker.conversion?.by?.colonyId === ctx.colonyId;
+    // NO OWNERSHIP GATE (owner ruling, Nov 14 2026): the spot's
+    // holder is not consulted — a pack may be planted on any bunker
+    // spot of a beachhead the player can stand on, held or not.
+    // Supply governs the gun's firing, never its building.
     const res = engine.deployTurretPack(
       st,
-      { kind: data.kind, spotId: data.bunkerId, held, chair: data.chair },
+      { kind: data.kind, spotId: data.bunkerId, chair: data.chair },
+      ctx.now,
+    );
+    return res.ok ? { ok: true } : { ok: false, error: res.error ?? "The deployment was refused." };
+  })
+);
+// TURRET PACKS (owner ruling, Nov 14 2026): deploy a pack on OPEN
+// GROUND of a beachhead — free placement from the ground chair. The
+// player plants where he stands (or where he nudged the ring to);
+// the record carries its groundPos, and its FEED spot is the nearest
+// bunker on that beachhead — the depot book the gun will eat from
+// (the forward-base seam: when a planted base becomes a feed source
+// of its own, this pick is where it registers). No ownership gate:
+// the beachhead need not be his — the same ruling that struck the
+// held check in deployGate. The position is clamped to the field
+// the ground scene actually builds (FIELD_W × FIELD_D, the ground
+// model's own span), so a record can never name ground that does
+// not render.
+const turretPackDeployAtFn = createServerFn({ method: "POST" }).validator(
+  z.object({
+    token: z.string(),
+    kind: z.string().min(1).max(32),
+    beachheadId: z.string().min(1).max(64),
+    x: z.number().min(-4000).max(4000),
+    z: z.number().min(-4000).max(4000),
+    chair: z.enum(["bench", "ground"]),
+  })
+).handler(async ({ data }): Promise<GameResult> =>
+  withColony(data.token, async (st, ctx) => {
+    engine.ensureBeachheads(st, ctx.now);
+    engine.ensureHomeGround(st, ctx.now);
+    let bh = (st.beachheads ?? []).find((b) => b.id === data.beachheadId);
+    if (!bh && st.homeGround && st.homeGround.id === data.beachheadId) {
+      bh = st.homeGround;
+    }
+    if (!bh) return { ok: false, error: "No such beachhead." };
+    if (!bh.bunkers.length) return { ok: false, error: "No bunker on this beachhead to feed the gun." };
+    const FIELD_W = 520, FIELD_D = 320;
+    const gx = Math.max(-FIELD_W / 2, Math.min(FIELD_W / 2, data.x));
+    const gz = Math.max(-FIELD_D / 2, Math.min(FIELD_D / 2, data.z));
+    const nx = gx / FIELD_W + 0.5, nz = gz / FIELD_D + 0.5;
+    let feed = bh.bunkers[0];
+    let best = Infinity;
+    for (const b of bh.bunkers) {
+      const d = (b.x - nx) * (b.x - nx) + (b.y - nz) * (b.y - nz);
+      if (d < best) { best = d; feed = b; }
+    }
+    const res = engine.deployTurretPack(
+      st,
+      { kind: data.kind, spotId: feed.id, chair: data.chair, groundPos: { x: gx, z: gz } },
       ctx.now,
     );
     return res.ok ? { ok: true } : { ok: false, error: res.error ?? "The deployment was refused." };
@@ -7827,6 +7877,7 @@ export {
   turretPackBuildFn,
   extractorPackBuildFn,
   turretPackDeployFn,
+  turretPackDeployAtFn,
   turretPackDismantleFn,
   turretPackClearWreckFn,
   turretPackWreckFn,

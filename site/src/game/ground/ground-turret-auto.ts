@@ -219,12 +219,13 @@ function shotClock(id: string, shots: number): number {
  *  guns never seated on the rail (a Chaingun-only bunker) gets its
  *  ledger struck here, from the same bunkerDepot, so commanded and
  *  autonomous fire on one bunker always draw from one depot book. */
-export function createTurretAutoState(
+/** The auto layer's gun sets as a scene carries them — the ONE
+ *  derivation both the entry build and the mid-session sync read. */
+export function deriveAutoGuns(
   scene: GroundScene,
   beachhead: Beachhead,
   viewerColonyId: string,
-  supply: Map<string, FightTurretSupply>,
-): TurretAutoState {
+): { turrets: AutoTurret[]; flak: FlakAutoGun[] } {
   const ownBunkers = new Set(
     beachhead.bunkers.filter((b) => holderOf(b, viewerColonyId) === "mine").map((b) => b.id),
   );
@@ -282,8 +283,16 @@ export function createTurretAutoState(
       silentTold: false,
     });
   }
-  // One depot book per bunker, shared with the commanded layer.
-  for (const t of [...turrets, ...flak]) {
+  return { turrets, flak };
+}
+
+/** One depot book per bunker, shared with the commanded layer. */
+function strikeAutoSupply(
+  supply: Map<string, FightTurretSupply>,
+  guns: { bunkerId: string }[],
+  beachhead: Beachhead,
+): void {
+  for (const t of guns) {
     if (supply.has(t.bunkerId)) continue;
     const bunker = beachhead.bunkers.find((b) => b.id === t.bunkerId);
     supply.set(t.bunkerId, {
@@ -291,7 +300,58 @@ export function createTurretAutoState(
       book: createTurretFeedBook(),
     });
   }
+}
+
+export function createTurretAutoState(
+  scene: GroundScene,
+  beachhead: Beachhead,
+  viewerColonyId: string,
+  supply: Map<string, FightTurretSupply>,
+): TurretAutoState {
+  const { turrets, flak } = deriveAutoGuns(scene, beachhead, viewerColonyId);
+  strikeAutoSupply(supply, [...turrets, ...flak], beachhead);
   return { turrets, flak, events: [] };
+}
+
+/** MID-SESSION AUTO SYNC (Nov 14 2026 — the turret-deploy fix): a
+ *  pack turret fielded while the player stands on the ground joins
+ *  the scene late; the autonomous layer re-derives its gun sets from
+ *  the scene and reconciles BY ID — a standing gun keeps its object
+ *  (its clock, shot count and dry state survive), a new box gains a
+ *  fresh gun with its bunker's ledger struck in the shared supply
+ *  map, a vanished box's gun is struck. Returns true on change. */
+export function syncTurretAuto(
+  state: TurretAutoState,
+  scene: GroundScene,
+  beachhead: Beachhead,
+  viewerColonyId: string,
+  supply: Map<string, FightTurretSupply>,
+): boolean {
+  const desired = deriveAutoGuns(scene, beachhead, viewerColonyId);
+  let changed = false;
+  const reconcile = <T extends { id: string; building: boolean }>(oldList: T[], newList: T[]): T[] => {
+    const old = new Map(oldList.map((g) => [g.id, g] as const));
+    const out: T[] = [];
+    for (const d of newList) {
+      const ex = old.get(d.id);
+      if (ex) {
+        if (ex.building !== d.building) {
+          ex.building = d.building;
+          changed = true;
+        }
+        out.push(ex);
+      } else {
+        out.push(d);
+        changed = true;
+      }
+    }
+    if (out.length !== oldList.length) changed = true;
+    return out;
+  };
+  state.turrets = reconcile(state.turrets, desired.turrets);
+  state.flak = reconcile(state.flak ?? [], desired.flak);
+  strikeAutoSupply(supply, [...state.turrets, ...state.flak], beachhead);
+  return changed;
 }
 
 /** A fresh fight on the same ground: every gun's clock re-staggers

@@ -1304,7 +1304,6 @@ html[dir="rtl"] {
 .sheet-backdrop,
 .i18n-gate,
 [data-testid="return-to-avatar-float"],
-[data-testid="transit-line-float"],
 [data-testid="walkthrough-card-float"],
 [data-testid="settings-beat-float"],
 [data-testid="tutorial-card-float"] {

@@ -49,9 +49,8 @@ import WorldIntelPanel from "./WorldIntelPanel";
 import ProbeStation from "./ProbeStation";
 import ProbeReportsShelf from "./ProbeReportsShelf";
 import { requestRallyPreset } from "../game/rally-entry";
-import { subscribeCrossingReturns, crossingReturnSnapshot, consumeCrossingReturn } from "../game/crossing-return";
 import PlanetSheet from "./PlanetSheet";
-import { planetDefById, fmtEtaMs } from "../game/system-view";
+import { planetDefById } from "../game/system-view";
 import { globeViewStore } from "../game/globe-view-store";
 import OriginBackBar from "./shell/OriginBackBar";
 import type { Tab } from "../game/nav-slots";
@@ -248,20 +247,6 @@ function RaidPanel({
   const [gateLine, setGateLine] = useState<string | null>(null);
   const shipsBoxRef = useRef<HTMLDivElement | null>(null);
   const troopsBoxRef = useRef<HTMLDivElement | null>(null);
-  // THE COUNTDOWN + THE JOIN DOOR (owner Nov 13 2026 23:33: his raid
-  // card read "In transit — touchdown soon" and offered NOTHING — no
-  // clock, no door). While the party is in the air the panel ticks
-  // once a second (display only — the truth is the raid's landsAt)
-  // so the status line carries the live countdown; once she is down,
-  // the JOIN door scrolls the fight section into view.
-  const inTransit = raid?.status === "in_transit";
-  const [, setTransitTick] = useState(0);
-  useEffect(() => {
-    if (!inTransit) return;
-    const id = setInterval(() => setTransitTick((x) => x + 1), 1000);
-    return () => clearInterval(id);
-  }, [inTransit]);
-  const battleSectionRef = useRef<HTMLDivElement | null>(null);
 
   const ships = useMemo(() => readyShips(state), [state]);
   const homeTroops = useMemo(() => homeTroopsByType(state), [state]);
@@ -348,33 +333,13 @@ function RaidPanel({
           }}
         >
           {raid.status === "preparing" ? t("raid.partyForming", "Party forming — max 5 raiders.")
-            : raid.status === "in_transit" ? (raid.landsAt
-                ? t("raid.inTransitCountdown", "In transit — touchdown in {eta}", { eta: fmtEtaMs(Math.max(0, raid.landsAt - Date.now())) })
-                : t("raid.inTransit", "In transit — touchdown soon."))
+            : raid.status === "in_transit" ? t("raid.inTransit", "In transit — touchdown soon.")
             : raid.status === "deploying" ? t("raid.deploying", "TOUCHDOWN — deploy your troops!")
             : raid.status === "returning" ? t("raid.returning", "Returning with the loot.")
             : raid.status === "done" ? (raid.won ? t("raid.won", "Raid succeeded — loot delivered.") : t("raid.lost", "Raid repelled — survivors came home."))
             : raid.status}
         </span>
       </div>
-
-      {/* JOIN THE FIGHT (owner Nov 13 2026 23:33: "when they touch
-          down, how do I jump on it and go with it?") — the moment the
-          party is on the ground, this door stands at the panel's head
-          and walks him straight to the fight section below. */}
-      {(raid.status === "deploying" || raid.status === "tactical") && (
-        <button
-          type="button"
-          data-testid="raid-join-fight"
-          onClick={() => {
-            sound.click();
-            battleSectionRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
-          }}
-          className="mt-2 w-full rounded-lg border border-red-400/50 bg-red-500/20 px-3 py-2 text-[13px] font-bold text-red-100 transition hover:bg-red-500/30 active:scale-[0.99]"
-        >
-          ⚔ {t("raid.joinFight", "Join the fight")}
-        </button>
-      )}
 
       {/* Members */}
       <p className="mt-1.5 text-[11px] text-gray-400">
@@ -866,25 +831,21 @@ function RaidPanel({
         </>
       )}
 
-      {(raid.status === "deploying" || raid.status === "tactical") && (
-        <div ref={battleSectionRef} data-testid="raid-battle-section">
-          {raid.status === "deploying" && (
-            <DeploymentPanel
-              raid={raid}
-              onDeploy={(dep, hold) => onDeploy?.(raid.id, dep, hold)}
-              onHireDeserters={(bandId) => onHireDeserters?.(raid.id, bandId)}
-              onDismissDeserters={(bandId) => onDismissDeserters?.(raid.id, bandId)}
-            />
-          )}
+      {raid.status === "deploying" && (
+        <DeploymentPanel
+          raid={raid}
+          onDeploy={(dep, hold) => onDeploy?.(raid.id, dep, hold)}
+          onHireDeserters={(bandId) => onHireDeserters?.(raid.id, bandId)}
+          onDismissDeserters={(bandId) => onDismissDeserters?.(raid.id, bandId)}
+        />
+      )}
 
-          {raid.status === "tactical" && (
-            <TacticalBattleView
-              raid={raid}
-              onIssueOrders={(raidId, orders) => onTacticalRound?.(raidId, orders as Record<string, { order: string; target?: string; count?: number; orbitalStrike?: string }>)}
-              onQuickResolve={(raidId) => onQuickResolveTactical?.(raidId)}
-            />
-          )}
-        </div>
+      {raid.status === "tactical" && (
+        <TacticalBattleView
+          raid={raid}
+          onIssueOrders={(raidId, orders) => onTacticalRound?.(raidId, orders as Record<string, { order: string; target?: string; count?: number; orbitalStrike?: string }>)}
+          onQuickResolve={(raidId) => onQuickResolveTactical?.(raidId)}
+        />
       )}
     </div>
   );
@@ -1927,30 +1888,6 @@ export default function WorldMapView({
     }, 60);
     return () => window.clearTimeout(id);
   }, [deskOpen, raidFocusServerId]);
-
-  // TRANSIT LINE TAP (owner, Nov 13 2026): the shell's standing
-  // transit line names a crossing; the desk answers it — a solo
-  // crossing selects its destination planet (the sheet that opens
-  // carries the live crossing read), a raid crossing opens the
-  // desk on the raid panel, where the party's own entry stands.
-  // The request is consumed here so no later mount replays it;
-  // play.tsx only routes the tab (and pre-seeds the selection).
-  useEffect(() => {
-    const answer = () => {
-      const req = crossingReturnSnapshot();
-      if (!req) return;
-      if (req.kind === "solo" && req.worldId) {
-        setSelectedPlanetId(req.worldId);
-        consumeCrossingReturn(req.nonce);
-      } else if (req.kind === "raid") {
-        goRaidPanel();
-        consumeCrossingReturn(req.nonce);
-      }
-    };
-    answer();
-    return subscribeCrossingReturns(answer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // EXIT LAW: the desk always has a way back — its back button, and
   // Escape on keyboards.
