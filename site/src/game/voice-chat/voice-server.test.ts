@@ -57,7 +57,7 @@ function gameWith(gameId: string, name: string): GameState {
  */
 function savesPair(): { a: AccountSaves; b: AccountSaves } {
   const gA = gameWith(`col-a-${RUN}`, "Ay Colony");
-  const r = createAlliance(gA, { id: `col-a-${RUN}`, name: "Ay Colony" }, { name: `Band ${RUN}` }, Date.now());
+  const r = createAlliance(gA, { id: `col-a-${RUN}`, name: "Ay Colony" }, 5, { name: `Band ${RUN}` }, Date.now());
   if (!r.ok) throw new Error(`alliance fixture failed: ${r.error}`);
   r.value.members.push({
     colonyId: `col-b-${RUN}`,

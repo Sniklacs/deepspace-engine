@@ -537,7 +537,7 @@ import {
   windowSnapshot,
 } from "../game/windows/window-store";
 import { WindowFrame } from "./windows/WindowFrame";
-import { artCanvas, buggyArtSrcFor, buggySkinFor, BUGGY_ANGLES, groundShipArtAngles, stripeSrcX, type BuggyAngle, type BuggySkin } from "../game/ground/buggy-skins";
+import { artCanvas, buggyArtSrcFor, buggySkinFor, BUGGY_ANGLES, stripeSrcX, type BuggyAngle, type BuggySkin } from "../game/ground/buggy-skins";
 import { EXTRACTOR_DRAW_HEIGHT_M, EXTRACTOR_FRAME_COUNT, EXTRACTOR_FRAME_MS, extractorSkinFor, type ExtractorSkin } from "../game/ground/extractor-art";
 import { EXTRACTOR_PLANT_RANGE_M, type ExtractorStatus } from "../game/site-extractors";
 import {
@@ -2617,13 +2617,6 @@ export default function GroundView({
     mode: VehMode;
     skins: Record<BuggyAngle, BuggySkin | null>;
     shipSkin: BuggySkin | null;
-    /** THE SHIP'S VIEW MASTERS (ship-straight, Nov 14 2026): the
-     *  five bearing paintings for her class, when the class carries
-     *  a set (buggy-skins' groundShipArtAngles); shipAngleSet marks
-     *  that her class HAS a set, so the draw reads the masters and
-     *  falls back to shipSkin only while they load. */
-    shipSkins: Record<BuggyAngle, BuggySkin | null>;
-    shipAngleSet: boolean;
     exitNudge: boolean;
     touchdownDue: boolean;
     sync: number;
@@ -2670,7 +2663,7 @@ export default function GroundView({
       cutting: boolean;
       lastCut: number;
     } | null;
-  }>({ buggy: null, ship: null, mode: "foot", skins: { back: null, backside: null, side: null, frontside: null, front: null }, shipSkin: null, shipSkins: { back: null, backside: null, side: null, frontside: null, front: null }, shipAngleSet: false, exitNudge: false, touchdownDue: false, sync: 0, fitSig: "", machineSig: "", machineSyncS: 0, machineDue: false, pilotLedger: createPilotDeedLedger(), downQueue: [], wasSeated: false, throttleLatch: false, joyWasActive: false, lastFwd: 0, belt: null });
+  }>({ buggy: null, ship: null, mode: "foot", skins: { back: null, backside: null, side: null, frontside: null, front: null }, shipSkin: null, exitNudge: false, touchdownDue: false, sync: 0, fitSig: "", machineSig: "", machineSyncS: 0, machineDue: false, pilotLedger: createPilotDeedLedger(), downQueue: [], wasSeated: false, throttleLatch: false, joyWasActive: false, lastFwd: 0, belt: null });
   const [vehMode, setVehMode] = useState<VehMode>("foot");
   const [vehHud, setVehHud] = useState<{ speed: number; altitude: number; carried: string | null; landingT: number; shipMode: string; dist: number; shipDist: number; latched: boolean; throttlePct: number }>({
     speed: 0, altitude: 0, carried: null, landingT: 0, shipMode: "parked", dist: 0, shipDist: 0, latched: false, throttlePct: 0,
@@ -3366,25 +3359,8 @@ export default function GroundView({
         if (live && skin) vehRef.current.shipSkin = skin;
       });
     }
-    // THE SHIP'S VIEW MASTERS (ship-straight, Nov 14 2026): when
-    // her class carries a five-painting set, load all five — the
-    // draw picks by bearing (buggyViewBlend), so the chase seat
-    // sees her stern, not her flank. A class without a set leaves
-    // shipAngleSet false and the draw keeps the single elevation.
-    const angleSet = shipClass ? groundShipArtAngles(shipClass) : null;
-    vehRef.current.shipAngleSet = !!angleSet;
-    if (angleSet) {
-      // A class change re-paints from empty — a stale master of
-      // another hull never stands in for hers while hers load.
-      vehRef.current.shipSkins = { back: null, backside: null, side: null, frontside: null, front: null };
-      for (const angle of BUGGY_ANGLES) {
-        artCanvas(angleSet[angle]).then((skin) => {
-          if (live && skin) vehRef.current.shipSkins[angle] = skin;
-        });
-      }
-    }
     return () => { live = false; };
-  }, [enableVehicles, shipArt, shipClass]);
+  }, [enableVehicles, shipArt]);
   // SITE EXTRACTORS: the planted machines standing on this ground,
   //  mirrored into a ref for the draw loop; their keyed skins
   //  (chroma cutouts, extractor-art.ts) preload async — until a
@@ -8253,8 +8229,9 @@ export default function GroundView({
             if (skin) figJobs.push({ d2: figDist2(b.x, b.z), run: () => drawFigure(skin, b.x, b.z, 2.6) });
           }
         }
-        if (veh.ship && (veh.shipSkin || veh.shipAngleSet)) {
+        if (veh.ship && veh.shipSkin) {
           const sh = veh.ship;
+          const skin = veh.shipSkin;
           figJobs.push({
             d2: figDist2(sh.x, sh.z),
             run: () => {
@@ -8275,20 +8252,6 @@ export default function GroundView({
               if (!base || !top) return;
               const figH = base.y - top.y;
               if (figH <= 2) return;
-              // ONE PAINTING, PAINTED (ship-straight, Nov 14 2026):
-              // the standing draw below (attitude + occlusion),
-              // parameterized by WHICH painting the bearing calls
-              // for — the selection stands after this definition.
-              // The flip wraps the whole draw in a mirror about her
-              // center column, so a mirrored master rolls with the
-              // hull, never against it.
-              const paintShip = (skin: BuggySkin, flip: boolean, alpha: number) => {
-                g2.save();
-                g2.globalAlpha = alpha;
-                if (flip) {
-                  g2.translate(2 * base.x, 0);
-                  g2.scale(-1, 1);
-                }
               // THE JET ATTITUDE ON THE HULL (Nov 10 2026): she
               // BANKS and PITCHES with the state — the billboard is
               // rotated by the attitude's screen-plane part and
@@ -8314,7 +8277,8 @@ export default function GroundView({
                 g2.scale(1, squashY);
                 g2.drawImage(skin.canvas, -wPx / 2, -figH / 2, wPx, figH);
                 g2.restore();
-              } else {
+                return;
+              }
               const col = Math.max(0, Math.min(W - 1, Math.floor(base.x)));
               // OCCLUSION — the house convention (drawFigure's own
               // rule): depth[col] FARTHER than the figure — Infinity
@@ -8342,35 +8306,6 @@ export default function GroundView({
                   drawShipSlice(top.y, Math.min(base.y, wTop));
                   drawShipSlice(Math.max(top.y, wBot), base.y);
                 }
-              }
-              }
-                g2.restore();
-              };
-              // WHICH PAINTING (ship-straight, Nov 14 2026): the
-              // buggy's own bearing read (buggyViewBlend) — her
-              // class's masters when she carries them, crossfading
-              // inside the blend band so a turn melts; until a
-              // master lands (or for a class with no set), her one
-              // elevation, flipped by flank so the side master's
-              // nose runs WITH her travel on both flanks.
-              const view = buggyViewBlend(sh.heading, pose.yaw);
-              let painted = false;
-              if (veh.shipAngleSet) {
-                const under = veh.shipSkins[view.under.angle];
-                const over = view.over ? veh.shipSkins[view.over.angle] : null;
-                if (under && over && view.over) {
-                  paintShip(under, view.under.flip, view.under.alpha);
-                  paintShip(over, view.over.flip, view.over.alpha);
-                  painted = true;
-                } else if (under || over) {
-                  if (under) paintShip(under, view.under.flip, 1);
-                  else if (over && view.over) paintShip(over, view.over.flip, 1);
-                  painted = true;
-                }
-              }
-              if (!painted && veh.shipSkin) {
-                const brg = ((sh.heading - pose.yaw) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
-                paintShip(veh.shipSkin, brg > 0 && brg < Math.PI, 1);
               }
             },
           });

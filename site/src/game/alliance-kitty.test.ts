@@ -72,7 +72,7 @@ function fakeState(supplies = 5000): GameState {
 /** Founder (col-a, leader) + Beta (col-b, member) + Gamma (col-c, officer). */
 function withBand() {
   const st = fakeState();
-  const r = createAlliance(st, { id: "col-a", name: "Alpha" }, { name: "War Band" }, NOW);
+  const r = createAlliance(st, { id: "col-a", name: "Alpha" }, 3, { name: "War Band" }, NOW);
   expect(r.ok).toBe(true);
   const aid = allianceOf(st, "col-a")!.id;
   expect(applyToAlliance(st, aid, { id: "col-b", name: "Beta" }, NOW).ok).toBe(true);
@@ -233,7 +233,7 @@ describe("the kitty — awards", () => {
 
   test("legacy records without a kitty backfill to an empty purse", () => {
     const st = fakeState();
-    const r = createAlliance(st, { id: "col-a", name: "Alpha" }, { name: "Old Band" }, NOW);
+    const r = createAlliance(st, { id: "col-a", name: "Alpha" }, 3, { name: "Old Band" }, NOW);
     expect(r.ok).toBe(true);
     const a = allianceOf(st, "col-a")! as unknown as Record<string, unknown>;
     delete a.kitty;
@@ -287,7 +287,7 @@ describe("the kitty — cross-account award (the api composition)", () => {
     // Founder's account holds the canonical record (built in-memory there).
     const founderSt = fakeState();
     founderSt.gameId = "col-a";
-    const made = createAlliance(founderSt, { id: "col-a", name: "Alpha" }, { name: "War Band" }, NOW);
+    const made = createAlliance(founderSt, { id: "col-a", name: "Alpha" }, 3, { name: "War Band" }, NOW);
     expect(made.ok).toBe(true);
     const aid = allianceOf(founderSt, "col-a")!.id;
     applyToAlliance(founderSt, aid, { id: "col-b", name: "Beta" }, NOW);
@@ -349,7 +349,7 @@ describe("the kitty — cross-account award (the api composition)", () => {
     const store = memStore();
     const founderSt = fakeState();
     founderSt.gameId = "col-a";
-    createAlliance(founderSt, { id: "col-a", name: "Alpha" }, { name: "War Band" }, NOW);
+    createAlliance(founderSt, { id: "col-a", name: "Alpha" }, 3, { name: "War Band" }, NOW);
     const aid = allianceOf(founderSt, "col-a")!.id;
     applyToAlliance(founderSt, aid, { id: "col-b", name: "Beta" }, NOW);
     acceptMembership(founderSt, aid, "col-a", "col-b", NOW);
@@ -585,7 +585,7 @@ describe("the kitty — auto-distribution across accounts (the api composition)"
     const store = memStore();
     const founderSt = fakeState();
     founderSt.gameId = "col-a";
-    const made = createAlliance(founderSt, { id: "col-a", name: "Alpha" }, { name: "War Band" }, NOW);
+    const made = createAlliance(founderSt, { id: "col-a", name: "Alpha" }, 3, { name: "War Band" }, NOW);
     expect(made.ok).toBe(true);
     const aid = allianceOf(founderSt, "col-a")!.id;
     applyToAlliance(founderSt, aid, { id: "col-b", name: "Beta" }, NOW);

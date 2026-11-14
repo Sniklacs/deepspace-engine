@@ -36,8 +36,6 @@ import { pilotLevelOf } from "../game/pilot-skills";
 import { assignedEscortId } from "../game/escort";
 import { defenseSystemsLevelOf, turretPackStateOf } from "../game/turret-packs";
 import GroundView, { type GroundExitReport } from "./GroundView";
-import { shipArtUrl } from "../game/worldmap";
-import { groundShipArt } from "../game/ground/buggy-skins";
 import SiteGroundPage from "./SiteGroundPage";
 import { CrossingStack } from "./TransitLine";
 import { requestDoorGuide } from "../game/ground-mode";
@@ -235,18 +233,6 @@ export default function ArrivalPage({
             }}
             pilotLevel={pilotLevelOf(state, helmId ?? "")}
             hasShip={!!state.vehicleMachines?.ship}
-            shipArt={(() => {
-              // THE SHIP SHE CROSSED IN (ship-straight, Nov 14
-              // 2026): the same read HomeGroundPage makes — until
-              // today this host passed no art at all, so the ship
-              // that carried him stood invisible on foreign ground
-              // while her machine record stood in the save.
-              const s = state.worldMap?.shipyard?.ships[0];
-              const race = state.race;
-              if (!s || !race) return null;
-              return groundShipArt(s.class) ?? shipArtUrl(race, s.class);
-            })()}
-            shipClass={state.worldMap?.shipyard?.ships[0]?.class}
             onExit={(report) => {
               setOnGround(false);
               if (report?.kind === "down") {

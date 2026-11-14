@@ -188,37 +188,3 @@ export const SHIP_GROUND_ART: Readonly<Record<string, string>> = {
 export function groundShipArt(shipClass: string): string | null {
   return SHIP_GROUND_ART[shipClass] ?? null;
 }
-
-// ---- THE SHIP'S VIEW MASTERS (ship-straight build, Nov 14 2026) ----
-// "The ship flew sideways the whole time. I just looked at the side
-// of my ship." — the owner's grade on the flight presentation
-// (Nov 12 2026, re-raised Nov 13 + Nov 14). The conviction: the
-// ground wore ONE ship painting — the side elevation above — at
-// EVERY bearing, so the chase seat stared at her flank no matter
-// where the camera stood. The buggy has worn five masters chosen
-// by bearing since the smooth-turn build; the ship never got hers.
-// The SCOUT — the starter command ship, the hull ship-flight.ts's
-// model flies — now carries the same five: back (the chase view:
-// twin exhaust bells and the stern plate), backside, side (the
-// standing master), frontside, front (the oncoming read), painted
-// in the side master's own hand (weathered gunmetal, rust, amber
-// glow) and keyed by the same key_ship.py. The render picks by
-// buggyViewBlend's bearing math, exactly like the buggy — the
-// masters point the same way hers do (side master nose-left).
-// Classes without a set keep the single side elevation; the render
-// flips it by flank so its nose at least runs with the travel.
-export const SHIP_GROUND_ART_ANGLES: Readonly<Record<string, Readonly<Record<BuggyAngle, string>>>> = {
-  scout: {
-    back: "/art/vehicles/ship-scout-back.webp",
-    backside: "/art/vehicles/ship-scout-backside.webp",
-    side: "/art/vehicles/ship-scout-side.webp",
-    frontside: "/art/vehicles/ship-scout-frontside.webp",
-    front: "/art/vehicles/ship-scout-front.webp",
-  },
-};
-
-/** The five view masters for a ship class, or null when the class
- *  wears only its side elevation (the render's legacy path). */
-export function groundShipArtAngles(shipClass: string): Readonly<Record<BuggyAngle, string>> | null {
-  return SHIP_GROUND_ART_ANGLES[shipClass] ?? null;
-}

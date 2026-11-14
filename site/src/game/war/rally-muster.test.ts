@@ -75,7 +75,7 @@ function fakeState(gameId: string, supplies = 5000): GameState {
  *  Each state carries its own alliance mirror + garrison, like production. */
 function setup() {
   const stA = fakeState("col-a");
-  createAlliance(stA, { id: "col-a", name: "Alpha" }, { name: "War Band" }, NOW);
+  createAlliance(stA, { id: "col-a", name: "Alpha" }, 3, { name: "War Band" }, NOW);
   const aid = allianceOf(stA, "col-a")!.id;
   const members = [
     { colonyId: "col-b", colonyName: "Beta", role: "member", joinedAt: NOW },

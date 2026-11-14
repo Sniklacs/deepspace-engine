@@ -9,8 +9,6 @@ import {
   buggyArtSrcFor,
   buggyRaceArt,
   groundShipArt,
-  groundShipArtAngles,
-  BUGGY_ANGLES,
   SHIP_GROUND_ART,
   stripeSrcX,
   type BuggyAngle,
@@ -193,39 +191,5 @@ describe("ship ground art registry", () => {
   test("an unknown class resolves null — the caller falls back, never a wrong hull", () => {
     expect(groundShipArt("no-such-class")).toBeNull();
     expect(groundShipArt("")).toBeNull();
-  });
-});
-
-// ===========================================================================
-// THE SHIP'S VIEW MASTERS (ship-straight, Nov 14 2026): the Scout —
-// the command ship, the hull the flight model flies — carries the
-// buggy's five bearing paintings, so the chase seat reads her stern
-// and a turn melts through the quarters. Other classes keep the
-// single elevation until their own masters are painted.
-// ===========================================================================
-
-describe("ship view masters (ship-straight)", () => {
-  test("the scout resolves all five masters, side = the standing elevation", () => {
-    const set = groundShipArtAngles("scout");
-    if (!set) throw new Error("the scout must carry a view-master set");
-    expect(set.back).toBe("/art/vehicles/ship-scout-back.webp");
-    expect(set.backside).toBe("/art/vehicles/ship-scout-backside.webp");
-    expect(set.side).toBe(groundShipArt("scout"));
-    expect(set.frontside).toBe("/art/vehicles/ship-scout-frontside.webp");
-    expect(set.front).toBe("/art/vehicles/ship-scout-front.webp");
-  });
-
-  test("every scout master's file exists on disk", () => {
-    const set = groundShipArtAngles("scout");
-    if (!set) throw new Error("the scout must carry a view-master set");
-    for (const angle of BUGGY_ANGLES) {
-      expect(existsSync(fileURLToPath(new URL(`../../../public${set[angle]}`, import.meta.url)))).toBe(true);
-    }
-  });
-
-  test("classes without a painted set resolve null — the legacy elevation stands", () => {
-    for (const cls of ["frigate", "bulwark", "vanguard", "fatcat", "herald", "no-such-class", ""]) {
-      expect(groundShipArtAngles(cls)).toBeNull();
-    }
   });
 });
