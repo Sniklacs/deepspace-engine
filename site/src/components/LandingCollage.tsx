@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import SiteFooter from "~/components/shell/SiteFooter";
 
@@ -236,53 +236,8 @@ export default function LandingCollage({
     });
   };
 
-  // SHRINK-TO-FIT (owner ruling, Nov 13 2026): the landing is KEPT —
-  // and the WHOLE composition must fit any screen. The column's natural
-  // height (~840px at the desktop layout) overflows a short viewport
-  // (his HP laptop at ~640px usable): the root clips overflow and never
-  // scrolls, so the Enter door sat off-screen, unreachable. The fix is
-  // a measured, uniform scale on the content column ONLY: when the
-  // natural height exceeds the screen, the column scales down about
-  // its top-center until it fits — the art is never squashed or
-  // re-cropped, the hero/embers/footer stay full-bleed, and wherever
-  // the composition already fits the scale is 1 and the approved
-  // design stands bit-for-bit. (Transforms do not affect scrollHeight,
-  // so the measure stays the true natural height across refits.)
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const contentRef = useRef<HTMLDivElement | null>(null);
-  const fitRafRef = useRef(0);
-  const fitToScreen = useCallback(() => {
-    cancelAnimationFrame(fitRafRef.current);
-    fitRafRef.current = requestAnimationFrame(() => {
-      const root = rootRef.current;
-      const content = contentRef.current;
-      if (!root || !content) return;
-      const avail = root.clientHeight;
-      const natural = content.scrollHeight;
-      if (!avail || !natural) return;
-      const s = natural > avail ? avail / natural : 1;
-      content.style.transformOrigin = "50% 0";
-      content.style.transform = s < 1 ? `scale(${s})` : "";
-    });
-  }, []);
-  useEffect(() => {
-    fitToScreen();
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fitToScreen) : null;
-    if (ro && rootRef.current) ro.observe(rootRef.current);
-    window.addEventListener("resize", fitToScreen);
-    window.addEventListener("load", fitToScreen);
-    document.fonts?.ready.then(fitToScreen).catch(() => {});
-    return () => {
-      cancelAnimationFrame(fitRafRef.current);
-      ro?.disconnect();
-      window.removeEventListener("resize", fitToScreen);
-      window.removeEventListener("load", fitToScreen);
-    };
-  }, [fitToScreen, variantIdx]);
-
   return (
     <div
-      ref={rootRef}
       data-testid="landing-collage"
       data-variant={variant.id}
       className="fixed inset-0 z-50 overflow-hidden bg-[#0a0616] text-zinc-100"
@@ -343,7 +298,7 @@ export default function LandingCollage({
       </div>
 
       {/* CONTENT — the lockup, the faces, the war, the forge, the door. */}
-      <div ref={contentRef} className="relative z-10 mx-auto flex h-full w-full max-w-3xl flex-col items-center px-3 pb-12 pt-4 sm:pt-7">
+      <div className="relative z-10 mx-auto flex h-full w-full max-w-3xl flex-col items-center px-3 pb-12 pt-4 sm:pt-7">
         {/* THE NAME — the full title: The Unbound, large; Shatterlands, its line. */}
         <div ref={topPx} className="collage-px relative flex flex-col items-center">
           <div
@@ -360,7 +315,6 @@ export default function LandingCollage({
               src="/art/landing/collage/title-alpha.webp"
               alt="The Unbound"
               draggable={false}
-              onLoad={fitToScreen}
               className="w-[86vw] max-w-[540px] drop-shadow-[0_0_28px_rgba(251,191,36,0.35)]"
             />
           </button>
