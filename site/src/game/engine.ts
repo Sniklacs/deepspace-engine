@@ -5135,12 +5135,23 @@ export function clearRaidTarget(state: GameState, raidId: string, now = Date.now
   return { ok: true, state };
 }
 
-/** Assign ready jump ships to a preparing raid. */
+/** Assign ready jump ships to a preparing raid. The list REPLACES the
+ *  current assignment wholesale — the panel's one-act tap (owner report
+ *  Nov 13 2026) sends the full new list on every tap. An EMPTY list is
+ *  the unassign-all act: the party stands down its ships (loads already
+ *  committed stay with the party — they are the party's, not the
+ *  hulls'; the launch blocker names the missing ships). */
 export function assignRaidShips(state: GameState, raidId: string, shipIds: string[], now = Date.now()): { ok: boolean; error?: string; state: GameState } {
   advance(state, now);
   const raid = findRaid(state, raidId);
   if (!raid) return fail("Raid party not found.");
   if (raid.status !== "preparing") return fail("Ships lock when the raid launches.");
+  if (shipIds.length === 0) {
+    raid.shipIds = [];
+    raid.shipClasses = [];
+    log(state, `🚀 ${raid.id}: all ships stood down.`);
+    return { ok: true, state };
+  }
   const fleet = raidableShips(state);
   const picked: { id: string; class: ShipClass }[] = [];
   for (const id of shipIds) {
@@ -5150,7 +5161,6 @@ export function assignRaidShips(state: GameState, raidId: string, shipIds: strin
     if (picked.some((p) => p.id === id)) return fail("Ship assigned twice.");
     picked.push({ id: s.id, class: s.class });
   }
-  if (picked.length === 0) return fail("Assign at least one ship.");
   raid.shipIds = picked.map((p) => p.id);
   raid.shipClasses = picked.map((p) => p.class);
   log(state, `🚀 ${raid.id}: ${picked.length} ship${picked.length === 1 ? "" : "s"} assigned.`);
@@ -5186,13 +5196,54 @@ export function loadRaidSupplies(state: GameState, raidId: string, amount: numbe
   const n = Math.trunc(amount);
   if (!(n > 0)) return fail("Load at least 1 supply.");
   if (state.resources.supplies < n) return fail(`You only have ${Math.floor(state.resources.supplies)} supplies.`);
-  // Cargo check: supplies take cargo space (1 supply = 1 cargo)
-  const cargoUsed = raidTroopCapacity(raid) + (raid.supplies ?? 0);
+  // Cargo check: supplies take cargo space (1 supply = 1 cargo), and
+  // chipsets riding aboard share the same hold (Nov 13 2026).
+  const cargoUsed = raidTroopCapacity(raid) + (raid.supplies ?? 0) + (raid.chipsets ?? 0);
   const cargoMax = raidLootCapacity(raid);
   if (cargoUsed + n > cargoMax) return fail(`Not enough cargo space. ${cargoMax - cargoUsed} free.`);
   state.resources.supplies -= n;
   raid.supplies = (raid.supplies ?? 0) + n;
   log(state, `📦 ${raid.id}: ${n} supplies loaded. For deserters, emergencies, the unknown.`);
+  return { ok: true, state };
+}
+
+/** Load chipsets onto the raid (owner report Nov 13 2026 — "I can't
+ *  carry chips": the colony's chipset stock had no door onto a raid).
+ *  Mirrors loadRaidSupplies exactly: chipsets move OUT of the colony's
+ *  stock and ride as plain cargo under the Loot Rule — what you carry
+ *  is at risk like any cargo. One chipset = one cargo space, in the
+ *  same hold arithmetic as supplies. */
+export function loadRaidChipsets(state: GameState, raidId: string, amount: number, now = Date.now()): { ok: boolean; error?: string; state: GameState } {
+  advance(state, now);
+  const raid = findRaid(state, raidId);
+  if (!raid) return fail("Raid party not found.");
+  if (raid.status !== "preparing") return fail("Chipsets lock when the raid launches.");
+  const n = Math.trunc(amount);
+  if (!(n > 0)) return fail("Load at least 1 chipset.");
+  const have = Math.floor(state.resources.chipsets ?? 0);
+  if (have < n) return fail(`You only have ${have} chipsets.`);
+  const cargoUsed = raidTroopCapacity(raid) + (raid.supplies ?? 0) + (raid.chipsets ?? 0);
+  const cargoMax = raidLootCapacity(raid);
+  if (cargoUsed + n > cargoMax) return fail(`Not enough cargo space. ${cargoMax - cargoUsed} free.`);
+  state.resources.chipsets = have - n;
+  raid.chipsets = (raid.chipsets ?? 0) + n;
+  log(state, `💾 ${raid.id}: ${n} chipsets loaded. They ride as cargo — what you carry is all you have.`);
+  return { ok: true, state };
+}
+
+/** Unload chipsets back into the colony's stock (preparing only). */
+export function unloadRaidChipsets(state: GameState, raidId: string, amount: number, now = Date.now()): { ok: boolean; error?: string; state: GameState } {
+  advance(state, now);
+  const raid = findRaid(state, raidId);
+  if (!raid) return fail("Raid party not found.");
+  if (raid.status !== "preparing") return fail("Chipsets lock when the raid launches.");
+  const n = Math.trunc(amount);
+  if (!(n > 0)) return fail("Unload at least 1 chipset.");
+  const carried = raid.chipsets ?? 0;
+  if (carried < n) return fail(`Only ${carried} chipsets aboard.`);
+  raid.chipsets = carried - n;
+  state.resources.chipsets = Math.floor(state.resources.chipsets ?? 0) + n;
+  log(state, `💾 ${raid.id}: ${n} chipsets unloaded back to the colony.`);
   return { ok: true, state };
 }
 

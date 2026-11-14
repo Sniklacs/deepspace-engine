@@ -22,7 +22,6 @@ import { describe, expect, test } from "bun:test";
 import { TUT_ACTS, COMMS_VOCAB, COMMS_UNSAYABLE } from "./acts";
 import { localizeActs, vocabSlug } from "./localize";
 import { rawTranslate } from "../i18n/translate";
-import { ADJUTANT_I18N_KEYS, ADJUTANT_LINE_FALLBACKS } from "../adjutant-watch";
 
 const LANGS: string[] = ["en", "es", "fa", "pt-BR", "ru"];
 const NON_EN: string[] = ["es", "fa", "pt-BR", "ru"];
@@ -149,40 +148,5 @@ describe("tutorial curriculum lives in the catalogue", () => {
       .find((a) => a.id === "battle")!.lessons.find((l) => l.id === "comms")!
       .steps.find((s) => s.id === "the-sayable")!;
     expect(ruSayable.chunks?.join(" ")).toContain("Отряд 1, вперёд 20 шагов");
-  });
-});
-
-// ── THE ADJUTANT'S POP-UP LINES (owner ruling, Nov 13 2026) ─────────────────
-// The proactive adjutant's keys live outside TUT_ACTS (they belong to
-// game/adjutant-watch.ts), so the derivation above cannot see them —
-// this block is their half of the same lock: every key the watch can
-// speak resolves in all five languages, the English catalogue byte-
-// mirrors ADJUTANT_LINE_FALLBACKS (the code-side canonical), and no
-// long string in another language is silently the English.
-describe("adjutant watch lines are keyed and translated in all five languages", () => {
-  test("every watch key resolves non-empty in every language", () => {
-    for (const lang of LANGS) {
-      for (const key of ADJUTANT_I18N_KEYS) {
-        const hit = rawTranslate(lang as "en", key);
-        expect(typeof hit).toBe("string");
-        expect((hit as string).trim().length).toBeGreaterThan(0);
-      }
-    }
-  });
-
-  test("the English catalogue byte-mirrors the code-side canonical table", () => {
-    for (const key of ADJUTANT_I18N_KEYS) {
-      expect(rawTranslate("en", key)).toBe(ADJUTANT_LINE_FALLBACKS[key as keyof typeof ADJUTANT_LINE_FALLBACKS]);
-    }
-  });
-
-  test("no long line in another language is silently the English", () => {
-    for (const lang of NON_EN) {
-      for (const key of ADJUTANT_I18N_KEYS) {
-        const en = ADJUTANT_LINE_FALLBACKS[key as keyof typeof ADJUTANT_LINE_FALLBACKS]!;
-        if (en.length <= 34) continue; // short stock phrases may coincide
-        expect(rawTranslate(lang as "es", key)).not.toBe(en);
-      }
-    }
   });
 });

@@ -30,7 +30,6 @@ import {
   SHIP_FIREPOWER,
   SHIP_HULL,
   raidJumpCharge,
-  raidLaunchBlocker,
   raidLootCapacity,
   raidTroopCapacity,
   raidTroopCount,
@@ -193,6 +192,8 @@ function RaidPanel({
   onAssignShips,
   onLoadTroops,
   onLoadSupplies,
+  onLoadChipsets,
+  onUnloadChipsets,
   onLaunch,
   onDeploy,
   onHireDeserters,
@@ -208,9 +209,15 @@ function RaidPanel({
   onJoinRaid?: (inviteCode: string) => void;
   onSetTarget?: (raidId: string, key: string) => void;
   onClearTarget?: (raidId: string) => void;
-  onAssignShips?: (raidId: string, shipIds: string[]) => void;
-  onLoadTroops?: (raidId: string, type: TroopType, count: number) => void;
-  onLoadSupplies?: (raidId: string, amount: number) => void;
+  /** Raid verbs resolve with the host's act result ({ ok, error }) so
+   *  the panel can speak its own receipt line (owner report Nov 13
+   *  2026: loads answered with silence). Undefined = the host swallowed
+   *  the call (busy) — no verdict, no receipt. */
+  onAssignShips?: (raidId: string, shipIds: string[]) => Promise<{ ok: boolean; error?: string } | undefined>;
+  onLoadTroops?: (raidId: string, type: TroopType, count: number) => Promise<{ ok: boolean; error?: string } | undefined>;
+  onLoadSupplies?: (raidId: string, amount: number) => Promise<{ ok: boolean; error?: string } | undefined>;
+  onLoadChipsets?: (raidId: string, amount: number) => Promise<{ ok: boolean; error?: string } | undefined>;
+  onUnloadChipsets?: (raidId: string, amount: number) => Promise<{ ok: boolean; error?: string } | undefined>;
   onLaunch?: (raidId: string) => void;
   onDeploy?: (raidId: string, deployment: Record<string, Record<string, number>>, shipsHoldOrbit: boolean) => void;
   onHireDeserters?: (raidId: string, bandId: string) => void;
@@ -220,10 +227,26 @@ function RaidPanel({
 }) {
   const t = useT();
   const [hint, setHint] = useState<string | null>(null);
-  const [pickedShips, setPickedShips] = useState<string[]>([]);
   const [troopInputs, setTroopInputs] = useState<Partial<Record<TroopType, string>>>({});
   const [supplyInput, setSupplyInput] = useState<string>("");
+  const [chipsetInput, setChipsetInput] = useState<string>("");
   const [joinCode, setJoinCode] = useState("");
+  // NO SILENT LOADS (owner report Nov 13 2026): every load act leaves
+  // a one-line receipt on the panel. It fades after a few seconds (the
+  // standing transient style, stretched so a dyslexic owner can finish
+  // reading it); the loaded TOTALS beside it never fade.
+  const [receipt, setReceipt] = useState<{ id: number; text: string } | null>(null);
+  useEffect(() => {
+    if (!receipt) return;
+    const tm = setTimeout(() => setReceipt((r) => (r && r.id === receipt.id ? null : r)), 3500);
+    return () => clearTimeout(tm);
+  }, [receipt]);
+  const sayReceipt = (text: string) => setReceipt({ id: Date.now() + Math.random(), text });
+  // The launch gate line (Button Law): an unready Launch tap speaks
+  // the first missing thing and scrolls the fix into view.
+  const [gateLine, setGateLine] = useState<string | null>(null);
+  const shipsBoxRef = useRef<HTMLDivElement | null>(null);
+  const troopsBoxRef = useRef<HTMLDivElement | null>(null);
 
   const ships = useMemo(() => readyShips(state), [state]);
   const homeTroops = useMemo(() => homeTroopsByType(state), [state]);
@@ -294,11 +317,10 @@ function RaidPanel({
     );
   }
 
-  const blocker = raidLaunchBlocker(raid);
   const charge = raidJumpCharge(raid);
 
   return (
-    <div className="rounded-xl border border-red-400/25 bg-red-950/20 p-3">
+    <div data-testid="raid-panel" className="rounded-xl border border-red-400/25 bg-red-950/20 p-3">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-[12px] font-semibold text-red-100">
           {t("raid.title", "Raiding Party")} · {raid.id}
@@ -409,8 +431,12 @@ function RaidPanel({
 
       {raid.status === "preparing" && (
         <>
-          {/* Ships */}
-          <div className="mt-2">
+          {/* Ships — ONE-ACT (owner report Nov 13 2026): a tap assigns,
+              a second tap unassigns. The picked-staging state and the
+              separate Assign Ships button are gone: the verb replaces
+              the assignment with the full list on every tap, so counts,
+              troop room, cargo room and the jump charge follow live. */}
+          <div className="mt-2" ref={shipsBoxRef}>
             <p className="text-[11px] font-semibold text-gray-300">
               {t("raid.ships", "Ships")} ({raid.shipIds.length} {t("raid.assigned", "assigned")})
             </p>
@@ -423,46 +449,47 @@ function RaidPanel({
               </div>
             ) : (
               /* Stacked by class+race (owner 2026-10-04): one row per
-                 identical hull group instead of an endless scroll of ship
-                 buttons. Tap a stack to select the whole group at once;
-                 expand it (▸) to pick individual ships. */
+                 identical hull group. Tap a stack to assign/unassign the
+                 whole group at once; expand it (▸) for single ships. */
               <StackedShips
                 ships={ships}
                 testid="raid-ship-picker"
                 renderHeaderThumb={(stack) => <TurretThumb shipClass={stack.class} size={20} />}
                 stackExtra={(stack) => {
-                  const picked = stack.ships.filter((s) => pickedShips.includes(s.id)).length;
                   const aboard = stack.ships.filter((s) => raid.shipIds.includes(s.id)).length;
                   return (
                     <span className="shrink-0 text-[10px] text-gray-400">
-                      {picked}/{stack.ships.length} {t("raid.picked", "picked")}
-                      {aboard > 0 && ` · ${aboard} ${t("raid.aboard", "aboard")}`}
+                      {aboard}/{stack.ships.length} {t("raid.assigned", "assigned")}
                     </span>
                   );
                 }}
-                onStackClick={(stack) => {
+                onStackClick={async (stack) => {
                   sound.click();
+                  if (!onAssignShips) { setHint("noHandler"); return; }
                   const ids = stack.ships.map((s) => s.id);
-                  const allOn = ids.every((id) => pickedShips.includes(id) || raid.shipIds.includes(id));
-                  setPickedShips((prev) =>
-                    allOn
-                      ? prev.filter((x) => !ids.includes(x))
-                      : [...prev, ...ids.filter((id) => !prev.includes(id) && !raid.shipIds.includes(id))],
-                  );
+                  const allOn = ids.every((id) => raid.shipIds.includes(id));
+                  const next = allOn
+                    ? raid.shipIds.filter((x) => !ids.includes(x))
+                    : [...raid.shipIds, ...ids.filter((id) => !raid.shipIds.includes(id))];
+                  const res = await onAssignShips(raid.id, next);
+                  if (res && !res.ok) sayReceipt(res.error ?? "");
                 }}
                 renderShip={(s) => {
-                  const on = pickedShips.includes(s.id) || raid.shipIds.includes(s.id);
+                  const on = raid.shipIds.includes(s.id);
                   const cls = s.class;
                   return (
                     <button
                       key={s.id}
                       type="button"
                       title={`${s.name} — ⚔ ${SHIP_FIREPOWER[cls] ?? 0} firepower · 🛡 ${SHIP_HULL[cls] ?? 0} hull`}
-                      onClick={() => {
+                      onClick={async () => {
                         sound.click();
-                        setPickedShips((prev) =>
-                          prev.includes(s.id) ? prev.filter((x) => x !== s.id) : [...prev, s.id],
-                        );
+                        if (!onAssignShips) { setHint("noHandler"); return; }
+                        const next = on
+                          ? raid.shipIds.filter((x) => x !== s.id)
+                          : [...raid.shipIds, s.id];
+                        const res = await onAssignShips(raid.id, next);
+                        if (res && !res.ok) sayReceipt(res.error ?? "");
                       }}
                       className={`w-full rounded-lg border px-2 py-1 text-left text-[11px] ${
                         on ? "border-amber-400/60 bg-amber-400/15 text-amber-100" : "border-white/10 bg-white/5 text-gray-300 hover:border-white/25"
@@ -478,27 +505,10 @@ function RaidPanel({
                 }}
               />
             )}
-            {pickedShips.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  sound.click();
-                  if (onAssignShips) {
-                    onAssignShips(raid.id, pickedShips);
-                    setPickedShips([]);
-                    setHint(null);
-                  } else setHint("noHandler");
-                }}
-                data-testid="raid-assign-ships"
-                className="mt-1.5 rounded-lg border border-amber-400/40 bg-amber-400/15 px-2 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-400/25"
-              >
-                {t("raid.assignShips", "Assign Ships")} ({pickedShips.length})
-              </button>
-            )}
           </div>
 
           {/* Troops */}
-          <div className="mt-2">
+          <div className="mt-2" ref={troopsBoxRef}>
             <p className="text-[11px] font-semibold text-gray-300">
               {t("raid.troops", "Troops loaded")}: <span className="text-gray-200">{raidTroopCount(raid).toLocaleString()}</span>
               <span className="text-gray-500"> / {raidTroopCapacity(raid).toLocaleString()} · {t("raid.cargo", "cargo")}: {raidLootCapacity(raid).toLocaleString()}</span>
@@ -518,20 +528,42 @@ function RaidPanel({
                   />
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
                       sound.click();
-                      const n = Math.trunc(Number(troopInputs[type] ?? 0));
+                      const asked = Math.trunc(Number(troopInputs[type] ?? 0));
                       if (!onLoadTroops) {
                         setHint("troopNoHandler");
-                      } else if (n > 0) {
-                        onLoadTroops(raid.id, type, n);
-                        setTroopInputs((prev) => ({ ...prev, [type]: "" }));
-                        setHint(null);
-                      } else {
+                        return;
+                      }
+                      if (!(asked > 0)) {
                         setHint("troopCount");
+                        return;
+                      }
+                      setHint(null);
+                      // NO SILENT LOADS: the panel loads what FITS and
+                      // says so. Zero capacity names the missing step —
+                      // ships — instead of the engine's "bring more
+                      // ships" (his ships existed; they weren't assigned).
+                      if (raid.shipIds.length === 0) {
+                        sayReceipt(t("raid.receiptNoShips", "No ships assigned — tap ships above first."));
+                        return;
+                      }
+                      const room = Math.max(0, raidTroopCapacity(raid) - raidTroopCount(raid));
+                      const fit = Math.min(asked, have, room);
+                      if (fit <= 0) {
+                        sayReceipt(t("raid.receiptNoneFitTroops", "None of the {asked} fit — troop room full.", { asked }));
+                        return;
+                      }
+                      const res = await onLoadTroops(raid.id, type, fit);
+                      if (res && !res.ok) {
+                        sayReceipt(res.error ?? "");
+                      } else if (res) {
+                        sayReceipt(fit < asked
+                          ? t("raid.receiptOnlyFitTroops", "Only {fit} of {asked} fit — troop room full.", { fit, asked })
+                          : t("raid.receiptLoadedTroops", "Loaded {n} {type}.", { n: fit, type }));
+                        setTroopInputs((prev) => ({ ...prev, [type]: "" }));
                       }
                     }}
-                    data-testid="raid-load-troops"
                     className="rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[11px] text-gray-200 hover:bg-white/10"
                   >
                     {t("raid.loadTroops", "Load Troops")}
@@ -550,7 +582,9 @@ function RaidPanel({
             )}
           </div>
 
-          {/* Supplies — for deserters, emergencies, the unknown (owner 2026-10-03) */}
+          {/* Supplies — for deserters, emergencies, the unknown (owner 2026-10-03).
+              Loads speak (Nov 13 2026): what fits goes aboard, the receipt
+              says what loaded or why less did — never a silent zero. */}
           <div className="mt-2">
             <p className="text-[11px] font-semibold text-gray-300">
               {t("raid.supplies", "Supplies loaded")}: <span className="text-gray-200">{(raid.supplies ?? 0).toLocaleString()}</span>
@@ -560,6 +594,7 @@ function RaidPanel({
               <input
                 type="number"
                 min={1}
+                data-testid="raid-supply-input"
                 value={supplyInput ?? ""}
                 onChange={(e) => setSupplyInput(e.target.value)}
                 placeholder="0"
@@ -567,20 +602,45 @@ function RaidPanel({
               />
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   sound.click();
-                  const n = Math.trunc(Number(supplyInput ?? 0));
+                  const asked = Math.trunc(Number(supplyInput ?? 0));
                   if (!onLoadSupplies) {
                     setHint("supplyNoHandler");
-                  } else if (n > 0) {
-                    onLoadSupplies(raid.id, n);
-                    setSupplyInput("");
-                    setHint(null);
-                  } else {
+                    return;
+                  }
+                  if (!(asked > 0)) {
                     setHint("supplyCount");
+                    return;
+                  }
+                  setHint(null);
+                  if (raid.shipIds.length === 0) {
+                    sayReceipt(t("raid.receiptNoShips", "No ships assigned — tap ships above first."));
+                    return;
+                  }
+                  const stock = Math.floor(state.resources.supplies);
+                  if (stock <= 0) {
+                    sayReceipt(t("raid.receiptNoStockSupplies", "The colony has no supplies to load."));
+                    return;
+                  }
+                  // The engine's own hold arithmetic (both load verbs):
+                  // troop capacity + supplies + chipsets vs loot capacity.
+                  const free = raidLootCapacity(raid) - (raidTroopCapacity(raid) + (raid.supplies ?? 0) + (raid.chipsets ?? 0));
+                  const fit = Math.min(asked, stock, Math.max(0, free));
+                  if (fit <= 0) {
+                    sayReceipt(t("raid.receiptNoneFitSupplies", "None of the {asked} fit — cargo hold full.", { asked }));
+                    return;
+                  }
+                  const res = await onLoadSupplies(raid.id, fit);
+                  if (res && !res.ok) {
+                    sayReceipt(res.error ?? "");
+                  } else if (res) {
+                    sayReceipt(fit < asked
+                      ? t("raid.receiptOnlyFitSupplies", "Only {fit} of {asked} fit — cargo hold full.", { fit, asked })
+                      : t("raid.receiptLoadedSupplies", "Loaded {n} supplies.", { n: fit }));
+                    setSupplyInput("");
                   }
                 }}
-                data-testid="raid-load-supplies"
                 className="rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[11px] text-gray-200 hover:bg-white/10"
               >
                 {t("raid.loadSupplies", "Load Supplies")}
@@ -594,31 +654,180 @@ function RaidPanel({
             )}
           </div>
 
-          {/* Jump charge + launch */}
-          <p className="mt-2 text-[10px] text-gray-500">
-            {t("raid.jumpCharge", "Jump charge: {fuel} fuel, {supplies} supplies per ship.", { fuel: charge.fuel, supplies: charge.supplies })}
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              sound.click();
-              if (blocker) {
-                setHint("blocker");
-              } else if (onLaunch) {
-                setHint(null);
-                onLaunch(raid.id);
-              } else {
-                setHint("noHandler");
-              }
-            }}
-            data-testid="raid-launch"
-            className="mt-1.5 w-full rounded-xl border border-red-400/50 bg-red-400/20 px-3 py-2 text-sm font-bold text-red-50 hover:bg-red-400/30"
-          >
-            🚀 {t("raid.launch", "Launch Raid")}
-          </button>
-          {hint === "blocker" && blocker && (
-            <p className="mt-1.5 text-[11px] leading-relaxed text-red-200/90">{blocker}</p>
+          {/* Chipsets ride (owner report Nov 13 2026 — "I can't carry
+              chips"): the supplies pattern, mirrored. Chipsets are plain
+              cargo under the Loot Rule; unload returns them to the
+              colony's stock. */}
+          <div className="mt-2">
+            <p className="text-[11px] font-semibold text-gray-300">
+              {t("raid.chipsets", "Chipsets loaded")}: <span className="text-gray-200">{(raid.chipsets ?? 0).toLocaleString()}</span>
+              <span className="text-gray-500"> · {t("raid.colonyHolds", "colony holds {n}", { n: Math.floor(state.resources.chipsets ?? 0).toLocaleString() })}</span>
+            </p>
+            <div className="mt-1 flex items-center gap-2 text-[11px]">
+              <input
+                type="number"
+                min={1}
+                data-testid="raid-chipset-input"
+                value={chipsetInput ?? ""}
+                onChange={(e) => setChipsetInput(e.target.value)}
+                placeholder="0"
+                className="w-20 rounded-lg border border-white/10 bg-black/40 px-2 py-1 text-[11px] text-white"
+              />
+              <button
+                type="button"
+                data-testid="raid-chipset-load"
+                onClick={async () => {
+                  sound.click();
+                  const asked = Math.trunc(Number(chipsetInput ?? 0));
+                  if (!onLoadChipsets || !(asked > 0)) return;
+                  if (raid.shipIds.length === 0) {
+                    sayReceipt(t("raid.receiptNoShips", "No ships assigned — tap ships above first."));
+                    return;
+                  }
+                  const stock = Math.floor(state.resources.chipsets ?? 0);
+                  if (stock <= 0) {
+                    sayReceipt(t("raid.receiptNoStockChipsets", "The colony holds no chipsets."));
+                    return;
+                  }
+                  const free = raidLootCapacity(raid) - (raidTroopCapacity(raid) + (raid.supplies ?? 0) + (raid.chipsets ?? 0));
+                  const fit = Math.min(asked, stock, Math.max(0, free));
+                  if (fit <= 0) {
+                    sayReceipt(t("raid.receiptNoneFitChipsets", "None of the {asked} fit — cargo hold full.", { asked }));
+                    return;
+                  }
+                  const res = await onLoadChipsets(raid.id, fit);
+                  if (res && !res.ok) {
+                    sayReceipt(res.error ?? "");
+                  } else if (res) {
+                    sayReceipt(fit < asked
+                      ? t("raid.receiptOnlyFitChipsets", "Only {fit} of {asked} fit — cargo hold full.", { fit, asked })
+                      : t("raid.receiptLoadedChipsets", "Loaded {n} chipsets.", { n: fit }));
+                    setChipsetInput("");
+                  }
+                }}
+                className="rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[11px] text-gray-200 hover:bg-white/10"
+              >
+                {t("raid.loadChipsets", "Load Chipsets")}
+              </button>
+              <button
+                type="button"
+                data-testid="raid-chipset-unload"
+                onClick={async () => {
+                  sound.click();
+                  const asked = Math.trunc(Number(chipsetInput ?? 0));
+                  if (!onUnloadChipsets || !(asked > 0)) return;
+                  const carried = raid.chipsets ?? 0;
+                  const fit = Math.min(asked, carried);
+                  if (fit <= 0) {
+                    sayReceipt(t("raid.receiptOnlyAboardChipsets", "Only {n} chipsets aboard to unload.", { n: 0 }));
+                    return;
+                  }
+                  const res = await onUnloadChipsets(raid.id, fit);
+                  if (res && !res.ok) {
+                    sayReceipt(res.error ?? "");
+                  } else if (res) {
+                    sayReceipt(fit < asked
+                      ? t("raid.receiptOnlyAboardChipsets", "Only {n} chipsets aboard to unload.", { n: fit })
+                      : t("raid.receiptUnloadedChipsets", "Unloaded {n} chipsets back to the colony.", { n: fit }));
+                    setChipsetInput("");
+                  }
+                }}
+                className="rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[11px] text-gray-200 hover:bg-white/10"
+              >
+                {t("raid.unloadChipsets", "Unload")}
+              </button>
+            </div>
+          </div>
+
+          {/* The receipt line: what the last load act did, in one line. */}
+          {receipt && (
+            <p data-testid="raid-load-receipt" className="pointer-events-none mt-2 text-[11px] font-semibold text-amber-200/90">
+              {receipt.text}
+            </p>
           )}
+
+          {/* READINESS LEDGER (owner report Nov 13 2026 — "I can't even
+              tell if I'm ready to launch"): one fact per line, mirroring
+              the ENGINE's launch gate (raidLaunchBlocker: target →
+              ships → troops; supplies and chipsets ride but never gate). */}
+          {(() => {
+            const loadedTroops = raidTroopCount(raid);
+            const missing = !raid.targetColonyId
+              ? ("target" as const)
+              : raid.shipIds.length === 0
+                ? ("ships" as const)
+                : loadedTroops === 0
+                  ? ("troops" as const)
+                  : null;
+            const missingWord = missing === "target"
+              ? t("raid.missTarget", "no target picked")
+              : missing === "ships"
+                ? t("raid.missShips", "no ships assigned")
+                : t("raid.missTroops", "no troops loaded");
+            return (
+              <>
+                <div data-testid="raid-readiness" className="mt-2 space-y-0.5 rounded-lg border border-white/10 bg-black/30 p-2 text-[11px] leading-relaxed">
+                  <p className="text-gray-300">
+                    {t("raid.ledgerTarget", "TARGET")} — {raid.targetColonyId
+                      ? <span className="text-emerald-300">✓ {raid.targetOwnerName} <Bdi dir="ltr">({raid.targetServerId})</Bdi></span>
+                      : <span className="text-red-300">✗ {t("raid.readyTargetNone", "none picked")}</span>}
+                  </p>
+                  <p className="text-gray-300">
+                    {t("raid.ledgerShips", "SHIPS")} — {raid.shipIds.length} {t("raid.assigned", "assigned")}
+                  </p>
+                  <p className="text-gray-300">
+                    {t("raid.ledgerTroops", "TROOPS")} — {loadedTroops.toLocaleString()} / {raidTroopCapacity(raid).toLocaleString()}
+                  </p>
+                  <p className="text-gray-300">
+                    {t("raid.ledgerSupplies", "SUPPLIES")} — {(raid.supplies ?? 0).toLocaleString()}
+                  </p>
+                  <p className="text-gray-300">
+                    {t("raid.ledgerChipsets", "CHIPSETS")} — {(raid.chipsets ?? 0).toLocaleString()}
+                  </p>
+                  <p className={`font-bold ${missing ? "text-red-300" : "text-emerald-300"}`}>
+                    {missing
+                      ? t("raid.readyNo", "NOT READY — {missing}", { missing: missingWord })
+                      : t("raid.readyYes", "READY TO LAUNCH")}
+                  </p>
+                </div>
+
+                {/* Jump charge + launch */}
+                <p className="mt-2 text-[10px] text-gray-500">
+                  {t("raid.jumpCharge", "Jump charge: {fuel} fuel, {supplies} supplies per ship.", { fuel: charge.fuel, supplies: charge.supplies })}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.click();
+                    if (!onLaunch) {
+                      setHint("noHandler");
+                      return;
+                    }
+                    if (missing) {
+                      // Button Law: the tap speaks the gate in one line
+                      // and walks the eye to the fix.
+                      setGateLine(missing === "target"
+                        ? t("raid.gateNoTarget", "NOT READY — no target picked. Pick a colony in the list below, or tap Target this colony above.")
+                        : missing === "ships"
+                          ? t("raid.gateNoShips", "NOT READY — no ships assigned. Tap ships in the list above.")
+                          : t("raid.gateNoTroops", "NOT READY — no troops loaded. Load troops above first."));
+                      const fixEl = missing === "ships" ? shipsBoxRef.current : missing === "troops" ? troopsBoxRef.current : null;
+                      fixEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+                      return;
+                    }
+                    setGateLine(null);
+                    onLaunch(raid.id);
+                  }}
+                  className="mt-1.5 w-full rounded-xl border border-red-400/50 bg-red-400/20 px-3 py-2 text-sm font-bold text-red-50 hover:bg-red-400/30"
+                >
+                  🚀 {t("raid.launch", "Launch Raid")}
+                </button>
+                {gateLine && (
+                  <p data-testid="raid-launch-gate" className="mt-1.5 text-[11px] leading-relaxed text-red-200/90">{gateLine}</p>
+                )}
+              </>
+            );
+          })()}
         </>
       )}
 
@@ -1020,6 +1229,10 @@ function ColonyDetail({
   onExplore,
   onRaid,
   onClaimHusk,
+  standingTarget,
+  exploreWired,
+  onProbeWorld,
+  onGoRaidPanel,
 }: {
   colony: KnownColony;
   colonyKeyStr: string;
@@ -1029,12 +1242,28 @@ function ColonyDetail({
   onExplore: (colony: KnownColony) => void;
   onRaid?: (colony: KnownColony, key: string) => void;
   onClaimHusk?: (colony: KnownColony, key: string) => void;
+  /** The preparing party's standing target, when one is set (Nov 13
+   *  2026): tapping Raid on a DIFFERENT colony must confirm the swap
+   *  in plain words — one party, one target — never retarget silently. */
+  standingTarget?: { key: string; ownerName: string; serverId: string } | null;
+  /** Whether the host wired a real explore/glean act. When it hasn't
+   *  (the only host today), Yes answers with the gate line at the card
+   *  instead of firing into the void. */
+  exploreWired?: boolean;
+  /** GO for the explore gate: open this world's planet sheet, where
+   *  the fresh probe — the fresh look that exists — is launched. */
+  onProbeWorld?: (serverId: string) => void;
+  /** GO for the "now targets" line: scroll the raid panel into view. */
+  onGoRaidPanel?: () => void;
 }) {
   const t = useT();
   const [confirming, setConfirming] = useState(false);
   const [claimConfirming, setClaimConfirming] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [raidHint, setRaidHint] = useState<string | null>(null);
+  const [retargetAsk, setRetargetAsk] = useState(false);
+  const [targetNote, setTargetNote] = useState(false);
+  const [exploreGate, setExploreGate] = useState(false);
   const [claimHint, setClaimHint] = useState<string | null>(null);
   const color = statusColor(colony.status);
   const loot = colony.lootObserved;
@@ -1265,12 +1494,21 @@ function ColonyDetail({
             type="button"
             onClick={() => {
               sound.click();
-              if (onRaid) {
-                setRaidHint(null);
-                onRaid(colony, colonyKeyStr);
-              } else {
+              if (!onRaid) {
                 setRaidHint("noHandler");
+                return;
               }
+              setRaidHint(null);
+              // One party, one target (Nov 13 2026): a standing target
+              // on a DIFFERENT colony turns this tap into a question,
+              // in plain words — the swap happens only on his word.
+              if (standingTarget && standingTarget.key !== colonyKeyStr) {
+                setRetargetAsk(true);
+                setTargetNote(false);
+                return;
+              }
+              onRaid(colony, colonyKeyStr);
+              setTargetNote(true);
             }}
             className="w-full rounded-xl border border-red-400/40 bg-red-400/15 px-3 py-2 text-sm font-semibold text-red-100 hover:bg-red-400/25"
           >
@@ -1280,6 +1518,66 @@ function ColonyDetail({
             <p className="mt-1.5 text-[11px] leading-relaxed text-red-200/80">
               {t("raid.noRaidYet", "No raid party yet. Form one to hit an active colony.")}
             </p>
+          )}
+          {retargetAsk && standingTarget && (
+            <div className="mt-2 rounded-xl border border-amber-400/30 bg-amber-400/5 p-3">
+              <p className="text-[13px] leading-relaxed text-amber-100">
+                {t("raid.retargetLine", "Your party is aimed at {old} ({oldWorld}). One party, one target — raid {new} ({newWorld}) instead?", {
+                  old: colonyMarkerName(standingTarget.ownerName),
+                  oldWorld: standingTarget.serverId,
+                  new: colonyMarkerName(colony.ownerName),
+                  newWorld: colony.serverId,
+                })}
+              </p>
+              <div className="mt-2 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.click();
+                    setRetargetAsk(false);
+                    if (onRaid) {
+                      onRaid(colony, colonyKeyStr);
+                      setTargetNote(true);
+                    }
+                  }}
+                  className="flex-1 rounded-lg border border-red-400/40 bg-red-400/15 px-3 py-1.5 text-sm font-semibold text-red-100 hover:bg-red-400/25"
+                >
+                  {t("raid.retargetSwap", "Raid {name} instead", { name: colonyMarkerName(colony.ownerName) })}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.click();
+                    setRetargetAsk(false);
+                  }}
+                  className="flex-1 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-sm font-semibold text-gray-200 hover:bg-white/10"
+                >
+                  {t("raid.retargetKeep", "Keep {name}", { name: colonyMarkerName(standingTarget.ownerName) })}
+                </button>
+              </div>
+            </div>
+          )}
+          {targetNote && (
+            <div className="mt-2 flex items-center gap-2">
+              <p className="flex-1 text-[12px] leading-relaxed text-emerald-200/90">
+                {t("raid.nowTargets", "Your party now targets {name} ({world}).", {
+                  name: colonyMarkerName(colony.ownerName),
+                  world: colony.serverId,
+                })}
+              </p>
+              {onGoRaidPanel && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.click();
+                    onGoRaidPanel();
+                  }}
+                  className="shrink-0 rounded-lg border border-emerald-400/40 bg-emerald-400/15 px-3 py-1.5 text-[12px] font-semibold text-emerald-100 hover:bg-emerald-400/25"
+                >
+                  {t("raid.goToParty", "Go to the party")}
+                </button>
+              )}
+            </div>
           )}
           <p className="mt-1 text-[10px] leading-relaxed text-gray-500">
             {colony.status === "sub_colony"
@@ -1315,6 +1613,29 @@ function ColonyDetail({
         </div>
       )}
 
+      {/* The explore gate, at the card (Nov 13 2026): gleaning is not
+          built, and the card says so in one line, with the GO to the
+          fresh look that does exist — a new probe of this world. */}
+      {exploreGate && colony.status === "abandoned" && (
+        <div data-testid="explore-gate" className="mt-3 rounded-xl border border-amber-400/30 bg-amber-400/5 p-3">
+          <p className="text-[13px] leading-relaxed text-amber-100">
+            {t("worldmap.exploreGate", "Gleaning runs aren't built yet — no crew can be sent. The fresh look that exists is a new probe of {world}.", { world: colony.serverId })}
+          </p>
+          {onProbeWorld && (
+            <button
+              type="button"
+              onClick={() => {
+                sound.click();
+                onProbeWorld(colony.serverId);
+              }}
+              className="mt-2 w-full rounded-lg border border-emerald-400/40 bg-emerald-400/15 px-3 py-1.5 text-sm font-semibold text-emerald-100 hover:bg-emerald-400/25"
+            >
+              {t("worldmap.exploreGoProbe", "Probe {world}", { world: colony.serverId })}
+            </button>
+          )}
+        </div>
+      )}
+
       {/* The abandoned-colony prompt, inline (owner: no popups). */}
       {explorable && confirming && colony.status === "abandoned" && (
         <div className="mt-3 rounded-xl border border-amber-400/30 bg-amber-400/5 p-3">
@@ -1327,7 +1648,15 @@ function ColonyDetail({
               onClick={() => {
                 sound.click();
                 setConfirming(false);
-                onExplore(colony);
+                // Click Law (Nov 13 2026): Yes must answer HERE, on
+                // this card. When no host wired a real explore, the
+                // answer is the gate line + the probe road — not a
+                // note at the bottom of the list.
+                if (exploreWired) {
+                  onExplore(colony);
+                } else {
+                  setExploreGate(true);
+                }
               }}
               className="flex-1 rounded-lg border border-emerald-400/40 bg-emerald-400/15 px-3 py-1.5 text-sm font-semibold text-emerald-100 hover:bg-emerald-400/25"
             >
@@ -1365,6 +1694,8 @@ export default function WorldMapView({
   onAssignRaidShips,
   onLoadRaidTroops,
   onLoadRaidSupplies,
+  onLoadRaidChipsets,
+  onUnloadRaidChipsets,
   onLaunchRaid,
   onJoinRaid,
   onDeployRaid,
@@ -1433,9 +1764,13 @@ export default function WorldMapView({
   onFormRaid?: () => void;
   onSetRaidTarget?: (raidId: string, key: string) => void;
   onClearRaidTarget?: (raidId: string) => void;
-  onAssignRaidShips?: (raidId: string, shipIds: string[]) => void;
-  onLoadRaidTroops?: (raidId: string, type: TroopType, count: number) => void;
-  onLoadRaidSupplies?: (raidId: string, amount: number) => void;
+  /** The load/assign verbs resolve with the act result so the panel
+   *  can print its receipt line (Nov 13 2026). */
+  onAssignRaidShips?: (raidId: string, shipIds: string[]) => Promise<{ ok: boolean; error?: string } | undefined>;
+  onLoadRaidTroops?: (raidId: string, type: TroopType, count: number) => Promise<{ ok: boolean; error?: string } | undefined>;
+  onLoadRaidSupplies?: (raidId: string, amount: number) => Promise<{ ok: boolean; error?: string } | undefined>;
+  onLoadRaidChipsets?: (raidId: string, amount: number) => Promise<{ ok: boolean; error?: string } | undefined>;
+  onUnloadRaidChipsets?: (raidId: string, amount: number) => Promise<{ ok: boolean; error?: string } | undefined>;
   onLaunchRaid?: (raidId: string) => void;
   onJoinRaid?: (inviteCode: string) => void;
   onDeployRaid?: (raidId: string, deployment: Record<string, Record<string, number>>, shipsHoldOrbit: boolean) => void;
@@ -1486,7 +1821,7 @@ export default function WorldMapView({
 }) {
   const t = useT();
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [exploreNote, setExploreNote] = useState<string | null>(null);
+
   const [searchQuery, setSearchQuery] = useState("");
   // WS5 (owner 2026-10-04): snap-to-site — tapping an incoming raid's
   // location eases the globe to the raided site.
@@ -1532,6 +1867,15 @@ export default function WorldMapView({
   // target stays the player's act (the colony card's own Raid flow).
   const [raidFocusServerId, setRaidFocusServerId] = useState<string | null>(null);
   const raidPanelRef = useRef<HTMLDivElement | null>(null);
+  const raidPanelAnchorRef = useRef<HTMLDivElement | null>(null);
+  /** The colony card's GO button ("Go to the party"): open the desk
+   *  and scroll the raid panel itself into view. */
+  const goRaidPanel = () => {
+    setDeskOpen(true);
+    window.setTimeout(() => {
+      raidPanelAnchorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 80);
+  };
   const handleReportRaid = (serverId: string) => {
     sound.click();
     setDeskOpen(true);
@@ -1664,10 +2008,13 @@ export default function WorldMapView({
   );
 
   const handleExplore = (colony: KnownColony) => {
+    // The unwired case no longer falls back to a note at the bottom of
+    // the colony list (owner report Nov 13 2026: the Yes tap "doesn't
+    // do anything" — the note stood screens below the tapped card).
+    // ColonyDetail now answers at the card itself when exploreWired is
+    // false, and only calls this when a host wired a real explore.
     if (onExplore) {
       onExplore(colony);
-    } else {
-      setExploreNote(colonyKey(colony.serverId, colony.id));
     }
   };
 
@@ -1734,7 +2081,17 @@ export default function WorldMapView({
           // Same flow as the colony list's Raid button, plus select the
           // colony in the list so its action box opens under its card —
           // the formed party and its target live in the panels below.
-          handleRaid(colony, key);
+          // RETARGET GUARD (Nov 13 2026): when the standing party aims
+          // at a DIFFERENT colony, a globe tap only selects + opens the
+          // desk — retargeting is the card's confirmed act now, never a
+          // silent swap from the globe.
+          const preparing = wm?.raids.find((r) => r.status === "preparing");
+          const standingKey = preparing?.targetColonyId
+            ? colonyKey(preparing.targetServerId ?? "", preparing.targetColonyId)
+            : null;
+          if (!standingKey || standingKey === key) {
+            handleRaid(colony, key);
+          }
           setSelectedKey(key);
           setDeskFocus({ kind: "colony", key });
           setDeskOpen(true);
@@ -1922,6 +2279,7 @@ export default function WorldMapView({
       )}
 
       {/* Raiding party panel */}
+      <div ref={raidPanelAnchorRef}>
       <RaidPanel
         state={state}
         raid={activeRaid}
@@ -1934,6 +2292,8 @@ export default function WorldMapView({
         onAssignShips={onAssignRaidShips}
         onLoadTroops={onLoadRaidTroops}
         onLoadSupplies={onLoadRaidSupplies}
+        onLoadChipsets={onLoadRaidChipsets}
+        onUnloadChipsets={onUnloadRaidChipsets}
         onLaunch={onLaunchRaid}
         onDeploy={onDeployRaid}
         onHireDeserters={onHireDeserters}
@@ -1941,6 +2301,7 @@ export default function WorldMapView({
         onTacticalRound={onTacticalRound}
         onQuickResolveTactical={onQuickResolveTactical}
       />
+      </div>
 
       {/* Incoming cross-server raids (defender warnings, owner 2026-10-03).
           Satellite-gated (owner 2026-10-04): blind (stage 0) = no evidence of
@@ -2178,6 +2539,19 @@ export default function WorldMapView({
                       onExplore={handleExplore}
                       onRaid={handleRaid}
                       onClaimHusk={onClaimHusk}
+                      standingTarget={activeRaid && activeRaid.status === "preparing" && activeRaid.targetColonyId
+                        ? {
+                            key: colonyKey(activeRaid.targetServerId ?? "", activeRaid.targetColonyId),
+                            ownerName: activeRaid.targetOwnerName ?? "",
+                            serverId: activeRaid.targetServerId ?? "",
+                          }
+                        : null}
+                      exploreWired={!!onExplore}
+                      onProbeWorld={(serverId) => {
+                        setDeskOpen(false);
+                        setSelectedPlanetId(serverId);
+                      }}
+                      onGoRaidPanel={goRaidPanel}
                     />
                   </div>
                 )}
@@ -2188,11 +2562,9 @@ export default function WorldMapView({
       )}
 
       {/* v1: gleaning isn't wired yet — honest inline note, not a dead button. */}
-      {exploreNote && (
-        <p className="rounded-xl border border-white/10 bg-black/30 p-3 text-[12px] text-gray-400">
-          {t("worldmap.exploreSoon", "Expedition noted. Gleaning runs aren't launchable yet — the colony stays on your map.")}
-        </p>
-      )}
+      {/* The explore answer used to render here, at the bottom of the
+          list, where the tapper never saw it (Nov 13 2026). It now
+          stands on the colony's own card (ColonyDetail's gate). */}
 
       <p className="text-[10px] text-gray-600">
         {t("worldmap.staleNote", "Intel stales. A colony marked abandoned may already be gleaned, reclaimed, or razed — the map remembers what it last saw.")}
