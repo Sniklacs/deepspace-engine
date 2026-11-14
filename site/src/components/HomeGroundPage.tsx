@@ -194,33 +194,7 @@ export default function HomeGroundPage({
               }
               enableVehicles
               vehicleFits={state}
-              vehicleMachines={(() => {
-                // THE MERGE (buggy-load, Nov 14 2026): the view's own
-                // last word wins for any machine it HOLDS (freshest
-                // positions — the ref's founding purpose above). But
-                // where the ref holds NO machine, the colony state's
-                // record speaks: presence transitions are server-verb
-                // events (a buggy loaded aboard, an unload setting
-                // her down) that land in state while this page's ref
-                // still carries the older "none here" — reading the
-                // ref alone shadowed them for the page's whole
-                // lifetime and the unloaded buggy never appeared.
-                const ref = machinesRef.current;
-                const st = state.vehicleMachines ?? null;
-                if (!ref) return st;
-                if (!st) return ref;
-                return { buggy: ref.buggy ?? st.buggy ?? null, ship: ref.ship ?? st.ship ?? null };
-              })()}
-              buggyAboardShip={state.recovery?.buggyAboardShip != null}
-              onRecoveryVerb={async (verb) => {
-                if (!token) return null;
-                try {
-                  const r = await recoveryVerbFn({ data: { token, verb } });
-                  return { ok: !!r?.ok, error: r?.error };
-                } catch {
-                  return null;
-                }
-              }}
+              vehicleMachines={machinesRef.current ?? state.vehicleMachines ?? null}
               onVehicleMachines={(machines) => {
                 machinesRef.current = machines;
                 // THE MACHINE HEARTBEAT (Nov 6 2026): a position

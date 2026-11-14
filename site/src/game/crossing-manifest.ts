@@ -65,14 +65,6 @@ export interface CrossingManifestFacts {
   noCargo: boolean;
   /** A buggy parked at the departure ground crosses with her. */
   buggyCrosses: boolean;
-  /** The buggy is LOADED ABOARD the command ship (recovery's
-   *  buggyAboardShip) — she rides inside the flown hull itself, so she
-   *  crosses wherever the ship crosses, from any ground. Distinct
-   *  from `buggyCrosses` (parked carriage): the manifest names the
-   *  aboard ride in its own words, and the aboard line wins when both
-   *  could be read (a standing record beside an aboard snapshot is
-   *  the two-truths state — the ship's hold is the one that flies). */
-  buggyAboard: boolean;
   /** The command ship's rack entries riding by construction (solo /
    *  rally — the flown hull is his). Raids carry no single rack. */
   rack: { id: string; qty: number }[];
@@ -108,14 +100,6 @@ function carriageFrom(state: GameState, fromGroundId: string): { buggy: boolean;
     buggy: !!vm.buggy && vm.buggy.groundId === fromGroundId && !vm.buggy.destroyed,
     shipParked: !!vm.ship && vm.ship.groundId === fromGroundId && vm.ship.mode === "parked",
   };
-}
-
-/** The loaded-aboard read: recovery's buggyAboardShip snapshot,
- *  read tolerantly (an absent recovery book is simply "not aboard") —
- *  the manifest never ensures state into being. */
-function buggyAboardOf(state: GameState): boolean {
-  const rec = (state as { recovery?: { buggyAboardShip?: unknown } }).recovery;
-  return !!rec && typeof rec === "object" && rec.buggyAboardShip != null;
 }
 
 /** The flown command ship's rack — fits are colony records and ride
@@ -175,7 +159,6 @@ function raidManifest(state: GameState, raid: RaidParty): CrossingManifestFacts 
     chipsets: Number.isFinite(raid.chipsets) ? Math.max(0, Math.trunc(raid.chipsets as number)) : 0,
     noCargo: false,
     buggyCrosses: false,
-    buggyAboard: false, // a raid party's hulls are not his command ship — no recovery aboard rides one
     rack: [],
     charge: { kind: "raid", fuel: charge.fuel, supplies: charge.supplies },
   };
@@ -204,7 +187,6 @@ export function crossingManifest(
       chipsets: 0,
       noCargo: true, // the kernel: cargo does NOT cross
       buggyCrosses: carriage.buggy,
-      buggyAboard: buggyAboardOf(state),
       rack: shipRackOf(state),
       charge: { kind: "none" },
     };
@@ -239,7 +221,6 @@ export function crossingManifest(
       chipsets: 0,
       noCargo: true, // no pledge book carries supplies or chipsets
       buggyCrosses: carriage.buggy,
-      buggyAboard: buggyAboardOf(state),
       rack: shipRackOf(state),
       charge: { kind: "none" },
     };

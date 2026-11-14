@@ -513,36 +513,33 @@ export function VehicleFitWindowBody({ state, vehicle, initialSection, atBase, m
                         {t("recovery.callShip", "Call the ship to me")}
                       </button>
                     ) : (
-                      <button
-                        data-testid="recovery-tow"
-                        disabled={!onRecoveryVerb}
-                        onClick={() => onRecoveryVerb?.("tow")}
-                        className={btn}
-                      >
-                        {t("recovery.towBuggy", "Tow the wreck home")}
-                      </button>
+                      <>
+                        <button
+                          data-testid="recovery-tow"
+                          disabled={!onRecoveryVerb}
+                          onClick={() => onRecoveryVerb?.("tow")}
+                          className={btn}
+                        >
+                          {t("recovery.towBuggy", "Tow the wreck home")}
+                        </button>
+                        <button
+                          data-testid="recovery-load-buggy"
+                          disabled={!onRecoveryVerb}
+                          onClick={() => onRecoveryVerb?.("load-buggy")}
+                          className={btn}
+                        >
+                          {t("recovery.loadBuggy", "Load aboard the ship")}
+                        </button>
+                        <button
+                          data-testid="recovery-unload-buggy"
+                          disabled={!onRecoveryVerb}
+                          onClick={() => onRecoveryVerb?.("unload-buggy")}
+                          className={btn}
+                        >
+                          {t("recovery.unloadBuggy", "Unload from the ship")}
+                        </button>
+                      </>
                     )}
-                    {/* BUGGY LOAD (Nov 14 2026): load/unload belong to
-                        BOTH windows — the buggy rides in the SHIP's
-                        hold, and a player standing at his ship found
-                        no door here at all (the diagnostic's first
-                        conviction). Same verbs, same server judges. */}
-                    <button
-                      data-testid="recovery-load-buggy"
-                      disabled={!onRecoveryVerb}
-                      onClick={() => onRecoveryVerb?.("load-buggy")}
-                      className={btn}
-                    >
-                      {t("recovery.loadBuggy", "Load aboard the ship")}
-                    </button>
-                    <button
-                      data-testid="recovery-unload-buggy"
-                      disabled={!onRecoveryVerb}
-                      onClick={() => onRecoveryVerb?.("unload-buggy")}
-                      className={btn}
-                    >
-                      {t("recovery.unloadBuggy", "Unload from the ship")}
-                    </button>
                   </div>
                 </>
               );

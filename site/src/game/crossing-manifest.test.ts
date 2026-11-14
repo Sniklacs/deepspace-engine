@@ -108,55 +108,6 @@ describe("crossing manifest — solo", () => {
     st.vehicleMachines.buggy = { groundId: "bh-home", x: 1, z: 1, heading: 0, destroyed: true };
     expect(crossingManifest(st, theCrossing(st, "solo"))!.buggyCrosses).toBe(false);
   });
-
-  it("a buggy LOADED ABOARD rides in the manifest — no standing record needed", () => {
-    const st = base();
-    st.soloFlight = {
-      kind: "home",
-      fromWorldId: FOREIGN,
-      fromWorldName: FOREIGN_NAME,
-      toWorldId: WORLD_CONFIG.worldId,
-      toWorldName: WORLD_CONFIG.worldName,
-      fromStand: { groundId: "xw:grays-world", groundLabel: "Arrival", x: 0, z: 0, yaw: 0 },
-      departsAt: T0,
-      arrivesAt: T0 + 120_000,
-    };
-    // The manual load's own shape: the standing record is null and the
-    // recovery book carries the aboard snapshot (hull 0.7, say).
-    st.vehicleMachines = {
-      ship: { groundId: "xw:grays-world", x: 5, z: 5, heading: 0, mode: "parked", hull01: 1, pilotHeroId: null, airMinutes: 0 },
-      buggy: null,
-    };
-    (st as { recovery?: unknown }).recovery = {
-      towJobs: [],
-      carrier: { targetColonyId: null, requestedAt: 0, arrivesAt: 0 },
-      buggyAboardShip: { hull01: 0.7, power: { battery: 1, fuel: 1, active: "fuel" } },
-    };
-    const facts = crossingManifest(st, theCrossing(st, "solo"))!;
-    expect(facts.buggyAboard).toBe(true);
-    expect(facts.buggyCrosses).toBe(false);
-  });
-
-  it("no aboard snapshot reads buggyAboard false — an absent recovery book degrades, never throws", () => {
-    const st = base();
-    st.soloFlight = {
-      kind: "out",
-      fromWorldId: WORLD_CONFIG.worldId,
-      fromWorldName: WORLD_CONFIG.worldName,
-      toWorldId: FOREIGN,
-      toWorldName: FOREIGN_NAME,
-      fromStand: { groundId: "bh-home", groundLabel: "Test Colony", x: 0, z: 0, yaw: 0 },
-      departsAt: T0,
-      arrivesAt: T0 + 120_000,
-    };
-    st.vehicleMachines = {
-      ship: { groundId: "bh-home", x: 5, z: 5, heading: 0, mode: "parked", hull01: 1, pilotHeroId: null, airMinutes: 0 },
-      buggy: { groundId: "bh-home", x: 1, z: 1, heading: 0 },
-    };
-    const facts = crossingManifest(st, theCrossing(st, "solo"))!;
-    expect(facts.buggyAboard).toBe(false);
-    expect(facts.buggyCrosses).toBe(true);
-  });
 });
 
 describe("crossing manifest — raid", () => {

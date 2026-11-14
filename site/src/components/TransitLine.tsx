@@ -165,11 +165,7 @@ function ManifestCard({
               <p>{t("manifest.chipsets", "Chipsets aboard: {n}", { n: facts.chipsets })}</p>
             </>
           )}
-          {facts.buggyAboard ? (
-            <p>{t("manifest.buggyAboard", "Your buggy rides aboard the ship")}</p>
-          ) : facts.buggyCrosses ? (
-            <p>{t("manifest.buggyCrosses", "Your buggy crosses with her")}</p>
-          ) : null}
+          {facts.buggyCrosses && <p>{t("manifest.buggyCrosses", "Your buggy crosses with her")}</p>}
           {facts.rack.length > 0 && (
             <>
               <p className="font-semibold text-sky-200/90">{t("manifest.rackHead", "In her rack:")}</p>

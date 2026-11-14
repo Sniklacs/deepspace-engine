@@ -1980,8 +1980,6 @@ export default function GroundView({
   onFlyHome,
   resumePose,
   machineRace,
-  buggyAboardShip,
-  onRecoveryVerb,
 }: {
   beachhead: Beachhead;
   viewerColonyId: string;
@@ -2180,20 +2178,6 @@ export default function GroundView({
    *  transitions at once, plain movement within a few seconds, and
    *  once more as the view unmounts. Absent = nothing persists. */
   onVehicleMachines?: ((machines: VehicleMachinesState) => void) | null;
-  /** BUGGY LOAD (Nov 14 2026): the recovery book says the buggy rides
-   *  ABOARD the command ship. While it stands, this ground holds NO
-   *  buggy: none spawns (no factory phantom at the door park), a live
-   *  one despawns the frame the load lands, and the machines sync
-   *  writes buggy: null so no flush resurrects her. Absent/false =
-   *  the ground behaves as it always did. */
-  buggyAboardShip?: boolean;
-  /** BUGGY LOAD (Nov 14 2026): the recovery verbs, hosted — the
-   *  ground's standing LOAD / UNLOAD prompt fires "load-buggy" /
-   *  "unload-buggy" through the host's recoveryVerbFn call and speaks
-   *  the result at the ground (the receipt). Resolves the server's
-   *  own verdict ({ok, error}) or null when the call never landed.
-   *  Absent = the ground prompt never stands. */
-  onRecoveryVerb?: ((verb: "load-buggy" | "unload-buggy") => Promise<{ ok: boolean; error?: string } | null>) | null;
   /** PRESENCE (owner Nov 8 2026; game/presence.ts): the avatar's
    *  stand, reported home through presenceStandFn on the machines
    *  sync's cadence — where the hero stands on THIS ground, so he
@@ -2750,7 +2734,7 @@ export default function GroundView({
    *  R/F keys run it up/down on desktop; the ship panel's slider
    *  owns it on touch. Reset to 0 at every takeoff. */
   const shipThrottleRef = useRef(0);
-  const vehPropsRef = useRef({ enableVehicles: !!enableVehicles, pilotLevel: pilotLevel ?? 1, hasShip: !!hasShip, fits: vehicleFits ?? null, fitSig: "", buggyName: "Doom Buggy", shipName: "Ship", machines: vehicleMachines ?? null, onMachines: onVehicleMachines ?? null, onPilotXp: onPilotXp ?? null, groundId: beachhead.id, groundLabel: beachhead.name, onPresence: onPresenceStand ?? null, resumePose: resumePose ?? null, machineRace: machineRace ?? null, beltToken: beltToken ?? null, aboard: !!buggyAboardShip, onRecoveryVerb: onRecoveryVerb ?? null });
+  const vehPropsRef = useRef({ enableVehicles: !!enableVehicles, pilotLevel: pilotLevel ?? 1, hasShip: !!hasShip, fits: vehicleFits ?? null, fitSig: "", buggyName: "Doom Buggy", shipName: "Ship", machines: vehicleMachines ?? null, onMachines: onVehicleMachines ?? null, onPilotXp: onPilotXp ?? null, groundId: beachhead.id, groundLabel: beachhead.name, onPresence: onPresenceStand ?? null, resumePose: resumePose ?? null, machineRace: machineRace ?? null, beltToken: beltToken ?? null });
   vehPropsRef.current = {
     enableVehicles: !!enableVehicles,
     pilotLevel: pilotLevel ?? 1,
@@ -2768,8 +2752,6 @@ export default function GroundView({
     resumePose: resumePose ?? null,
     machineRace: machineRace ?? null,
     beltToken: beltToken ?? null,
-    aboard: !!buggyAboardShip,
-    onRecoveryVerb: onRecoveryVerb ?? null,
   };
   /** THE SEATED GUN'S PRESS-TIME TRUTHS (camera build — owner
    *  correction, Nov 9 2026): what the FIRE pad says in the seat.
@@ -3105,22 +3087,6 @@ export default function GroundView({
   const vehPromptRef = useRef<HTMLDivElement | null>(null);
   const [vehNearName, setVehNearName] = useState<string | null>(null);
   const vehNearNameRef = useRef<string | null>(null);
-  // BUGGY LOAD (Nov 14 2026): the standing LOAD / UNLOAD door at the
-  // machines themselves — driven by the same loop contract as the
-  // prompts above. The offer names the verb the ground can honestly
-  // raise here; the server judges the rest and its refusal line is
-  // spoken verbatim in the receipt chip (loadNote).
-  const loadPromptRef = useRef<HTMLDivElement | null>(null);
-  const [loadOffer, setLoadOffer] = useState<"load" | "unload" | null>(null);
-  const loadOfferRef = useRef<"load" | "unload" | null>(null);
-  const [loadBusy, setLoadBusy] = useState(false);
-  const [loadNote, setLoadNote] = useState<string | null>(null);
-  const loadNoteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const showLoadNote = (line: string, holdMs: number) => {
-    setLoadNote(line);
-    if (loadNoteTimer.current) clearTimeout(loadNoteTimer.current);
-    loadNoteTimer.current = setTimeout(() => setLoadNote(null), holdMs);
-  };
   // The wheel standing at a machine, and the motion snapshot taken
   // when it opened (the fit window's field gates judge by it).
   const [vehWheel, setVehWheel] = useState<VehicleId | null>(null);
@@ -5985,21 +5951,7 @@ export default function GroundView({
         const veh = vehRef.current;
         const vp = vehPropsRef.current;
         if (vp.enableVehicles) {
-          // BUGGY ABOARD (Nov 14 2026): the recovery book says the
-          // buggy rides inside the ship. The ground honors it the
-          // frame it lands: a live buggy clears (a seated hero steps
-          // out in place — body/pose already follow the machine), and
-          // no spawn below may raise her while the flag stands. The
-          // machines sync then writes buggy: null home, so no flush
-          // resurrects a standing record under the aboard snapshot
-          // (the two-truths state the diagnostic drive convicted).
-          if (vp.aboard && veh.buggy) {
-            if (veh.mode === "buggy") veh.mode = "foot";
-            veh.buggy = null;
-            veh.machineDue = true;
-            setVehWheel((w) => (w === "buggy" ? null : w));
-          }
-          if (!veh.buggy && !vp.aboard) {
+          if (!veh.buggy) {
             // PERSISTENCE: a buggy left on THIS ground stands where
             // she was left; otherwise the door park, as always.
             // EITHER spot passes the clear test: a park inside a
@@ -9283,37 +9235,6 @@ export default function GroundView({
         }
       }
 
-      // ---------- BUGGY LOAD — the door where he stands ----------
-      // Beside his buggy with his ship LANDED on this ground, the
-      // LOAD door stands; with the buggy aboard and the ship landed
-      // beside him, the UNLOAD door stands. Foot mode, at the
-      // machines — the same radii as the wheel door. The offer is
-      // only the door: tapping fires the recovery verb and the
-      // server's verdict (or its refusal line) is the receipt.
-      {
-        let offer: "load" | "unload" | null = null;
-        const vehNow = vehRef.current;
-        const vpNow = vehPropsRef.current;
-        if (vpNow.enableVehicles && vpNow.onRecoveryVerb && vehNow.mode === "foot") {
-          const b = vehNow.buggy;
-          const sh = vehNow.ship;
-          const shipLandedHere = !!sh && sh.mode === "parked";
-          const nearShip = shipLandedHere && Math.hypot(pose.x - sh!.x, pose.z - sh!.z) <= 6;
-          if (vpNow.aboard) {
-            if (nearShip) offer = "unload";
-          } else if (b && shipLandedHere) {
-            const nearBuggy = Math.hypot(pose.x - b.x, pose.z - b.z) <= 4;
-            if (nearBuggy || nearShip) offer = "load";
-          }
-        }
-        if (offer !== loadOfferRef.current) {
-          loadOfferRef.current = offer;
-          setLoadOffer(offer);
-        }
-        const el = loadPromptRef.current;
-        if (el) el.style.display = offer ? "flex" : "none";
-      }
-
       // ---------- the figure (third person) — the skin seam ----------
       // In a machine the hero does not stand beside it: he is IN it,
       // and the machine's own sprite (the figure pass) carries him.
@@ -10584,89 +10505,6 @@ export default function GroundView({
           🛠️ {t("ground.turret.work", "Work the {name}", { name: vehNearName ?? "" })}
         </button>
       </div>
-      {/* BUGGY LOAD — the door where he stands (Nov 14 2026): beside
-          his buggy with his ship landed, LOAD stands; beside his
-          landed ship with the buggy aboard, UNLOAD stands. One line
-          above the wheel door. The tap fires the recovery verb
-          through the host; the server's verdict is the receipt —
-          sound AND a line at the ground, each complete alone (Click
-          Law). A refusal speaks the server's own line verbatim: it
-          names the gate and the fix (Button Law). */}
-      <div
-        ref={loadPromptRef}
-        data-hud-chrome=""
-        style={{ display: "none" }}
-        className="absolute bottom-72 left-1/2 z-30 -translate-x-1/2"
-      >
-        <button
-          type="button"
-          data-testid="ground-load-prompt"
-          disabled={loadBusy}
-          className="flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-lg border border-emerald-300/60 bg-black/80 px-4 text-sm font-bold text-emerald-100 shadow-xl"
-          onClick={() => {
-            const verb = loadOfferRef.current;
-            const fn = vehPropsRef.current.onRecoveryVerb;
-            if (!verb || !fn || loadBusy) return;
-            sound.click();
-            setLoadBusy(true);
-            void fn(verb === "load" ? "load-buggy" : "unload-buggy")
-              .then((r) => {
-                setLoadBusy(false);
-                if (r && r.ok) {
-                  sound.success();
-                  showLoadNote(
-                    verb === "load"
-                      ? t("ground.loadBuggy.done", "The buggy drives aboard the command ship — she travels where the ship travels.")
-                      : t("ground.unloadBuggy.done", "The buggy stands by the ship, ready to drive."),
-                    6000,
-                  );
-                  if (verb === "load") {
-                    // She clears from this ground NOW — the aboard
-                    // flag lands with the state refresh a beat later
-                    // and the despawn seam would do the same; doing
-                    // it here keeps the receipt honest.
-                    const veh = vehRef.current;
-                    if (veh.mode === "buggy") veh.mode = "foot";
-                    veh.buggy = null;
-                    veh.machineDue = true;
-                  }
-                } else {
-                  sound.error();
-                  showLoadNote(
-                    r && r.error ? r.error : t("ground.recovery.unreachable", "The ship didn't answer — try again."),
-                    10000,
-                  );
-                }
-              })
-              .catch(() => {
-                setLoadBusy(false);
-                sound.error();
-                showLoadNote(t("ground.recovery.unreachable", "The ship didn't answer — try again."), 10000);
-              });
-          }}
-        >
-          {loadOffer === "unload"
-            ? `🚚 ${t("ground.unloadBuggy.prompt", "Unload the buggy")}`
-            : `🚚 ${t("ground.loadBuggy.prompt", "Load the buggy aboard")}`}
-        </button>
-      </div>
-      {/* The load receipt line — the visual half of the Click-Law
-          answer. Tapping it dismisses; it fades on its own (longer
-          for a refusal, which carries the fix). */}
-      {loadNote && (
-        <button
-          type="button"
-          data-testid="ground-load-note"
-          data-hud-chrome=""
-          className="absolute bottom-[21.5rem] left-1/2 z-30 w-max max-w-[92vw] -translate-x-1/2 whitespace-normal rounded-lg border border-white/25 bg-black/85 px-4 py-2 text-center text-sm font-semibold text-amber-100 shadow-xl"
-          onClick={() => {
-            if (loadNoteTimer.current) clearTimeout(loadNoteTimer.current);
-            setLoadNote(null);
-          }}
-        >
-          {loadNote}
-        </button>
-      )}
       {/* THE BATTLES DOOR (owner 2026-11-12): Battles left the bottom
           nav for a floating button on every surface — the ground's is
           this door, standing in the Machines door's column above it.
