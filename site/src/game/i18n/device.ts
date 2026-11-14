@@ -94,14 +94,6 @@ export interface DeviceSettings {
    *  This governs AUTO-PLAY ONLY — the replay button never reads it,
    *  and turning it off never marks the film seen. */
   prologueAutoplay: boolean;
-  /** THE ADJUTANT'S POP-UPS (owner's ruling, Nov 13 2026 — the
-   *  adjutant watches and offers): whether the planet's adjutant may
-   *  step in UNASKED when the player looks stuck (dwell, dead-button
-   *  mashing, door-circling — game/adjutant-watch.ts). Default ON —
-   *  that IS the ruling. OFF: he never pops up; the school stays one
-   *  tap away in Learn, exactly as before. This governs the pop-up
-   *  ONLY: lessons the player asks for never read it. */
-  adjutantPopups: boolean;
   /** THE HUD DIALS (owner's own solution, Nov 6 2026 — "total
    *  customization is the pillar"): the HUD is the PLAYER's to size,
    *  from Settings → Display. hudScale multiplies every HUD
@@ -187,7 +179,7 @@ export function deviceDefaults(): DeviceSettings {
     lookSens: 1, fineAimSens: 0.6, invertY: false, fireSteer: true, aimFriction: true,
     stickSize: STICK_SIZE_DEFAULT, stickOpacity: STICK_OPACITY_DEFAULT,
     stickColor: STICK_COLOR_DEFAULT, stickHome: null,
-    autoFire: false, autoRun: true, prologueAutoplay: true, adjutantPopups: true,
+    autoFire: false, autoRun: true, prologueAutoplay: true,
     hudScale: 1, hudText: 1, rotSens: 1, railHome: null,
     voiceMicOpen: false, boomZoomM: BOOM_DEFAULT_M, navMode: "full",
   };
@@ -303,7 +295,6 @@ export function resolveDeviceSettings(): DeviceSettings {
   const autoFire = rec.autoFire === true;
   const autoRun = rec.autoRun === false ? false : true;
   const prologueAutoplay = rec.prologueAutoplay === false ? false : true;
-  const adjutantPopups = rec.adjutantPopups === false ? false : true;
   // The HUD dials (Nov 6 2026): clamped at read like every other dial
   // on this record — a hand-edited record can never mint an unusable
   // HUD, and a device that never chose reads the design defaults (1).
@@ -319,7 +310,7 @@ export function resolveDeviceSettings(): DeviceSettings {
   return {
     lang, chosen: !!(pinned ?? stored), suggested, quality, chatChime, burstAlerts,
     lookSens, fineAimSens, invertY, fireSteer, aimFriction,
-    stickSize, stickOpacity, stickColor, stickHome, autoFire, autoRun, prologueAutoplay, adjutantPopups,
+    stickSize, stickOpacity, stickColor, stickHome, autoFire, autoRun, prologueAutoplay,
     hudScale, hudText, rotSens, railHome, voiceMicOpen, boomZoomM, navMode,
   };
 }
@@ -487,17 +478,6 @@ export function setDeviceAutoRun(on: boolean): void {
  *  read this; they answer the player's tap, not the device record. */
 export function setDevicePrologueAutoplay(on: boolean): void {
   writeRecord({ prologueAutoplay: on });
-  snapshot = resolveDeviceSettings();
-  applyToDocument(snapshot);
-  emit();
-}
-
-/** The adjutant's pop-ups, per device (owner, Nov 13 2026). On by
- *  default — the watching IS the shipped ruling. Off silences the
- *  unasked offers only; the Learn door and every lesson the player
- *  opens himself are untouched. */
-export function setDeviceAdjutantPopups(on: boolean): void {
-  writeRecord({ adjutantPopups: on });
   snapshot = resolveDeviceSettings();
   applyToDocument(snapshot);
   emit();

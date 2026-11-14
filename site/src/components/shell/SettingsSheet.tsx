@@ -27,7 +27,6 @@ import {
   langMeta,
   setDeviceAimFriction,
   setDeviceAutoFire,
-  setDeviceAdjutantPopups,
   setDeviceAutoRun,
   setDeviceBurstAlerts,
   setDeviceChatChime,
@@ -405,41 +404,6 @@ export default function SettingsSheet({
             </div>
             <p className="mt-1 text-[11px] leading-snug text-text-3">
               {t("settings.prologueAutoplaySub")}
-            </p>
-          </div>
-        </section>
-
-        {/* 3b · YOUR ADJUTANT (owner, Nov 13 2026): he watches while
-            you work and pops up when a page starts eating your time.
-            His off switch lives here, beside the Prologue's — the
-            device record's adjutantPopups, default ON (the watching
-            IS the ruling). Off silences only the unasked offers; the
-            lessons remain one tap away in Learn either way. */}
-        <section aria-labelledby="settings-adjutant" className="space-y-1.5">
-          <h3 id="settings-adjutant" className="eyebrow">
-            {t("settings.adjutant", "Your adjutant")}
-          </h3>
-          <p className="text-[11px] leading-snug text-text-3">
-            {t("settings.adjutantSub", "He teaches the school — and he watches while you work. When a page starts eating your time, he pops up and offers to show you the road.")}
-          </p>
-          <div data-testid="settings-adjutant-popups">
-            <span className="text-[12px] font-semibold text-zinc-200">
-              {t("settings.adjutantPopups", "Adjutant pop-ups")}
-            </span>
-            <div className="mt-1.5">
-              <SegmentedControl
-                size="tap"
-                ariaLabel={t("settings.adjutantPopups", "Adjutant pop-ups")}
-                value={s.adjutantPopups ? "on" : "off"}
-                onChange={(id) => setDeviceAdjutantPopups(id === "on")}
-                options={[
-                  { id: "on", label: t("settings.on", "On") },
-                  { id: "off", label: t("settings.off", "Off") },
-                ]}
-              />
-            </div>
-            <p className="mt-1 text-[11px] leading-snug text-text-3">
-              {t("settings.adjutantPopupsSub", "When on, your adjutant steps in when you look stuck — sitting too long on a page, mashing a button that's giving nothing back, or circling the doors. When off, he never pops up unasked; the lessons stay one tap away in Learn, as always.")}
             </p>
           </div>
         </section>

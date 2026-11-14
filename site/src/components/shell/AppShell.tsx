@@ -20,7 +20,6 @@ import OriginBackBar from "./OriginBackBar";
 import SiteFooter from "./SiteFooter";
 import ChatDock from "./ChatDock";
 import { WindowHost, type WindowCtx } from "../windows/WindowHost";
-import { AdjutantWatch } from "../tutorial/AdjutantWatch";
 import { openWindow, isWindowOpen, subscribeWindows, windowSnapshot, windowServerSnapshot } from "../../game/windows/window-store";
 import {
   commsChannelServerSnapshot,
@@ -336,13 +335,6 @@ export default function AppShell({
       {/* The window layer — above nav/dock, below toasts. Mounted in the frame
           so windows outlive tab switches and route changes. */}
       <WindowHost ctx={windowCtx ?? null} />
-      {/* THE ADJUTANT WATCHES AND OFFERS (owner ruling, Nov 13 2026):
-          the planet's adjutant notices a stuck player — dwell, dead
-          taps, door-circling — and pops up unasked with a show-me.
-          Mounted in the frame beside the window layer so he survives
-          tab switches; he yields the floor to the school itself and
-          to The Fall, and Settings holds his off switch. */}
-      <AdjutantWatch state={state} tab={tab} />
       {/* The global 🤝 (owner 2026-10-02): always visible when alliance mates
           can use help ticks or a distress beacon is up — on every tab. */}
       {onAction && !groundMode && (

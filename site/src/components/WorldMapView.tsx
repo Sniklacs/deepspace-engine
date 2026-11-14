@@ -599,7 +599,6 @@ function RaidPanel({
                         setTroopInputs((prev) => ({ ...prev, [type]: "" }));
                       }
                     }}
-                    data-testid="raid-load-troops"
                     className="rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[11px] text-gray-200 hover:bg-white/10"
                   >
                     {t("raid.loadTroops", "Load Troops")}
@@ -677,7 +676,6 @@ function RaidPanel({
                     setSupplyInput("");
                   }
                 }}
-                data-testid="raid-load-supplies"
                 className="rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[11px] text-gray-200 hover:bg-white/10"
               >
                 {t("raid.loadSupplies", "Load Supplies")}

@@ -37,7 +37,6 @@ import { assignedEscortId } from "../game/escort";
 import { defenseSystemsLevelOf, turretPackStateOf } from "../game/turret-packs";
 import GroundView, { type GroundExitReport } from "./GroundView";
 import SiteGroundPage from "./SiteGroundPage";
-import { CrossingStack } from "./TransitLine";
 import { requestDoorGuide } from "../game/ground-mode";
 import { sound } from "../game/sound";
 import { useT } from "./i18n/I18n";
@@ -106,26 +105,6 @@ export default function ArrivalPage({
           {t("site.bench", "The bench")} {benchOpen ? "▾" : "▸"}
         </button>
       </header>
-
-      {/* THE TRANSIT LINE ON THIS GROUND (CV.8, Nov 14 2026): the
-          shell's line floats at z-45 and this host stands at z-70
-          over it — a man who lands here mid-crossing (his parties
-          still flying, or his own FLY HOME just launched) saw
-          nothing. The SAME shared stack the shell mounts renders
-          here in the page's own frame, under the header: his live
-          crossings, the countdown, and the manifest one tap away.
-          Its go door closes this page as it routes — the shell's
-          route switches tabs underneath, and a sheet opening behind
-          a standing host is a stranded door. In-flow and shrink-0:
-          it stands in the frame, never over the ground. */}
-      <CrossingStack
-        state={state}
-        idPrefix="arrival-transit"
-        rootTestId="arrival-transit-stack"
-        rootClassName="flex shrink-0 flex-col items-center gap-1.5 border-b border-line bg-surf-1 px-3 py-1.5"
-        cardBelow
-        onNavigate={onClose}
-      />
 
       {benchOpen && (
         <div className="max-h-[46%] shrink-0 space-y-3 overflow-y-auto border-b border-line bg-surf-1 px-3 py-3" data-testid="arrival-bench">

@@ -1305,7 +1305,6 @@ html[dir="rtl"] {
 .i18n-gate,
 [data-testid="return-to-avatar-float"],
 [data-testid="transit-line-float"],
-[data-testid="arrival-transit-stack"],
 [data-testid="walkthrough-card-float"],
 [data-testid="settings-beat-float"],
 [data-testid="tutorial-card-float"] {
@@ -1513,22 +1512,4 @@ html[dir="rtl"] {
   padding-block: calc(0.25rem * var(--hud-s, 1));
   padding-inline: calc(0.5rem * var(--hud-s, 1));
   backdrop-filter: blur(4px);
-}
-
-/* THE ADJUTANT POINTS (owner ruling, Nov 13 2026): during a show-me
-   the adjutant rings the real control he is naming — a pulsing amber
-   outline that cannot be missed and never blocks the tap. The class
-   is added/removed by components/tutorial/AdjutantWatch.tsx; the
-   control itself is untouched. */
-.adjutant-point {
-  outline: 3px solid rgb(251 191 36 / 0.95) !important;
-  outline-offset: 3px;
-  border-radius: 10px;
-  animation: adjutantPointPulse 0.9s ease-in-out infinite;
-  position: relative;
-  z-index: 30;
-}
-@keyframes adjutantPointPulse {
-  0%, 100% { outline-color: rgb(251 191 36 / 0.95); }
-  50% { outline-color: rgb(251 191 36 / 0.35); }
 }
