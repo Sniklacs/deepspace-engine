@@ -4454,24 +4454,6 @@ const deleteMailFn = createServerFn({ method: "POST" }).validator(
   return { ok: res.ok, error: res.error, state: res.state ? publicState(res.state) : undefined };
 });
 
-// Gleaning: field a party bound for a husk in the player's own known
-// book (owner Nov 13 2026). The party then loads and launches through
-// the standing raid fns — same machinery, purpose "glean".
-const createGleanFn = createServerFn({ method: "POST" }).validator(
-  z.object({ token: z.string(), colonyKey: z.string() })
-).handler(async ({ data }): Promise<GameResult> => {
-  const accountId = await accountForToken(data.token);
-  if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const st = await loadActiveState(accountId);
-  if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const res = engine.createGleanParty(st, data.colonyKey, Date.now());
-  if (res.ok && res.state) {
-    const saved = await saveActiveState(accountId, res.state);
-    if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
-  }
-  return { ok: res.ok, error: res.error, state: res.state ? publicState(res.state) : undefined };
-});
-
 // Raids: form a party, target a colony, assign ships, load troops, launch.
 const createRaidFn = createServerFn({ method: "POST" }).validator(
   z.object({ token: z.string() })
@@ -4608,10 +4590,9 @@ const launchRaidFn = createServerFn({ method: "POST" }).validator(
     if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
     // Cross-server: warn the defender's server (owner 2026-10-03).
     // The raid record has the target; deliver async (don't block the launch).
-    // GLEANING (owner Nov 13 2026): a husk has no defender — no warning flies.
     const wm = res.state.worldMap;
     const raid = wm?.raids.find((r: any) => r.id === data.raidId);
-    if (raid && raid.purpose !== "glean" && raid.targetServerId && raid.targetColonyId) {
+    if (raid && raid.targetServerId && raid.targetColonyId) {
       const { deliverRaidWarning } = await import("./raid-delivery");
       const { WORLD_CONFIG } = await import("./world-config");
       const { raidTroopCount } = await import("./raids");
@@ -7974,7 +7955,6 @@ export {
   markAllMailReadFn,
   deleteMailFn,
   createRaidFn,
-  createGleanFn,
   setRaidTargetFn,
   clearRaidTargetFn,
   assignRaidShipsFn,

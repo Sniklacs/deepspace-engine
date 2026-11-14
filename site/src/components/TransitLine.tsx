@@ -51,18 +51,11 @@ function rowText(t: T, c: CrossingRead): string {
         ? t("solo.crossingIn", "Crossing to {world} — coming in · {eta} left", { world: c.toName, eta })
         : t("solo.crossingOut", "Crossing to {world} — out of the atmosphere · {eta} left", { world: c.toName, eta });
     case "raid-out":
-      if (c.purpose === "glean") {
-        return c.targetLabel
-          ? t("transit.gleanOutTarget", "Gleaning run to {target} — flying to {world} · {eta} left", { target: c.targetLabel, world: c.toName, eta })
-          : t("transit.gleanOut", "Gleaning run flying to {world} · {eta} left", { world: c.toName, eta });
-      }
       return c.targetLabel
         ? t("transit.raidOutTarget", "Raid on {target} — flying to {world} · {eta} left", { target: c.targetLabel, world: c.toName, eta })
         : t("transit.raidOut", "Raid flying to {world} · {eta} left", { world: c.toName, eta });
     case "raid-back":
-      return c.purpose === "glean"
-        ? t("transit.gleanBack", "Gleaning run returning home · {eta} left", { eta })
-        : t("transit.raidBack", "Raid returning home · {eta} left", { eta });
+      return t("transit.raidBack", "Raid returning home · {eta} left", { eta });
     case "rally":
       return c.leg === "in"
         ? t("transit.rallyIn", "Rally crossing to {world} — coming in · {eta} left", { world: c.toName, eta })
@@ -73,7 +66,6 @@ function rowText(t: T, c: CrossingRead): string {
 function rowIcon(c: CrossingRead): string {
   if (c.kind === "solo") return "🚀";
   if (c.kind === "rally") return "🛡";
-  if (c.purpose === "glean") return "🧹";
   return "⚔";
 }
 

@@ -85,7 +85,7 @@ export function BattlesWindowBody({ windowId, ctx }: { windowId: string; ctx: Wi
   const goOperation = (op: OperationRow) => {
     sound.click();
     closeWindow(windowId);
-    if ((op.kind === "raid" || op.kind === "glean") && op.raidId) requestCrossingReturn({ kind: "raid", raidId: op.raidId });
+    if (op.kind === "raid" && op.raidId) requestCrossingReturn({ kind: "raid", raidId: op.raidId });
     else requestRallyBoard();
   };
 
@@ -95,16 +95,6 @@ export function BattlesWindowBody({ windowId, ctx }: { windowId: string; ctx: Wi
       return op.targetLabel
         ? t("ops.raidFightTarget", "Raid on {target} — the fight is ON at {world}", { target: op.targetLabel, world: op.targetWorldName })
         : t("ops.raidFight", "Raid — the fight is ON at {world}", { world: op.targetWorldName });
-    }
-    if (op.phase === "work") {
-      return op.targetLabel
-        ? t("ops.gleanWorking", "Gleaning at {target} — the crew is working the husk · {eta} left", { target: op.targetLabel, eta })
-        : t("ops.gleanWorkingAnon", "Gleaning — the crew is working the husk · {eta} left", { eta });
-    }
-    if (op.kind === "glean") {
-      return op.targetLabel
-        ? t("transit.gleanOutTarget", "Gleaning run to {target} — flying to {world} · {eta} left", { target: op.targetLabel, world: op.targetWorldName, eta })
-        : t("transit.gleanOut", "Gleaning run flying to {world} · {eta} left", { world: op.targetWorldName, eta });
     }
     if (op.kind === "raid") {
       return op.targetLabel
@@ -119,7 +109,7 @@ export function BattlesWindowBody({ windowId, ctx }: { windowId: string; ctx: Wi
   const opDoor = (op: OperationRow): string =>
     op.phase === "fight"
       ? t("ops.joinFight", "Join the fight")
-      : op.kind === "raid" || op.kind === "glean"
+      : op.kind === "raid"
         ? t("ops.goToParty", "Go to the party")
         : t("ops.goToRally", "Go to the rally");
 
@@ -145,7 +135,7 @@ export function BattlesWindowBody({ windowId, ctx }: { windowId: string; ctx: Wi
             >
               <span className="flex items-center justify-between gap-2">
                 <span className="truncate text-sm font-medium text-text-1">
-                  {op.kind === "raid" ? "⚔ " : op.kind === "glean" ? "🧹 " : "🛡 "}
+                  {op.kind === "raid" ? "⚔ " : "🛡 "}
                   {opLine(op)}
                 </span>
                 {op.phase === "fight" && (

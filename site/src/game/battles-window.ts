@@ -82,16 +82,14 @@ export function battleGoing(state: GameState, guidedOpen: boolean): boolean {
 // our operations.").
 //
 // One list, two faces: the future War Room board reads this same
-// derivation. An operation here is a raid, a rally, or a gleaning
-// run with somewhere to be:
+// derivation. An operation here is a raid or a rally with somewhere
+// to be:
 //   · TRANSIT — still flying. Read from the ONE crossings read
 //     (game/crossings.ts), never a private copy: the row names the
 //     target world and carries the live countdown.
 //   · FIGHT — a raid that has touched down (deploying / tactical):
 //     the fight stands at the raid's desk panel, and the row is its
 //     JOIN door.
-//   · WORK — a gleaning party on the ground at its husk (working):
-//     the row counts down the work and doors to the same desk panel.
 // A returning raid is not listed: it needs no door (the transit line
 // already walks it home), and a solo crossing is the pilot's own
 // ship, not an operation with a fight to join.
@@ -100,8 +98,8 @@ export function battleGoing(state: GameState, guidedOpen: boolean): boolean {
 export interface OperationRow {
   /** Stable row key: the crossing's id, or `raid:<id>` for a fight. */
   key: string;
-  kind: "raid" | "rally" | "glean";
-  phase: "transit" | "fight" | "work";
+  kind: "raid" | "rally";
+  phase: "transit" | "fight";
   raidId?: string;
   rallyId?: string;
   targetWorldId: string;
@@ -120,7 +118,7 @@ export function operationRows(state: GameState, now: number): OperationRow[] {
     if (c.kind === "raid-out") {
       rows.push({
         key: c.id,
-        kind: c.purpose === "glean" ? "glean" : "raid",
+        kind: "raid",
         phase: "transit",
         raidId: c.raidId,
         targetWorldId: c.toWorldId,
@@ -145,24 +143,6 @@ export function operationRows(state: GameState, now: number): OperationRow[] {
   }
   for (const raid of state.worldMap?.raids ?? []) {
     if (!raid || typeof raid.id !== "string") continue;
-    // GLEANING (owner Nov 13 2026): a party working a husk is boots
-    // abroad like any fight — its row is the door to its desk panel,
-    // counting down the work, not a battle.
-    if (raid.status === "working" && raid.purpose === "glean") {
-      rows.push({
-        key: `raid:${raid.id}`,
-        kind: "glean",
-        phase: "work",
-        raidId: raid.id,
-        targetWorldId: raid.targetServerId,
-        targetWorldName:
-          planetDefById(raid.targetServerId, WORLD_CONFIG.worldId)?.name ?? raid.targetServerId,
-        targetLabel: raid.targetOwnerName || undefined,
-        leg: null,
-        msLeft: Math.max(0, (raid.workEndsAt ?? now) - now),
-      });
-      continue;
-    }
     if (raid.status !== "deploying" && raid.status !== "tactical") continue;
     rows.push({
       key: `raid:${raid.id}`,
@@ -177,10 +157,8 @@ export function operationRows(state: GameState, now: number): OperationRow[] {
       msLeft: 0,
     });
   }
-  // Fights first — they need him NOW — then work crews abroad, then
-  // transits by soonest landing.
-  const rank = (p: OperationRow["phase"]) => (p === "fight" ? 0 : p === "work" ? 1 : 2);
+  // Fights first — they need him NOW — then transits by soonest landing.
   return rows.sort((a, b) =>
-    a.phase === b.phase ? a.msLeft - b.msLeft : rank(a.phase) - rank(b.phase),
+    a.phase === b.phase ? a.msLeft - b.msLeft : a.phase === "fight" ? -1 : 1,
   );
 }

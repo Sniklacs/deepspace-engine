@@ -238,7 +238,6 @@ import {
 } from "./satellites";
 import {
   EMPTY_LOOT,
-  GLEAN_WORK_MS,
   SCOUT_PROBE_COST_SUPPLIES,
   SCOUT_TECH_CODICES,
   SCOUT_TECH_DURATION_MS,
@@ -246,15 +245,11 @@ import {
   collectProbe,
   emptyWorldMap,
   ensureWorldMap,
-  gleanTakeFor,
   isHusk,
   isScoutProbeTech,
   launchProbe,
-  lootAfterTake,
   lootTotal,
   resolveGleanRun,
-  type ColonyLoot,
-  type KnownColony,
 } from "./worldmap";
 import {
   buildReady,
@@ -5092,47 +5087,6 @@ export function createRaid(state: GameState, now = Date.now()): { ok: boolean; e
   return { ok: true, state, raidId: raid.id };
 }
 
-/** GLEANING target judgement (owner Nov 13 2026) — the mirror of the
- *  raid rule, judged on INTEL ONLY (fog law): the colony must be in
- *  the player's own known book, dead (abandoned), and the last look
- *  (lootObserved) must promise something worth the flight. The husk's
- *  authoritative loot is NEVER consulted here — if forming judged by
- *  truth, no gleaner could ever arrive at a picked-clean husk, and
- *  the staleness race would be a lie. Returns the refusal line, or
- *  null when the husk can be gleaned. */
-function gleanTargetBlock(colony: KnownColony | undefined): string | null {
-  if (!colony) return "That colony isn't on your map — scout it first.";
-  if (colony.status === "active") return "That colony is still active — gleaning is for abandoned colonies only.";
-  if (colony.status === "husk") return "That colony is a husk — already fully gleaned.";
-  if (colony.status === "sub_colony") return "That's a living sub colony — gleaning is for dead ground.";
-  if (colony.status !== "abandoned") return "That colony is still being founded — nothing to glean.";
-  const observed: ColonyLoot = colony.lootObserved ?? EMPTY_LOOT;
-  if (lootTotal(observed) <= 0) return "Your last look says nothing's left at that husk — a fresh probe would tell more.";
-  return null;
-}
-
-/** Field a GLEANING party bound for a husk (owner Nov 13 2026:
- *  gleaning rides the raid machinery — the explore card's Yes lands
- *  here). The party is born targeted, with the intel snapshot it
- *  sails on; ships, troops and cargo load through the standing raid
- *  verbs, and it launches through launchRaid like any party. */
-export function createGleanParty(state: GameState, key: string, now = Date.now()): { ok: boolean; error?: string; state: GameState; raidId?: string } {
-  advance(state, now);
-  const wm = ensureWorldMap(state, now);
-  const colony = wm.known[key];
-  const block = gleanTargetBlock(colony);
-  if (block) return fail(block);
-  const raid = createRaidParty(myColonyId(state), state.playerName, wm.seq);
-  wm.seq += 1;
-  raid.purpose = "glean";
-  const res = setRaidTargetPure(raid, colony!.serverId, colony!.id, colony!.ownerName);
-  if (!res.ok) return fail(res.error ?? "Could not set the target.");
-  raid.observedLoot = { ...(colony!.lootObserved ?? EMPTY_LOOT) };
-  wm.raids.push(raid);
-  log(state, `🧹 Gleaning party ${raid.id} forming — bound for ${colony!.ownerName}'s husk on ${colony!.serverId}. Load ships and troops.`);
-  return { ok: true, state, raidId: raid.id };
-}
-
 /** Join a raid party via invite code (multiplayer). The joiner must be on the
  *  same world as the raid leader (parties are per-world; cross-server raiding
  *  is the raid itself, not the party). */
@@ -5165,19 +5119,6 @@ export function setRaidTarget(state: GameState, raidId: string, key: string, now
   if (!raid) return fail("Raid party not found.");
   const colony = wm.known[key];
   if (!colony) return fail("That colony isn't on your map — scout it first.");
-  // GLEANING (owner Nov 13 2026): a glean party's target is judged on
-  // INTEL, the mirror of the raid rule below — dead ground only, and
-  // the last look must promise something. Retargeting re-snapshots
-  // the intel the party sails on.
-  if (raid.purpose === "glean") {
-    const block = gleanTargetBlock(colony);
-    if (block) return fail(block);
-    const res = setRaidTargetPure(raid, colony.serverId, colony.id, colony.ownerName);
-    if (!res.ok) return fail(res.error ?? "Could not set the target.");
-    raid.observedLoot = { ...(colony.lootObserved ?? EMPTY_LOOT) };
-    log(state, `🧹 ${raid.id} now bound for ${colony.ownerName}'s husk on ${colony.serverId}.`);
-    return { ok: true, state };
-  }
   // SUB COLONY (owner 2026-10-03): rivals can raid sub colonies — a decisive
   // win seizes them. You can't raid your own.
   const isRivalSub = colony.status === "sub_colony" && colony.subClaim?.claimedBy !== (state.gameId ?? "");
@@ -5208,7 +5149,6 @@ export function clearRaidTarget(state: GameState, raidId: string, now = Date.now
   if (!raid) return fail("Raid party not found.");
   const res = clearRaidTargetPure(raid);
   if (!res.ok) return fail(res.error ?? "Could not clear the target.");
-  if (raid.purpose === "glean") raid.observedLoot = undefined;
   log(state, `🎯 ${raid.id} target cleared — pick a colony on the map.`);
   return { ok: true, state };
 }
@@ -5336,9 +5276,8 @@ export function launchRaid(state: GameState, raidId: string, now = Date.now()): 
   // target set before a pact was written is still a pact at launch.
   // The book is re-read here, on the target's world, every time —
   // and a sub colony still answers for its claimer, exactly as it
-  // did when the target was set. GLEANING skips the gate: a husk has
-  // no living counterpart to hold a pact with.
-  if (raid.purpose !== "glean" && raid.targetColonyId) {
+  // did when the target was set.
+  if (raid.targetColonyId) {
     let counterpartId = raid.targetColonyId;
     let counterpartName = raid.targetOwnerName;
     const known = ensureWorldMap(state, now).known[`${raid.targetServerId}:${raid.targetColonyId}`];
@@ -5368,16 +5307,10 @@ export function launchRaid(state: GameState, raidId: string, now = Date.now()): 
   raid.status = "in_transit";
   raid.departedAt = now;
   raid.landsAt = now + RAID_TRAVEL_OUT_MS;
-  if (raid.purpose === "glean") {
-    // GLEANING (owner Nov 13 2026): nobody home, nobody to warn, and
-    // a salvage run is not a raid for the milestone ladders.
-    log(state, `🧹 ${raid.id} JUMPED for ${raid.targetOwnerName}'s husk — touchdown in ~${Math.round(RAID_TRAVEL_OUT_MS / 60_000)} minutes. Nobody home to warn.`);
-  } else {
-    log(state, `🚀 ${raid.id} JUMPED for ${raid.targetOwnerName}'s colony — touchdown in ~${Math.round(RAID_TRAVEL_OUT_MS / 60_000)} minutes. The defender will be warned.`);
-    // MILESTONE (Nov 6 2026): an interplanetary raid launched — the
-    // status flip above is the exactly-once point (a raid jumps once).
-    noteMilestoneEvent(state, "raidsLaunched");
-  }
+  log(state, `🚀 ${raid.id} JUMPED for ${raid.targetOwnerName}'s colony — touchdown in ~${Math.round(RAID_TRAVEL_OUT_MS / 60_000)} minutes. The defender will be warned.`);
+  // MILESTONE (Nov 6 2026): an interplanetary raid launched — the
+  // status flip above is the exactly-once point (a raid jumps once).
+  noteMilestoneEvent(state, "raidsLaunched");
   return { ok: true, state };
 }
 
@@ -6165,16 +6098,6 @@ export function advanceRaids(state: GameState, now: number): void {
   }
 
   for (const raid of wm.raids) {
-    // --- gleaning touchdown (owner Nov 13 2026): nobody home, nobody
-    // to warn, no battle to deploy for — the crew lands and starts
-    // working the husk. The take is judged when the work finishes,
-    // against the husk's truth as it stands THEN (the staleness race).
-    if (raid.status === "in_transit" && raid.landsAt != null && now >= raid.landsAt && raid.purpose === "glean") {
-      raid.status = "working";
-      raid.workEndsAt = now + GLEAN_WORK_MS;
-      log(state, `🛬 ${raid.id} TOUCHDOWN — the crew is on the ground at ${raid.targetOwnerName}'s husk. Working the wreck — salvage in ~${Math.round(GLEAN_WORK_MS / 60_000)} minutes.`);
-    }
-
     // --- touchdown: warn the defender, wait for player deployment (owner 2026-10-03) ---
     if (raid.status === "in_transit" && raid.landsAt != null && now >= raid.landsAt) {
       const troops = raidTroopCount(raid);
@@ -6209,56 +6132,6 @@ export function advanceRaids(state: GameState, now: number): void {
         const def = ORACLE_BY_ID[meet.metOracle];
         log(state, `🔮 ${def.name} ${def.epithet} notices you — "${meet.greeting}"`);
       }
-    }
-
-    // --- gleaning: the work finishes — judge the take on the husk's
-    // truth as it stands NOW (owner Nov 13 2026). Another gleaner may
-    // have worked the husk first: whatever is actually there is what
-    // comes home, capped by the hold's free room, and the receipt
-    // says exactly how it went. ---
-    if (raid.status === "working" && raid.workEndsAt != null && now >= raid.workEndsAt) {
-      const key = `${raid.targetServerId}:${raid.targetColonyId}`;
-      const colony = wm.known[key];
-      const truth: ColonyLoot = colony?.loot ?? EMPTY_LOOT;
-      // Free hold room, in the load verbs' own cargo arithmetic:
-      // the hold carries the troop capacity, the loaded supplies and
-      // the loaded chipsets before a single unit of salvage.
-      const room = raidLootCapacity(raid) - raidTroopCapacity(raid) - (raid.supplies ?? 0) - (raid.chipsets ?? 0);
-      const take = gleanTakeFor(truth, room);
-      const takenTotal = lootTotal(take);
-      const observedTotal = raid.observedLoot ? lootTotal(raid.observedLoot) : takenTotal;
-      let leftBehind = 0;
-      if (colony) {
-        colony.loot = lootAfterTake(truth, take);
-        // The working party was THERE — its book now holds the truth
-        // of what remains, not the stale look it sailed on.
-        colony.lootObserved = { ...colony.loot };
-        leftBehind = lootTotal(colony.loot);
-        if (isHusk(colony.loot, colony.mercenaries ?? null)) colony.status = "husk";
-      }
-      raid.lootTaken = { ...take };
-      raid.gleanReceipt = {
-        takenTotal,
-        observedTotal,
-        leftBehind,
-        pickedClean: takenTotal === 0,
-        shortfall: takenTotal < observedTotal,
-      };
-      raid.won = takenTotal > 0;
-      raid.status = "returning";
-      raid.returnedAt = now + RAID_TRAVEL_BACK_MS;
-      if (takenTotal === 0) {
-        log(state, `🧹 ${raid.id} worked ${raid.targetOwnerName}'s husk — it was already picked clean. Someone worked this husk before you. The crew flies home empty.`);
-      } else {
-        log(state, `🧹 ${raid.id} finished working ${raid.targetOwnerName}'s husk — ${takenTotal.toLocaleString()} units of salvage in the hold.`);
-        if (takenTotal < observedTotal) {
-          log(state, `🧹 ${raid.id} — less than your last look promised (${observedTotal.toLocaleString()}): someone worked this husk before you.`);
-        }
-        if (leftBehind > 0) {
-          log(state, `🧹 ${raid.id} — ${leftBehind.toLocaleString()} units wouldn't fit in the hold and stay in the husk.`);
-        }
-      }
-      continue;
     }
 
     // --- stand-down: the defender's side refused to ground the fight ---
@@ -6479,17 +6352,7 @@ export function advanceRaids(state: GameState, now: number): void {
       // FORMATIONS (owner 2026-10-04): a raid deployed from a formation
       // retires the formation now that its ships and troops are home.
       retireFormationForRaid(state, raid.id);
-      if (raid.purpose === "glean") {
-        // GLEANING (owner Nov 13 2026): the delivery above already
-        // credited the salvage (tithe and all — the shipyard's own
-        // hint reads "of raid/glean loot"); the line speaks salvage,
-        // and an empty hold is said plainly.
-        if (raid.gleanReceipt?.pickedClean) {
-          log(state, `🧹 ${raid.id} came home empty — the husk had already been picked clean. ${survivors} troops came home.`);
-        } else {
-          log(state, `🧹 ${raid.id} came home — salvage delivered: ${Math.floor(loot.supplies)} supplies, ${Math.floor(loot.embers)} embers, and more. ${survivors} troops came home.`);
-        }
-      } else if (raid.won) {
+      if (raid.won) {
         log(state, `🏴‍☠️ ${raid.id} returned with loot: ${Math.floor(loot.supplies)} supplies, ${Math.floor(loot.embers)} embers, and more. ${survivors} troops came home.`);
       } else {
         log(state, `🏴‍☠️ ${raid.id} limped home — repelled, no loot. ${survivors} survivors.`);

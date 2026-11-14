@@ -36,7 +36,7 @@ import {
   type RaidParty,
 } from "../game/raids";
 import type { TroopType } from "../game/war/troops";
-import { gleanTargetBlockReason, targetBlockReason } from "../game/raid-targeting";
+import { targetBlockReason } from "../game/raid-targeting";
 import { pactRefusalLine, stanceToward } from "../game/diplomacy";
 import { TurretThumb } from "./TurretThumb";
 import { StackedShips } from "./StackedShips";
@@ -69,21 +69,6 @@ import {
 // ---------------------------------------------------------------------------
 // Pure helpers (tested in WorldMapView.test.ts)
 // ---------------------------------------------------------------------------
-
-/** Loot-ledger field → i18n key + English fallback (the same keys the
- *  colony card's loot lines read). The gleaning salvage receipt lists
- *  its take in this order — the loot ledger's own field order. */
-const LOOT_FIELD_KEYS = {
-  supplies: ["worldmap.loot.supplies", "Supplies"],
-  embers: ["worldmap.loot.embers", "Embers"],
-  fuel: ["worldmap.loot.fuel", "Fuel"],
-  battery: ["worldmap.loot.battery", "Batteries"],
-  medkit: ["worldmap.loot.medkit", "Medkits"],
-  mechkit: ["worldmap.loot.mechkit", "Mech kits"],
-  armorkit: ["worldmap.loot.armorkit", "Armor kits"],
-  hazmat: ["worldmap.loot.hazmat", "Hazmat suits"],
-  shots: ["worldmap.loot.shots", "Rad shots"],
-} as const;
 
 /** Ship-class display labels for the satellite-gated incoming-raid intel. */
 const RAID_SHIP_CLASS_LABEL: Record<ShipClass, string> = {
@@ -422,7 +407,7 @@ function RaidPanel({
       {partyStrip}
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-[12px] font-semibold text-red-100">
-          {raid.purpose === "glean" ? t("glean.partyTitle", "Gleaning Party") : t("raid.title", "Raiding Party")} · {raid.id}
+          {t("raid.title", "Raiding Party")} · {raid.id}
         </h3>
         <span
           className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
@@ -436,13 +421,8 @@ function RaidPanel({
                 ? t("raid.inTransitCountdown", "In transit — touchdown in {eta}", { eta: fmtEtaMs(Math.max(0, raid.landsAt - Date.now())) })
                 : t("raid.inTransit", "In transit — touchdown soon."))
             : raid.status === "deploying" ? t("raid.deploying", "TOUCHDOWN — deploy your troops!")
-            : raid.status === "working" ? (raid.workEndsAt
-                ? t("glean.working", "Working the husk — done in {eta}", { eta: fmtEtaMs(Math.max(0, raid.workEndsAt - Date.now())) })
-                : t("glean.workingSoon", "Working the husk."))
-            : raid.status === "returning" ? (raid.purpose === "glean" ? t("glean.returning", "Hauling the salvage home.") : t("raid.returning", "Returning with the loot."))
-            : raid.status === "done" ? (raid.purpose === "glean"
-                ? (raid.gleanReceipt?.pickedClean ? t("glean.doneEmpty", "Gleaning done — the husk was picked clean.") : t("glean.doneHaul", "Gleaning done — salvage delivered."))
-                : (raid.won ? t("raid.won", "Raid succeeded — loot delivered.") : t("raid.lost", "Raid repelled — survivors came home.")))
+            : raid.status === "returning" ? t("raid.returning", "Returning with the loot.")
+            : raid.status === "done" ? (raid.won ? t("raid.won", "Raid succeeded — loot delivered.") : t("raid.lost", "Raid repelled — survivors came home."))
             : raid.status}
         </span>
       </div>
@@ -486,11 +466,7 @@ function RaidPanel({
       <p className="mt-1 text-[11px] text-gray-400">
         {t("raid.target", "Target")}:{" "}
         {raid.targetColonyId ? (
-          raid.purpose === "glean" ? (
-            <span className="text-amber-200">{t("glean.targetHusk", "{name} — husk", { name: raid.targetOwnerName })} <Bdi dir="ltr">({raid.targetServerId})</Bdi></span>
-          ) : (
-            <span className="text-amber-200">{raid.targetOwnerName}'s colony <Bdi dir="ltr">({raid.targetServerId})</Bdi></span>
-          )
+          <span className="text-amber-200">{raid.targetOwnerName}'s colony <Bdi dir="ltr">({raid.targetServerId})</Bdi></span>
         ) : (
           <span className="text-gray-500">{t("raid.noTarget", "No target — pick a colony on the map.")}</span>
         )}
@@ -521,16 +497,6 @@ function RaidPanel({
             sound.click();
             if (!onSetTarget) {
               setHint("noHandler");
-            } else if (raid.purpose === "glean") {
-              // GLEANING: the mirror rule (intel-judged, dead ground
-              // only) — same rule as the engine's glean branch.
-              const block = gleanTargetBlockReason(selectedColony, selectedKey);
-              if (!block && selectedKey) {
-                setHint(null);
-                onSetTarget(raid.id, selectedKey);
-              } else {
-                setHint(block ?? "noColonySelected");
-              }
             } else {
               // Same rule as engine.setRaidTarget — never silently reject.
               // DIPLOMACY: the pact block rides the same rule — the
@@ -551,11 +517,8 @@ function RaidPanel({
           }}
           className="mt-1 rounded-lg border border-amber-400/40 bg-amber-400/15 px-2 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-400/25"
         >
-          🎯 {raid.purpose === "glean" ? t("glean.targetThis", "Target this husk") : t("raid.targetThis", "Target this colony")}
+          🎯 {t("raid.targetThis", "Target this colony")}
         </button>
-      )}
-      {hint === "notGleanable" && (
-        <p className="mt-1 text-[11px] text-amber-200/80">{t("glean.notGleanableHint", "Gleaning works an abandoned colony your last look says still holds something — this one's {status}.", { status: selectedColony?.status ?? "unknown" })}</p>
       )}
       {hint === "noColonySelected" && (
         <p className="mt-1 text-[11px] text-amber-200/80">{t("raid.noColonySelectedHint", "Tap a colony card on the map first, then tap this button to target it.")}</p>
@@ -963,7 +926,7 @@ function RaidPanel({
                   }}
                   className="mt-1.5 w-full rounded-xl border border-red-400/50 bg-red-400/20 px-3 py-2 text-sm font-bold text-red-50 hover:bg-red-400/30"
                 >
-                  🚀 {raid.purpose === "glean" ? t("glean.launch", "Launch Gleaning Run") : t("raid.launch", "Launch Raid")}
+                  🚀 {t("raid.launch", "Launch Raid")}
                 </button>
                 {gateLine && (
                   <p data-testid="raid-launch-gate" className="mt-1.5 text-[11px] leading-relaxed text-red-200/90">{gateLine}</p>
@@ -972,52 +935,6 @@ function RaidPanel({
             );
           })()}
         </>
-      )}
-
-      {/* GLEANING — WORKING (owner Nov 13 2026): the crew is on the
-          ground at the husk. No battle stands here — the panel says
-          what the last look promised and when the work is done; the
-          take itself is judged at that moment, on the husk's truth. */}
-      {raid.status === "working" && raid.purpose === "glean" && (
-        <div data-testid="glean-working" className="mt-2 space-y-0.5 rounded-lg border border-white/10 bg-black/30 p-2 text-[11px] leading-relaxed">
-          <p className="text-gray-200">🧹 {t("glean.workingNote", "The crew is working the husk — no battle, nobody home.")}</p>
-          <p className="text-gray-400">
-            {t("glean.promisedLine", "LAST LOOK PROMISED — {n} units", { n: (raid.observedLoot ? lootTotal(raid.observedLoot) : 0).toLocaleString() })}
-          </p>
-          {raid.workEndsAt && (
-            <p className="text-gray-400">
-              {t("glean.workDoneIn", "WORK DONE IN — {eta}", { eta: fmtEtaMs(Math.max(0, raid.workEndsAt - Date.now())) })}
-            </p>
-          )}
-        </div>
-      )}
-
-      {/* GLEANING — THE SALVAGE RECEIPT (owner Nov 13 2026): what came
-          home, what stayed, and the honest stale answer when another
-          gleaner worked the husk first. Ledger lines, one fact each. */}
-      {raid.status === "done" && raid.purpose === "glean" && raid.gleanReceipt && (
-        <div data-testid="glean-receipt" className="mt-2 space-y-0.5 rounded-lg border border-emerald-300/25 bg-emerald-950/20 p-2 text-[11px] leading-relaxed">
-          <p className="font-bold text-emerald-200">{t("glean.receiptTitle", "SALVAGE")}</p>
-          <p className="text-gray-200">{t("glean.tookLine", "TOOK — {n} units", { n: raid.gleanReceipt.takenTotal.toLocaleString() })}</p>
-          {raid.lootTaken && (Object.keys(LOOT_FIELD_KEYS) as (keyof typeof LOOT_FIELD_KEYS)[]).map((f) => {
-            const n = raid.lootTaken?.[f] ?? 0;
-            if (n <= 0) return null;
-            const [key, fallback] = LOOT_FIELD_KEYS[f];
-            return (
-              <p key={f} className="pl-2 text-gray-400">
-                {t(key, fallback)} — {Math.floor(n).toLocaleString()}
-              </p>
-            );
-          })}
-          {raid.gleanReceipt.leftBehind > 0 && (
-            <p className="text-amber-200/90">{t("glean.leftLine", "LEFT BEHIND — {n} units (no room in the hold)", { n: raid.gleanReceipt.leftBehind.toLocaleString() })}</p>
-          )}
-          {raid.gleanReceipt.pickedClean ? (
-            <p className="text-amber-200">{t("glean.pickedCleanLine", "This husk was already picked clean — someone worked it before you.")}</p>
-          ) : raid.gleanReceipt.shortfall ? (
-            <p className="text-amber-200">{t("glean.shortfallLine", "Less than your last look promised ({n}) — someone worked this husk before you.", { n: raid.gleanReceipt.observedTotal.toLocaleString() })}</p>
-          ) : null}
-        </div>
       )}
 
       {(raid.status === "deploying" || raid.status === "tactical") && (
@@ -1439,9 +1356,9 @@ function ColonyDetail({
    *  2026): tapping Raid on a DIFFERENT colony must confirm the swap
    *  in plain words — one party, one target — never retarget silently. */
   standingTarget?: { key: string; ownerName: string; serverId: string } | null;
-  /** Whether the host wired a real explore/glean act (play.tsx does,
-   *  since Nov 14 2026). When it hasn't, Yes answers with the gate
-   *  line at the card instead of firing into the void. */
+  /** Whether the host wired a real explore/glean act. When it hasn't
+   *  (the only host today), Yes answers with the gate line at the card
+   *  instead of firing into the void. */
   exploreWired?: boolean;
   /** GO for the explore gate: open this world's planet sheet, where
    *  the fresh probe — the fresh look that exists — is launched. */
@@ -1806,12 +1723,9 @@ function ColonyDetail({
         </div>
       )}
 
-      {/* The explore gate, at the card (Nov 13 2026): where NO host
-          wired a real explore, the card says so in one line, with the
-          GO to the fresh look that does exist — a new probe of this
-          world. (play.tsx wires explore since Nov 14 2026: the Yes
-          there fields a real gleaning party and this gate never
-          stands.) */}
+      {/* The explore gate, at the card (Nov 13 2026): gleaning is not
+          built, and the card says so in one line, with the GO to the
+          fresh look that does exist — a new probe of this world. */}
       {exploreGate && colony.status === "abandoned" && (
         <div data-testid="explore-gate" className="mt-3 rounded-xl border border-amber-400/30 bg-amber-400/5 p-3">
           <p className="text-[13px] leading-relaxed text-amber-100">
@@ -1951,9 +1865,8 @@ export default function WorldMapView({
    *  Resolves with an inline error message, or null on success (Hans's UI
    *  rule). Unwired = the globe says the linking pass lands next. */
   onRelocateColony?: (lat: number, lon: number) => Promise<string | null>;
-  /** Called when the player confirms exploring an abandoned colony:
-   *  fields a gleaning party bound for the husk (Nov 14 2026). A host
-   *  that doesn't wire it leaves the detail showing the gate line. */
+  /** Called when the player confirms exploring an abandoned colony. v1: the
+   *  parent may not wire gleaning yet — then the detail shows a "soon" note. */
   onExplore?: (colony: KnownColony) => void;
   /** Called when the player confirms claiming a husk as a sub colony. */
   onClaimHusk?: (colony: KnownColony, key: string) => void;
@@ -2275,27 +2188,9 @@ export default function WorldMapView({
     // do anything" — the note stood screens below the tapped card).
     // ColonyDetail now answers at the card itself when exploreWired is
     // false, and only calls this when a host wired a real explore.
-    if (!onExplore && !onSetRaidTarget) return;
-    // GLEANING (owner Nov 13 2026): the mirror of handleRaid — a
-    // glean party already forming takes the new husk as its target
-    // (the engine judges it on intel); else a fresh party is fielded,
-    // born bound for this husk. Either way the desk answers at the
-    // party's own panel: the party takes the panel when the state
-    // lands (the desk's standing rule), and the scroll walks the
-    // eye there now.
-    const key = colonyKey(colony.serverId, colony.id);
-    const formingGlean =
-      activeRaid?.status === "preparing" && activeRaid.purpose === "glean"
-        ? activeRaid
-        : wm?.raids.find((r) => r.status === "preparing" && r.purpose === "glean");
-    if (formingGlean && onSetRaidTarget) {
-      onSetRaidTarget(formingGlean.id, key);
-    } else if (onExplore) {
+    if (onExplore) {
       onExplore(colony);
-    } else {
-      return;
     }
-    goRaidPanel();
   };
 
   /** Raid button on an active colony: form a party if none, then target it. */
@@ -2832,7 +2727,7 @@ export default function WorldMapView({
                       onExplore={handleExplore}
                       onRaid={handleRaid}
                       onClaimHusk={onClaimHusk}
-                      standingTarget={activeRaid && activeRaid.status === "preparing" && activeRaid.purpose !== "glean" && activeRaid.targetColonyId
+                      standingTarget={activeRaid && activeRaid.status === "preparing" && activeRaid.targetColonyId
                         ? {
                             key: colonyKey(activeRaid.targetServerId ?? "", activeRaid.targetColonyId),
                             ownerName: activeRaid.targetOwnerName ?? "",
@@ -2854,11 +2749,10 @@ export default function WorldMapView({
         </div>
       )}
 
+      {/* v1: gleaning isn't wired yet — honest inline note, not a dead button. */}
       {/* The explore answer used to render here, at the bottom of the
-          list, where the tapper never saw it (Nov 13 2026). It stands
-          on the colony's own card (ColonyDetail), and since Nov 14
-          2026 the card's Yes fields a real gleaning party — the desk
-          answers at the party's panel above. */}
+          list, where the tapper never saw it (Nov 13 2026). It now
+          stands on the colony's own card (ColonyDetail's gate). */}
 
       <p className="text-[10px] text-gray-600">
         {t("worldmap.staleNote", "Intel stales. A colony marked abandoned may already be gleaned, reclaimed, or razed — the map remembers what it last saw.")}

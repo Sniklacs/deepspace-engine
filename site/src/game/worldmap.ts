@@ -41,12 +41,6 @@ export const SCOUT_PROBE_COST_SUPPLIES = 500;
 /** How long a gleaning expedition takes (out and back). Tunable. */
 export const GLEAN_DURATION_MS = 2 * 3600_000; // 2 hours
 
-/** How long a gleaning PARTY works a husk on site (owner Nov 13 2026:
- *  gleaning rides the raid machinery — travel rides the raid clocks,
- *  this is the work between touchdown and the flight home). PENCIL —
- *  30 minutes of work reads honest next to the 5-minute legs. */
-export const GLEAN_WORK_MS = 30 * 60_000;
-
 /** Jump charge is fuel/supplies, never real money (forward-base.md §4). */
 export const WORLD_JUMP_FUEL = 10;
 export const WORLD_JUMP_SUPPLIES = 200;
@@ -552,34 +546,6 @@ export function lootTotal(loot: ColonyLoot): number {
 /** True when nothing lootable remains (colony is a husk). */
 export function isHusk(loot: ColonyLoot, mercenaries: MercenaryBand | null): boolean {
   return lootTotal(loot) === 0 && mercenaries === null;
-}
-
-/** The gleaning take: what a working party loads from a husk's CURRENT
- *  truth into `room` units of free hold, in the loot ledger's own
- *  field order (supplies first — the colony's main store — then
- *  embers, fuel, and the kits). Deterministic: the same husk, the
- *  same room, the same take. What doesn't fit stays in the husk
- *  (lootAfterTake is the caller's decrement). Cargo-class salvage
- *  only — ColonyLoot carries no equipped modules or artifacts, so
- *  none can ever be gleaned (LOOT RULE). */
-export function gleanTakeFor(truth: ColonyLoot, room: number): ColonyLoot {
-  let left = Math.max(0, Math.floor(room));
-  const take = (n: number) => {
-    const t = Math.max(0, Math.min(Math.floor(n), left));
-    left -= t;
-    return t;
-  };
-  return {
-    supplies: take(truth.supplies),
-    embers: take(truth.embers),
-    fuel: take(truth.fuel),
-    battery: take(truth.battery),
-    medkit: take(truth.medkit),
-    mechkit: take(truth.mechkit),
-    armorkit: take(truth.armorkit),
-    hazmat: take(truth.hazmat),
-    shots: take(truth.shots),
-  };
 }
 
 /** True if the tech ID is the scout probe research. */

@@ -5,11 +5,10 @@
 //     the crossing's MANIFEST (the CrossingStack: the transit line's
 //     own rows + card, the one read, reused whole — never a second
 //     rendering of what a crossing is).
-//   · BOOTS ABROAD — raid parties touched down and fighting, and
-//     gleaning crews working a husk: the row is the door to the
-//     party (the crossing-return signal, the same door the Battles
-//     window's rows walk: the world desk answers on the party's own
-//     panel).
+//   · BOOTS ABROAD — raid parties touched down and fighting: the
+//     row is the JOIN door (the crossing-return signal, the same
+//     door the Battles window's fight rows walk: the world desk
+//     answers on the raid's own panel).
 //   · BATTLES RUNNING on his fronts: tapping OPENS the fight — the
 //     host's battle door (requestBattleEntry + the Battles tab),
 //     the Battles window's Join exactly.
@@ -30,7 +29,6 @@ import { opsBoard } from "../../game/ops-board";
 import { presenceStandLine } from "../../game/presence";
 import { requestCrossingReturn } from "../../game/crossing-return";
 import { fmtClock } from "../../game/battle-decisions";
-import { fmtEtaMs } from "../../game/system-view";
 import { sound } from "../../game/sound";
 import { useT } from "../i18n/I18n";
 import { CrossingStack } from "../TransitLine";
@@ -139,30 +137,19 @@ export function OperationsBoard({ state, onEnterBattle, onGoHome, onNavigate }: 
                 if (f.raidId) requestCrossingReturn({ kind: "raid", raidId: f.raidId });
                 onNavigate?.();
               }}
-              className={
-                "w-full rounded-lg border p-3 text-start transition-colors " +
-                (f.phase === "work"
-                  ? "border-sky-400/30 bg-sky-950/20 hover:bg-sky-950/35"
-                  : "border-red-400/40 bg-red-950/25 hover:bg-red-950/40")
-              }
+              className="w-full rounded-lg border border-red-400/40 bg-red-950/25 p-3 text-start transition-colors hover:bg-red-950/40"
             >
               <span className="flex items-center justify-between gap-2">
                 <span className="truncate text-sm font-medium text-zinc-100">
-                  {f.kind === "glean" ? "🧹 " : "⚔ "}
-                  {f.kind === "glean"
-                    ? f.targetLabel
-                      ? t("ops.gleanWorking", "Gleaning at {target} — the crew is working the husk · {eta} left", { target: f.targetLabel, eta: fmtEtaMs(f.msLeft) })
-                      : t("ops.gleanWorkingAnon", "Gleaning — the crew is working the husk · {eta} left", { eta: fmtEtaMs(f.msLeft) })
-                    : f.targetLabel
-                      ? t("ops.raidFightTarget", "Raid on {target} — the fight is ON at {world}", { target: f.targetLabel, world: f.targetWorldName })
-                      : t("ops.raidFight", "Raid — the fight is ON at {world}", { world: f.targetWorldName })}
+                  ⚔{" "}
+                  {f.targetLabel
+                    ? t("ops.raidFightTarget", "Raid on {target} — the fight is ON at {world}", { target: f.targetLabel, world: f.targetWorldName })
+                    : t("ops.raidFight", "Raid — the fight is ON at {world}", { world: f.targetWorldName })}
                 </span>
-                {f.phase === "fight" && (
-                  <span className="report-blink h-2 w-2 shrink-0 rounded-full bg-ember" aria-hidden="true" />
-                )}
+                <span className="report-blink h-2 w-2 shrink-0 rounded-full bg-ember" aria-hidden="true" />
               </span>
               <span className="mt-1 block text-right text-xs font-bold uppercase tracking-wider text-ember-soft">
-                {f.kind === "glean" ? t("ops.goToParty", "Go to the party") : t("ops.joinFight", "Join the fight")}
+                {t("ops.joinFight", "Join the fight")}
               </span>
             </button>
           ))}

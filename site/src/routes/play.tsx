@@ -8,7 +8,7 @@ import {
   soloFlightFn,
   startBuildingTierFn,
   claimHuskFn,
-  createRaidFn, createGleanFn, setRaidTargetFn, clearRaidTargetFn, assignRaidShipsFn, loadRaidTroopsFn, loadRaidSuppliesFn, loadRaidChipsetsFn, unloadRaidChipsetsFn, launchRaidFn, deployRaidFn, tacticalRoundFn, quickResolveTacticalFn, joinRaidFn, hireDesertersFn, dismissDesertersFn,
+  createRaidFn, setRaidTargetFn, clearRaidTargetFn, assignRaidShipsFn, loadRaidTroopsFn, loadRaidSuppliesFn, loadRaidChipsetsFn, unloadRaidChipsetsFn, launchRaidFn, deployRaidFn, tacticalRoundFn, quickResolveTacticalFn, joinRaidFn, hireDesertersFn, dismissDesertersFn,
   acknowledgeRaidAlarmFn,
   rallyCreateFn,
   allocateLeaderPointFn, chooseSpecializationFn,
@@ -1994,7 +1994,6 @@ function PlayPage() {
           now={now}
           onClaimHusk={(_colony, key) => act(() => claimHuskFn({ data: { token: token!, key } }), "claimHusk")}
           onFormRaid={() => act(() => createRaidFn({ data: { token: token! } }), "createRaid")}
-          onExplore={(colony) => act(() => createGleanFn({ data: { token: token!, colonyKey: `${colony.serverId}:${colony.id}` } }), "createGlean")}
           onSetRaidTarget={(raidId, key) => act(() => setRaidTargetFn({ data: { token: token!, raidId, key } }), "setRaidTarget")}
           onClearRaidTarget={(raidId) => act(() => clearRaidTargetFn({ data: { token: token!, raidId } }), "clearRaidTarget")}
           onAssignRaidShips={(raidId, shipIds) => act(() => assignRaidShipsFn({ data: { token: token!, raidId, shipIds } }), "assignRaidShips")}

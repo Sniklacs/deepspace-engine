@@ -12,7 +12,7 @@
 // test worlds the warning rides the same record).
 
 import type { TroopType } from "./war/troops";
-import { WORLD_JUMP_FUEL, WORLD_JUMP_SUPPLIES, type ColonyLoot, type ShipClass } from "./worldmap";
+import { WORLD_JUMP_FUEL, WORLD_JUMP_SUPPLIES, type ShipClass } from "./worldmap";
 import type { ManeuverVector } from "./war/war-types";
 import type { TacticalBattle, OrdersMap } from "./war/tactical-combat";
 import { startTacticalBattle, resolveRound, quickResolve } from "./war/tactical-combat";
@@ -137,7 +137,6 @@ export type RaidStatus =
   | "in_transit" // jumped: flying to the target
   | "deploying" // touched down: player assigns troops to entry vectors (owner 2026-10-03)
   | "tactical" // battle in progress: player issues orders per round (owner 2026-10-03)
-  | "working" // GLEANING only: touched down and the crew is working the husk — no battle, nobody home (owner Nov 13 2026)
   | "landed" // battle resolved: defender warned, loot secured
   | "returning" // exfil: flying home with the loot
   | "done"; // delivered: loot in the attacker's stores
@@ -170,26 +169,6 @@ export const EMPTY_RAID_LOOT: RaidLoot = {
   hazmat: 0,
   shots: 0,
 };
-
-/** The salvage receipt a GLEANING party brings home (owner Nov 13 2026).
- *  Written at work completion, against the husk's CURRENT truth and
- *  the intel snapshot the party sailed on (observedLoot): the
- *  staleness race made legible. taken < observed means another
- *  gleaner worked the husk first — said plainly, never papered over
- *  with a fake payout; what didn't fit stayed in the husk and the
- *  receipt says that too. */
-export interface GleanReceipt {
-  /** Total units actually loaded into the hold. */
-  takenTotal: number;
-  /** Total units the party's last look (intel) promised. */
-  observedTotal: number;
-  /** Units still in the husk afterwards because the hold was full. */
-  leftBehind: number;
-  /** Nothing at all came home — the husk was already picked clean. */
-  pickedClean: boolean;
-  /** Less came home than the last look promised (someone beat us). */
-  shortfall: boolean;
-}
 
 /** A deserter band encountered during a raid (owner 2026-10-03). */
 export interface RaidDeserterBand {
@@ -257,22 +236,6 @@ export interface RaidParty {
    *  (safe from ground defenses, fast extract); false = ships land with
    *  troops (participate in battle, higher risk/reward). Default true. */
   shipsHoldOrbit?: boolean;
-  /** What this party is FOR (owner Nov 13 2026 — gleaning rides the
-   *  raid machinery): "glean" parties fly to a husk, work it, and haul
-   *  salvage home — no defender, no battle, no warning. Absent =
-   *  "raid" (every party formed before this field existed). */
-  purpose?: "raid" | "glean";
-  /** GLEANING: when the crew's work on the husk finishes (status
-   *  "working"). The take is computed at that moment, against the
-   *  husk's truth as it stands THEN — the staleness race. */
-  workEndsAt?: number;
-  /** GLEANING: the intel snapshot the party sailed on — the target's
-   *  lootObserved at targeting time. Forming and targeting judge
-   *  THIS (fog law), never the husk's authoritative loot; the truth
-   *  is read once, at work completion. */
-  observedLoot?: ColonyLoot;
-  /** GLEANING: the salvage receipt, written at work completion. */
-  gleanReceipt?: GleanReceipt;
   /** Tactical battle (owner 2026-10-03): the live round-based battle entity
    *  once deployment is committed. Lives on the raid so rounds can be
    *  resolved across ticks/saves. Set when status → "tactical". */

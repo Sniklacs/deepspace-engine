@@ -57,9 +57,6 @@ export interface CrossingRead {
   raidId?: string;
   /** The rally's id (kind rally). */
   rallyId?: string;
-  /** Party purpose for raid legs (owner Nov 13 2026: a gleaning run
-   *  rides the raid wire but is named for what it is). Absent = raid. */
-  purpose?: "raid" | "glean";
   /** The rally's name (kind rally) — the party's own name. */
   rallyName?: string;
   /** Endpoint world ids, in the one id space (KnownServer.id). */
@@ -138,7 +135,6 @@ export function crossingsOf(state: GameState, now: number): CrossingRead[] {
             id: `raid:${raid.id}`,
             kind: "raid-out",
             raidId: raid.id,
-            purpose: raid.purpose,
             fromWorldId: WORLD_CONFIG.worldId,
             toWorldId: raid.targetServerId,
             fromName: WORLD_CONFIG.worldName,
@@ -160,7 +156,6 @@ export function crossingsOf(state: GameState, now: number): CrossingRead[] {
             id: `raid:${raid.id}`,
             kind: "raid-back",
             raidId: raid.id,
-            purpose: raid.purpose,
             fromWorldId: raid.targetServerId,
             toWorldId: WORLD_CONFIG.worldId,
             fromName: worldName(raid.targetServerId),

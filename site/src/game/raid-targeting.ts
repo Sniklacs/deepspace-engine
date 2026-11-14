@@ -1,4 +1,4 @@
-import { EMPTY_LOOT, lootTotal, type KnownColony } from "./worldmap";
+import type { KnownColony } from "./worldmap";
 
 /**
  * Raid target eligibility, mirrored from engine.setRaidTarget (owner 2026-10-03).
@@ -34,24 +34,4 @@ export function targetBlockReason(
     colony.status === "sub_colony" && colony.subClaim?.claimedBy !== (myColonyId ?? "");
   if (colony.status === "active" || isRivalSub) return null;
   return "notRaidable";
-}
-
-export type GleanTargetBlock = "noColonySelected" | "notGleanable" | null;
-
-/**
- * Gleaning target eligibility, mirrored from engine.setRaidTarget's
- * glean branch (owner Nov 13 2026). Judged on INTEL, never truth
- * (fog law): the colony must be known, abandoned, and the last look
- * (lootObserved) must promise something — the same rule the server
- * applies, so the desk's target button never promises what the
- * engine will refuse.
- */
-export function gleanTargetBlockReason(
-  colony: KnownColony | null,
-  selectedKey: string | null,
-): GleanTargetBlock {
-  if (!colony || !selectedKey) return "noColonySelected";
-  if (colony.status !== "abandoned") return "notGleanable";
-  if (lootTotal(colony.lootObserved ?? EMPTY_LOOT) <= 0) return "notGleanable";
-  return null;
 }

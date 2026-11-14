@@ -59,10 +59,7 @@ export interface OpsBoard {
 
 export function opsBoard(state: GameState, now: number): OpsBoard {
   const crossings = crossingsOf(state, now);
-  // Boots abroad: fights standing NOW, and gleaning crews working a
-  // husk (phase "work" — an operation on foreign ground like any
-  // other; its row doors to the party's desk panel).
-  const fights = operationRows(state, now).filter((r) => r.phase === "fight" || r.phase === "work");
+  const fights = operationRows(state, now).filter((r) => r.phase === "fight");
   const battles = battlesWindowRows(state, now);
 
   const solo = soloFlightOf(state);
