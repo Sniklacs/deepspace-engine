@@ -32,7 +32,6 @@ import { useLang, useT } from "../i18n/I18n";
 import { Bdi } from "../ui/Bdi";
 import { langDir, langMeta } from "../../game/i18n/languages";
 import {
-  prepareTranslator,
   requestTranslation,
   subscribeTranslator,
   translatorAvailable,
@@ -51,13 +50,16 @@ export function useTranslatorReady(): boolean {
 export function TranslatorNotice() {
   const t = useT();
   const ready = useTranslatorReady();
-  // A chat thread open on an unready engine is a translation need: boot never
-  // prepares anymore (2026-10-13 crash fix), so this notice mounting is one of
-  // the first-need triggers that starts the pack download/engine load — the
-  // "preparing" line below is then literally true, with progress in Settings.
-  useEffect(() => {
-    if (!ready) void prepareTranslator();
-  }, [ready]);
+  // This notice NEVER prepares the translator. Mounting is not a player
+  // act: the round-3 crash law (game/translate/index.ts, 2026-10-13) starts
+  // preparation ONLY on an explicit act — a Translate tap (requestTranslation
+  // self-prepares) or the Settings translator row. An earlier version of
+  // this component auto-prepared on mount, which re-armed exactly what the
+  // law defused: every chat open ignited the ~632 MB pack download and the
+  // in-renderer WASM engine build — the drag hunt (2026-11-14) convicted it
+  // as the world-chat crash on low-RAM phones (chat open → model fetch from
+  // the pack host within seconds, no tap anywhere). The line below stays
+  // the honest state-1 text; progress lives in Settings, as it did before.
   if (ready) return null;
   return (
     <p data-testid="chat-translator-notice" className="text-[11px] text-text-3">

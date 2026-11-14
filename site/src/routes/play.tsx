@@ -186,7 +186,7 @@ import BattlesTab from "../components/BattlesTab";
 import BeachheadPage from "../components/BeachheadPage";
 import ReturnToAvatar from "../components/ReturnToAvatar";
 import TransitLine from "../components/TransitLine";
-import { consumeReturnRequest, subscribeReturnRequests, returnRequestSnapshot } from "../game/presence-return";
+import { subscribeReturnRequests, returnRequestSnapshot } from "../game/presence-return";
 import { subscribeCrossingReturns, crossingReturnSnapshot } from "../game/crossing-return";
 import { globeViewStore } from "../game/globe-view-store";
 import { homeGroundOf } from "../game/home-ground";
@@ -700,10 +700,7 @@ function PlayPage() {
   // a ground; this effect walks the shell to the tab that owns it.
   // The ground's own host (Cradle screen / beachhead view / Circuit
   // page / sub-colony list) consumes the request and opens the
-  // ground; the pose rides the server stand, not this signal. The
-  // arrival ground (xw:) is the exception: its host-opener is THIS
-  // effect — the setArrivalWorldId below mounts the page — so this
-  // effect is also its consumer (see the arm).
+  // ground; the pose rides the server stand, not this signal.
   useEffect(() => {
     if (!state) return;
     const route = () => {
@@ -713,22 +710,7 @@ function PlayPage() {
       if (gid === homeGroundOf(state)?.id || gid.startsWith("subsec-")) switchTab("colony");
       else if ((state.beachheads ?? []).some((b) => b.id === gid)) switchTab("beachhead");
       else if (gid.startsWith(SITE_GROUND_PREFIX)) switchTab("circuit");
-      else if (gid.startsWith("xw:")) {
-        // CONSUME WHAT THIS ROUTER OPENS (Nov 14 2026): the tab
-        // arms above are NOT consumed here on purpose — their
-        // hosts mount after the tab switch and open from this
-        // same snapshot, consuming it themselves (the nonce
-        // pattern: the host that opens the ground consumes its
-        // request). The arrival page holds no return-request
-        // consumer at all, so an unconsumed xw: request stood
-        // forever and this effect re-routed it on every state
-        // refresh: the page remounted after ANY close and its
-        // GroundView kept re-recording the foreign stand,
-        // out-writing settleSoloFlight's home stand after a
-        // completed flight home (CV.8 drive run 2 conviction).
-        consumeReturnRequest(req.nonce);
-        setArrivalWorldId(gid.slice(3).split(":")[0] ?? null);
-      }
+      else if (gid.startsWith("xw:")) setArrivalWorldId(gid.slice(3).split(":")[0] ?? null);
     };
     route();
     return subscribeReturnRequests(route);
