@@ -315,16 +315,7 @@ export default function AppShell({
           title={t("battlesWin.fabLabel", "Battles")}
           data-testid="battles-fab"
           data-live={battlesGoing ? "yes" : "no"}
-          // THE WORLD TAB'S RESERVED SLOT (owner 2026-11-13,
-          // window-priority): the globe's own zoom stack stands at
-          // its bottom-right corner — five 44px buttons ≈ 252px of
-          // stage edge — and this button used to sit CONCENTRIC on
-          // its Zoom out (12 drive taps aimed at Zoom out opened
-          // Battles instead; field log Nov 13 16:55). On the world
-          // tab the FAB lifts one full stack-height above its usual
-          // band, into clear canvas: a floating shell button never
-          // stands on a stage's own control stack.
-          style={{ bottom: `calc(var(--spacing-nav) + var(--dock-h, 0px) + env(safe-area-inset-bottom, 0px) + 76px + (var(--fab-size, 2.75rem) * 2)${tab === "world" ? " + 264px" : ""})` }}
+          style={{ bottom: "calc(var(--spacing-nav) + var(--dock-h, 0px) + env(safe-area-inset-bottom, 0px) + 76px + (var(--fab-size, 2.75rem) * 2))" }}
           className={`fab-dial fixed right-4 z-40 flex items-center justify-center rounded-full border text-2xl shadow-lg backdrop-blur-sm active:scale-95 ${
             battlesGoing
               ? "report-blink border-ember/80 bg-[#1c0f04]/95"

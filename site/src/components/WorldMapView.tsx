@@ -184,8 +184,6 @@ function homeTroopsByType(state: GameState): Partial<Record<TroopType, number>> 
 function RaidPanel({
   state,
   raid,
-  parties,
-  onSelectParty,
   selectedColony,
   selectedKey,
   onFormRaid,
@@ -206,12 +204,6 @@ function RaidPanel({
 }: {
   state: GameState;
   raid: RaidParty | null;
-  /** MULTI-PARTY DESK (owner, Nov 13 2026 22:41): every party still
-   *  standing — the panel manages ONE (raid) but the strip above it
-   *  names them all, and any chip makes its party the managed one.
-   *  Absent = the strip does not render (hosts predating the desk). */
-  parties?: RaidParty[];
-  onSelectParty?: (raidId: string) => void;
   selectedColony: KnownColony | null;
   selectedKey: string | null;
   onFormRaid?: () => void;
@@ -273,66 +265,6 @@ function RaidPanel({
 
   const ships = useMemo(() => readyShips(state), [state]);
   const homeTroops = useMemo(() => homeTroopsByType(state), [state]);
-
-  // THE PARTY STRIP (multi-party desk): every standing party named
-  // on a chip — target + where it stands — the managed one lit; and
-  // the FORM ANOTHER door standing beside them, so a second (third,
-  // tenth) party never waits for the first to finish. The engine
-  // always held them all; only the panel pretended otherwise.
-  const partyWord = (r: RaidParty): string =>
-    r.status === "preparing"
-      ? t("raid.stForming", "Forming")
-      : r.status === "in_transit"
-        ? t("raid.stFlying", "Flying")
-        : r.status === "deploying"
-          ? t("raid.stTouchdown", "Touchdown")
-          : r.status === "tactical"
-            ? t("raid.stFighting", "Fighting")
-            : r.status === "returning"
-              ? t("raid.stReturning", "Returning")
-              : t("raid.stDone", "Done");
-  const partyStrip =
-    parties && parties.length > 0 && (parties.length > 1 || onFormRaid) ? (
-      <div className="mb-2" data-testid="raid-party-strip">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-            {t("raid.parties", "Your parties ({n})", { n: parties.length })}
-          </span>
-          {parties.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              data-testid={`raid-party-chip-${p.id}`}
-              aria-pressed={raid?.id === p.id}
-              onClick={() => {
-                sound.click();
-                onSelectParty?.(p.id);
-              }}
-              className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition active:scale-95 ${
-                raid?.id === p.id
-                  ? "border-amber-300/60 bg-amber-400/20 text-amber-100"
-                  : "border-white/15 bg-white/5 text-gray-300 hover:bg-white/10"
-              }`}
-            >
-              ⚔ {p.targetOwnerName ?? t("raid.partyNoTarget", "No target yet")} · {partyWord(p)}
-            </button>
-          ))}
-          {onFormRaid && (
-            <button
-              type="button"
-              data-testid="raid-form-another"
-              onClick={() => {
-                sound.click();
-                onFormRaid();
-              }}
-              className="rounded-full border border-red-400/50 bg-red-400/15 px-2.5 py-1 text-[11px] font-bold text-red-100 transition hover:bg-red-400/25 active:scale-95"
-            >
-              ＋ {t("raid.formAnother", "Form another party")}
-            </button>
-          )}
-        </div>
-      </div>
-    ) : null;
 
   if (!raid) {
     return (
@@ -404,7 +336,6 @@ function RaidPanel({
 
   return (
     <div data-testid="raid-panel" className="rounded-xl border border-red-400/25 bg-red-950/20 p-3">
-      {partyStrip}
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-[12px] font-semibold text-red-100">
           {t("raid.title", "Raiding Party")} · {raid.id}
@@ -1969,12 +1900,6 @@ export default function WorldMapView({
   const [deskFocus, setDeskFocus] = useState<
     { kind: "raid"; id: string } | { kind: "colony"; key: string } | null
   >(null);
-  // MULTI-PARTY DESK (owner, Nov 13 2026 22:41 — no operations cap):
-  // the desk holds EVERY party the player fields; this is the one
-  // the panel manages. Set by the party chips, by a crossing-return
-  // naming its raid, or left null for the standing resolution (the
-  // newest forming party, else the oldest live one).
-  const [deskRaidId, setDeskRaidId] = useState<string | null>(null);
   const colonyEntryRefs = useRef<Record<string, HTMLDivElement | null>>({});
   // REPORT RAID DOOR (owner, Nov 13 2026): a probe report's Raid door
   // lands here — the desk opens on the raid panel with the report's
@@ -2020,10 +1945,6 @@ export default function WorldMapView({
         setSelectedPlanetId(req.worldId);
         consumeCrossingReturn(req.nonce);
       } else if (req.kind === "raid") {
-        // The named raid becomes the desk's managed party — with
-        // several parties standing, opening the panel on some other
-        // party is a wrong door.
-        if (req.raidId) setDeskRaidId(req.raidId);
         goRaidPanel();
         consumeCrossingReturn(req.nonce);
       }
@@ -2081,42 +2002,11 @@ export default function WorldMapView({
 
   const selected = selectedKey ? (wm?.known[selectedKey] ?? null) : null;
 
-  // The desk's parties: every party still standing (the engine
-  // holds them all — createRaid always appends; the one-party limit
-  // was only ever this panel's presentation).
-  const deskParties = useMemo(
-    () => (wm?.raids ?? []).filter((r) => r.status !== "done"),
-    [wm],
-  );
-
-  // A party that APPEARS while the desk stands (formed, joined,
-  // rallied to) takes the panel — the old desk always landed the
-  // player on the party he just fielded; an explicit chip pick
-  // afterwards still wins (drive-proven, ops-board OB.4).
-  const deskSeenIds = useRef<Set<string> | null>(null);
-  useEffect(() => {
-    const prev = deskSeenIds.current;
-    deskSeenIds.current = new Set(deskParties.map((r) => r.id));
-    if (!prev) return; // first sight: the standing resolution decides
-    for (const r of deskParties) {
-      if (!prev.has(r.id) && r.status === "preparing") { setDeskRaidId(r.id); break; }
-    }
-  }, [deskParties]);
-
-  // Active raid (the one the panel manages): the player's explicit
-  // pick stands; else the newest FORMING party (the one just formed
-  // is the one he is working on); else the oldest live party (the
-  // standing rule); else the newest raid of all (a finished party's
-  // aftermath still reads).
+  // Active raid (the one the panel manages): newest non-done, else newest.
   const activeRaid = useMemo(() => {
     const raids = wm?.raids ?? [];
-    if (deskRaidId) {
-      const picked = raids.find((r) => r.id === deskRaidId);
-      if (picked) return picked;
-    }
-    const forming = [...deskParties].reverse().find((r) => r.status === "preparing");
-    return forming ?? deskParties[0] ?? raids[raids.length - 1] ?? null;
-  }, [wm, deskParties, deskRaidId]);
+    return raids.find((r) => r.status !== "done") ?? raids[raids.length - 1] ?? null;
+  }, [wm]);
 
   // Unseen defender warnings.
   const warnings = useMemo(() => (wm?.raidWarnings ?? []).filter((w) => !w.seen), [wm]);
@@ -2195,13 +2085,7 @@ export default function WorldMapView({
 
   /** Raid button on an active colony: form a party if none, then target it. */
   const handleRaid = (_colony: KnownColony, key: string) => {
-    // With several parties forming, the card's Raid targets the
-    // party the panel manages (what the player sees) when it is
-    // still forming; else the first forming party (the standing rule).
-    const preparing =
-      activeRaid?.status === "preparing"
-        ? activeRaid
-        : wm?.raids.find((r) => r.status === "preparing");
+    const preparing = wm?.raids.find((r) => r.status === "preparing");
     if (preparing) {
       if (onSetRaidTarget) onSetRaidTarget(preparing.id, key);
     } else if (onFormRaid) {
@@ -2215,12 +2099,7 @@ export default function WorldMapView({
   // Auto-apply pending raid target once the new party appears.
   useEffect(() => {
     if (!pendingRaidTarget) return;
-    // The just-formed party is the NEWEST untargeted forming one —
-    // parties append, so search from the end or an older untargeted
-    // party would steal a target meant for the new one.
-    const preparing = [...(wm?.raids ?? [])]
-      .reverse()
-      .find((r) => r.status === "preparing" && !r.targetColonyId);
+    const preparing = wm?.raids.find((r) => r.status === "preparing" && !r.targetColonyId);
     if (preparing && onSetRaidTarget) {
       onSetRaidTarget(preparing.id, pendingRaidTarget);
       setPendingRaidTarget(null);
@@ -2469,8 +2348,6 @@ export default function WorldMapView({
       <RaidPanel
         state={state}
         raid={activeRaid}
-        parties={deskParties}
-        onSelectParty={(id) => setDeskRaidId(id)}
         selectedColony={selected}
         selectedKey={selectedKey}
         onFormRaid={onFormRaid}

@@ -52,7 +52,6 @@ import { BattleReplayViewer } from "./BattleReplayViewer";
 import { encodeFormationShare, decodeFormationShare } from "../../game/war/formation-share";
 import { getReplay } from "../../game/war/battle-replays";
 import { OffTheWall } from "./OffTheWall";
-import { OperationsBoard } from "./OperationsBoard";
 import LearnHome from "../tutorial/LearnHome";
 import { YourCommandsPanel } from "../YourCommandsPanel";
 import { RallyMusterPanel } from "../RallyMusterPanel";
@@ -63,7 +62,7 @@ import { emptySquadBook, type SquadBook } from "../../game/war/squads";
 import type { ManeuverVector } from "../../game/war/war-types";
 import type { WallLiveFeed, WallOracleWord, WallTipRef } from "../../game/war/off-the-wall";
 
-const TABS = ["Operations", "Deploy", "Playbook", "Formations", "Commands", "Rally", "Builder", "Wall", "Learn"] as const;
+const TABS = ["Deploy", "Playbook", "Formations", "Commands", "Rally", "Builder", "Wall", "Learn"] as const;
 type Tab = (typeof TABS)[number];
 
 const GRADES: ChorusGrade[] = [1, 2, 3, 4, 5];
@@ -137,18 +136,6 @@ export interface WarRoomProps {
     token?: string;
     onAction: (fn: () => Promise<GameResult>, label: string) => void;
   } | null;
-  /** OPERATIONS BOARD (owner, Nov 13 2026 22:31): the room's FRONT
-   *  board — YOU first, then every live operation as a door, counted
-   *  never capped. The host (the Arena) hands the live state and the
-   *  two doors the board walks: the battle door (battle-entry + the
-   *  Battles tab) and the door home (the Cradle). Absent → the
-   *  Operations tab does not render: the room never shows a dead
-   *  board. */
-  ops?: {
-    state: GameState;
-    onEnterBattle?: (battleId: string) => void;
-    onGoHome?: () => void;
-  } | null;
   /** BUILDING TIERS (§12): the highest Chorus grade open in PRACTICE
    *  at the Arena's tier (T1: G3, T2: G4, T5: G5). Absent → every
    *  grade open (hosts that don't tier the Arena). Locked grades keep
@@ -211,12 +198,8 @@ function GradeDial({ grade, setGrade, myReverb, foeReverb, maxGrade, gradeUnlock
   );
 }
 
-export function WarRoom({ roster, warRoom, leaderLevel, gameId, raceId, wall, barracksHeroName, onSaveFormation, onDeleteFormation, onToggleLock, onDeployFormation, onClose, practiceMaxGrade, gradeUnlockTier, squads, onRenameSquad, rally, ops }: WarRoomProps) {
-  // The FRONT BOARD is the room's front (owner, Nov 13 2026): a
-  // player opening the War Room sees his operations first. Without
-  // the host's ops bundle the board cannot stand — the room then
-  // opens on Deploy, as it always did.
-  const [tab, setTab] = useState<Tab>(ops ? "Operations" : "Deploy");
+export function WarRoom({ roster, warRoom, leaderLevel, gameId, raceId, wall, barracksHeroName, onSaveFormation, onDeleteFormation, onToggleLock, onDeployFormation, onClose, practiceMaxGrade, gradeUnlockTier, squads, onRenameSquad, rally }: WarRoomProps) {
+  const [tab, setTab] = useState<Tab>("Deploy");
   // The tab strip scrolls sideways on phones (see .tabstrip-scroll in
   // app.css): six tabs measure 516px on a 390px screen, so without the
   // scroll the last two were clipped off-screen entirely (proven by
@@ -358,7 +341,7 @@ export function WarRoom({ roster, warRoom, leaderLevel, gameId, raceId, wall, ba
 
       {/* tabs */}
       <div ref={tabListRef} className="tabstrip-scroll flex gap-1 border-b border-white/10 px-3 pt-2" role="tablist" aria-label="War room sections">
-        {TABS.filter((t) => (t !== "Rally" || rally) && (t !== "Operations" || ops)).map((t) => (
+        {TABS.filter((t) => t !== "Rally" || rally).map((t) => (
           <button
             key={t}
             type="button"
@@ -368,7 +351,7 @@ export function WarRoom({ roster, warRoom, leaderLevel, gameId, raceId, wall, ba
             data-testid={`warroom-tab-${t}`}
             className={`flex min-h-[44px] shrink-0 items-center rounded-t-lg px-3 py-2 text-xs font-bold uppercase tracking-wider ${tab === t ? "bg-white/10 text-white" : "text-zinc-500 hover:text-zinc-300"}`}
           >
-            {t === "Wall" ? "🖍️ The Wall" : t === "Learn" ? "🖍️ Learn" : t === "Commands" ? "🎙 Commands" : t === "Rally" ? "📯 Rally" : t === "Operations" ? "⚔ Operations" : t}
+            {t === "Wall" ? "🖍️ The Wall" : t === "Learn" ? "🖍️ Learn" : t === "Commands" ? "🎙 Commands" : t === "Rally" ? "📯 Rally" : t}
             {t === "Formations" && warRoom.formations.length > 0 && (
               <span className="ml-1 rounded-full bg-zinc-700 px-1.5 text-[10px]">{warRoom.formations.length}</span>
             )}
@@ -377,21 +360,6 @@ export function WarRoom({ roster, warRoom, leaderLevel, gameId, raceId, wall, ba
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 py-3">
-        {tab === "Operations" && ops && (
-          <div data-testid="warroom-operations">
-            {/* THE FRONT BOARD (owner, Nov 13 2026 22:31): YOU first,
-                then every live operation as a door — crossings with
-                their manifests, boots abroad, battles running — and
-                the count line. Counted, never capped. */}
-            <OperationsBoard
-              state={ops.state}
-              onEnterBattle={ops.onEnterBattle}
-              onGoHome={ops.onGoHome}
-              onNavigate={onClose}
-            />
-          </div>
-        )}
-
         {tab === "Deploy" && (
           <div className="space-y-3" data-testid="warroom-deploy">
             <p className="text-[11px] text-zinc-500">

@@ -26,7 +26,7 @@ const play = read("../routes/play.tsx");
 const css = read("../styles/app.css");
 const en = read("../game/i18n/langs/en.ts");
 
-describe("War Room tab bar — all nine tabs reachable on a phone", () => {
+describe("War Room tab bar — all seven tabs reachable on a phone", () => {
   test("the tablist is a horizontal scroll strip", () => {
     expect(warRoom.includes('className="tabstrip-scroll flex gap-1 border-b border-white/10 px-3 pt-2" role="tablist"')).toBe(true);
     expect(css.includes(".tabstrip-scroll {")).toBe(true);
@@ -43,8 +43,8 @@ describe("War Room tab bar — all nine tabs reachable on a phone", () => {
     expect(warRoom.includes(`scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" })`)).toBe(true);
   });
 
-  test("all nine tabs still exist (Commands by the Nov 11 order, Rally by Nov 12, Operations the front board by Nov 13)", () => {
-    expect(warRoom.includes('const TABS = ["Operations", "Deploy", "Playbook", "Formations", "Commands", "Rally", "Builder", "Wall", "Learn"] as const;')).toBe(true);
+  test("all seven tabs still exist (Commands joined by the owner's Nov 11 order)", () => {
+    expect(warRoom.includes('const TABS = ["Deploy", "Playbook", "Formations", "Commands", "Builder", "Wall", "Learn"] as const;')).toBe(true);
   });
 });
 

@@ -114,7 +114,7 @@ export function BattlesWindowBody({ windowId, ctx }: { windowId: string; ctx: Wi
         : t("ops.goToRally", "Go to the rally");
 
   return (
-    <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3" data-testid="battles-window-body">
+    <div className="space-y-2 p-3" data-testid="battles-window-body">
       {ops.length > 0 && (
         <div className="space-y-2" data-testid="battles-window-ops">
           <p className="text-[11px] font-bold uppercase tracking-wider text-text-3">

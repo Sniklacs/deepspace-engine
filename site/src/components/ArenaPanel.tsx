@@ -458,16 +458,10 @@ function IncomingCard({ c, state, token, onAction }: {
   );
 }
 
-export default function ArenaPanel({ state, token, onAction, onGoToBarracks, onPracticeLaunched, onGoToCradle, onEnterBattle }: {
+export default function ArenaPanel({ state, token, onAction, onGoToBarracks, onPracticeLaunched, onGoToCradle }: {
   state: GameState;
   token?: string;
   onAction: Act;
-  /** THE BATTLE DOOR for the War Room's Operations board (owner,
-   *  Nov 13 2026): play.tsx walks the battle-entry path
-   *  (requestBattleEntry + the Battles tab) — the same door the
-   *  Battles window's Join walks. Absent → the board's battle rows
-   *  render read-only. */
-  onEnterBattle?: (battleId: string) => void;
   /** The muster note's Go button walks to the Barracks (the troops
    *  tab) to muster. Absent → the note still explains itself in one
    *  line, just without the walk. */
@@ -805,21 +799,6 @@ export default function ArenaPanel({ state, token, onAction, onGoToBarracks, onP
               token,
               onAction,
             } : null}
-            ops={{
-              state,
-              onEnterBattle: onEnterBattle
-                ? (battleId) => {
-                    setShowWarRoom(false);
-                    onEnterBattle(battleId);
-                  }
-                : undefined,
-              onGoHome: onGoToCradle
-                ? () => {
-                    setShowWarRoom(false);
-                    onGoToCradle();
-                  }
-                : undefined,
-            }}
           />
         )}
         {deployScene && (() => {
