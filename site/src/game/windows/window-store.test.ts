@@ -22,6 +22,7 @@ import {
   isWindowOpen,
   visibleWindows,
   minimizedWindows,
+  noteShellSurface,
   resetWindows,
   windowSnapshot,
   WIN_MIN_W,
@@ -208,6 +209,54 @@ describe("persistence across navigation", () => {
     expect(after.windows).toHaveLength(before.windows.length);
     expect(after.windows.map((w) => w.id).sort()).toEqual(before.windows.map((w) => w.id).sort());
     expect(after.windows.find((w) => w.id === id)?.minimized).toBe(true);
+  });
+});
+
+describe("noteShellSurface — fold on surface change (owner 2026-11-13)", () => {
+  test("the first note only records — a fresh mount folds nothing", () => {
+    openWindow("battles");
+    noteShellSurface("colony|shell");
+    expect(isWindowOpen("battles")).toBe(true);
+    expect(minimizedWindows()).toHaveLength(0);
+  });
+
+  test("a surface change folds every standing window to its tray button — parked, never closed", () => {
+    noteShellSurface("colony|shell");
+    const battles = openWindow("battles");
+    const commands = openWindow("commands");
+    noteShellSurface("world|shell");
+    expect(visibleWindows()).toHaveLength(0);
+    expect(minimizedWindows().map((w) => w.id).sort()).toEqual([battles, commands].sort());
+    // Folded is not closed: the tray button restores it exactly.
+    restoreWindow(battles);
+    expect(isWindowOpen("battles")).toBe(true);
+  });
+
+  test("re-noting the SAME surface is a no-op — a window stands as left on its own surface", () => {
+    noteShellSurface("colony|shell");
+    noteShellSurface("world|shell");
+    openWindow("battles");
+    noteShellSurface("world|shell");
+    expect(isWindowOpen("battles")).toBe(true);
+  });
+
+  test("chat folds to its dock: its window goes, like its own minimize rule", () => {
+    noteShellSurface("colony|shell");
+    openWindow("chat");
+    noteShellSurface("world|shell");
+    expect(windowSnapshot().windows.find((w) => w.kind === "chat")).toBeUndefined();
+  });
+
+  test("already-parked windows and the ground-hosted kinds are untouched", () => {
+    noteShellSurface("colony|shell");
+    const parked = openWindow("commands");
+    minimizeWindow(parked);
+    const machines = openWindow("vehicle-panel");
+    const belt = openWindow("belt-stand");
+    noteShellSurface("colony|ground");
+    expect(windowSnapshot().windows.find((w) => w.id === parked)?.minimized).toBe(true);
+    expect(windowSnapshot().windows.find((w) => w.id === machines)?.minimized).toBe(false);
+    expect(windowSnapshot().windows.find((w) => w.id === belt)?.minimized).toBe(false);
   });
 });
 

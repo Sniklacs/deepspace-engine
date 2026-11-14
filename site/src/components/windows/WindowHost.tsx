@@ -2,7 +2,10 @@
 //
 // Mounted in AppShell (the game frame), so windows survive tab switches and
 // route changes: the store is the truth, and this host re-renders whatever is
-// open whenever it mounts. Windows never auto-close. ALSO mounted by the
+// open whenever it mounts. Windows never auto-close — but since the owner's
+// 2026-11-13 window-priority ruling they FOLD to their tray buttons when the
+// surface changes (window-store's noteShellSurface, noted by play.tsx), so a
+// window never stands open over a surface it doesn't belong to. ALSO mounted by the
 // door (components/tutorial/DoorBattle) with ctx=null for the pre-account
 // guided battle: the battle windows render there, the shell-bound kinds
 // (chat / satellite / comms) do not.
@@ -209,8 +212,16 @@ export function WindowHost({ ctx }: { ctx: WindowCtx | null }) {
   return (
     <>
       {visible.map((win) => (
+        // The contents-wrapper marks the SHELL-hosted frames (the
+        // ground's own hosts render theirs bare): while a ground
+        // stands, CSS lifts these frames above the ground's control
+        // band — the stick's home, the fire cluster, the ground's
+        // own doors (owner 2026-11-13, window-priority: a window
+        // standing over the movement stick is the ground's version
+        // of "close it to play"). display:contents — the frame's
+        // fixed geometry is untouched.
+        <div key={win.id} style={{ display: "contents" }} data-shell-windows="">
         <WindowFrame
-          key={win.id}
           win={win}
           onMinimize={() => {
             // Chat's minimize collapses to the ChatDock bar (always
@@ -224,6 +235,7 @@ export function WindowHost({ ctx }: { ctx: WindowCtx | null }) {
         >
           <WindowContent win={win} ctx={ctx} />
         </WindowFrame>
+        </div>
       ))}
       {trayMinimized.length > 0 && (
         <div

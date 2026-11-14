@@ -9,9 +9,16 @@
 //   • One instance per kind+key. Opening an already-open window focuses it
 //     (un-minimizes, brings to front) instead of duplicating it.
 //   • Windows NEVER auto-close. No backdrop-tap close, no swipe-down close, no
-//     Esc close, no navigation close. Only an explicit close (or minimize)
-//     dismisses a window. The store survives route changes — a window closed
-//     by unmount is not closed at all; it re-renders when its host remounts.
+//     Esc close. Only an explicit close dismisses a window. The store survives
+//     route changes — a window closed by unmount is not closed at all; it
+//     re-renders when its host remounts.
+//   • Windows DO fold on surface changes (owner 2026-11-13 — "the open
+//     windows are actually taking primary; you have to close them to do
+//     anything; they are not working right"): the SCENE is always primary,
+//     so when the player crosses to a different surface (another tab, onto
+//     a ground, off it), every standing window folds to its tray button
+//     via noteShellSurface — parked, never closed, one tap to restore.
+//     On the SAME surface a window stands exactly as the player left it.
 //   • Minimized windows are NOT closed: they park in the tray and restore
 //     exactly where they were.
 //   • Chat is a first-class window ("chat"). Its minimize collapses to the
@@ -501,6 +508,50 @@ export function closeOtherBattleWindows(battleId: string): void {
   emit();
 }
 
+/**
+ * THE SURFACE LEDGER (owner 2026-11-13, the window-priority ruling):
+ * the shell notes the surface the player stands on (play.tsx derives
+ * it from the tab + whether a ground stands). The FIRST note only
+ * records — a fresh mount folds nothing. When the noted surface
+ * CHANGES, every standing window folds to its tray button: a window
+ * stands where the player left it only on the surface he left it on;
+ * crossing to a new surface starts clean, with the tray holding
+ * what's parked. Folding is not closing — every window restores
+ * exactly, size/position/opacity untouched. Chat follows its standing
+ * fold rule (WindowHost): its minimized face is the ChatDock bar, so
+ * a surface change puts it back on the dock (its window closes; the
+ * dock stands, as always). GroundView-hosted kinds (vehicle-panel,
+ * belt-stand) are governed by their hosts' own entry/stay sweeps and
+ * are NOT folded here — the ground IS their surface.
+ */
+let shellSurface: string | null = null;
+
+export function noteShellSurface(surface: string): void {
+  if (shellSurface === surface) return;
+  const first = shellSurface === null;
+  shellSurface = surface;
+  if (first) return;
+  let changed = false;
+  const next: WindowInstance[] = [];
+  for (const w of state.windows) {
+    if (w.minimized || w.kind === "vehicle-panel" || w.kind === "belt-stand") {
+      next.push(w);
+      continue;
+    }
+    changed = true;
+    if (w.kind === "chat") continue; // folds to the dock: the window goes, the dock stands
+    next.push({ ...w, minimized: true });
+  }
+  if (!changed) return;
+  state = { ...state, windows: next };
+  emit();
+}
+
+/** Test/utility: forget the noted shell surface (test isolation). */
+export function resetShellSurface(): void {
+  shellSurface = null;
+}
+
 /** Park a window in the tray. The window is NOT closed. */
 export function minimizeWindow(id: string): void {
   const w = state.windows.find((x) => x.id === id);
@@ -687,6 +738,7 @@ export function minimizedWindows(): WindowInstance[] {
 /** Test/utility: reset the registry (used by tests and sign-out). */
 export function resetWindows(): void {
   state = initialState;
+  shellSurface = null;
   rememberedSizes.clear();
   rememberedPositions.clear();
   rememberedOpacities.clear();

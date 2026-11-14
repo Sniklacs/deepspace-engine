@@ -21,7 +21,7 @@ export function RallyWindowBody({ state, now, rallyId, token, onAction }: {
     return <p className="px-3 py-2 text-xs text-text-2">That rally is gone.</p>;
   }
   return (
-    <div className="px-3 py-2">
+    <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
       <RallyDetail
         state={state}
         now={now}

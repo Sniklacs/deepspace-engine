@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   getState, createGameFn, switchGameFn, resetGameFn, deleteGameFn, trashAccountFn,
@@ -8,7 +8,7 @@ import {
   soloFlightFn,
   startBuildingTierFn,
   claimHuskFn,
-  createRaidFn, setRaidTargetFn, clearRaidTargetFn, assignRaidShipsFn, loadRaidTroopsFn, loadRaidSuppliesFn, loadRaidChipsetsFn, unloadRaidChipsetsFn, launchRaidFn, deployRaidFn, tacticalRoundFn, quickResolveTacticalFn, joinRaidFn, hireDesertersFn, dismissDesertersFn,
+  createRaidFn, setRaidTargetFn, clearRaidTargetFn, assignRaidShipsFn, loadRaidTroopsFn, loadRaidSuppliesFn, launchRaidFn, deployRaidFn, tacticalRoundFn, quickResolveTacticalFn, joinRaidFn, hireDesertersFn, dismissDesertersFn,
   acknowledgeRaidAlarmFn,
   rallyCreateFn,
   allocateLeaderPointFn, chooseSpecializationFn,
@@ -55,6 +55,8 @@ import type { GameSummary } from "../game/api";
 import { isCheckoutTimeout, withCheckoutTimeout } from "../game/checkout-timeout";
 import { passwordIssues, type PasswordIssue } from "../game/password-policy";
 import { noteFullscreenUserOff } from "../game/fullscreen";
+import { subscribeGroundMode, groundModeSnapshot, groundModeServerSnapshot } from "../game/ground-mode";
+import { noteShellSurface } from "../game/windows/window-store";
 import {
   registerSettingsDoorHost,
   settingsOpenRequestsSnapshot,
@@ -185,10 +187,7 @@ import { siteTier, worldSiteGlobePosition } from "../game/globe-layers";
 import BattlesTab from "../components/BattlesTab";
 import BeachheadPage from "../components/BeachheadPage";
 import ReturnToAvatar from "../components/ReturnToAvatar";
-import TransitLine from "../components/TransitLine";
 import { subscribeReturnRequests, returnRequestSnapshot } from "../game/presence-return";
-import { subscribeCrossingReturns, crossingReturnSnapshot } from "../game/crossing-return";
-import { globeViewStore } from "../game/globe-view-store";
 import { homeGroundOf } from "../game/home-ground";
 import { SITE_GROUND_PREFIX } from "../game/site-ground";
 import RiskModal from "../components/RiskModal";
@@ -326,6 +325,17 @@ function PlayPage() {
     seenAt: number;
   } | null>(null);
   const [tab, setTab] = useState<Tab>("colony");
+  // THE SURFACE LEDGER (owner 2026-11-13 — open windows "taking
+  // primary"): the window store folds every standing window to its
+  // tray button when the surface under the player changes — another
+  // tab, a full stage (circuit / beachhead replace the shell), or a
+  // ground standing / falling. The scene is always primary; a window
+  // stands open only on the surface where the player left it.
+  const groundMode = useSyncExternalStore(subscribeGroundMode, groundModeSnapshot, groundModeServerSnapshot);
+  const shellSurface = `${tab}|${groundMode ? "ground" : "shell"}`;
+  useEffect(() => {
+    noteShellSurface(shellSurface);
+  }, [shellSurface]);
   // THE TRADING POST: the server's shelf view, fetched when the page opens
   // and refreshed after every market action (each market fn returns it).
   const [marketView, setMarketView] = useState<MarketView | null>(null);
@@ -714,24 +724,6 @@ function PlayPage() {
     };
     route();
     return subscribeReturnRequests(route);
-  }, [state]);
-
-  // TRANSIT LINE — TAP ROUTING (Nov 13 2026): the line's tap names
-  // a crossing; this walks the shell to the tab that owns it. The
-  // World desk consumes the request itself (it selects the
-  // destination planet / focuses the raid's entry) — this effect
-  // only changes the tab and, for a solo crossing, pre-seeds the
-  // desk's persisted planet selection so a fresh mount opens the
-  // destination's sheet directly.
-  useEffect(() => {
-    const route = () => {
-      const req = crossingReturnSnapshot();
-      if (!req) return;
-      if (req.kind === "solo" && req.worldId) globeViewStore.selectedPlanetId = req.worldId;
-      switchTab("world");
-    };
-    route();
-    return subscribeCrossingReturns(route);
   }, [state]);
 
   // THE PLAYER'S ADJUTANT (per-race postings, Nov 12 2026): keep the
@@ -1686,12 +1678,6 @@ function PlayPage() {
           it — whenever his avatar stands in the field and he is not
           on the ground with it. It renders nothing without a stand. */}
       <ReturnToAvatar state={state} token={token ?? undefined} />
-      {/* THE TRANSIT LINE (owner, Nov 13 2026): a crossing in
-          progress stands on every surface — destination, countdown,
-          leg — and its tap walks back to the owning sheet/panel.
-          Mounted at the root like ReturnToAvatar, over every branch
-          the shell hosts; the read is game/crossings.ts's one read. */}
-      <TransitLine state={state} />
       <TutorialHost crew={crewFromHeroes(state.prologue?.heroes)} attackerRace={state.race} currentTab={tab} appointmentDue={adjutantAppointmentDue} />
       {/* THE APPOINTMENT (the Adjutant, Nov 1 2026): the first-entry
           card that teaches the appointment verb by spending it on him.
@@ -1952,8 +1938,6 @@ function PlayPage() {
           onAssignRaidShips={(raidId, shipIds) => act(() => assignRaidShipsFn({ data: { token: token!, raidId, shipIds } }), "assignRaidShips")}
           onLoadRaidTroops={(raidId, type, count) => act(() => loadRaidTroopsFn({ data: { token: token!, raidId, type, count } }), "loadRaidTroops")}
           onLoadRaidSupplies={(raidId, amount) => act(() => loadRaidSuppliesFn({ data: { token: token!, raidId, amount } }), "loadRaidSupplies")}
-          onLoadRaidChipsets={(raidId, amount) => act(() => loadRaidChipsetsFn({ data: { token: token!, raidId, amount } }), "loadRaidChipsets")}
-          onUnloadRaidChipsets={(raidId, amount) => act(() => unloadRaidChipsetsFn({ data: { token: token!, raidId, amount } }), "unloadRaidChipsets")}
           onLaunchRaid={(raidId) => act(() => launchRaidFn({ data: { token: token!, raidId } }), "launchRaid")}
           onDeployRaid={(raidId, deployment, shipsHoldOrbit) => act(() => deployRaidFn({ data: { token: token!, raidId, deployment, shipsHoldOrbit } }), "deployRaid")}
           onJoinRaid={(inviteCode) => act(() => joinRaidFn({ data: { token: token!, inviteCode } }), "joinRaid")}

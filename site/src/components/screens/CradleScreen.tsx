@@ -33,6 +33,7 @@ import { homeGroundOf } from "../../game/home-ground";
 import { consumeReturnRequest, requestReturnToAvatar, returnRequestSnapshot, subscribeReturnRequests } from "../../game/presence-return";
 import { resolvePresence, presenceStandLine } from "../../game/presence";
 import { claimSurfaceDoor, releaseSurfaceDoor } from "../../game/surface-door";
+import { useRegisterControlSurface } from "../../game/windows/float-yield";
 import { CRADLE_SLOT_BY_ID, kitsHeld, nextAdvance } from "../../game/cradle-slots";
 import { MAX_DOMAIN_LEVEL } from "../../game/zones";
 import { canForgeAlloy, alloyRecipeRaces, type CraftKind } from "../../game/engine";
@@ -221,6 +222,15 @@ export default function CradleScreen({
     claimSurfaceDoor(claimId);
     return () => releaseSurfaceDoor(claimId);
   }, [claimId]);
+  // FLOAT YIELD (owner 2026-11-13, window-priority): while the Return
+  // pill stands — the avatar abroad, this pill his one road back —
+  // the Cradle registers as a control surface, so standing floats
+  // (the first-visit Settings beat above all) YIELD instead of
+  // covering the pill. The drive convicted the beat standing on this
+  // pill (Nov 13 17:25): tapping the pill opened the Settings sheet.
+  // The beat is unconsumed while it hides; it stands again at the
+  // next clear Cradle stand, exactly its standing discipline.
+  useRegisterControlSurface(doorSlotStands && foreignStand ? "cradle-return" : null);
   // The scene art gave up entirely → the business becomes the page (fallback).
   const [sceneGone, setSceneGone] = useState(false);
   const adv = nextAdvance(state);

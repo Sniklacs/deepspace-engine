@@ -17,9 +17,6 @@ import type { GameState } from "./types";
 import type { Battle } from "./war/war-types";
 import { battleMoment } from "./war/battle-engine";
 import { liveFights } from "./nav-badges";
-import { crossingsOf, type CrossingLeg } from "./crossings";
-import { planetDefById } from "./system-view";
-import { WORLD_CONFIG } from "./world-config";
 
 /** Every battle the player has going, oldest first — the Battles
  *  tab's own list rule, shared so the window can never disagree. */
@@ -72,93 +69,4 @@ export function battlesWindowRows(state: GameState, now: number): BattlesWindowR
  */
 export function battleGoing(state: GameState, guidedOpen: boolean): boolean {
   return guidedOpen || liveFights(state) > 0;
-}
-
-// ---------------------------------------------------------------------------
-// OPERATIONS — the Battles window is the anywhere face of the player's
-// operations (owner, Nov 13 2026 23:38: "I open up the battles — it
-// should show me that I'm going to the Watchers world, and that that
-// should be an operation going on. That battle thing — it should be
-// our operations.").
-//
-// One list, two faces: the future War Room board reads this same
-// derivation. An operation here is a raid or a rally with somewhere
-// to be:
-//   · TRANSIT — still flying. Read from the ONE crossings read
-//     (game/crossings.ts), never a private copy: the row names the
-//     target world and carries the live countdown.
-//   · FIGHT — a raid that has touched down (deploying / tactical):
-//     the fight stands at the raid's desk panel, and the row is its
-//     JOIN door.
-// A returning raid is not listed: it needs no door (the transit line
-// already walks it home), and a solo crossing is the pilot's own
-// ship, not an operation with a fight to join.
-// ---------------------------------------------------------------------------
-
-export interface OperationRow {
-  /** Stable row key: the crossing's id, or `raid:<id>` for a fight. */
-  key: string;
-  kind: "raid" | "rally";
-  phase: "transit" | "fight";
-  raidId?: string;
-  rallyId?: string;
-  targetWorldId: string;
-  /** The destination world's proper name (never translated). */
-  targetWorldName: string;
-  /** The aimed colony's owner label, where one exists. */
-  targetLabel?: string;
-  leg: CrossingLeg;
-  /** Transit: ms until touchdown. Fight: 0 (it is standing NOW). */
-  msLeft: number;
-}
-
-export function operationRows(state: GameState, now: number): OperationRow[] {
-  const rows: OperationRow[] = [];
-  for (const c of crossingsOf(state, now)) {
-    if (c.kind === "raid-out") {
-      rows.push({
-        key: c.id,
-        kind: "raid",
-        phase: "transit",
-        raidId: c.raidId,
-        targetWorldId: c.toWorldId,
-        targetWorldName: c.toName,
-        targetLabel: c.targetLabel,
-        leg: c.leg,
-        msLeft: c.msLeft,
-      });
-    } else if (c.kind === "rally") {
-      rows.push({
-        key: c.id,
-        kind: "rally",
-        phase: "transit",
-        rallyId: c.rallyId,
-        targetWorldId: c.toWorldId,
-        targetWorldName: c.toName,
-        targetLabel: c.targetLabel,
-        leg: c.leg,
-        msLeft: c.msLeft,
-      });
-    }
-  }
-  for (const raid of state.worldMap?.raids ?? []) {
-    if (!raid || typeof raid.id !== "string") continue;
-    if (raid.status !== "deploying" && raid.status !== "tactical") continue;
-    rows.push({
-      key: `raid:${raid.id}`,
-      kind: "raid",
-      phase: "fight",
-      raidId: raid.id,
-      targetWorldId: raid.targetServerId,
-      targetWorldName:
-        planetDefById(raid.targetServerId, WORLD_CONFIG.worldId)?.name ?? raid.targetServerId,
-      targetLabel: raid.targetOwnerName || undefined,
-      leg: null,
-      msLeft: 0,
-    });
-  }
-  // Fights first — they need him NOW — then transits by soonest landing.
-  return rows.sort((a, b) =>
-    a.phase === b.phase ? a.msLeft - b.msLeft : a.phase === "fight" ? -1 : 1,
-  );
 }

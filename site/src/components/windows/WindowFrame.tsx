@@ -9,9 +9,13 @@
 // window bigger or smaller, EVE-style. Double-click the grip to snap back to
 // the default size. Sizes are remembered per window kind.
 //
-// Phone: near-full-screen panel by default. Desktop (sm+): centered panel.
-// Windows never auto-close on navigation — the store is the truth and the
-// host remounts them.
+// Phone: a panel docked bottom-right, capped so the scene stays alive
+// around it (owner 2026-11-13 — the scene is always primary; the old
+// near-full-screen spawn made "open" mean "the game is gone").
+// Desktop (sm+): centered panel, height-capped the same way.
+// Windows never auto-close — the store is the truth and the host
+// remounts them; on a surface change the store folds them to their
+// tray buttons (noteShellSurface), parked and restorable, never closed.
 import { useRef, useState, type CSSProperties, type ReactNode, type PointerEvent as ReactPointerEvent } from "react";
 import { useT } from "../i18n/I18n";
 import { Icon } from "../icons";

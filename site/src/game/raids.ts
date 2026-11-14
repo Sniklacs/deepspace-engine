@@ -216,12 +216,6 @@ export interface RaidParty {
   /** Supplies loaded for the raid (owner 2026-10-03): for hiring deserters,
    *  field expenses, emergency use. Moved OUT of home stockpile on commit. */
   supplies: number;
-  /** Chipsets loaded for the ride (owner report Nov 13 2026: "I can't
-   *  carry chips" — there was no door at all). Plain cargo under the
-   *  Loot Rule: moved OUT of the colony's chipset stock on load, back
-   *  on unload; they ride at risk exactly like supplies. Optional —
-   *  raids formed before this field existed simply carry none. */
-  chipsets?: number;
   /** Deserter encounter (owner 2026-10-03): rolled at touchdown. If a band
    *  is waiting, the player can hire them (supplies) or dismiss them. */
   deserters?: RaidDeserterBand | null;
@@ -426,7 +420,6 @@ export function createRaidParty(
     shipClasses: [],
     troops: { [leaderId]: {} },
     supplies: 0,
-    chipsets: 0,
     targetServerId: "",
     targetColonyId: "",
     targetOwnerName: "",

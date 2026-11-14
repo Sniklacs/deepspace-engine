@@ -61,7 +61,6 @@ import {
 } from "../game/world-grid";
 import { hiveReadFor, type HiveStanding } from "../game/hive-templates";
 import { allianceOf } from "../game/war/alliances";
-import { crossingsOf } from "../game/crossings";
 import { defenseSystemsLevelOf } from "../game/turret-packs";
 import { racePortrait } from "./HeroCard";
 import SiteArt from "./SiteArt";
@@ -3130,60 +3129,6 @@ export default function WorldGlobe({
             ctx.fill();
             ctx.restore();
           }
-        }
-
-        // MY CROSSINGS (owner, Nov 13 2026 — "I don't see my ship
-        // crossing over to the Nephilim planet — like a probe does"):
-        // the probe's own visual language, in amber — the same dashed
-        // arc, ridden not by a survey dot but by a ship mark on the
-        // curve's tangent. One shared read (game/crossings.ts) feeds
-        // this and the shell's transit line: solo flight, raid
-        // parties out and home, rally jumps.
-        for (const cx of crossingsOf(stateRef.current, Date.now())) {
-          const fp = sysPositions.find((p) => p.serverId === cx.fromWorldId);
-          const tp2 = sysPositions.find((p) => p.serverId === cx.toWorldId);
-          if (!fp || !tp2 || fp === tp2) continue;
-          const prog = cx.progress;
-          const mx = (fp.x + tp2.x) / 2, my = (fp.y + tp2.y) / 2;
-          const ox = mx - sunX, oy = my - sunY;
-          const ol = Math.hypot(ox, oy) || 1;
-          const bow = Math.hypot(tp2.x - fp.x, tp2.y - fp.y) * 0.22;
-          const qx = mx + (ox / ol) * bow, qy = my + (oy / ol) * bow;
-          ctx.save();
-          ctx.strokeStyle = `rgba(251,191,36,${0.65 * sysT})`;
-          ctx.lineWidth = 1.2;
-          ctx.setLineDash([4, 5]);
-          ctx.beginPath();
-          ctx.moveTo(fp.x, fp.y);
-          ctx.quadraticCurveTo(qx, qy, tp2.x, tp2.y);
-          ctx.stroke();
-          ctx.setLineDash([]);
-          const u = 1 - prog;
-          const ix = u * u * fp.x + 2 * u * prog * qx + prog * prog * tp2.x;
-          const iy = u * u * fp.y + 2 * u * prog * qy + prog * prog * tp2.y;
-          // The curve's tangent at prog — the ship's nose rides it.
-          const txv = 2 * u * (qx - fp.x) + 2 * prog * (tp2.x - qx);
-          const tyv = 2 * u * (qy - fp.y) + 2 * prog * (tp2.y - qy);
-          const ang = Math.atan2(tyv, txv);
-          const pulse = prog >= 1 ? 1 + 0.35 * Math.sin(time * 5) : 1;
-          ctx.translate(ix, iy);
-          ctx.rotate(ang);
-          ctx.shadowBlur = 8;
-          ctx.shadowColor = "#f59e0b";
-          ctx.fillStyle = `rgba(251,191,36,${sysT})`;
-          ctx.beginPath();
-          ctx.moveTo(6.5 * pulse, 0);
-          ctx.lineTo(-4.5 * pulse, 3.4 * pulse);
-          ctx.lineTo(-2.6 * pulse, 0);
-          ctx.lineTo(-4.5 * pulse, -3.4 * pulse);
-          ctx.closePath();
-          ctx.fill();
-          ctx.shadowBlur = 0;
-          ctx.fillStyle = `rgba(255,251,235,${sysT})`;
-          ctx.beginPath();
-          ctx.arc(0.6, 0, 1.5 * pulse, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
         }
 
         // Foreign planets + selection rings + labels.
