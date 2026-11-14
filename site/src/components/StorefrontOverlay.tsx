@@ -118,38 +118,6 @@ const SLOT_ICON: Record<CosmeticSlot, IconName> = {
   palette: "palette",
 };
 
-/** Per-cosmetic shelf PICTURES (owner 2026-11-13: every cosmetic row
- *  carries a picture and one plain line). Keyed by cosmetic id, pointing
- *  at an existing asset under public/art. NO asset exists for any
- *  cosmetic yet — the art pass fills this table; until an id lands here
- *  its row stands on the slot icon rather than a faked picture. */
-const COSMETIC_ART: Record<string, string> = {};
-
-/** The plain line's second half, per slot: where the piece shows, and
- *  that it is looks-only. The catalogue keys are
- *  `store.cosmetic.where.<slot>`; these literals are the English fallback
- *  in the component's own convention. The blurb (what the piece IS) is
- *  the first half, rendered from the cosmetic catalogue as before. */
-const COSMETIC_WHERE: Record<CosmeticSlot, string> = {
-  cradleFacade: "Shows on your Cradle's outside, over your home ground. Looks only — nothing in play changes.",
-  banner: "Shows on the banner your exploration column flies. Looks only — nothing in play changes.",
-  vehicleTrim: "Shows on your vehicles in the field. Looks only — nothing in play changes.",
-  shrineMotif: "Shows at your shrine in the Cradle. Looks only — nothing in play changes.",
-  leaderGarb: "Shows on your appointed Leader, wherever they stand. Looks only — nothing in play changes.",
-  sigilFrame: "Shows as the frame around your colony emblem. Looks only — nothing in play changes.",
-  palette: "Shows in the colours of your purchased skins. Looks only — nothing in play changes.",
-};
-
-/** A cosmetic row's face: its picture when the art table has one, the
- *  slot icon until then. */
-function CosmeticFace({ id, slot }: { id: string; slot: CosmeticSlot }) {
-  const art = COSMETIC_ART[id];
-  if (art) {
-    return <img src={art} alt="" className="h-11 w-11 shrink-0 rounded border border-line object-cover" />;
-  }
-  return <Icon name={SLOT_ICON[slot]} size={20} className="shrink-0 text-text-3" />;
-}
-
 const PACK_GRANT_ICON: Record<string, IconName> = {
   supplies: "crate",
   gas: "fuel",
@@ -1745,32 +1713,11 @@ export function StorefrontOverlay({
           </div>
         )}
 
-        {/* ---- VOTIVES FOR SALE — THE VERY TOP OF THE LEDGER (owner law
-            2026-11-13, re-called live 2026-11-14: "Votives for sale at
-            the top"). The packs render above every other section in the
-            ledger — above the Featured Special, above every spend shelf.
-            Prices and amounts are the flat law: $1 = 200, no bonuses. ---- */}
-        <div className="pt-5">
-          <SectionHeading>{t("store.votivesHeading", "Votives")}</SectionHeading>
-          <p className="mt-1 text-xs text-text-2">
-            {t(
-              "store.votivesSub",
-              "Votives are the Cradle's premium currency — appearance and the premium season track. Bought here, they land in your wallet.",
-            )}
-          </p>
-          <div className="mt-2 space-y-2">
-            {VOTIVE_PACKS.map((p) => (
-              <VotiveCard key={p.id} pack={p} storeOpen={enabled} signedIn={signedIn} onBuy={buy} buying={buyingSku === p.id} />
-            ))}
-          </div>
-        </div>
-
         {/* ---- THE FEATURED SPECIAL (owner 2026-10-27): ONE item knocked
-            down hard, standing first under the Votives shelf (the packs
-            took the top by the owner's 2026-11-13 law). The same item at
-            the same price for every colony on the world, all week; when
-            the week turns, the special moves to a different item. Buying
-            it stockpiles like any purchase here. ---- */}
+            down hard, at the TOP of the store — never buried. The same
+            item at the same price for every colony on the world, all
+            week; when the week turns, the special moves to a different
+            item. Buying it stockpiles like any purchase here. ---- */}
         <div className="pt-5">
           <div className="flex flex-wrap items-center gap-2">
             <SectionHeading>{t("store.featured.heading", "The Featured Special")}</SectionHeading>
@@ -2012,6 +1959,22 @@ export function StorefrontOverlay({
           </div>
         </div>
 
+        {/* ---- Votives (real money, Xsolla Pay Station) ---- */}
+        <div className="pt-5">
+          <SectionHeading>{t("store.votivesHeading", "Votives")}</SectionHeading>
+          <p className="mt-1 text-xs text-text-2">
+            {t(
+              "store.votivesSub",
+              "Votives are the Cradle's premium currency — appearance and the premium season track. Bought here, they land in your wallet.",
+            )}
+          </p>
+          <div className="mt-2 space-y-2">
+            {VOTIVE_PACKS.map((p) => (
+              <VotiveCard key={p.id} pack={p} storeOpen={enabled} signedIn={signedIn} onBuy={buy} buying={buyingSku === p.id} />
+            ))}
+          </div>
+        </div>
+
         {/* ---- Head-Start Packs ---- */}
         <div className="pt-5">
           <SectionHeading>{t("store.headingsPacks", "Head-Start Packs")}</SectionHeading>
@@ -2163,14 +2126,11 @@ export function StorefrontOverlay({
                   key={c.id}
                   className="flex items-center gap-2.5 rounded-md border border-line bg-surf-2 px-2.5 py-2"
                 >
-                  <CosmeticFace id={c.id} slot={c.slot} />
+                  <Icon name={SLOT_ICON[c.slot]} size={20} className="shrink-0 text-text-3" />
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-semibold text-text-1">{c.name}</div>
-                    {/* ONE plain line (owner 2026-11-13): what it is, where
-                        it shows, looks-only — never truncated away. */}
-                    <div className="text-[11px] leading-snug text-text-3">
-                      {t(`store.cosmetic.${c.id}.blurb`, c.blurb)}{" "}
-                      {t(`store.cosmetic.where.${c.slot}`, COSMETIC_WHERE[c.slot])}
+                    <div className="truncate text-[11px] text-text-3">
+                      {t(`store.cosmetic.${c.id}.blurb`, c.blurb)}
                     </div>
                   </div>
                   {owned ? (
@@ -2224,12 +2184,11 @@ export function StorefrontOverlay({
                   key={c.id}
                   className="flex items-center gap-2.5 rounded-md border border-line bg-surf-2 px-2.5 py-2"
                 >
-                  <CosmeticFace id={c.id} slot={c.slot} />
+                  <Icon name={SLOT_ICON[c.slot]} size={20} className="shrink-0 text-text-3" />
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-semibold text-text-1">{c.name}</div>
-                    <div className="text-[11px] leading-snug text-text-3">
-                      {t(`store.cosmetic.${c.id}.blurb`, c.blurb)}{" "}
-                      {t(`store.cosmetic.where.${c.slot}`, COSMETIC_WHERE[c.slot])}
+                    <div className="truncate text-[11px] text-text-3">
+                      {t(`store.cosmetic.${c.id}.blurb`, c.blurb)}
                     </div>
                   </div>
                   {owned ? <EarnedBadge /> : <DeedLockedChip />}

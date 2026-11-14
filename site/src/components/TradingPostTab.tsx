@@ -180,9 +180,6 @@ export default function TradingPostTab({
   const unclaimed = view
     ? view.unclaimedRewards
     : Math.max(0, Math.floor(state.unclaimedRewards ?? 0));
-  const waitingCount = view
-    ? view.unclaimedRewardCount
-    : Math.max(0, Math.floor(state.unclaimedRewardCount ?? (unclaimed > 0 ? 1 : 0)));
   /** Board tap: the shelf filters to the kind and the sell form is
    *  already holding it — the board teaches by doing. */
   const tapBoardKind = (kind: MarketKind) => {
@@ -304,46 +301,11 @@ export default function TradingPostTab({
         </p>
       )}
 
-      {/* THE REWARDS COUNTER — claim here, and only here, and FIRST
-          (owner, Nov 14 2026: the claim list stands at the VERY TOP of
-          the Trading Post, above every market row — collecting what
-          you earned is the first thing this page is for). While a
-          reward waits the counter stands lit; the nav door carries
-          the same light + the waiting count (game/nav-badges.ts). */}
-      <section
-        className={`rounded-xl border dial-plate ${
-          unclaimed > 0
-            ? "border-amber-400/80 bg-amber-950/40 shadow-[0_0_18px_rgba(251,191,36,0.25)]"
-            : "border-zinc-700/60 bg-zinc-900/60"
-        }`}
-        aria-label={t("market.rewards.title")}
-        data-testid="market-rewards"
-      >
-        <p className="text-base font-bold text-amber-100">🔥 {t("market.rewards.title")}</p>
-        <p className="mt-1 text-sm text-zinc-200" data-testid="market-rewards-balance">
-          {unclaimed > 0 ? t("market.rewards.waiting", { n: unclaimed }) : t("market.rewards.none")}
-        </p>
-        {unclaimed > 0 && (
-          <p className="mt-0.5 text-sm font-bold text-amber-300" data-testid="market-rewards-count">
-            {t("market.rewards.waitingCount", { n: waitingCount })}
-          </p>
-        )}
-        <button
-          type="button"
-          data-testid="market-claim"
-          className={`mt-2 min-h-[44px] w-full rounded-lg px-4 text-sm font-bold ${
-            armed === "claim" ? "bg-amber-500 text-zinc-950 hover:bg-amber-400" : "bg-amber-600/80 text-white hover:bg-amber-500"
-          }`}
-          onClick={() => void fire("claim", onClaimRewards)}
-        >
-          {armed === "claim" && unclaimed > 0 ? t("market.rewards.confirm", { n: unclaimed }) : t("market.rewards.claim")}
-        </button>
-      </section>
-
       {/* THE COMMODITIES BOARD — the Post's front face (owner directive
           Nov 5 2026): everything that trades here, on the wall. The
           board IS the explanation — Embers head it as the currency
-          every commodity trades against. */}
+          every commodity trades against, and the rewards counter sits
+          under it, because this market is where rewards are claimed. */}
       <section className="rounded-xl border border-amber-800/50 bg-zinc-900/60 dial-plate" aria-label={t("market.board.title")} data-testid="market-board">
         <h2 className="text-lg font-bold text-amber-100">{t("market.board.title")}</h2>
         <p className="mt-1 text-sm text-zinc-400">{t("market.board.intro")}</p>
@@ -391,6 +353,23 @@ export default function TradingPostTab({
             </ul>
           </div>
         ))}
+        {/* THE REWARDS COUNTER — claim here, and only here. */}
+        <div className="mt-5 border-t border-amber-800/40 pt-3" data-testid="market-rewards">
+          <p className="text-sm font-bold text-amber-100">{t("market.rewards.title")}</p>
+          <p className="mt-1 text-sm text-zinc-300" data-testid="market-rewards-balance">
+            {unclaimed > 0 ? t("market.rewards.waiting", { n: unclaimed }) : t("market.rewards.none")}
+          </p>
+          <button
+            type="button"
+            data-testid="market-claim"
+            className={`mt-2 min-h-[44px] w-full rounded-lg px-4 text-sm font-bold ${
+              armed === "claim" ? "bg-amber-500 text-zinc-950 hover:bg-amber-400" : "bg-amber-600/80 text-white hover:bg-amber-500"
+            }`}
+            onClick={() => void fire("claim", onClaimRewards)}
+          >
+            {armed === "claim" && unclaimed > 0 ? t("market.rewards.confirm", { n: unclaimed }) : t("market.rewards.claim")}
+          </button>
+        </div>
       </section>
 
       {/* THE SHELF */}

@@ -459,32 +459,13 @@ await step("1.4", "founding (if shown): race + name → Found The Cradle → in 
   if (!b) return fail("no Found The Cradle button");
   if (b.disabled) return fail("Found The Cradle disabled after race + name");
   await tap(page, b.x, b.y);
-  // Founding has TWO steps and the second wears the same kicker: a
-  // successful Found press lands on the placement step ("Choose your
-  // ground", kicker "Founding a Colony"), so waiting for the kicker
-  // text to vanish reads a healthy founding as stuck. (Nov 14 2026:
-  // this step failed twice on exactly that; the store crew then
-  // founded three fresh accounts clean through the real buttons.)
-  // Success = the placement step stands (confirm it, like a player)
-  // or the founding text clears outright.
-  let placed = false, left = false;
+  let left = false;
   for (let i = 0; i < 20 && !left; i++) {
     await sleep(1500);
-    const t = await bodyText();
-    if (!/FOUNDING A COLONY/i.test(t)) { left = true; break; }
-    if (!placed && /Choose your ground/i.test(t)) {
-      const got = await findBtn("Got it", true).catch(() => null);
-      if (got) { await tap(page, got.x, got.y); await sleep(900); }
-      const settle = await findBtn(/Settle on the surveyed ground/i) || await findBtn(/Found my colony here/i);
-      if (settle) { await tap(page, settle.x, settle.y); placed = true; }
-    }
+    left = !/FOUNDING A COLONY/i.test(await bodyText());
   }
-  if (!left) {
-    const t = await bodyText().catch(() => "");
-    const flash = (t.match(/[^\n]*(failed|error|refused|short)[^\n]*/gi) || []).slice(0, 2).join(" | ");
-    return fail(`still on the founding screen 30s after Found The Cradle${placed ? " (placement confirmed, still standing)" : ""}${flash ? ` — visible text: ${flash}` : ""}`);
-  }
-  return pass(placed ? "in game (via the placement step)" : "in game");
+  if (!left) return fail("still on the founding screen 30s after Found The Cradle");
+  return pass("in game");
 });
 
 // ---------- Journey 2 — the globe ----------

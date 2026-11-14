@@ -81,10 +81,7 @@ describe("the claimed surfaces (door-cleanup claim rule untouched)", () => {
   test("the Cradle's doors wear the primary standard, its stand lines the chip", () => {
     const count = (s: string, sub: string) => s.split(sub).length - 1;
     expect(count(cradle, "btn-primary-std")).toBe(4); // scene + fallback, Return + home door
-    // The stand lines align LEFT since the Nov 14 2026 dock: the slot
-    // stands at the stage's bottom-left corner, so the chip's text
-    // follows the dock (was text-center in the centred column).
-    expect(count(cradle, "stand-chip text-left")).toBe(2); // scene + fallback stand lines
+    expect(count(cradle, "stand-chip text-center")).toBe(2); // scene + fallback stand lines
     expect(count(cradle, "min-h-[48px]")).toBe(0);
   });
 

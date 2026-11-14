@@ -83,10 +83,8 @@
 //      So the road (HERO_XP_ROAD_TOTAL — the hero curve's L1→L10 total,
 //      read from hero-xp, never re-derived) is $500 of packs end to end,
 //      priced in Votives at the store's declared anchor rate
-//      (MONETIZATION_CONFIG.votivesPerUsd — 200 Votives = $1 since the
-//      owner's flat law of 2026-11-13; the denominations are dollars, so
-//      the Votive prices swept with the anchor: 1000 / 2000 / 10000), in
-//      the owner's denominations: $5 / $10 / $50 = 1% / 2% / 10% of the road.
+//      (MONETIZATION_CONFIG.votivesPerUsd = 100 Votives ≈ $1), in the
+//      owner's denominations: $5 / $10 / $50 = 1% / 2% / 10% of the road.
 //      Held as counts in state.storeOffers.xpPacks; a bought pack is a
 //      paid good — it is never wiped, and experience it lands is locked
 //      in (the escort-experience ruling: earned seasoning never washes
@@ -389,7 +387,7 @@ export const XP_PACKS: XpPackDef[] = [
     xp: 50,
     roadShare: 0.01,
     usdValue: 5,
-    priceVotives: 1000,
+    priceVotives: 500,
   },
   {
     id: "seasoned-tome",
@@ -400,7 +398,7 @@ export const XP_PACKS: XpPackDef[] = [
     xp: 100,
     roadShare: 0.02,
     usdValue: 10,
-    priceVotives: 2000,
+    priceVotives: 1000,
   },
   {
     id: "a-life-at-war",
@@ -411,7 +409,7 @@ export const XP_PACKS: XpPackDef[] = [
     xp: 500,
     roadShare: 0.1,
     usdValue: 50,
-    priceVotives: 10000,
+    priceVotives: 5000,
   },
 ];
 

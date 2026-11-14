@@ -625,17 +625,6 @@ export interface GameState {
   // check-in accrual (exactly-once per day). rewardLog: the capped
   // paper trail awardReward appends to. All optional + lazily created.
   unclaimedRewards?: number;
-  // unclaimedRewardCount: how many reward ACCRUALS are waiting inside
-  // unclaimedRewards (the Trading Post nav badge's waiting count —
-  // game/nav-badges.ts). Maintained at the one verb (awardReward
-  // increments, claimRewards zeroes). Legacy saves carry no field:
-  // waitingRewardCount (game/rewards.ts) reads them as 1 when a
-  // balance waits, exact from their next accrual on.
-  unclaimedRewardCount?: number;
-  // battleRewardsPaid: the victory-reward exactly-once stamps
-  // (game/battle-rewards.ts) — battle id → true once that resolved
-  // battle has been scanned for its battle/arena reward, win or lose.
-  battleRewardsPaid?: Record<string, true>;
   lastCheckinDay?: string;
   rewardLog?: import("./rewards").RewardEntry[];
   // totalCheckinDays / checkinStreakDays: the check-in's own lifetime

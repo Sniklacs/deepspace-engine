@@ -12,7 +12,6 @@ import { allianceOf, memberRole } from "./war/alliances";
 import type { Tab } from "./nav-slots";
 import { isActComplete, type TutProgress } from "./tutorial/framework";
 import { BATTLE_ACT } from "./tutorial/acts";
-import { waitingRewardCount } from "./rewards";
 
 export interface NavBadge {
   /** a real count (teams away, fights live) — never a decoration */
@@ -112,12 +111,5 @@ export function navBadges(state: GameState, tab: Tab): Record<string, NavBadge> 
   if (apps > 0) out.alliance = { count: apps, label: `Alliance — ${apps} application${apps === 1 ? "" : "s"} awaiting review` };
   const live = liveFights(state);
   if (atWar(state, tab)) out.battles = { live: live > 0, count: live, label: live > 0 ? `Battles — ${live} fights live` : "Battles — the front" };
-  // REWARD PRESENCE (owner, Nov 14 2026): rewards waiting at the
-  // Trading Post light its door with the waiting count — the visual
-  // half of the announcement (the ding is the other half; each
-  // channel complete alone). The claim action lives at the Post and
-  // nowhere else, so the badge is an action flag like every other.
-  const waiting = waitingRewardCount(state);
-  if (waiting > 0) out.market = { lit: true, count: waiting, label: `Trading Post — ${waiting} reward${waiting === 1 ? "" : "s"} waiting to claim` };
   return out;
 }

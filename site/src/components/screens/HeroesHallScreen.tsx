@@ -45,7 +45,7 @@ import CradleSkin from "../CradleSkin";
 import { useT } from "../i18n/I18n";
 import { Bdi } from "../ui/Bdi";
 import { engineHelpers } from "../../game/client-utils";
-import { getRace, raceText } from "../../game/races";
+import { getRace } from "../../game/races";
 import { SPECIALTY_LABEL } from "../../game/research";
 import { DEED_BY_ID, DEED_CATALOG, HERO_BY_ID, deedText, heroText, skillText } from "../../game/heroes-data";
 import { heroPortraitSrc } from "../../game/hero-art";
@@ -644,12 +644,7 @@ export default function HeroesHallScreen({
 
         {/* ---- Heroes ------------------------------------------------------ */}
         <section className="space-y-2" aria-label={t("hall.heroesTitle")}>
-          {/* The wave note names the PLAYER's own race (owner 2026-11-13:
-              it read "the Watchers' roster" on every world) — the race
-              name rides the existing cfg.races.<id>.name keys. */}
-          <SectionTitle sub={t("hall.waveNote", { race: race ? raceText(t, race, "name", race.name) : "" })}>
-            {t("hall.heroesTitle")}
-          </SectionTitle>
+          <SectionTitle sub={t("hall.waveNote")}>{t("hall.heroesTitle")}</SectionTitle>
           {claimable.length > 0 ? (
             <div className="space-y-2" data-testid="hall-claim-strip">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-200">

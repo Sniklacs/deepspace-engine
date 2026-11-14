@@ -20,13 +20,11 @@
 // in a capped on-state log (rewardLog) so a balance always has a
 // paper trail.
 //
-// THE FLOOR SOURCE: the DAILY CHECK-IN — the smallest completion
-// there is. The first play activity of a new UTC day (server time
-// is UTC — Oct 5 2026 law) accrues it, exactly once per day, stamped
-// on the player's own state (lastCheckinDay) so any number of sweeps
-// can replay safely. Exploration, research, the milestone ladders,
-// the firsts, and (Nov 14 2026) battle + arena victories pay through
-// the same verb — see THE SOURCES below for each one's wiring.
+// THE ONE LIVE SOURCE in this build: the DAILY CHECK-IN — the floor
+// of the system, the smallest completion there is. The first play
+// activity of a new UTC day (server time is UTC — Oct 5 2026 law)
+// accrues it, exactly once per day, stamped on the player's own state
+// (lastCheckinDay) so any number of sweeps can replay safely.
 //
 // MAGNITUDES ARE PENCILS. REWARD_CHECKIN_EMBERS is a placeholder the
 // owner will rule; it lives here, named, never buried in logic.
@@ -77,30 +75,22 @@ export type RewardBand = keyof typeof REWARD_BANDS;
 export const REWARD_EXPLORATION_EMBERS = 25;
 /** WIRED — engine.ts advance loop, per research project resolved. */
 export const REWARD_RESEARCH_EMBERS = 40;
-/** WIRED (Nov 14 2026, reward-presence) — the hero-earn post-pass
- *  proved the landing point: resolved Battle records sit on the
- *  winner's OWN state.battles, and game/battle-rewards.ts scans them
- *  in engine.advance with an exactly-once stamp per battle id,
- *  paying every won non-arena battle through here. */
+/** SEAM — battle victory is decided inside the war resolvers and
+ *  settles across saves through the alliance-fx queue; there is no
+ *  single server point where "this player won a battle" lands on the
+ *  winner's own state. Needs a reward intent on that fx (or a
+ *  hero-earn-style post-pass keyed by battle id) — follow-on. */
 export const REWARD_BATTLE_EMBERS = 30;
-/** WIRED (Nov 14 2026, reward-presence) — same post-pass: a won
- *  arena bout (battle.arena, written by resolveArenaBattles) pays
- *  here. Duel-circle bouts are excluded by zone — duels resolve
- *  through resolveDuelBattles and already pay their escrow pot. */
+/** SEAM — arena bouts resolve through the same cross-save fx path
+ *  as battles (resolveArenaBattles); same follow-on as battle. */
 export const REWARD_ARENA_EMBERS = 50;
-/** SEAM — CONVICTED Nov 14 2026 (reward-presence): no "game
- *  completed" event exists in this tree (seasons turn, but nothing
- *  records a player's first completion of the game — no field, no
- *  writer). The price stands with nothing behind it until a real
- *  completion event lands; then it wires in one line, the way
- *  battle/arena did. Major band: the star ladder's first rung. */
+/** SEAM — no "game completed" event exists in this tree (seasons
+ *  turn, but nothing records a player's first completion of the
+ *  game). Major band: the star ladder's first rung. */
 export const REWARD_FIRST_COMPLETION_EMBERS = 1_000;
-/** SEAM — CONVICTED Nov 14 2026 (reward-presence): competitions.ts's
- *  Book/ladder are static founding-state constants (THE_BOOK and
- *  PERSONAL_LADDER are empty and have NO writer anywhere); no live
- *  placement is ever finalized onto a player's state. Pays the day
- *  the competitions engine writes its first GameRecord. Major band:
- *  the star ladder's first rung. */
+/** SEAM — competitions.ts's Book/ladder are static shells in this
+ *  tree; no live placement is ever finalized onto a player's state.
+ *  Major band: the star ladder's first rung. */
 export const REWARD_TOP10_EMBERS = 1_000;
 /** Star-achievement ladder (owner example, Nov 5 2026: "1,000 →
  *  3,000 → 7,000 → 10,000 across the top rungs"). The top rungs are
@@ -250,35 +240,11 @@ const REWARD_LOG_CAP = 32;
 export function awardReward(st: GameState, embers: number, reason: string, now: number = Date.now()): number {
   const amount = Math.min(Number.MAX_SAFE_INTEGER, Math.floor(embers));
   if (!isFinite(amount) || amount <= 0) return 0;
-  const priorBalance = Math.max(0, Math.floor(st.unclaimedRewards ?? 0));
-  st.unclaimedRewards = priorBalance + amount;
-  // The waiting COUNT rides the same verb (REWARD PRESENCE, Nov 14
-  // 2026): every accrual is one more reward waiting at the counter.
-  // A legacy balance with no count field reads as one waiting reward
-  // (waitingRewardCount's fallback) until this accrual makes the
-  // count exact from here on.
-  st.unclaimedRewardCount =
-    (typeof st.unclaimedRewardCount === "number" && isFinite(st.unclaimedRewardCount)
-      ? Math.max(0, Math.floor(st.unclaimedRewardCount))
-      : priorBalance > 0
-        ? 1
-        : 0) + 1;
+  st.unclaimedRewards = Math.max(0, Math.floor(st.unclaimedRewards ?? 0)) + amount;
   const log = (st.rewardLog ??= []);
   log.push({ reason, embers: amount, at: now });
   if (log.length > REWARD_LOG_CAP) log.splice(0, log.length - REWARD_LOG_CAP);
   return amount;
-}
-
-/** How many rewards are WAITING at the Trading Post counter — the
- *  nav badge's count (game/nav-badges.ts). Exact on any state the
- *  verb has touched since Nov 14 2026; a legacy unclaimed balance
- *  with no count field reads as 1 (at least one reward waits — the
- *  count becomes exact at its next accrual or claim). */
-export function waitingRewardCount(st: GameState): number {
-  if (typeof st.unclaimedRewardCount === "number" && isFinite(st.unclaimedRewardCount)) {
-    return Math.max(0, Math.floor(st.unclaimedRewardCount));
-  }
-  return Math.max(0, Math.floor(st.unclaimedRewards ?? 0)) > 0 ? 1 : 0;
 }
 
 /** Pay a source's base amount through the scaler + its band, via
@@ -339,7 +305,6 @@ export function claimRewards(st: GameState): { claimed: number } {
   const amount = Math.max(0, Math.floor(st.unclaimedRewards ?? 0));
   if (amount <= 0) return { claimed: 0 };
   st.unclaimedRewards = 0;
-  st.unclaimedRewardCount = 0;
   st.resources.embers = Math.max(0, Math.floor(st.resources.embers ?? 0)) + amount;
   return { claimed: amount };
 }

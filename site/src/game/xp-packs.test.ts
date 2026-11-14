@@ -69,14 +69,11 @@ describe("the owner's $500 anchor", () => {
   });
 
   test("prices are the denominations at the declared Votives anchor rate", () => {
-    // The anchor is the owner's flat law (2026-11-13): $1 = 200 Votives.
-    // The packs are dollar denominations, so their Votive prices swept
-    // with the anchor — the denominations themselves did not move.
-    expect(XP_PACK_VOTIVES_PER_USD).toBe(200);
+    expect(XP_PACK_VOTIVES_PER_USD).toBe(100);
     expect(XP_PACKS.map((p) => [p.usdValue, p.priceVotives])).toEqual([
-      [5, 1000],
-      [10, 2000],
-      [50, 10000],
+      [5, 500],
+      [10, 1000],
+      [50, 5000],
     ]);
     // Buying the whole road in any single tier costs exactly $500.
     for (const p of XP_PACKS) {
@@ -110,7 +107,7 @@ describe("buying", () => {
     const before = s.currency.votives;
     const r = purchaseXpPack(s, "seasoned-tome", "buy-1", NOW);
     expect(r.ok).toBe(true);
-    expect(s.currency.votives).toBe(before - 2000);
+    expect(s.currency.votives).toBe(before - 1000);
     expect(xpPacksHeld(s, "seasoned-tome")).toBe(1);
     expect(xpPacksHeld(s, "field-notes")).toBe(0);
   });
@@ -242,7 +239,7 @@ describe("applying", () => {
     expect(hero.xp).toBe(HERO_XP_ROAD_TOTAL);
     expect(heroLevel(hero)).toBe(HERO_XP_CONFIG.maxLevel);
     expect(hero.unspentPoints).toBe(HERO_XP_CONFIG.maxLevel - 1);
-    expect(s.currency.votives).toBe(100000 - 10 * 10000);
+    expect(s.currency.votives).toBe(100000 - 10 * 5000);
   });
 });
 

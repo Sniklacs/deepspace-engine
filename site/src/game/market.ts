@@ -59,7 +59,6 @@
 
 import type { GameState, RaceId } from "./types";
 import { noteMilestoneEvent } from "./milestones";
-import { waitingRewardCount } from "./rewards";
 import { noteFirst } from "./firsts";
 import { ensureRelics, barrelLabel, type RelicRecord } from "./relics";
 import { turretPackStateOf, TURRET_PACK_KINDS } from "./turret-packs";
@@ -1024,9 +1023,6 @@ export interface MarketView {
   /** Reward Embers accrued and waiting to be claimed HERE (game/
    *  rewards.ts — the marketplace is the rewards program's counter). */
   unclaimedRewards: number;
-  /** How many reward ACCRUALS are waiting inside that balance (the
-   *  presence count — game/rewards.ts waitingRewardCount). */
-  unclaimedRewardCount: number;
 }
 
 export function marketViewFor(st: GameState, file: MarketFile): MarketView {
@@ -1038,6 +1034,5 @@ export function marketViewFor(st: GameState, file: MarketFile): MarketView {
     embers: st.resources.embers,
     pendingDeliveries: file.deliveries.filter((d) => d.toColonyId === colonyId).length,
     unclaimedRewards: Math.max(0, Math.floor(st.unclaimedRewards ?? 0)),
-    unclaimedRewardCount: waitingRewardCount(st),
   };
 }

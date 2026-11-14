@@ -168,11 +168,8 @@ export const MONETIZATION_CONFIG = {
   // Votives: Veritas / Lumen / Relics. Swapping is a strings change only.
   currencyNames: { scrip: "Scrip", votives: "Votives" } as const,
   votiveNameAlternates: ["Veritas", "Lumen", "Relics"] as const,
-  // §2.1/§8.8 — pricing anchor. OWNER LAW 2026-11-13: 1 Votive = half a
-  // cent, $1 = 200 Votives, FLAT — the same anchor as the time-token minute.
-  // The pack sizes below are struck at it; USD-denominated spend prices
-  // (the XP packs) are swept against it.
-  votivesPerUsd: 200,
+  // §2.1/§8.8 — pricing anchor: ~100 Votives ≈ $1 at mid/large pack sizes.
+  votivesPerUsd: 100,
   // §1.3/§8.2 — NO premium↔earned conversion, ever. This flag documents the
   // locked recommendation (owner sign-off pending); there is deliberately NO
   // conversion code path in this module (a guardrail test asserts the absence).
@@ -261,26 +258,20 @@ export const COSMETIC_BY_ID = Object.fromEntries(COSMETICS.map((c) => [c.id, c])
 export const PURCHASABLE_COSMETICS = COSMETICS.filter((c) => c.source === "purchasable");
 export const DEED_COSMETICS = COSMETICS.filter((c) => c.source === "deed");
 
-/** §2.3 Votive pack sizes (Cradle Ledger) — the premium-currency IAP table.
- *  OWNER LAW 2026-11-13 (re-called live 2026-11-14): 1 Votive = half a cent,
- *  $1 = 200, FLAT — 1,000 / 2,000 / 4,000 / 8,000 at the four standing price
- *  points, and NO bonus amounts anywhere (the old trickle bonuses — +80 /
- *  +300 / +800 — are struck; `bonus` stays on the type at 0 so a pack can
- *  never quietly grow one back without a diff showing it). Pack names are
- *  unchanged: none of them ever named an amount. */
+/** §2.3 Votive pack sizes (Cradle Ledger) — the premium-currency IAP table. */
 export interface VotivePackDef {
   id: string;
   name: string;
   votives: number; // base
-  bonus: number; // trickle bonus — owner law 2026-11-13: always 0, no bonuses
+  bonus: number; // trickle bonus
   priceUsd: number;
   providerSkuId: string; // "" until payments are wired
 }
 export const VOTIVE_PACKS: VotivePackDef[] = [
-  { id: "Votive-small", name: "Small Offering", votives: 1000, bonus: 0, priceUsd: 4.99, providerSkuId: "" },
-  { id: "votive-steady", name: "Steady Devotion", votives: 2000, bonus: 0, priceUsd: 9.99, providerSkuId: "" },
-  { id: "votive-grand", name: "Grand Vow", votives: 4000, bonus: 0, priceUsd: 19.99, providerSkuId: "" },
-  { id: "votive-circuit", name: "The Complete Circuit", votives: 8000, bonus: 0, priceUsd: 39.99, providerSkuId: "" },
+  { id: "Votive-small", name: "Small Offering", votives: 550, bonus: 0, priceUsd: 4.99, providerSkuId: "" },
+  { id: "votive-steady", name: "Steady Devotion", votives: 1200, bonus: 80, priceUsd: 9.99, providerSkuId: "" },
+  { id: "votive-grand", name: "Grand Vow", votives: 3000, bonus: 300, priceUsd: 19.99, providerSkuId: "" },
+  { id: "votive-circuit", name: "The Complete Circuit", votives: 6500, bonus: 800, priceUsd: 39.99, providerSkuId: "" },
 ];
 
 // ======================================================================
@@ -401,7 +392,7 @@ export interface TimeTokenPackDef {
   id: string; // catalogue id: "time-token-<sizeId>"
   sizeId: SellableTimeTokenSizeId; // the SIZE this row sells
   name: string; // English label; the store UI keys it when the rows land
-  priceUsd: number; // owner law 2026-11-13: HALF A PENNY PER MINUTE, FLAT (asserted below)
+  priceUsd: number; // owner-decided, and monotonic in value per hour (asserted below)
   providerSkuId: string; // THE Xsolla SKU, read from payments/xsolla-catalog.ts
 }
 /** The empty product id, named once so a refusal can point at it. A row may still
@@ -409,19 +400,19 @@ export interface TimeTokenPackDef {
  *  the sale referee refuses such a row by name. */
 export const TIME_TOKEN_PRODUCT_ID_UNSET = "";
 export const TIME_TOKEN_PACKS: TimeTokenPackDef[] = [
-  // OWNER LAW 2026-11-13 — TIME COSTS HALF A PENNY PER MINUTE, FLAT. Every
-  // sellable size is priced at exactly $0.005 × its minutes; the old
-  // falling-$/hour ladder ($2.99 → $24.99) is struck, and assertCatalogFair
-  // pins the flat rate so no rung can drift off it. The 2h row (owner order
-  // 2026-10-27, the rung the shelf was missing) goes ON SALE at $0.60 with
-  // this law — its Xsolla row is enabled in the same pass.
-  { id: "time-token-30m", sizeId: "30m", name: "Half-Hour Token", priceUsd: 0.15, providerSkuId: xsollaSkuFor("time-token-30m") },
-  { id: "time-token-1h", sizeId: "1h", name: "One-Hour Token", priceUsd: 0.30, providerSkuId: xsollaSkuFor("time-token-1h") },
-  { id: "time-token-2h", sizeId: "2h", name: "Two-Hour Token", priceUsd: 0.60, providerSkuId: xsollaSkuFor("time-token-2h") },
-  { id: "time-token-8h", sizeId: "8h", name: "Eight-Hour Token", priceUsd: 2.40, providerSkuId: xsollaSkuFor("time-token-8h") },
-  { id: "time-token-12h", sizeId: "12h", name: "Twelve-Hour Token", priceUsd: 3.60, providerSkuId: xsollaSkuFor("time-token-12h") },
-  { id: "time-token-24h", sizeId: "24h", name: "Day Token", priceUsd: 7.20, providerSkuId: xsollaSkuFor("time-token-24h") },
-  { id: "time-token-48h", sizeId: "48h", name: "Two-Day Token", priceUsd: 14.40, providerSkuId: xsollaSkuFor("time-token-48h") },
+  { id: "time-token-30m", sizeId: "30m", name: "Half-Hour Token", priceUsd: 2.99, providerSkuId: xsollaSkuFor("time-token-30m") },
+  { id: "time-token-1h", sizeId: "1h", name: "One-Hour Token", priceUsd: 3.99, providerSkuId: xsollaSkuFor("time-token-1h") },
+  // The 2h row (owner order 2026-10-27): the shelf jumped 1h → 8h and the
+  // owner ordered the missing rung. PENCIL price $4.99, derived from the
+  // ladder's own shape — $/hour must fall strictly between the 1h row's
+  // $3.99/h and the 8h row's ≈$1.00/h ($4.99 → $2.495/h ✓) — and its
+  // Xsolla row is a DRAFT (`enabled: false`) until the owner grades it:
+  // catalogued and recognisable, never offered, never minted.
+  { id: "time-token-2h", sizeId: "2h", name: "Two-Hour Token", priceUsd: 4.99, providerSkuId: xsollaSkuFor("time-token-2h") },
+  { id: "time-token-8h", sizeId: "8h", name: "Eight-Hour Token", priceUsd: 7.99, providerSkuId: xsollaSkuFor("time-token-8h") },
+  { id: "time-token-12h", sizeId: "12h", name: "Twelve-Hour Token", priceUsd: 9.99, providerSkuId: xsollaSkuFor("time-token-12h") },
+  { id: "time-token-24h", sizeId: "24h", name: "Day Token", priceUsd: 14.99, providerSkuId: xsollaSkuFor("time-token-24h") },
+  { id: "time-token-48h", sizeId: "48h", name: "Two-Day Token", priceUsd: 24.99, providerSkuId: xsollaSkuFor("time-token-48h") },
 ];
 export const TIME_TOKEN_PACK_BY_ID = Object.fromEntries(TIME_TOKEN_PACKS.map((p) => [p.id, p])) as Record<string, TimeTokenPackDef>;
 /** The catalogue id of a size's row — one formula, so a lookup cannot miss. */
@@ -518,20 +509,18 @@ export const TIME_TOKEN_BUNDLES: TimeTokenBundleDef[] = [
     id: "time-token-bundle-field-set",
     name: "Field Chronometer Set",
     // 30m + 1h + 2h + 8h = 11½ hours of token time.
-    // Separate (flat-law ladder, 2026-11-13): $0.15 + $0.30 + $0.60 + $2.40
-    // = $3.45 → $2.59 = 75.1%.
+    // Separate: $2.99 + $3.99 + $4.99 + $7.99 = $19.96 → $14.99 = 75.1%.
     contents: { "30m": 1, "1h": 1, "2h": 1, "8h": 1 },
-    priceUsd: 2.59,
+    priceUsd: 14.99,
     providerSkuId: xsollaSkuFor("time-token-bundle-field-set"),
   },
   {
     id: "time-token-bundle-campaign-vault",
     name: "Campaign Chronometer Vault",
     // 24h ×2 + 48h = 96 hours of token time.
-    // Separate (flat-law ladder, 2026-11-13): $7.20 ×2 + $14.40 = $28.80
-    // → $21.60 = 75.0%.
+    // Separate: $14.99 ×2 + $24.99 = $54.97 → $39.99 = 72.7%.
     contents: { "24h": 2, "48h": 1 },
-    priceUsd: 21.60,
+    priceUsd: 39.99,
     providerSkuId: xsollaSkuFor("time-token-bundle-campaign-vault"),
   },
 ];
@@ -1469,7 +1458,7 @@ export function assertCatalogFair(): void {
   // ---- THE SIX SPEED-UP ROWS (2026-09-27). The store sells TIME, so the guard
   // around it is STRUCTURAL, and this is where a catalogue that crossed a line
   // fails the build: exactly one row per sellable size, never a row for an earned
-  // size, a real price struck at the flat half-penny-a-minute rate, a
+  // size, a real price, a price that gets better per hour as the size grows, a
   // product id that is either unset or non-blank, and NO grant payload of any kind
   // (a speed-up grants time and nothing else — no resource, no strength, no scored
   // currency, no season tier). The war-hardware tripwire above is UNTOUCHED by all
@@ -1517,17 +1506,14 @@ export function assertCatalogFair(): void {
       throw new Error(`The earned size "${id}" has a price — 1m and 5m are never sold (owner, 2026-09-27).`);
     }
   }
-  // HALF A PENNY PER MINUTE, FLAT (owner law 2026-11-13): every sellable
-  // size costs exactly $0.005 × its minutes — no rung cheaper or dearer per
-  // minute than any other. This REPLACES the old falling-$/hour rule (the
-  // owner's earlier "monotonic in value per hour", struck by the flat law):
-  // a size priced off the flat rate fails the build, by name.
-  const FLAT_USD_PER_MINUTE = 0.005;
-  for (const p of TIME_TOKEN_PACKS) {
-    const minutes = timeTokenMs(p.sizeId) / 60_000;
-    const expected = FLAT_USD_PER_MINUTE * minutes;
-    if (Math.abs(p.priceUsd - expected) > 1e-9) {
-      throw new Error(`Time-token row ${p.id} is priced at $${p.priceUsd} — off the flat law: ${minutes} minutes at half a penny a minute is $${expected.toFixed(2)} (owner law 2026-11-13).`);
+  // BETTER PER HOUR AS IT GETS BIGGER, strictly: the owner's "monotonic in value
+  // per hour". Smaller first, so the comparison is the one a player makes.
+  const bySize = [...TIME_TOKEN_PACKS].sort((a, b) => timeTokenMs(a.sizeId) - timeTokenMs(b.sizeId));
+  for (let i = 1; i < bySize.length; i++) {
+    const prev = bySize[i - 1].priceUsd / timeTokenMs(bySize[i - 1].sizeId);
+    const cur = bySize[i].priceUsd / timeTokenMs(bySize[i].sizeId);
+    if (!(cur < prev)) {
+      throw new Error(`Time-token prices are not monotonic in value per hour: ${bySize[i].sizeId} costs ${cur.toFixed(8)}/ms against ${bySize[i - 1].sizeId}'s ${prev.toFixed(8)}/ms.`);
     }
   }
   // And no head-start pack may smuggle a timer in through the pack path.

@@ -1,17 +1,15 @@
 // Tests for the store expansion's money side (owner order 2026-10-27):
-// the 2-HOUR time token and the two TIME-TOKEN BUNDLES — as amended by
-// the owner's FLAT LAW of 2026-11-13 (half a penny per minute, flat).
+// the 2-HOUR time token and the two TIME-TOKEN BUNDLES.
 //
 // The locked rules, asserted:
-//   1. The shelf carries seven sellable sizes; every size — the 2h row
-//      included — is priced at exactly $0.005 × its minutes (the flat
-//      law REPLACES the old falling-$/hour ladder), the 2h row is ON
-//      SALE at $0.60, and assertCatalogFair passes over the whole
+//   1. The shelf carries seven sellable sizes; the 2h row exists at its
+//      PENCIL price ($4.99 — the ladder's $/hour falls strictly between
+//      the 1h and 8h rows), and assertCatalogFair passes over the whole
 //      catalogue, bundles included.
-//   2. The two bundle Xsolla SKUs are RECOGNISED (the webhook can name
+//   2. The three new Xsolla SKUs are RECOGNISED (the webhook can name
 //      them) but NOT SELLABLE — draft rows, enabled: false, until the
-//      owner grades their prices. The sellable list is fourteen: the
-//      original thirteen plus the 2h token.
+//      owner grades their prices. The sellable list is still exactly
+//      the original thirteen.
 //   3. A verified bundle purchase lands every token in its contents
 //      through the purchase door (held counts rise by the contents),
 //      and a replayed webhook lands nothing twice.
@@ -32,7 +30,7 @@ import {
   timeTokenSaleRefusal,
 } from "./monetization";
 import { XSOLLA_CATALOG, isSellable, sellableSkus, skuForXsollaSku } from "./payments/xsolla-catalog";
-import { grantTimeToken, heldTimeTokens, timeTokenMs } from "./time-tokens";
+import { grantTimeToken, heldTimeTokens } from "./time-tokens";
 import type { GameState } from "./types";
 
 const NOW = Date.UTC(2026, 9, 27, 12, 0, 0);
@@ -42,22 +40,16 @@ function freshState(): GameState {
 }
 
 describe("the 2-hour token", () => {
-  test("the row exists at the flat-law price, and the whole ladder is flat", () => {
+  test("the row exists at its pencil price, between its neighbours per hour", () => {
     const row = timeTokenPack("2h");
     expect(row?.id).toBe("time-token-2h");
-    expect(row?.priceUsd).toBe(0.60);
-    expect(timeTokenPriceUsd("2h")).toBe(0.60);
-    // THE FLAT LAW (owner 2026-11-13): half a penny per minute, every
-    // sellable size, no exceptions — this pins the rate the old
-    // falling-$/hour assertions used to police from the other side.
-    for (const p of TIME_TOKEN_PACKS) {
-      const minutes = timeTokenMs(p.sizeId) / 60_000;
-      expect(p.priceUsd).toBeCloseTo(0.005 * minutes, 9);
-    }
+    expect(row?.priceUsd).toBe(4.99);
+    expect(timeTokenPriceUsd("2h")).toBe(4.99);
+    const perHour = (usd: number, hours: number) => usd / hours;
+    expect(perHour(4.99, 2)).toBeLessThan(perHour(3.99, 1));
+    expect(perHour(4.99, 2)).toBeGreaterThan(perHour(7.99, 8));
     expect(TIME_TOKEN_PACKS.length).toBe(7);
     expect(timeTokenSaleRefusal("2h")).toBeNull();
-    // …and the 2h row is ON SALE (its Xsolla row is enabled).
-    expect(isSellable("time-token-2h")).toBe(true);
   });
 
   test("the earned door refuses the 2h like every sellable size", () => {
@@ -69,29 +61,16 @@ describe("the 2-hour token", () => {
 });
 
 describe("the draft Xsolla rows", () => {
-  test("sixteen rows: fourteen sellable, two recognised bundle drafts", () => {
+  test("sixteen rows: thirteen sellable, three recognised drafts", () => {
     expect(XSOLLA_CATALOG.length).toBe(16);
-    expect(sellableSkus().length).toBe(14);
-    for (const sku of ["time-token-bundle-field-set", "time-token-bundle-campaign-vault"]) {
+    expect(sellableSkus().length).toBe(13);
+    for (const sku of ["time-token-2h", "time-token-bundle-field-set", "time-token-bundle-campaign-vault"]) {
       expect(skuForXsollaSku(sku)).toBe(sku);
       expect(isSellable(sku)).toBe(false);
     }
-    // The original thirteen are untouched and still sellable, and the
-    // 2h token joined them when the flat law put it on sale.
+    // The original thirteen are untouched and still sellable.
     expect(isSellable("time-token-24h")).toBe(true);
     expect(isSellable("time-token-8h")).toBe(true);
-    expect(isSellable("time-token-2h")).toBe(true);
-  });
-
-  test("every Xsolla row's amount matches the game's own catalogue price", () => {
-    // The tripwire contract: xsolla-catalog amountUsd === monetization price.
-    const priceById = new Map<string, number>();
-    for (const p of TIME_TOKEN_PACKS) priceById.set(p.id, p.priceUsd);
-    for (const b of TIME_TOKEN_BUNDLES) priceById.set(b.id, b.priceUsd);
-    for (const row of XSOLLA_CATALOG) {
-      const price = priceById.get(row.skuId);
-      if (price !== undefined) expect(row.amountUsd).toBeCloseTo(price, 9);
-    }
   });
 });
 
@@ -102,15 +81,15 @@ describe("time-token bundles", () => {
     const vault = TIME_TOKEN_BUNDLE_BY_ID["time-token-bundle-campaign-vault"];
     expect(field.contents).toEqual({ "30m": 1, "1h": 1, "2h": 1, "8h": 1 });
     expect(vault.contents).toEqual({ "24h": 2, "48h": 1 });
-    expect(timeTokenBundleSeparateUsd(field)).toBeCloseTo(3.45, 2);
-    expect(timeTokenBundleSeparateUsd(vault)).toBeCloseTo(28.80, 2);
+    expect(timeTokenBundleSeparateUsd(field)).toBeCloseTo(19.96, 2);
+    expect(timeTokenBundleSeparateUsd(vault)).toBeCloseTo(54.97, 2);
     for (const b of TIME_TOKEN_BUNDLES) {
       const separate = timeTokenBundleSeparateUsd(b);
       expect(b.priceUsd).toBeLessThan(separate);
       expect(b.priceUsd >= separate * 0.5).toBe(true);
     }
-    expect(field.priceUsd).toBe(2.59);
-    expect(vault.priceUsd).toBe(21.60);
+    expect(field.priceUsd).toBe(14.99);
+    expect(vault.priceUsd).toBe(39.99);
   });
 
   test("a verified field-set purchase lands one of each token, once", () => {

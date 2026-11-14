@@ -138,9 +138,6 @@ import { freshSiteName } from "./war/beachhead-names";
 // HERO EARN ENGINE (hero-earn.ts): deed ledger, hero XP, Oracle vouch, and
 // the leader battle-XP ladder — computed there, granted here (grantXpTo).
 import { processHeroEarn } from "./hero-earn";
-// BATTLE REWARDS (battle-rewards.ts): the victory-reward post-pass —
-// hero-earn's twin scan paying battle/arena wins into unclaimedRewards.
-import { processBattleRewards } from "./battle-rewards";
 import { accrueEscortExperience, assignFieldHero, escortCandidates, escortHeroUnit, ESCORT_CONFIG } from "./escort";
 import {
   createMemorial,
@@ -2911,13 +2908,6 @@ export function advance(state: GameState, now = Date.now()): GameState {
     const leader = state.leaders.find((l) => l.id === grant.leaderId);
     if (leader) grantXpTo(state, leader, grant.amount, grant.source, now);
   }
-  // BATTLE REWARDS (battle-rewards.ts; REWARD PRESENCE, Nov 14 2026):
-  // the same resolved-battle scan pays the VICTORY rewards — a won
-  // field battle accrues REWARD_BATTLE_EMBERS, a won arena bout
-  // REWARD_ARENA_EMBERS — into unclaimedRewards through the one
-  // rewards verb, stamped per battle id exactly once. Duel-circle
-  // bouts pay neither (their escrow pot is the prize).
-  processBattleRewards(state, now);
   // THE MUSTER (design/muster-troops.md): resolve finished muster orders,
   // charge upkeep from the supply stockpile, run the hunger clock
   // (grace → desertion → mercenary bands). Lazy and idempotent like every

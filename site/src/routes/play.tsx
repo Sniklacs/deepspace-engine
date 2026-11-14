@@ -203,8 +203,6 @@ import type { MarketView } from "../game/market";
 import { HeroCard, weaponThumbUrl } from "../components/HeroCard";
 import { diffResolvedEventsT, type ReportEvent } from "../game/report-events";
 import { planAnnouncement } from "../game/announce";
-import { rewardDingDue } from "../game/reward-presence";
-import { waitingRewardCount } from "../game/rewards";
 import {
   browserCompletionStorage,
   completionSnapshotOf,
@@ -568,19 +566,6 @@ function PlayPage() {
       // mail rides along as a tick only — its flag is the mailbox badge.
       const fresh = diffResolvedEventsT(t, prev, next);
       if (fresh.length > 0) announceBatch(fresh, false);
-      // REWARD PRESENCE (owner, Nov 14 2026): a reward newly waiting
-      // at the Trading Post dings — one rise of the waiting count,
-      // one ding, however many rewards rode this diff (the collapse
-      // rule, game/reward-presence.ts). The lit nav badge is the
-      // standing flag; watching the counter suppresses the sound
-      // (the announce law). Locked audio owes the ding to the first
-      // tap, exactly like an arrival's. First-sight never reaches
-      // here — a returning player's standing balance is the badge's
-      // announcement, not a ding on every load.
-      if (rewardDingDue(waitingRewardCount(prev), waitingRewardCount(next), tabRef.current === "market")) {
-        if (!sound.audioUnlocked()) pendingCatchUpSoundRef.current = "ding";
-        else sound.ding();
-      }
     } else if (next && next.gameId && completionGameRef.current !== next.gameId) {
       // FIRST SIGHT of this game this session (load, reload, reopen, a
       // switch to another colony): hydrate the bell from the device
