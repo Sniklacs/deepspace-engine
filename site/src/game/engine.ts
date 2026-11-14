@@ -73,7 +73,7 @@ import {
   sectionDeployGate,
   sweepSectionTurrets,
 } from "./site-sections";
-import { reconcileSiteVisit, sitePoolDebit } from "./site-works";
+import { sitePoolDebit } from "./site-works";
 import {
   advanceForwardBaseSite,
   assignShip as assignForwardBaseShip,
@@ -2897,13 +2897,6 @@ export function advance(state: GameState, now = Date.now()): GameState {
   // his parked machines cross with him, and the record clears.
   // Nothing lands early, ever (the crossing judge is the rally's).
   settleSoloFlight(state, now);
-  // THE SITE DOOR (site-works.ts; Nov 14 2026): with the crossing
-  // settled and the stand written, a site visit left open across
-  // the crossing — or across any walk-away the standing truth
-  // proves — is reconciled NOW, on this same advance, with its
-  // receipt spoken into the colony log. A visit never strands.
-  const siteDoorReceipt = reconcileSiteVisit(state, now);
-  if (siteDoorReceipt) log(state, siteDoorReceipt);
   // HERO EARN ENGINE (hero-earn.ts; heroes-design-brief §3/§4): with every
   // battle resolver above done, fold each newly resolved battle's facts
   // into the deed ledger — participating heroes earn the published

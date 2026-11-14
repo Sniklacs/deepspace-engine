@@ -395,8 +395,7 @@ import {
 } from "./living-sites";
 import { siteHazardRead } from "./site-hazard";
 import { claimSectionSeat, releaseSectionSeat, sectionSeatUntil, sectionSetupUntil } from "./site-sections";
-import { beginSiteVisit, endSiteVisit, haulSitePool, siteVisitSetupUntil, stockSitePool, type SiteVisitWhere } from "./site-works";
-import { planetDefById } from "./system-view";
+import { beginSiteVisit, endSiteVisit, haulSitePool, siteVisitSetupUntil, stockSitePool } from "./site-works";
 import { beltsOfWorld, troopLift, unloadHold, type MiningHold } from "./space-belts";
 import type { ShipClass } from "./worldmap";
 import { applyClaimFight, beltReadFor, claimOf, mergeRockLives, releaseClaim } from "./belt-ledger";
@@ -1411,21 +1410,12 @@ function siteVisitKey(accountId: string): string {
 }
 
 const enterSiteFn = createServerFn({ method: "POST" }).validator(
-  z.object({ token: z.string(), zoneId: z.string().min(1).max(128), heroId: z.string().max(128).optional(), worldId: z.string().min(1).max(128).optional() })
+  z.object({ token: z.string(), zoneId: z.string().min(1).max(128), heroId: z.string().max(128).optional() })
 ).handler(async ({ data }): Promise<GameResult> => {
   const accountId = await accountForToken(data.token);
   if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
   const st = await loadActiveState(accountId);
   if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
-  // THE SITE DOOR (Nov 14 2026): the visit is stamped with the
-  // world the player stepped in from — the host page names it (the
-  // arrival ground abroad; absent = the home world). An id that is
-  // no planet on the chart falls back to home rather than stamping
-  // a fiction onto the record.
-  const where: SiteVisitWhere =
-    data.worldId && data.worldId !== WORLD_CONFIG.worldId && planetDefById(data.worldId, WORLD_CONFIG.worldId)
-      ? { worldId: data.worldId, worldName: planetDefById(data.worldId, WORLD_CONFIG.worldId)!.name }
-      : { worldId: WORLD_CONFIG.worldId, worldName: WORLD_CONFIG.worldName };
   const now = Date.now();
   const ecoFile = await currentEcologyFile();
   const zone = zoneDefFor(ecoFile, data.zoneId);
@@ -1435,7 +1425,7 @@ const enterSiteFn = createServerFn({ method: "POST" }).validator(
   }
   // The colony-side refusal (a visit already open) is deterministic —
   // probe it on a clone BEFORE claiming a seat, like launchFn does.
-  const probe = beginSiteVisit(JSON.parse(JSON.stringify(st)) as GameState, zone, data.heroId ?? null, now, where);
+  const probe = beginSiteVisit(JSON.parse(JSON.stringify(st)) as GameState, zone, data.heroId ?? null, now);
   if (!probe.ok) return { ok: false, error: probe.error, state: publicState(st) };
   let sectionFull = false;
   try {
@@ -1453,7 +1443,7 @@ const enterSiteFn = createServerFn({ method: "POST" }).validator(
   if (sectionFull) {
     return { ok: false, error: `${zone.name}'s section is fully worked — five parties are on that ground. A section holds five; come back when a party comes home.`, state: publicState(st) };
   }
-  const res = beginSiteVisit(st, zone, data.heroId ?? null, now, where);
+  const res = beginSiteVisit(st, zone, data.heroId ?? null, now);
   if (!res.ok) return { ok: false, error: res.error, state: publicState(st) };
   // FIRSTS (Nov 9 2026): the first site ever walked pays its first.
   noteFirst(st, "site-walked");

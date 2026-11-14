@@ -18,12 +18,6 @@
 // transaction, like the launch's). Leaving happens ONLY at the
 // pickup point (the command post's door) — the host page calls the
 // leave verb from GroundView's step-through, never from a button.
-// THE SITE DOOR (Nov 14 2026): the visit is stamped at entry with
-// its site's name and its WORLD (refusals must name both), and a
-// visit the player's standing truth contradicts — left open across
-// a crossing or a walk-away — is reconciled by the engine's
-// advance with a receipt in the colony log (reconcileSiteVisit
-// below), never stranded forever, never silently swallowed.
 //
 // THE POOL'S FEED (PENCIL, per the build brief): site turrets eat
 // from the pool's SUPPLIES stock, not the colony's home stores — the
@@ -37,8 +31,6 @@
 import type { GameState, Zone } from "./types";
 import type { TroopCohort } from "./war/troops";
 import { grantRelicCore, grantRelicDust } from "./relics";
-import { resolvePresence } from "./presence";
-import { ZONES } from "./zones";
 import { SECTION_SETUP_MAX_MS, type SectionDepositKind } from "./site-sections";
 
 // ---- the pool ---------------------------------------------------------------
@@ -230,17 +222,6 @@ export function normalizeGarrison(works: SiteWorks): void {
 
 export interface SiteVisit {
   zoneId: string;
-  /** The site's name, stamped at entry (THE SITE DOOR, Nov 14
-   *  2026): a refusal or a reconcile receipt must NAME the ground
-   *  that holds the visit, and a catalog id alone never reads as a
-   *  name. Absent on visits opened before the stamp existed. */
-  zoneName?: string;
-  /** The WORLD the visit stands on, stamped at entry the same
-   *  way: catalog site ids are shared site types across planets,
-   *  so the zone id alone can never say which world holds the
-   *  visit. Absent on pre-stamp visits. */
-  worldId?: string;
-  worldName?: string;
   /** The hero standing there (null = the commander in person, the
    *  sub-colony host's convention). */
   heroId: string | null;
@@ -268,59 +249,28 @@ export function currentVisit(state: GameState): SiteVisit | null {
 
 export type SiteVerbResult = { ok: true } | { ok: false; error: string };
 
-/** Where a visit is opened — the world whose ground the player
- *  stepped in from (the Circuit at home, the arrival ground
- *  abroad). api.ts resolves the name; the verb only stamps it. */
-export interface SiteVisitWhere {
-  worldId: string;
-  worldName: string;
-}
-
-/** The occupying visit's site name, resolved as far as the record
- *  allows: the entry stamp first, then the risen def the visit
- *  carries, then the catalog, then the ecology's risen defs — a
- *  raw id only when nothing anywhere names it. */
-export function visitSiteName(state: GameState, visit: SiteVisit): string {
-  return (
-    visit.zoneName ??
-    visit.zoneDef?.name ??
-    ZONES.find((z) => z.id === visit.zoneId)?.name ??
-    state.siteEcology?.risen?.[visit.zoneId]?.name ??
-    visit.zoneId
-  );
-}
-
 /** Enter a site in person. One body, one ground: a visit already open
  *  ANYWHERE refuses — you step out through that ground's pickup point
  *  first (the exit-door law has no teleports). Seat/capacity checks
- *  live in api.ts (world ecology); this verb owns the colony record.
- *  THE SITE DOOR (Nov 14 2026): the refusal NAMES the occupying
- *  site and its world — a player told only "another site" cannot
- *  find his way back, and a stranded visit refused forever (the
- *  Hearth Lanes strand, exhibit 1381). */
+ *  live in api.ts (world ecology); this verb owns the colony record. */
 export function beginSiteVisit(
   state: GameState,
   zone: Zone,
   heroId: string | null,
   now: number,
-  where?: SiteVisitWhere,
 ): SiteVerbResult {
   const open = currentVisit(state);
   if (open) {
-    if (open.zoneId === zone.id) {
-      return { ok: false, error: "You are already standing on this ground." };
-    }
-    const name = visitSiteName(state, open);
-    const world = open.worldName ? ` — ${open.worldName}` : "";
     return {
       ok: false,
-      error: `You are standing on ${name}${world}. Step out through its pickup point first.`,
+      error:
+        open.zoneId === zone.id
+          ? "You are already standing on this ground."
+          : "You are on the ground at another site — step out through its pickup point first.",
     };
   }
   state.siteVisit = {
     zoneId: zone.id,
-    zoneName: zone.name,
-    ...(where ? { worldId: where.worldId, worldName: where.worldName } : {}),
     heroId,
     arrivedAt: now,
     setupUntil: siteVisitSetupUntil(now),
@@ -343,70 +293,6 @@ function zoneDefIsRisen(zone: Zone): boolean {
 export function endSiteVisit(state: GameState): SiteVerbResult {
   state.siteVisit = null;
   return { ok: true };
-}
-
-// ---- the reconcile (THE SITE DOOR, Nov 14 2026) ----------------------------
-
-/** A young visit is never reconciled on stale evidence alone: the
- *  entry's own first presence heartbeat needs a breath to land, and
- *  a stand stamped BEFORE the arrival says where the player WAS,
- *  not where he went. Two minutes covers the breath generously —
- *  the seat lease (30 min) is the outer bound, not this. */
-export const SITE_VISIT_STRAND_GRACE_MS = 120_000;
-
-/** The visit ground's id — site-ground.ts's SITE_GROUND_PREFIX
- *  wire shape (`site:<zoneId>`), restated here: site-ground pulls
- *  the section machinery, and this module must not pull it in. */
-function visitGroundId(zoneId: string): string {
-  return `site:${zoneId}`;
-}
-
-/**
- * RECONCILE A STRANDED VISIT. A visit closes properly only at its
- * pickup point — but a visit left open while the player crosses to
- * another world (or walks away through any unmount that never
- * stepped through the door) used to strand FOREVER: every site
- * entry everywhere refused, naming nothing (exhibit 1381). The
- * engine's advance runs this on every load, right after the solo
- * crossing settles, and closes a visit the player's own standing
- * truth contradicts:
- *
- *   · a FRESH stand (stamped at or after the visit's arrival) on
- *     any other ground is conclusive — he provably stood elsewhere
- *     since he arrived, crossings included; or
- *   · the visit is older than the grace with no stand on its own
- *     ground — presence law already reads him as home.
- *
- * A stand ON the visit's own ground always keeps it, and a young
- * visit with no contrary fresh stand always keeps it (the entry
- * race above). Closing banks NOTHING away and loses NOTHING: the
- * works record — machines, garrison, the site pool — persists per
- * site, machine watermarks advance only inside the extractor tick,
- * and the next entry settles what the machines pulled (the
- * enterSiteFn settle). The ecology seat is NOT released here (that
- * is api's transaction); its 30-minute lease frees it, as the seat
- * law already provides for a crashed tab.
- *
- * Returns the receipt line for the colony log when a visit was
- * closed — a reconcile is NEVER silent — else null.
- */
-export function reconcileSiteVisit(state: GameState, now: number): string | null {
-  const open = currentVisit(state);
-  if (!open) return null;
-  const stand = resolvePresence(state, now).stand;
-  if (stand && stand.groundId === visitGroundId(open.zoneId)) return null;
-  const standAt = state.presence?.standAt ?? 0;
-  const freshElsewhere = !!stand && standAt >= open.arrivedAt;
-  const aged = now - open.arrivedAt > SITE_VISIT_STRAND_GRACE_MS;
-  if (!freshElsewhere && !aged) return null;
-  const name = visitSiteName(state, open);
-  const world = open.worldName ? ` (${open.worldName})` : "";
-  endSiteVisit(state);
-  return (
-    `🧭 Your stand at ${name}${world} was closed — you had gone from that ground. ` +
-    `Nothing was lost: your machines, your garrison and that site's pool stand as you left them, ` +
-    `and what the machines pull banks the next time the site is worked.`
-  );
 }
 
 // ---- haul + stock ---------------------------------------------------------------
