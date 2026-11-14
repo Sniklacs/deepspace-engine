@@ -489,6 +489,7 @@ function RaidPanel({
                     setHint(null);
                   } else setHint("noHandler");
                 }}
+                data-testid="raid-assign-ships"
                 className="mt-1.5 rounded-lg border border-amber-400/40 bg-amber-400/15 px-2 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-400/25"
               >
                 {t("raid.assignShips", "Assign Ships")} ({pickedShips.length})
@@ -530,6 +531,7 @@ function RaidPanel({
                         setHint("troopCount");
                       }
                     }}
+                    data-testid="raid-load-troops"
                     className="rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[11px] text-gray-200 hover:bg-white/10"
                   >
                     {t("raid.loadTroops", "Load Troops")}
@@ -578,6 +580,7 @@ function RaidPanel({
                     setHint("supplyCount");
                   }
                 }}
+                data-testid="raid-load-supplies"
                 className="rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[11px] text-gray-200 hover:bg-white/10"
               >
                 {t("raid.loadSupplies", "Load Supplies")}
@@ -608,6 +611,7 @@ function RaidPanel({
                 setHint("noHandler");
               }
             }}
+            data-testid="raid-launch"
             className="mt-1.5 w-full rounded-xl border border-red-400/50 bg-red-400/20 px-3 py-2 text-sm font-bold text-red-50 hover:bg-red-400/30"
           >
             🚀 {t("raid.launch", "Launch Raid")}

@@ -20,6 +20,7 @@ import OriginBackBar from "./OriginBackBar";
 import SiteFooter from "./SiteFooter";
 import ChatDock from "./ChatDock";
 import { WindowHost, type WindowCtx } from "../windows/WindowHost";
+import { AdjutantWatch } from "../tutorial/AdjutantWatch";
 import { openWindow, isWindowOpen, subscribeWindows, windowSnapshot, windowServerSnapshot } from "../../game/windows/window-store";
 import {
   commsChannelServerSnapshot,
@@ -314,16 +315,7 @@ export default function AppShell({
           title={t("battlesWin.fabLabel", "Battles")}
           data-testid="battles-fab"
           data-live={battlesGoing ? "yes" : "no"}
-          // THE WORLD TAB'S RESERVED SLOT (owner 2026-11-13,
-          // window-priority): the globe's own zoom stack stands at
-          // its bottom-right corner — five 44px buttons ≈ 252px of
-          // stage edge — and this button used to sit CONCENTRIC on
-          // its Zoom out (12 drive taps aimed at Zoom out opened
-          // Battles instead; field log Nov 13 16:55). On the world
-          // tab the FAB lifts one full stack-height above its usual
-          // band, into clear canvas: a floating shell button never
-          // stands on a stage's own control stack.
-          style={{ bottom: `calc(var(--spacing-nav) + var(--dock-h, 0px) + env(safe-area-inset-bottom, 0px) + 76px + (var(--fab-size, 2.75rem) * 2)${tab === "world" ? " + 264px" : ""})` }}
+          style={{ bottom: "calc(var(--spacing-nav) + var(--dock-h, 0px) + env(safe-area-inset-bottom, 0px) + 76px + (var(--fab-size, 2.75rem) * 2))" }}
           className={`fab-dial fixed right-4 z-40 flex items-center justify-center rounded-full border text-2xl shadow-lg backdrop-blur-sm active:scale-95 ${
             battlesGoing
               ? "report-blink border-ember/80 bg-[#1c0f04]/95"
@@ -344,6 +336,13 @@ export default function AppShell({
       {/* The window layer — above nav/dock, below toasts. Mounted in the frame
           so windows outlive tab switches and route changes. */}
       <WindowHost ctx={windowCtx ?? null} />
+      {/* THE ADJUTANT WATCHES AND OFFERS (owner ruling, Nov 13 2026):
+          the planet's adjutant notices a stuck player — dwell, dead
+          taps, door-circling — and pops up unasked with a show-me.
+          Mounted in the frame beside the window layer so he survives
+          tab switches; he yields the floor to the school itself and
+          to The Fall, and Settings holds his off switch. */}
+      <AdjutantWatch state={state} tab={tab} />
       {/* The global 🤝 (owner 2026-10-02): always visible when alliance mates
           can use help ticks or a distress beacon is up — on every tab. */}
       {onAction && !groundMode && (
