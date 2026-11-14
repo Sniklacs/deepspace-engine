@@ -613,7 +613,7 @@ export function sectionDeployGate(
   const separation = sectionSeparationRefusal(state, zone, req.depositIdx);
   if (separation) return { ok: false, error: separation };
   const spotId = sectionSpotId(req.zoneId, req.depositIdx);
-  const gate = deployGate(packs, level, { kind: req.kind, spotId, chair: req.chair });
+  const gate = deployGate(packs, level, { kind: req.kind, spotId, held: true, chair: req.chair });
   if (!gate.ok) return gate;
   return { ok: true, spotId };
 }

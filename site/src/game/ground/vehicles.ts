@@ -596,13 +596,13 @@ export function buggyStowPack(b: BuggyState): PackResult {
  * the buggy's position as the free-placement groundPos; `spotId` is
  * the place's feed spot (the section/bunker whose depot or kitty the
  * gun will eat from — the caller's seam, exactly as the ground build
- * panel passes it).
+ * panel passes it); `held` is the caller's held-ground verdict.
  */
 export function buggyDeployCarried(
   b: BuggyState,
   packState: TurretPackState,
   level: number,
-  req: { spotId: string },
+  req: { spotId: string; held: boolean },
   now: number,
 ): PackResult & { turret?: import("../turret-packs").FieldedTurret } {
   if (!b.carriedKind) return { ok: false, error: "The rack is empty — load a pack before you deploy." };
@@ -610,6 +610,7 @@ export function buggyDeployCarried(
   const res = deployPack(packState, level, {
     kind,
     spotId: req.spotId,
+    held: req.held,
     chair: "ground",
     groundPos: { x: b.x, z: b.z },
   }, now);

@@ -720,22 +720,17 @@ export default function CradleScreen({
               stacked over the home door (see the claim above); the
               shell's floating Return yields its line and button to
               this slot, so the two never render on top of each other. */}
-          {/* SCENE PRIMARY (owner, Nov 14 2026 — "Step on the ground
-              is covering"): the slot used to stand as a wide column
-              centred over the picture's bottom middle — the door pill
-              owned the middle of the art at any pan/zoom. It now docks
-              at the stage's BOTTOM-LEFT corner as a compact stack: the
-              stand line a slim left-aligned chip, the doors compact
-              under it, nothing standing over the scene's middle. The
-              width cap keeps a long stand line wrapping inside the
-              left field, clear of the shell's right FAB rail (the
-              Nov 12 drive's "away 5 min" tail under the globe FAB
-              stays impossible). */}
-          <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex max-w-[calc(100%-7rem)] flex-col items-start gap-1.5">
+          {/* The end padding clears the shell's right FAB rail: the
+              stand line is long, and centered full-width it ran under
+              the rail's lowest button (drive, Nov 12 2026 — the line's
+              tail "away 5 min" sat under the globe FAB). In the cleared
+              column the line wraps to two centered lines for long
+              colony names rather than hiding under a control. */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex flex-col items-center gap-1.5 ps-3 pe-24">
             {doorSlotStands && standLine && (
               <p
                 data-testid="cradle-stand-line"
-                className="stand-chip text-left text-xs font-medium text-white/85"
+                className="stand-chip text-center text-xs font-medium text-white/85"
               >
                 {standLine}
               </p>
@@ -769,14 +764,12 @@ export default function CradleScreen({
               ground is a place, not a picture (owner Nov 3 2026). The
               ONE DOOR claim rides here too (Nov 12 2026): the stand
               line and, for a foreign stand, the Return pill stack over
-              the door in the same column. The column takes the stage
-              slot's shape (Nov 14 2026): a compact left-aligned stack,
-              never full-width buttons. */}
-          <div className="mt-3 flex flex-col items-start gap-1.5">
+              the door in the same column. */}
+          <div className="mt-3 flex flex-col gap-1.5 pe-24">
             {doorSlotStands && standLine && (
               <p
                 data-testid="cradle-stand-line"
-                className="stand-chip text-left text-xs font-medium text-white/85"
+                className="stand-chip text-center text-xs font-medium text-white/85"
               >
                 {standLine}
               </p>
@@ -786,7 +779,7 @@ export default function CradleScreen({
                 type="button"
                 data-testid="cradle-return-to-avatar"
                 onClick={() => { sound.click(); requestReturnToAvatar(foreignStand.groundId); }}
-                className="btn-primary-std flex items-center justify-center gap-2 rounded-lg border border-amber-300/50 bg-black/75 text-sm font-bold text-amber-100 shadow-lg"
+                className="btn-primary-std flex w-full items-center justify-center gap-2 rounded-lg border border-amber-300/50 bg-black/75 text-sm font-bold text-amber-100 shadow-lg"
               >
                 <span aria-hidden="true">🧍</span>
                 {t("presence.return", "Return to your avatar")}
@@ -796,7 +789,7 @@ export default function CradleScreen({
               type="button"
               data-testid="cradle-home-ground-door-fallback"
               onClick={() => { sound.tab(); setGroundOpen(true); }}
-              className="btn-primary-std flex items-center justify-center gap-2 rounded-lg border border-emerald-300/40 bg-black/70 text-sm font-bold text-emerald-100"
+              className="btn-primary-std flex w-full items-center justify-center gap-2 rounded-lg border border-emerald-300/40 bg-black/70 text-sm font-bold text-emerald-100"
             >
               🥾 {t("cradle.homeGround.door", "Step onto the home ground")}
             </button>

@@ -1888,7 +1888,7 @@ export function StorefrontOverlay({
           <p className="mt-1 text-xs text-text-2">
             {t(
               "store.turretPacks.sub",
-              "Built turrets, packed for the road — the same packs built at the bench from resources, sold here for Votives. Carry one to any ground, set it, and it raises on its standard clock.",
+              "Built turrets, packed for the road — the same packs built at the bench from resources, sold here for Votives. Carry one to ground you hold, set it, and it raises on its standard clock.",
             )}
           </p>
           <div className="mt-2 space-y-2">

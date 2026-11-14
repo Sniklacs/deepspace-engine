@@ -150,7 +150,7 @@ describe("pack hauling — the one pack machine", () => {
     const s = stateWith("chaingun", 1);
     const b = createBuggy(3, -7, 0);
     buggyLoadPack(b, s, "chaingun");
-    const res = buggyDeployCarried(b, s, 10, { spotId: "home-plot-1" }, 1_000_000);
+    const res = buggyDeployCarried(b, s, 10, { spotId: "home-plot-1", held: true }, 1_000_000);
     expect(res.ok).toBe(true);
     expect(packCount(s, "chaingun")).toBe(0);
     expect(s.fielded.length).toBe(1);
@@ -164,20 +164,19 @@ describe("pack hauling — the one pack machine", () => {
     const b = createBuggy(0, 0, 0);
     buggyLoadPack(b, s, "chaingun");
     s.packs["chaingun"] = 0; // the bench spent it while the buggy drove
-    const res = buggyDeployCarried(b, s, 10, { spotId: "home-plot-1" }, 1_000_000);
+    const res = buggyDeployCarried(b, s, 10, { spotId: "home-plot-1", held: true }, 1_000_000);
     expect(res.ok).toBe(false);
     expect(s.fielded.length).toBe(0);
     expect(b.carriedKind).toBe("chaingun"); // still on the rack — the refusal is honest
   });
 
-  test("deploy on any ground stands through the shared gate (ownership gate struck, Nov 14 2026)", () => {
+  test("deploy on unheld ground refuses through the shared gate", () => {
     const s = stateWith("chaingun", 1);
     const b = createBuggy(0, 0, 0);
     buggyLoadPack(b, s, "chaingun");
-    const res = buggyDeployCarried(b, s, 10, { spotId: "enemy-plot" }, 1_000_000);
-    expect(res.ok).toBe(true);
-    expect(packCount(s, "chaingun")).toBe(0);
-    expect(s.fielded[0].spotId).toBe("enemy-plot");
+    const res = buggyDeployCarried(b, s, 10, { spotId: "enemy-plot", held: false }, 1_000_000);
+    expect(res.ok).toBe(false);
+    expect(packCount(s, "chaingun")).toBe(1);
   });
 });
 

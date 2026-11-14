@@ -842,7 +842,7 @@ export const TURRET_PACK_STORE_ITEMS: TurretPackStoreItem[] = TURRET_PACK_KINDS.
       id: `turret-pack-${kind}`,
       kind,
       name: `${spec.name} Pack`,
-      blurb: `A built ${spec.name}, packed for the road. Carry it to any ground, set it, and it raises in 30 seconds flat, silent until it stands — and two hits while it builds will junk it. The same pack is built from resources at the bench; the store sells it for Votives.`,
+      blurb: `A built ${spec.name}, packed for the road. Carry it to ground you hold, set it, and it raises in 30 seconds flat, silent until it stands — and two hits while it builds will junk it. The same pack is built from resources at the bench; the store sells it for Votives.`,
       unlockLevel: unlockLevelForKind(kind),
       priceVotives: turretPackStorePriceVotives(spec.cost),
     },

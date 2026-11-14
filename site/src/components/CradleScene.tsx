@@ -421,13 +421,6 @@ export default function CradleScene({
               style={{ WebkitUserDrag: "none" } as CSSProperties}
             />
             {/* building hotspots */}
-            {/* LABEL ANCHOR (Nov 14 2026): a hotspot's label is centred
-                on its point by default — but near the painting's left
-                or right edge the centred label runs past the world's
-                edge and the stage clips it (the owner's "…at Hall").
-                Edge hotspots anchor toward their point instead, so
-                the label's outer edge lands near the point, inside
-                the painting. */}
             {hotspots.map((h) => (
               <button
                 key={h.id}
@@ -436,7 +429,7 @@ export default function CradleScene({
                 data-testid={h.id === "store" ? "cradle-storefront" : undefined}
                 aria-label={t(h.labelKey, h.defaultLabel)}
                 onClick={() => onHotspot(h)}
-                className={`group absolute flex min-h-[48px] min-w-[48px] -translate-y-1/2 flex-col items-center gap-1 p-2 ${h.x >= 78 ? "-translate-x-[85%]" : h.x <= 22 ? "-translate-x-[15%]" : "-translate-x-1/2"}`}
+                className="group absolute flex min-h-[48px] min-w-[48px] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1 p-2"
                 style={{ left: `${h.x}%`, top: `${h.y}%` }}
               >
                 {h.id === "store" ? (

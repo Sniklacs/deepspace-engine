@@ -353,7 +353,6 @@ import { battleSfx } from "../game/war/battle-sfx";
 import {
   bearingWeapons,
   createOpticsState,
-  syncOpticsSeats,
   designate as opticsDesignate,
   drainOpticsEvents,
   missingRailKinds,
@@ -371,7 +370,6 @@ import {
 } from "../game/ground/ground-optics";
 import {
   createTurretAutoState,
-  syncTurretAuto,
   drainTurretAutoEvents,
   resetTurretAuto,
   stepTurretAuto,
@@ -1661,6 +1659,7 @@ function GroundBuildPanel({
       ? deployGate(packState, defenseLevel, {
           kind,
           spotId: gateSpotId,
+          held: true,
           chair: "ground",
         })
       : null;
@@ -1680,13 +1679,9 @@ function GroundBuildPanel({
       defaultTop={72}
       onClose={onClose}
     >
-      {/* THE REFUSAL IS DEAD (owner ruling, Nov 14 2026): this panel
-          once replaced itself with "You hold no bunker on this
-          beachhead — turrets deploy only on ground you hold" when
-          the player held nothing here. The gate is struck — the
-          panel always stands; a ground with no held bunker offers
-          free placement (the pages wire it), and supply governs the
-          firing, never the building. */}
+      {heldBunkers.length === 0 && !freePlacement && !sectionMode ? (
+        <p className="text-[13px] text-white/70">{t("ground.build.noGround", "You hold no bunker on this beachhead — turrets deploy only on ground you hold.")}</p>
+      ) : (
         <>
           <p className="text-xs font-semibold uppercase tracking-wider text-white/60">{t("ground.build.spot", "The spot")}</p>
           {sectionMode ? (
@@ -1842,90 +1837,9 @@ function GroundBuildPanel({
             </div>
           )}
         </>
+      )}
     </GroundPanel>
   );
-}
-
-/** FIELDED PACK TURRET BOXES — the ONE construction of a planted
- *  pack turret's scene box, read by the entry scene build AND by
- *  the mid-session sync below (Nov 14 2026): a turret fielded while
- *  the player stands on the ground must stand in the same session,
- *  so its box is derived from the live pack book on demand, never
- *  only from the book as it stood at entry. `now` is the build
- *  clock's judge: progress is stamped live (1 = fully risen), so a
- *  gun whose thirty seconds are up stamps no scaffold. */
-function fieldedPackBoxes(
-  packState: TurretPackState | null,
-  beachhead: Beachhead,
-  now: number,
-): GroundBox[] {
-  const boxes: GroundBox[] = [];
-  // FREE-PLACED GUNS (Nov 4 2026): a pack planted on open terrain
-  // stands at its OWN ground position (the record's groundPos) —
-  // the rise, the valley mouth, wherever the commander put it —
-  // not on the bunker line. Its spotId still names its feed (the
-  // home bunker's depot / the place's kitty); the box carries the
-  // bunker's id when the spot IS a bunker, so the pedestal reads
-  // stay the judge's.
-  for (const f of packState?.fielded ?? []) {
-    if (!f.groundPos) continue;
-    boxes.push({
-      id: `gp-${f.id}`,
-      kind: "turret",
-      cx: f.groundPos.x,
-      cz: f.groundPos.z,
-      hw: 0.85,
-      hd: 0.85,
-      height: 2.0,
-      // TURRET DEATH (parity with the spot row below, raid kit
-      // Nov 12 2026): a wrecked pack turret stands as its ruin,
-      // and the box carries its record id so a fight kill can
-      // report home — the free-placed row shipped without all
-      // three, so its kills were unreportable and its wreck
-      // entered every fight at full hull.
-      tex: turretTexFor(f.kind, fieldedWrecked(f)),
-      bunkerId: beachhead.bunkers.some((b) => b.id === f.spotId) ? f.spotId : undefined,
-      kitKind: f.kind,
-      fieldedId: f.id,
-      wrecked: fieldedWrecked(f),
-      buildProgress: f.status === "building" ? turretBuildProgress(f, now) : undefined,
-    });
-  }
-  const bySpot = new Map<string, FieldedTurret[]>();
-  for (const f of packState?.fielded ?? []) {
-    if (f.groundPos) continue; // free-placed — drawn at its own ground above
-    const arr = bySpot.get(f.spotId) ?? [];
-    arr.push(f);
-    bySpot.set(f.spotId, arr);
-  }
-  for (const b of beachhead.bunkers) {
-    const list = bySpot.get(b.id);
-    if (!list || list.length === 0) continue;
-    const c = normToMeters(b.x, b.y);
-    list.forEach((f, j) => {
-      boxes.push({
-        id: `gp-${f.id}`,
-        kind: "turret",
-        cx: c.x + (j - (list.length - 1) / 2) * 3.2,
-        cz: c.z - 9.5,
-        hw: 0.85,
-        hd: 0.85,
-        height: 2.0,
-        // TURRET DEATH: a wrecked pack turret stands as its ruin.
-        tex: turretTexFor(f.kind, fieldedWrecked(f)),
-        bunkerId: b.id,
-        kitKind: f.kind,
-        fieldedId: f.id,
-        wrecked: fieldedWrecked(f),
-        // THE BUILDING READ (raid kit, Nov 12 2026): the spot row
-        // never stamped progress, so a spot-placed pack turret
-        // still building entered the fight judge as finished
-        // steel — the two-hit junk law could not see it.
-        buildProgress: f.status === "building" ? turretBuildProgress(f, now) : undefined,
-      });
-    });
-  }
-  return boxes;
 }
 
 export default function GroundView({
@@ -4036,13 +3950,74 @@ export default function GroundView({
     // the ground as a real machine too — the kit row above covers
     // emplaced kit; this row covers the pack record, on the same
     // shore-side line, one slot behind the kit row so the two
-    // families never share a footprint. The construction is
-    // fieldedPackBoxes — the same derivation the mid-session sync
-    // re-reads when a turret is fielded while the player stands
-    // here (Nov 14 2026: the next-entry rule below is STRUCK for
-    // pack turrets; only the forward bases still join on re-entry).
-    for (const b of fieldedPackBoxes(packState ?? null, beachhead, Date.now())) {
-      built.boxes.push(b);
+    // families never share a footprint. Same next-entry rule as the
+    // bases: a turret fielded while on the ground joins on re-entry.
+    {
+      // FREE-PLACED GUNS (Nov 4 2026): a pack planted on open terrain
+      // stands at its OWN ground position (the record's groundPos) —
+      // the rise, the valley mouth, wherever the commander put it —
+      // not on the bunker line. Its spotId still names its feed (the
+      // home bunker's depot / the place's kitty); the box carries the
+      // bunker's id when the spot IS a bunker, so the pedestal reads
+      // stay the judge's.
+      for (const f of packState?.fielded ?? []) {
+        if (!f.groundPos) continue;
+        built.boxes.push({
+          id: `gp-${f.id}`,
+          kind: "turret",
+          cx: f.groundPos.x,
+          cz: f.groundPos.z,
+          hw: 0.85,
+          hd: 0.85,
+          height: 2.0,
+          // TURRET DEATH (parity with the spot row below, raid kit
+          // Nov 12 2026): a wrecked pack turret stands as its ruin,
+          // and the box carries its record id so a fight kill can
+          // report home — the free-placed row shipped without all
+          // three, so its kills were unreportable and its wreck
+          // entered every fight at full hull.
+          tex: turretTexFor(f.kind, fieldedWrecked(f)),
+          bunkerId: beachhead.bunkers.some((b) => b.id === f.spotId) ? f.spotId : undefined,
+          kitKind: f.kind,
+          fieldedId: f.id,
+          wrecked: fieldedWrecked(f),
+          buildProgress: f.status === "building" ? turretBuildProgress(f, Date.now()) : undefined,
+        });
+      }
+      const bySpot = new Map<string, NonNullable<typeof packState>["fielded"]>();
+      for (const f of packState?.fielded ?? []) {
+        if (f.groundPos) continue; // free-placed — drawn at its own ground above
+        const arr = bySpot.get(f.spotId) ?? [];
+        arr.push(f);
+        bySpot.set(f.spotId, arr);
+      }
+      for (const b of beachhead.bunkers) {
+        const list = bySpot.get(b.id);
+        if (!list || list.length === 0) continue;
+        const c = normToMeters(b.x, b.y);
+        list.forEach((f, j) => {
+          built.boxes.push({
+            id: `gp-${f.id}`,
+            kind: "turret",
+            cx: c.x + (j - (list.length - 1) / 2) * 3.2,
+            cz: c.z - 9.5,
+            hw: 0.85,
+            hd: 0.85,
+            height: 2.0,
+            // TURRET DEATH: a wrecked pack turret stands as its ruin.
+            tex: turretTexFor(f.kind, fieldedWrecked(f)),
+            bunkerId: b.id,
+            kitKind: f.kind,
+            fieldedId: f.id,
+            wrecked: fieldedWrecked(f),
+            // THE BUILDING READ (raid kit, Nov 12 2026): the spot row
+            // never stamped progress, so a spot-placed pack turret
+            // still building entered the fight judge as finished
+            // steel — the two-hit junk law could not see it.
+            buildProgress: f.status === "building" ? turretBuildProgress(f, Date.now()) : undefined,
+          });
+        });
+      }
     }
     sceneRef.current = built;
   }
@@ -4069,78 +4044,6 @@ export default function GroundView({
   if (!turretAutoRef.current) {
     turretAutoRef.current = createTurretAutoState(scene, beachhead, viewerColonyId, opticsRef.current.supply);
   }
-  // ---------- MID-SESSION FIELDED SYNC (Nov 14 2026) ----------
-  // The scene above is built once per entry — but a pack turret
-  // fielded WHILE the player stands on this ground must join the
-  // world in the same session: its body on the ground, its mark on
-  // the radar disc, its watch in the Longeye read, its seat on the
-  // Optics rail, its gun in the auto layer. (Owner-live, Nov 14: a
-  // Longeye, a Gravitron and a Thunder deployed on home ground
-  // wrote their records — the panel's book listed them standing —
-  // and NONE of the world reads ever saw them until re-entry.)
-  // Every one of those reads drinks from the scene or from a layer
-  // derived from it, so the fix lives here at the shared seam: the
-  // scene's gp- boxes are reconciled against the live pack book,
-  // and the two derived layers re-sync by id (standing seats and
-  // guns keep their clocks, queues and ledgers). Runs when the pack
-  // book changes, and once a second while any fielded gun is still
-  // on its build clock, so the scaffold rises live and the gun
-  // stands the moment its thirty seconds are up.
-  const fieldedSigRef = useRef<string>("");
-  const syncFieldedIntoScene = () => {
-    const sceneNow = sceneRef.current;
-    if (!sceneNow) return;
-    const want = fieldedPackBoxes(packStateRef.current, beachhead, Date.now());
-    const wantIds = new Set(want.map((b) => b.id));
-    let changed = false;
-    for (let i = sceneNow.boxes.length - 1; i >= 0; i--) {
-      const b = sceneNow.boxes[i];
-      if (b.id.startsWith("gp-") && !wantIds.has(b.id)) {
-        sceneNow.boxes.splice(i, 1);
-        changed = true;
-      }
-    }
-    for (const wb of want) {
-      const ex = sceneNow.boxes.find((b) => b.id === wb.id);
-      if (!ex) {
-        sceneNow.boxes.push(wb);
-        changed = true;
-      } else if (
-        ex.cx !== wb.cx ||
-        ex.cz !== wb.cz ||
-        ex.tex !== wb.tex ||
-        ex.wrecked !== wb.wrecked ||
-        ex.buildProgress !== wb.buildProgress
-      ) {
-        Object.assign(ex, wb);
-        changed = true;
-      }
-    }
-    if (changed) {
-      if (opticsRef.current) syncOpticsSeats(opticsRef.current, sceneNow, beachhead, viewerColonyId);
-      if (turretAutoRef.current && opticsRef.current) {
-        syncTurretAuto(turretAutoRef.current, sceneNow, beachhead, viewerColonyId, opticsRef.current.supply);
-      }
-    }
-  };
-  useEffect(() => {
-    syncFieldedIntoScene();
-    // The sync reads refs + the mount's own beachhead by design;
-    // packState is the trigger, not an input it closes over.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [packState]);
-  useEffect(() => {
-    const iv = window.setInterval(() => {
-      const ps = packStateRef.current;
-      const sig = (ps?.fielded ?? []).map((f) => `${f.id}:${f.status}:${f.spotId}`).join("|");
-      const anyBuilding = (ps?.fielded ?? []).some((f) => f.status === "building");
-      if (!anyBuilding && sig === fieldedSigRef.current) return;
-      fieldedSigRef.current = sig;
-      syncFieldedIntoScene();
-    }, 1000);
-    return () => window.clearInterval(iv);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
   const [opticsOn, setOpticsOn] = useState(false);
   const opticsOnRef = useRef(false);
   const [opticsMsg, setOpticsMsg] = useState<string | null>(null);
@@ -9690,7 +9593,7 @@ export default function GroundView({
     // speaks, and a pass hands the kind + the wheels to the host.
     const snap = packStateRef.current ?? emptyTurretPackState();
     const copy: TurretPackState = { ...snap, packs: { ...snap.packs }, fielded: [...snap.fielded] };
-    const r = buggyDeployCarried(b, copy, defenseLevel ?? 0, { spotId: "vehicle" }, Date.now());
+    const r = buggyDeployCarried(b, copy, defenseLevel ?? 0, { spotId: "vehicle", held: true }, Date.now());
     if (!r.ok) {
       setVehNote(r.error ?? "");
       return;

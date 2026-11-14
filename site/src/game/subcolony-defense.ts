@@ -349,7 +349,7 @@ export function placeDeployGate(
 
 /**
  * PLANT A PACK ON OPEN GROUND at a place: the place gate first, then
- * the shared pack machine (unlock, pack in hand, global field
+ * the shared pack machine (unlock, held, pack in hand, global field
  * law) — the fielded record carries its own ground position.
  */
 export function deployAtPlace(
@@ -370,7 +370,7 @@ export function deployAtPlace(
   return deployPack(
     packState,
     level,
-    { kind: req.kind, spotId: req.spotId,  chair: req.chair, groundPos: req.groundPos },
+    { kind: req.kind, spotId: req.spotId, held: true, chair: req.chair, groundPos: req.groundPos },
     now,
   );
 }
@@ -410,7 +410,7 @@ export function moveFieldedTurret(
   return deployPack(
     packState,
     level,
-    { kind: standing.kind, spotId: standing.spotId,  chair: standing.chair, groundPos },
+    { kind: standing.kind, spotId: standing.spotId, held: true, chair: standing.chair, groundPos },
     now,
   );
 }
