@@ -551,39 +551,24 @@
 
 /* EVE-STYLE WINDOWS (owner 2026-10-01) — persistent panels, not modals.
    No backdrop, no auto-close: a window stays open until the player closes it.
-   SCENE PRIMARY (owner 2026-11-13 — "the open windows are taking
-   primary; you have to close them to do anything"): the DEFAULT
-   spawn is a panel docked bottom-right over the nav band — the same
-   family the battle deck, squads, fitting and comms windows already
-   spawn in — capped in width and height so the scene stays visibly
-   alive around it on every side that matters: the field above, the
-   ground's left-hand controls, the scene's own doors below. The old
-   phone default (0.5rem margins, header-to-nav height) made "open"
-   mean "the scene is gone" — a window the player must close before
-   he can play. A size/place the PLAYER chose (drag, resize — the
-   store remembers them per kind) still stands exactly as he left
-   it; this rule governs only the spawn. Desktop (sm+): centered,
-   narrower than the old 42rem, height-capped the same way. */
+   Phone: near-full-screen. Desktop (sm+): centered, narrower. */
 .win-frame {
   position: fixed;
-  left: auto;
+  left: 0.5rem;
   right: 0.5rem;
-  top: auto;
-  bottom: calc(var(--spacing-nav) + var(--dock-h, 0px) + env(safe-area-inset-bottom) + 3.5rem);
-  width: min(22rem, calc(100vw - 1rem));
   /* WINDOW LAW CAP (ground-hud-diet, Nov 6 2026): a dragged frame
      releases its bottom pin and takes its content's height — on a
      phone that ran the vehicle-fit frame past the screen's bottom
      edge and put its resize grip where no finger can reach. The
-     frame never outgrows the screen; its guts scroll instead.
-     --win-top-reserve: while a fullscreen battle stands, its header
-     band (the ✕ Exit lives there) is reserved — the height cap
-     leaves that band (plus the dock's own band) above the frame,
-     so no default-spawned window can ever bury the battle's exit
-     (owner ruling 2026-11-05). BattleScene measures its real
-     header and sets the var; 0 elsewhere. */
+     frame never outgrows the screen; its guts scroll instead. */
   max-width: calc(100vw - 1rem);
-  max-height: min(62dvh, calc(100dvh - var(--spacing-nav) - var(--dock-h, 0px) - env(safe-area-inset-bottom) - var(--win-top-reserve, 0px) - 4.5rem));
+  max-height: calc(100dvh - 1rem);
+  /* --win-top-reserve: while a fullscreen battle stands, its header band
+     (the ✕ Exit lives there) is reserved — windows start below it so no
+     window can ever bury the battle's exit (owner ruling 2026-11-05).
+     BattleScene measures its real header and sets the var; 0 elsewhere. */
+  top: calc(0.5rem + var(--safe-inset-top) + var(--win-top-reserve, 0px));
+  bottom: calc(var(--spacing-nav) + var(--dock-h, 0px) + env(safe-area-inset-bottom) + 0.5rem);
   display: flex;
   flex-direction: column;
   /* Player-customizable: --win-bg is painted by window-appearance.ts
@@ -600,7 +585,7 @@
     left: 0;
     right: 0;
     margin-inline: auto;
-    width: min(34rem, calc(100vw - 3rem));
+    width: min(42rem, calc(100vw - 3rem));
     /* The fullscreen-battle exit band (see the phone rule) is also a
        floor here: 8vh wins on tall screens, the reserve on short ones. */
     top: max(8vh, calc(0.5rem + var(--safe-inset-top) + var(--win-top-reserve, 0px)));
@@ -609,14 +594,8 @@
        dock reserve, so the reserve is the floor — a window's
        default spawn stays clear of the bottom nav at every size. */
     bottom: max(8vh, calc(var(--spacing-nav) + var(--dock-h, 0px) + env(safe-area-inset-bottom) + 0.5rem));
-    /* SCENE PRIMARY (owner 2026-11-13): the centered panel is also
-       height-capped — top-anchored, it gives up its lower reach
-       first, so the scene's bottom doors (the Cradle's return and
-       home-ground doors among them) stay the player's. */
-    max-height: 72dvh;
   }
 }
-
 .win-titlebar {
   display: flex;
   flex: none;
@@ -791,9 +770,6 @@
   bottom: calc(var(--spacing-nav) + var(--dock-h, 0px) + env(safe-area-inset-bottom) + 3.5rem);
   width: min(24rem, calc(100vw - 1rem));
   height: 64vh;
-  /* This kind's fixed height is its own ruling; the generic frame
-     cap (scene-primary, 2026-11-13) must not shave it. */
-  max-height: 64vh;
 }
 @media (min-width: 640px) {
   .win-frame[data-kind="battle-squads"] {
@@ -818,9 +794,6 @@
   bottom: calc(var(--spacing-nav) + var(--dock-h, 0px) + env(safe-area-inset-bottom) + 3.5rem);
   width: min(26rem, calc(100vw - 1rem));
   height: 72vh;
-  /* This kind's fixed height is its own ruling; the generic frame
-     cap (scene-primary, 2026-11-13) must not shave it. */
-  max-height: 72vh;
 }
 @media (min-width: 640px) {
   .win-frame[data-kind="vehicle-fit"] {
@@ -831,7 +804,6 @@
     margin-inline: 0;
     width: 27rem;
     height: 76vh;
-    max-height: 76vh;
   }
 }
 /* COMMS (owner 2026-10-23) — the floating comms window rides the same
@@ -1457,27 +1429,12 @@ html[dir="rtl"] {
 /* GROUND MODE OWNS THE VIEWPORT (owner, Nov 6 2026): while a ground
    stands, the shell hides its bottom bar / chat dock / FABs (see
    AppShell), and window frames stop reserving the strips for
-   chrome that is not there. AMENDED (owner, Nov 13 2026,
-   window-priority): the frames — and the tray of folded buttons —
-   stop reserving for the shell's chrome, but they must clear the
-   GROUND'S OWN control band instead. The old flat 0.5rem dock put
-   every frame's bottom edge across the stick's home (left 24% /
-   top 86% of the ground, centre ~110px above the screen's bottom)
-   and the fire cluster: the drive convicted the Battles window and
-   the Machines panel both standing on the stick — the ground's
-   version of "close it to play," since the stick is the one control
-   that must answer with a window open. 11rem of lift puts a default
-   frame's bottom edge above the stick's reach; the paired
-   max-height cap keeps a tall frame's titlebar (and its − / ×
-   exits) on the screen — the Exit Law rides with the lift. A frame
-   the player dragged/resized himself keeps his geometry (inline
-   styles outrank this rule), exactly as everywhere else. */
+   chrome that is not there. */
 .app-shell[data-ground-mode="on"] .win-frame {
-  bottom: calc(env(safe-area-inset-bottom) + 11rem);
-  max-height: calc(100dvh - env(safe-area-inset-bottom) - 12rem);
+  bottom: 0.5rem;
 }
 .app-shell[data-ground-mode="on"] .win-tray {
-  bottom: calc(env(safe-area-inset-bottom) + 11rem);
+  bottom: 0.5rem;
 }
 
 /* ==========================================================================

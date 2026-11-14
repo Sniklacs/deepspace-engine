@@ -59,7 +59,7 @@ export function BattlesWindowBody({ windowId, ctx }: { windowId: string; ctx: Wi
   };
 
   return (
-    <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3" data-testid="battles-window-body">
+    <div className="space-y-2 p-3" data-testid="battles-window-body">
       {guidedLive && (
         <button
           type="button"

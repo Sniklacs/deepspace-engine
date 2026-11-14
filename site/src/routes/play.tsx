@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   getState, createGameFn, switchGameFn, resetGameFn, deleteGameFn, trashAccountFn,
@@ -55,8 +55,6 @@ import type { GameSummary } from "../game/api";
 import { isCheckoutTimeout, withCheckoutTimeout } from "../game/checkout-timeout";
 import { passwordIssues, type PasswordIssue } from "../game/password-policy";
 import { noteFullscreenUserOff } from "../game/fullscreen";
-import { subscribeGroundMode, groundModeSnapshot, groundModeServerSnapshot } from "../game/ground-mode";
-import { noteShellSurface } from "../game/windows/window-store";
 import {
   registerSettingsDoorHost,
   settingsOpenRequestsSnapshot,
@@ -325,17 +323,6 @@ function PlayPage() {
     seenAt: number;
   } | null>(null);
   const [tab, setTab] = useState<Tab>("colony");
-  // THE SURFACE LEDGER (owner 2026-11-13 — open windows "taking
-  // primary"): the window store folds every standing window to its
-  // tray button when the surface under the player changes — another
-  // tab, a full stage (circuit / beachhead replace the shell), or a
-  // ground standing / falling. The scene is always primary; a window
-  // stands open only on the surface where the player left it.
-  const groundMode = useSyncExternalStore(subscribeGroundMode, groundModeSnapshot, groundModeServerSnapshot);
-  const shellSurface = `${tab}|${groundMode ? "ground" : "shell"}`;
-  useEffect(() => {
-    noteShellSurface(shellSurface);
-  }, [shellSurface]);
   // THE TRADING POST: the server's shelf view, fetched when the page opens
   // and refreshed after every market action (each market fn returns it).
   const [marketView, setMarketView] = useState<MarketView | null>(null);
