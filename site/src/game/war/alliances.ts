@@ -59,6 +59,8 @@ export const ALLIANCE_CONFIG = {
   officerCap: 5,
   /** Founding cost — enough to mean it, cheap enough to not gate it. */
   foundSuppliesCost: 500,
+  /** Any colony at Cradle Tier 2+ may found. */
+  foundCradleTier: 2,
   /** Help ticks: this many per colony per server day. */
   helpPerDay: 5,
   /** Tick size by HELPER's Cradle tier (minutes shaved off a build/research
@@ -1590,21 +1592,18 @@ function newAllianceId(now: number): string {
 export function createAlliance(
   state: GameState,
   founder: { id: string; name: string },
+  cradleTier: number,
   input: { name: string; banner?: string; motto?: string; homeServerId?: string },
   now: number,
 ): AllianceResult<Alliance> {
   const store = allianceStore(state);
   if (allianceOf(state, founder.id)) return { ok: false, error: "One flag at a time — leave your current alliance first." };
-  // No Cradle-tier gate on founding (owner ruling Nov 13 2026): alliances
-  // form immediately upon touching down — a Tier 1 Cradle founds. The only
-  // price is the supplies cost below.
+  if (cradleTier < ALLIANCE_CONFIG.foundCradleTier) {
+    return { ok: false, error: `Founding takes a Cradle at Tier ${ALLIANCE_CONFIG.foundCradleTier} — yours is Tier ${cradleTier}.` };
+  }
   const s = state as unknown as { resources: { supplies: number } };
-  const haveSupplies = s.resources?.supplies ?? 0;
-  if (haveSupplies < ALLIANCE_CONFIG.foundSuppliesCost) {
-    return {
-      ok: false,
-      error: `Founding costs ${ALLIANCE_CONFIG.foundSuppliesCost} supplies — you have ${Math.round(haveSupplies)}, short ${Math.round(ALLIANCE_CONFIG.foundSuppliesCost - haveSupplies)}.`,
-    };
+  if ((s.resources?.supplies ?? 0) < ALLIANCE_CONFIG.foundSuppliesCost) {
+    return { ok: false, error: `Founding costs ${ALLIANCE_CONFIG.foundSuppliesCost} supplies.` };
   }
   const name = (input.name ?? "").trim().slice(0, 40);
   if (name.length < 3) return { ok: false, error: "Give your war band a name — at least 3 characters." };

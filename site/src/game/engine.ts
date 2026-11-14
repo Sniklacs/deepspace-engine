@@ -1121,8 +1121,7 @@ export function log(state: GameState, msg: string) {
  * building-tiers.md §4; the derivation this function used to carry is
  * preserved in building-tiers.ts as the migration seed and the
  * "derived" mode's reading, behind TIER_CONFIG.cradleTierMode).
- * Drives the home garrison cap (troops.ts). (Alliance founding carried a
- * Tier-2 gate on this reading until the owner struck it, Nov 13 2026.)
+ * Drives the home garrison cap (troops.ts) and alliance founding.
  * One seam, one source: building-tiers.ts.
  */
 export function cradleTier(state: GameState): number {

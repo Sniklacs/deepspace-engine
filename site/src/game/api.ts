@@ -7265,6 +7265,7 @@ const allianceCreateFn = createServerFn({ method: "POST" }).validator(
     createAlliance(
       st,
       { id: ctx.colonyId, name: ctx.colonyName },
+      engine.cradleTier(st),
       { name: data.name, banner: data.banner, motto: data.motto },
       ctx.now,
     ),
