@@ -18,10 +18,8 @@ import {
   arenaDeclineFn,
   arenaDirectoryFn,
   arenaLadderFn,
-  soloFlightFn,
   startBuildingTierFn,
 } from "../game/api";
-import { goThereFnArgs } from "./GoThereDoor";
 import { BuildingTierCard } from "./BuildingTierCard";
 import type { ArenaChallenge, ArenaLadderEntry, ArenaMode } from "../game/war/arena";
 import { arenaModeLabel, arenaTitle } from "../game/war/arena";
@@ -819,17 +817,6 @@ export default function ArenaPanel({ state, token, onAction, onGoToBarracks, onP
                 ? () => {
                     setShowWarRoom(false);
                     onGoToCradle();
-                  }
-                : undefined,
-              // GO THERE (owner, Nov 14 2026): the board's third
-              // door — the man himself flies out to the party
-              // through the panel's own action plumbing; the
-              // engine resolves the destination from the
-              // operation's record.
-              onGoThere: token
-                ? (dest) => {
-                    setShowWarRoom(false);
-                    onAction(() => soloFlightFn({ data: { token, ...goThereFnArgs(dest) } }), "go there");
                   }
                 : undefined,
             }}

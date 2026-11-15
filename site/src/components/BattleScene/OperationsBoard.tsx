@@ -34,7 +34,6 @@ import { fmtEtaMs } from "../../game/system-view";
 import { sound } from "../../game/sound";
 import { useT } from "../i18n/I18n";
 import { CrossingStack } from "../TransitLine";
-import GoThereDoor, { type GoThereDest } from "../GoThereDoor";
 
 const CHIP_META: Record<string, { label: string; cls: string }> = {
   stalemate: { label: "Stalemate", cls: "bg-sky-400/15 text-sky-200 border-sky-400/30" },
@@ -59,13 +58,9 @@ export interface OperationsBoardProps {
    *  standing over the shell can fold itself (the CrossingStack
    *  contract — the ArrivalPage precedent). */
   onNavigate?: () => void;
-  /** GO THERE (owner, Nov 14 2026): the third door on a boots-
-   *  abroad row — the man himself crosses to the party. Absent =
-   *  the door explains itself (the Button Law), never vanishes. */
-  onGoThere?: (dest: GoThereDest) => void;
 }
 
-export function OperationsBoard({ state, onEnterBattle, onGoHome, onNavigate, onGoThere }: OperationsBoardProps) {
+export function OperationsBoard({ state, onEnterBattle, onGoHome, onNavigate }: OperationsBoardProps) {
   const t = useT();
   // A 1 s local tick — DISPLAY only: the crossings' and battles'
   // truth is the server's stamps in state; this just re-reads them
@@ -135,58 +130,41 @@ export function OperationsBoard({ state, onEnterBattle, onGoHome, onNavigate, on
             {t("opsboard.bootsHead", "Boots abroad")}
           </h3>
           {board.fights.map((f) => (
-            <div
+            <button
               key={f.key}
+              type="button"
+              data-testid={`warroom-ops-fight-${f.raidId}`}
+              onClick={() => {
+                sound.click();
+                if (f.raidId) requestCrossingReturn({ kind: "raid", raidId: f.raidId });
+                onNavigate?.();
+              }}
               className={
-                "rounded-lg border p-3 transition-colors " +
+                "w-full rounded-lg border p-3 text-start transition-colors " +
                 (f.phase === "work"
-                  ? "border-sky-400/30 bg-sky-950/20"
-                  : "border-red-400/40 bg-red-950/25")
+                  ? "border-sky-400/30 bg-sky-950/20 hover:bg-sky-950/35"
+                  : "border-red-400/40 bg-red-950/25 hover:bg-red-950/40")
               }
             >
-              <button
-                type="button"
-                data-testid={`warroom-ops-fight-${f.raidId}`}
-                onClick={() => {
-                  sound.click();
-                  if (f.raidId) requestCrossingReturn({ kind: "raid", raidId: f.raidId });
-                  onNavigate?.();
-                }}
-                className="block w-full text-start"
-              >
-                <span className="flex items-center justify-between gap-2">
-                  <span className="truncate text-sm font-medium text-zinc-100">
-                    {f.kind === "glean" ? "🧹 " : "⚔ "}
-                    {f.kind === "glean"
-                      ? f.targetLabel
-                        ? t("ops.gleanWorking", "Gleaning at {target} — the crew is working the husk · {eta} left", { target: f.targetLabel, eta: fmtEtaMs(f.msLeft) })
-                        : t("ops.gleanWorkingAnon", "Gleaning — the crew is working the husk · {eta} left", { eta: fmtEtaMs(f.msLeft) })
-                      : f.targetLabel
-                        ? t("ops.raidFightTarget", "Raid on {target} — the fight is ON at {world}", { target: f.targetLabel, world: f.targetWorldName })
-                        : t("ops.raidFight", "Raid — the fight is ON at {world}", { world: f.targetWorldName })}
-                  </span>
-                  {f.phase === "fight" && (
-                    <span className="report-blink h-2 w-2 shrink-0 rounded-full bg-ember" aria-hidden="true" />
-                  )}
+              <span className="flex items-center justify-between gap-2">
+                <span className="truncate text-sm font-medium text-zinc-100">
+                  {f.kind === "glean" ? "🧹 " : "⚔ "}
+                  {f.kind === "glean"
+                    ? f.targetLabel
+                      ? t("ops.gleanWorking", "Gleaning at {target} — the crew is working the husk · {eta} left", { target: f.targetLabel, eta: fmtEtaMs(f.msLeft) })
+                      : t("ops.gleanWorkingAnon", "Gleaning — the crew is working the husk · {eta} left", { eta: fmtEtaMs(f.msLeft) })
+                    : f.targetLabel
+                      ? t("ops.raidFightTarget", "Raid on {target} — the fight is ON at {world}", { target: f.targetLabel, world: f.targetWorldName })
+                      : t("ops.raidFight", "Raid — the fight is ON at {world}", { world: f.targetWorldName })}
                 </span>
-                <span className="mt-1 block text-right text-xs font-bold uppercase tracking-wider text-ember-soft">
-                  {f.kind === "glean" ? t("ops.goToParty", "Go to the party") : t("ops.joinFight", "Join the fight")}
-                </span>
-              </button>
-              {/* GO THERE (owner, Nov 14 2026): the third door —
-                  the man himself crosses to this party and stands
-                  on the target colony's own section. */}
-              {f.raidId && (
-                <div className="mt-2">
-                  <GoThereDoor
-                    state={state}
-                    dest={{ raidId: f.raidId }}
-                    idPrefix={`opsboard-fight-${f.raidId}`}
-                    onGoThere={onGoThere}
-                  />
-                </div>
-              )}
-            </div>
+                {f.phase === "fight" && (
+                  <span className="report-blink h-2 w-2 shrink-0 rounded-full bg-ember" aria-hidden="true" />
+                )}
+              </span>
+              <span className="mt-1 block text-right text-xs font-bold uppercase tracking-wider text-ember-soft">
+                {f.kind === "glean" ? t("ops.goToParty", "Go to the party") : t("ops.joinFight", "Join the fight")}
+              </span>
+            </button>
           ))}
         </div>
       )}

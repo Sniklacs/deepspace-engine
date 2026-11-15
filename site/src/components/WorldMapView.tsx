@@ -48,8 +48,6 @@ import WorldGlobe, { type GlobeFocusTarget } from "./WorldGlobe";
 import WorldIntelPanel from "./WorldIntelPanel";
 import ProbeStation from "./ProbeStation";
 import ProbeReportsShelf from "./ProbeReportsShelf";
-import AfterActionShelf from "./AfterActionShelf";
-import GoThereDoor, { type GoThereDest } from "./GoThereDoor";
 import { requestRallyPreset } from "../game/rally-entry";
 import { subscribeCrossingReturns, crossingReturnSnapshot, consumeCrossingReturn } from "../game/crossing-return";
 import PlanetSheet from "./PlanetSheet";
@@ -220,7 +218,6 @@ function RaidPanel({
   onDismissDeserters,
   onTacticalRound,
   onQuickResolveTactical,
-  onGoThere,
 }: {
   state: GameState;
   raid: RaidParty | null;
@@ -251,10 +248,6 @@ function RaidPanel({
   onDismissDeserters?: (raidId: string, bandId: string) => void;
   onTacticalRound?: (raidId: string, orders: Record<string, { order: string; target?: string; count?: number; orbitalStrike?: string }>) => void;
   onQuickResolveTactical?: (raidId: string) => void;
-  /** GO THERE (owner, Nov 14 2026): fly the man himself to this
-   *  party's target colony — the desk's third door, standing at the
-   *  panel head while the party is abroad. */
-  onGoThere?: (raidId: string) => void;
 }) {
   const t = useT();
   const [hint, setHint] = useState<string | null>(null);
@@ -470,21 +463,6 @@ function RaidPanel({
         >
           ⚔ {t("raid.joinFight", "Join the fight")}
         </button>
-      )}
-
-      {/* GO THERE (owner Nov 14 2026): the third door — while the
-          party is abroad, the man himself can cross to it and stand
-          on the target colony's own section. The verb judges the
-          party's state and speaks its refusal in the open. */}
-      {(raid.status === "in_transit" || raid.status === "deploying" || raid.status === "tactical" || raid.status === "working" || raid.status === "landed") && (
-        <div className="mt-2">
-          <GoThereDoor
-            state={state}
-            dest={{ raidId: raid.id }}
-            idPrefix="raid-panel"
-            onGoThere={onGoThere ? () => onGoThere(raid.id) : undefined}
-          />
-        </div>
       )}
 
       {/* Members */}
@@ -1941,7 +1919,6 @@ export default function WorldMapView({
   onCollectProbe,
   onFlyThere,
   onFlyToPost,
-  onGoThereOp,
   onFlyHome,
   onBuildTier,
   onGoCradle,
@@ -1970,12 +1947,6 @@ export default function WorldMapView({
   /** STAGING POST LANDING (Nov 14 2026): the planet sheet's post
    *  door — the same crossing, landed on his staging post there. */
   onFlyToPost?: (serverId: string) => void;
-  /** GO THERE (owner, Nov 14 2026): the operation doors — the raid
-   *  desk's GO THERE for the managed party, and the after-action
-   *  shelf's GO THERE back to a report's target colony. The host
-   *  posts the solo flight with the operation's id; the engine
-   *  resolves the destination from the operation's own record. */
-  onGoThereOp?: (dest: GoThereDest) => void;
   onFlyHome?: () => void;
   /** BUILDING TIERS: raise a house's tier (the Probe Station card). */
   onBuildTier?: (id: import("../game/building-tiers").ColonyBuildingId) => void;
@@ -2544,19 +2515,6 @@ export default function WorldMapView({
         onRallyReport={(serverId) => requestRallyPreset(serverId)}
       />
 
-      {/* THE AFTER-ACTION ARCHIVE (owner, Nov 14 2026): every
-          resolved operation's report, filed by planet and date,
-          re-openable with its doors — GO THERE back to the target
-          colony's own section among them. The probe shelf's
-          sibling: the desk is where the paperwork stands. */}
-      <AfterActionShelf
-        state={state}
-        onFlyThere={onFlyThere}
-        onRaidReport={handleReportRaid}
-        onRallyReport={(serverId) => requestRallyPreset(serverId)}
-        onGoThereColony={(worldId, colonyId) => onGoThereOp?.({ colony: { worldId, colonyId } })}
-      />
-
       {/* WORLD INTEL (owner 2026-10-04, WS D): planet flavor (labeled as
           flavor, never telemetry), live colony/alliance counts, and the
           Chorus reverb ladder. Alliance rows snap the globe to their turf
@@ -2639,7 +2597,6 @@ export default function WorldMapView({
         onDismissDeserters={onDismissDeserters}
         onTacticalRound={onTacticalRound}
         onQuickResolveTactical={onQuickResolveTactical}
-        onGoThere={onGoThereOp ? (raidId) => onGoThereOp({ raidId }) : undefined}
       />
       </div>
 

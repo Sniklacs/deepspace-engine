@@ -24,7 +24,7 @@ import type { GameState } from "../game/types";
 import { renderScale } from "../game/graphics-quality";
 import { useRegisterControlSurface } from "../game/windows/float-yield";
 import type { GameResult } from "../game/api";
-import { awardPilotXpFn, beachheadOrderFn, forwardBaseLaunchFn, forwardBaseShipFn, presenceStandFn, recoveryVerbFn, turretPackClearWreckFn, turretPackDeployAtFn, turretPackDeployFn, turretPackDismantleFn, turretPackWreckFn, waypointsSyncFn } from "../game/api";
+import { awardPilotXpFn, beachheadOrderFn, forwardBaseLaunchFn, forwardBaseShipFn, presenceStandFn, recoveryVerbFn, supplyTurretDryFn, turretPackClearWreckFn, turretPackDeployAtFn, turretPackDeployFn, turretPackDismantleFn, turretPackStockFn, turretPackWreckFn, waypointsSyncFn } from "../game/api";
 import { pactRefusalLine, relationToward } from "../game/diplomacy";
 import { consumeReturnRequest, returnRequestSnapshot, subscribeReturnRequests } from "../game/presence-return";
 import { resolvePresence } from "../game/presence";
@@ -40,6 +40,8 @@ import {
   FIELD_TURRET_BUILD_MS,
   type FieldedTurret,
 } from "../game/turret-packs";
+import { supplyFeedRead, supplyTurretFeedSources, type FeedSource } from "../game/supply-feed";
+import { STAGING_POST_FEED_RADIUS_M, stagingPostFeedKey, stagingPostStateOf, stagingPostsOnGround } from "../game/staging-post";
 import { turretCapForLevel, TURRET_FIELD_MAX } from "../game/defense-systems";
 import {
   TURRETS,
@@ -2499,6 +2501,15 @@ export default function BeachheadView({
     onAction(() => turretPackDismantleFn({ data: { token, turretId } }), label);
     setTurretCard(null);
   };
+  // SUPPLY FEED (Nov 15 2026): the bench card's Haul-in — the card
+  // stays open (the ledger re-reads off the refreshed state).
+  const issueStockSupplyTurret = (turretId: string, amount: number) => {
+    if (!token || !onAction) return;
+    onAction(
+      () => turretPackStockFn({ data: { token, turretId, amount } }),
+      t("supplyfeed.stock", "Haul in {n}", { n: amount }),
+    );
+  };
   // TURRET DEATH (Nov 3 2026): CLEAR WRECK — the card's third verb.
   // The ruin is hauled off and NOTHING comes back (no pack — that is
   // dismantle's whole point, and dismantle refuses wrecks). Kit
@@ -3782,6 +3793,16 @@ export default function BeachheadView({
     wrecked: boolean;
     canClearWreck: boolean;
     clearWreck: () => void;
+    /** SUPPLY FEED (Nov 15 2026): the Supply Turret's working
+     *  read (game/supply-feed.ts) — the bench card shows it too. */
+    supplyFeed?: {
+      store: number;
+      cap: number;
+      feeding: number;
+      state: "building" | "wrecked" | "dry" | "feeding";
+      have: number;
+      stock?: (amount: number) => void;
+    } | null;
   } => {
     if (!turretCard || !bh) return null;
     if (turretCard.source === "kit") {
@@ -3816,6 +3837,45 @@ export default function BeachheadView({
       wrecked: fieldedWrecked(f),
       canClearWreck: !!token && !!onAction,
       clearWreck: () => issueClearWreckFielded(f.id, turretPackSpec(f.kind)?.name ?? f.kind),
+      // SUPPLY FEED (Nov 15 2026): the working read, computed by
+      // the one assignment the fight itself uses — posts standing
+      // on this ground + this ground's supply turrets as sources.
+      supplyFeed:
+        f.kind === "supply-turret"
+          ? (() => {
+              const ownSpots = new Set([bh.id]);
+              const sources: FeedSource[] = [
+                ...stagingPostsOnGround(stagingPostStateOf(state), bh.id).map((p) => ({
+                  key: stagingPostFeedKey(p.id),
+                  x: p.x,
+                  z: p.z,
+                  radiusM: STAGING_POST_FEED_RADIUS_M,
+                  store: p.store,
+                })),
+                ...supplyTurretFeedSources(packState, Date.now(), ownSpots),
+              ];
+              const read = supplyFeedRead(
+                packState,
+                f.id,
+                sources,
+                new Set(bh.bunkers.map((x) => x.id)),
+                ownSpots,
+                Date.now(),
+              );
+              if (!read) return null;
+              return {
+                store: read.store,
+                cap: read.cap,
+                feeding: read.feeding,
+                state: read.state,
+                have: Math.floor(state.resources.supplies),
+                stock:
+                  token && onAction
+                    ? (amount: number) => issueStockSupplyTurret(f.id, amount)
+                    : undefined,
+              };
+            })()
+          : null,
     };
   })();
 
@@ -4762,6 +4822,17 @@ export default function BeachheadView({
                 () => turretPackDismantleFn({ data: { token, turretId } }),
                 t("defense.dismantle", "Dismantle"),
               );
+            }}
+            onStockSupplyTurret={(turretId, amount) => {
+              if (!token || !onAction) return;
+              onAction(
+                () => turretPackStockFn({ data: { token, turretId, amount } }),
+                t("supplyfeed.stock", "Haul in {n}", { n: amount }),
+              );
+            }}
+            onSupplyFeedDry={(turretId) => {
+              if (!token) return;
+              supplyTurretDryFn({ data: { token, turretId } }).catch(() => {});
             }}
             onForwardBaseDoor={(siteId) => {
               setFbSiteId(siteId);

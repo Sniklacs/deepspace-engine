@@ -645,12 +645,6 @@ export interface GameState {
   // (game/battle-rewards.ts) — battle id → true once that resolved
   // battle has been scanned for its battle/arena reward, win or lose.
   battleRewardsPaid?: Record<string, true>;
-  // afterActionReports / afterActionFiled: the AFTER-ACTION filing
-  // cabinet (game/after-action.ts; GO THERE, Nov 14 2026) — every
-  // resolved operation's filed report, kept by world on the World
-  // desk's shelf, and the exactly-once stamps that filed them.
-  afterActionReports?: import("./after-action").AfterActionReport[];
-  afterActionFiled?: Record<string, true>;
   lastCheckinDay?: string;
   rewardLog?: import("./rewards").RewardEntry[];
   // totalCheckinDays / checkinStreakDays: the check-in's own lifetime

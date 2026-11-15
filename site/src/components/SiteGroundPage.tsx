@@ -47,6 +47,8 @@ import {
   waypointsSyncFn,
   recoveryVerbFn,
   turretPackDismantleFn,
+  turretPackStockFn,
+  supplyTurretDryFn,
   stagingPostPlantFn,
   stagingPostStockFn,
   stagingPostStrikeFn,
@@ -782,6 +784,14 @@ export default function SiteGroundPage({
             onStrikeStagingPost={(postId) => {
               if (!token) return;
               runVerb(stagingPostStrikeFn({ data: { token, postId } }));
+            }}
+            onStockSupplyTurret={(turretId, amount) => {
+              if (!token) return;
+              runVerb(turretPackStockFn({ data: { token, turretId, amount } }));
+            }}
+            onSupplyFeedDry={(turretId) => {
+              if (!token) return;
+              supplyTurretDryFn({ data: { token, turretId } }).catch(() => {});
             }}
             onPresenceStand={(stand) => {
               // PRESENCE (Nov 9 2026): the stand's heartbeat home —

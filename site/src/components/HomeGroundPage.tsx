@@ -26,7 +26,7 @@ import { useEffect, useRef, useState } from "react";
 import { liveFights } from "../game/nav-badges";
 import type { GameState } from "../game/types";
 import type { GameResult } from "../game/api";
-import { awardPilotXpFn, beltLedgerFn, presenceStandFn, recoveryVerbFn, stagingPostPlantFn, stagingPostStockFn, stagingPostStrikeFn, turretPackDeployFn, turretPackDismantleFn, vehicleMachinesSyncFn, waypointsSyncFn } from "../game/api";
+import { awardPilotXpFn, beltLedgerFn, presenceStandFn, recoveryVerbFn, stagingPostPlantFn, stagingPostStockFn, stagingPostStrikeFn, supplyTurretDryFn, turretPackDeployFn, turretPackDismantleFn, turretPackStockFn, vehicleMachinesSyncFn, waypointsSyncFn } from "../game/api";
 import { stagingPostStateOf, stagingPostsOnGround } from "../game/staging-post";
 import type { BeltLedgerRead } from "../game/belt-ledger";
 import type { SpaceRock } from "../game/space-belts";
@@ -195,6 +195,17 @@ export default function HomeGroundPage({
                   () => stagingPostStrikeFn({ data: { token, postId } }),
                   t("staging.strike", "Strike the post — its store comes home"),
                 );
+              }}
+              onStockSupplyTurret={(turretId, amount) => {
+                if (!token || !onAction) return;
+                onAction(
+                  () => turretPackStockFn({ data: { token, turretId, amount } }),
+                  t("supplyfeed.stock", "Haul in {n}", { n: amount }),
+                );
+              }}
+              onSupplyFeedDry={(turretId) => {
+                if (!token) return;
+                supplyTurretDryFn({ data: { token, turretId } }).catch(() => {});
               }}
               onPresenceStand={(stand) => {
                 // PRESENCE (Nov 9 2026): the stand's heartbeat home —

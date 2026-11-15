@@ -254,6 +254,14 @@ export interface FieldedTurret {
    *  kitty the gun eats from). Absent = the spot's fixed ground, the
    *  pre-free-placement read every older record carries. */
   groundPos?: { x: number; z: number };
+  /** THE SUPPLY TURRET'S STORE (Nov 15 2026): supplies hauled into
+   *  a fielded Supply Turret by hand (game/supply-feed.ts) — guns
+   *  with no bunker feed planted in its reach eat from it in the
+   *  ground fight. Only a supply-turret record carries a store;
+   *  absent = empty. Read it through supplyStoreOf (clamped to the
+   *  cap); it persists with the record and returns to the colony
+   *  whole when the turret is dismantled. */
+  store?: number;
 }
 
 /** THE DESTROYED VERDICT for a fielded pack turret — the same

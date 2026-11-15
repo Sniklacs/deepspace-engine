@@ -573,6 +573,13 @@ import {
   stagingPostFeedKey,
   type StagingPost,
 } from "../game/staging-post";
+import {
+  nearestFeedKey,
+  supplyFeedRead,
+  supplyTurretFeedSources,
+  supplyTurretIdFromFeedKey,
+  type FeedSource,
+} from "../game/supply-feed";
 import TurretCardPanel from "./TurretCard";
 import { HAULER_SPECS, shipRoutePosition01 } from "../game/supply-runs";
 import { turretPaintingUrl, turretWreckSpriteUrl } from "../game/turret-art";
@@ -1954,7 +1961,7 @@ function fieldedPackBoxes(
   packState: TurretPackState | null,
   beachhead: Beachhead,
   now: number,
-  feedSources?: readonly { key: string; x: number; z: number }[],
+  feedSources?: readonly FeedSource[],
   ownSpotIds?: ReadonlySet<string>,
 ): GroundBox[] {
   const boxes: GroundBox[] = [];
@@ -1967,27 +1974,23 @@ function fieldedPackBoxes(
   // stay the judge's.
   for (const f of packState?.fielded ?? []) {
     if (!f.groundPos) continue;
-    // STAGING POST FEED (Nov 14 2026): a free-placed gun whose spot
-    // is NO bunker on this beachhead (the bare-foreign-ground case —
-    // its spot names a feed this ground doesn't hold) eats from the
-    // staging post in reach instead: the nearest feed source within
-    // the post's feed radius lends the box its feed key, and the
-    // fight's ledgers strike from the post's store. A bunker spot
-    // always wins — the standing feed law is untouched where a
-    // bunker stands. The gun must stand on THIS ground to eat here
-    // (ownSpotIds names this ground's own spots — its ground id,
-    // its free-placement spot): a gun planted on another ground
-    // never eats from this ground's post.
+    // EXTRA FEED (Nov 14 2026 staging posts; Nov 15 2026 supply
+    // turrets): a free-placed gun whose spot is NO bunker on this
+    // beachhead (the bare-foreign-ground case — its spot names a
+    // feed this ground doesn't hold) eats from an extra feed source
+    // in reach instead: the NEAREST source within its own reach —
+    // a staging post or a live Supply Turret, nearest-first across
+    // kinds (game/supply-feed.ts nearestFeedKey, the one assignment
+    // the card's working read also uses) — lends the box its feed
+    // key, and the fight's ledgers strike from that source's store.
+    // A bunker spot always wins — the standing feed law is
+    // untouched where a bunker stands. The gun must stand on THIS
+    // ground to eat here (ownSpotIds names this ground's own spots
+    // — its ground id, its free-placement spot): a gun planted on
+    // another ground never eats from this ground's sources.
     let feedKey: string | undefined = beachhead.bunkers.some((b) => b.id === f.spotId) ? f.spotId : undefined;
     if (!feedKey && feedSources && (!ownSpotIds || ownSpotIds.has(f.spotId))) {
-      let best = STAGING_POST_FEED_RADIUS_M;
-      for (const s of feedSources) {
-        const d = Math.hypot(f.groundPos.x - s.x, f.groundPos.z - s.z);
-        if (d <= best) {
-          best = d;
-          feedKey = s.key;
-        }
-      }
+      feedKey = nearestFeedKey(f.groundPos.x, f.groundPos.z, feedSources) ?? undefined;
     }
     boxes.push({
       id: `gp-${f.id}`,
@@ -2121,6 +2124,8 @@ export default function GroundView({
   onPlantStagingPost,
   onStockStagingPost,
   onStrikeStagingPost,
+  onStockSupplyTurret,
+  onSupplyFeedDry,
   homeWaypoint,
   onFlyHome,
   resumePose,
@@ -2373,6 +2378,16 @@ export default function GroundView({
   onStockStagingPost?: ((postId: string, amount: number) => void) | null;
   /** Strike a standing post — its store remainder comes home. */
   onStrikeStagingPost?: ((postId: string) => void) | null;
+  /** SUPPLY TURRET FEED (owner-live, Nov 15 2026; game/supply-
+   *  feed.ts): haul colony supplies into a fielded Supply Turret's
+   *  store — the turret card's Haul-in verb. Absent = the card
+   *  shows the turret's working ledger but cannot stock it. */
+  onStockSupplyTurret?: ((turretId: string, amount: number) => void) | null;
+  /** SUPPLY TURRET FEED (Nov 15 2026): a gun fed by a Supply
+   *  Turret stood silent on its dry store in this ground's fight —
+   *  the host posts the report home so the colony log tells the
+   *  owner. Fired once per turret per ground entry. */
+  onSupplyFeedDry?: ((turretId: string) => void) | null;
   /** THE PERMANENT HOME WAYPOINT (owner, Nov 13 2026;
    *  game/solo-flight.ts homeWaypointRead): the synthetic mark that
    *  always stands in the Nav panel — never stored in the book,
@@ -2726,6 +2741,20 @@ export default function GroundView({
   beltLedgerRef.current = beltLedger;
   const turretDownRef = useRef(onTurretDown);
   turretDownRef.current = onTurretDown;
+  // SUPPLY FEED DRY REPORT (Nov 15 2026): when a gun fed by a
+  // Supply Turret stands silent on the turret's dry store, the
+  // owner is TOLD — the report goes home once per turret per
+  // ground entry (the colony log carries it from there), beside
+  // the standing dry line the optics rail already speaks.
+  const supplyDryRef = useRef(onSupplyFeedDry);
+  supplyDryRef.current = onSupplyFeedDry;
+  const supplyDryToldRef = useRef<Set<string>>(new Set());
+  const noteFeedDry = (feedKey: string | null | undefined) => {
+    const turretId = supplyTurretIdFromFeedKey(feedKey);
+    if (!turretId || supplyDryToldRef.current.has(turretId)) return;
+    supplyDryToldRef.current.add(turretId);
+    supplyDryRef.current?.(turretId);
+  };
   const toggleCamRef = useRef(() => setCamMode((m) => (m === "first" ? "third" : "first")));
   toggleCamRef.current = () => setCamMode((m) => (m === "first" ? "third" : "first"));
 
@@ -4229,10 +4258,26 @@ export default function GroundView({
   // EXTRA FEED (key → store) strikes the fight's ledgers from it.
   const stagingPostsRef = useRef<StagingPost[]>(stagingPosts ?? []);
   stagingPostsRef.current = stagingPosts ?? [];
-  const postFeedSources = (): { key: string; x: number; z: number }[] =>
-    (stagingPostsRef.current ?? []).map((p) => ({ key: stagingPostFeedKey(p.id), x: p.x, z: p.z }));
-  const postExtraFeed = (): Map<string, number> =>
-    new Map((stagingPostsRef.current ?? []).map((p) => [stagingPostFeedKey(p.id), p.store] as const));
+  // EXTRA FEED SOURCES (Nov 14 2026 posts; Nov 15 2026 supply
+  // turrets): every non-bunker feed standing on this ground, in the
+  // assignment's tiebreak order — the ground's staging posts first,
+  // then its LIVE supply turrets (game/supply-feed.ts). SOURCES
+  // (position + reach + key) assign a planted turret its feed;
+  // EXTRA FEED (key → store) strikes the fight's ledgers from it.
+  const ownSpotIdSet = (): ReadonlySet<string> =>
+    new Set([beachhead.id, ...(freeSpotId ? [freeSpotId] : [])]);
+  const groundFeedSources = (): FeedSource[] => [
+    ...(stagingPostsRef.current ?? []).map((p) => ({
+      key: stagingPostFeedKey(p.id),
+      x: p.x,
+      z: p.z,
+      radiusM: STAGING_POST_FEED_RADIUS_M,
+      store: p.store,
+    })),
+    ...supplyTurretFeedSources(packStateRef.current, Date.now(), ownSpotIdSet()),
+  ];
+  const groundExtraFeed = (): Map<string, number> =>
+    new Map(groundFeedSources().map((s) => [s.key, s.store] as const));
   const fbDoorRef = useRef<HTMLDivElement | null>(null);
   const fbDoorSiteRef = useRef<string | null>(null);
   // The door prompt names the base it opens ("Enter Forward Base 2");
@@ -4271,7 +4316,7 @@ export default function GroundView({
     // re-reads when a turret is fielded while the player stands
     // here (Nov 14 2026: the next-entry rule below is STRUCK for
     // pack turrets; only the forward bases still join on re-entry).
-    for (const b of fieldedPackBoxes(packState ?? null, beachhead, Date.now(), postFeedSources(), new Set([beachhead.id, ...(freeSpotId ? [freeSpotId] : [])]))) {
+    for (const b of fieldedPackBoxes(packState ?? null, beachhead, Date.now(), groundFeedSources(), ownSpotIdSet())) {
       built.boxes.push(b);
     }
     // STAGING POSTS (Nov 14 2026): a post standing on this ground is
@@ -4293,7 +4338,7 @@ export default function GroundView({
   // model and turns its events into light and sound.
   const opticsRef = useRef<OpticsState | null>(null);
   if (!opticsRef.current) {
-    opticsRef.current = createOpticsState(scene, beachhead, viewerColonyId, postExtraFeed());
+    opticsRef.current = createOpticsState(scene, beachhead, viewerColonyId, groundExtraFeed());
   }
   // ---------- THE GUNS SHOOT FOR THEMSELVES (owner, Nov 3 2026) --
   // The autonomous layer stands beside the goggle: the same scene's
@@ -4303,7 +4348,7 @@ export default function GroundView({
   // auto.ts owns the truth; the frame loop steps it and renders).
   const turretAutoRef = useRef<TurretAutoState | null>(null);
   if (!turretAutoRef.current) {
-    turretAutoRef.current = createTurretAutoState(scene, beachhead, viewerColonyId, opticsRef.current.supply, postExtraFeed());
+    turretAutoRef.current = createTurretAutoState(scene, beachhead, viewerColonyId, opticsRef.current.supply, groundExtraFeed());
   }
   // ---------- MID-SESSION FIELDED SYNC (Nov 14 2026) ----------
   // The scene above is built once per entry — but a pack turret
@@ -4332,7 +4377,7 @@ export default function GroundView({
     // layers in the same session, and a turret's feed key follows
     // the post book (the bunkerId compare below carries it).
     const want = [
-      ...fieldedPackBoxes(packStateRef.current, beachhead, Date.now(), postFeedSources(), new Set([beachhead.id, ...(freeSpotId ? [freeSpotId] : [])])),
+      ...fieldedPackBoxes(packStateRef.current, beachhead, Date.now(), groundFeedSources(), ownSpotIdSet()),
       ...stagingPostBoxes(stagingPostsRef.current),
     ];
     const wantIds = new Set(want.map((b) => b.id));
@@ -4362,9 +4407,9 @@ export default function GroundView({
       }
     }
     if (changed) {
-      if (opticsRef.current) syncOpticsSeats(opticsRef.current, sceneNow, beachhead, viewerColonyId, postExtraFeed());
+      if (opticsRef.current) syncOpticsSeats(opticsRef.current, sceneNow, beachhead, viewerColonyId, groundExtraFeed());
       if (turretAutoRef.current && opticsRef.current) {
-        syncTurretAuto(turretAutoRef.current, sceneNow, beachhead, viewerColonyId, opticsRef.current.supply, postExtraFeed());
+        syncTurretAuto(turretAutoRef.current, sceneNow, beachhead, viewerColonyId, opticsRef.current.supply, groundExtraFeed());
       }
     }
   };
@@ -7532,6 +7577,7 @@ export default function GroundView({
                       name: opticsSeatName(seat),
                     }),
                   );
+                  noteFeedDry(seat.bunkerId);
                 }
               }
             }
@@ -7609,6 +7655,10 @@ export default function GroundView({
                     name: TURRETS[ev.kind]?.name ?? ev.kind,
                   }),
                 );
+                const dryGun =
+                  auto.turrets.find((x) => x.id === ev.turretId) ??
+                  (auto.flak ?? []).find((x) => x.id === ev.turretId);
+                noteFeedDry(dryGun?.bunkerId);
               }
             }
           }
@@ -9925,6 +9975,35 @@ export default function GroundView({
           if (groundTurretRec) onDismantlePack?.(groundTurretRec.id);
           setGroundTurretId(null);
         },
+        // SUPPLY FEED (Nov 15 2026): a Supply Turret's card carries
+        // its WORKING read — the store, the guns it feeds, the dry
+        // state — computed by the one assignment the fight itself
+        // uses, so the card and the guns can never disagree. The
+        // Haul-in verb rides when the host wired it.
+        supplyFeed:
+          groundTurretRec.kind === "supply-turret"
+            ? (() => {
+                const read = supplyFeedRead(
+                  packState ?? null,
+                  groundTurretRec.id,
+                  groundFeedSources(),
+                  new Set(beachhead.bunkers.map((b) => b.id)),
+                  ownSpotIdSet(),
+                  Date.now(),
+                );
+                if (!read) return null;
+                return {
+                  store: read.store,
+                  cap: read.cap,
+                  feeding: read.feeding,
+                  state: read.state,
+                  have: Math.floor(homeSupplies ?? 0),
+                  stock: onStockSupplyTurret
+                    ? (amount: number) => { sound.click(); onStockSupplyTurret(groundTurretRec.id, amount); }
+                    : undefined,
+                };
+              })()
+            : null,
       }
     : null;
 

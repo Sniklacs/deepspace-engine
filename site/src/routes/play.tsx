@@ -49,7 +49,6 @@ import {
   relocateColonyFn,
 } from "../game/api";
 import type { GameSummary } from "../game/api";
-import { goThereFnArgs } from "../components/GoThereDoor";
 // THE BOUNDED WAIT (game/checkout-timeout.ts): the storefront's buy
 // paths ride it since Nov 9; the Trading Post's buy rides it too
 // (small wires, Nov 9 2026) — see the onBuy call site below.
@@ -2039,7 +2038,6 @@ function PlayPage() {
           onCollectProbe={(pid) => act(() => collectProbeFn({ data: { token: token!, probeId: pid } }), "collectProbe")}
           onFlyThere={(sid) => act(() => soloFlightFn({ data: { token: token!, toWorldId: sid } }), "soloFlight")}
           onFlyToPost={(sid) => act(() => soloFlightFn({ data: { token: token!, toWorldId: sid, landAtPost: true } }), "soloFlight")}
-          onGoThereOp={(dest) => act(() => soloFlightFn({ data: { token: token!, ...goThereFnArgs(dest) } }), "soloFlight")}
           onFlyHome={() => act(() => soloFlightFn({ data: { token: token!, home: true } }), "soloFlight")}
           onBuildTier={(id) => act(() => startBuildingTierFn({ data: { token: token!, buildingId: id } }), "build")}
           onGoCradle={() => switchTab("colony")}

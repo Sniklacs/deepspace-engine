@@ -52,9 +52,7 @@ import {
   rallyMusterLeaderCloseFn,
   rallyMusterLeaveFn,
   rallyMusterRejoinFn,
-  soloFlightFn,
 } from "../game/api";
-import GoThereDoor from "./GoThereDoor";
 import { openWindow } from "../game/windows/window-store";
 import type { GameResult } from "../game/api";
 
@@ -144,19 +142,6 @@ export function RallyDetail({ state, now, me, rally, token, onAction }: {
       <p className="text-xs text-text-2">
         {t("rally.runBy", "Run by")}: {m.runnerHeroName ?? t("rally.runnerSeat", "the {seat} seat (unfilled)").replace("{seat}", m.runnerSeat)}
       </p>
-
-      {/* GO THERE (owner, Nov 14 2026): the third door — while a
-          cross-world rally is crossing or standing in the field,
-          the man himself can fly to it and stand on the target
-          colony's own section. The verb judges the roster. */}
-      {m.crossWorld && standing && (m.phase === "transit" || m.phase === "field") && (
-        <GoThereDoor
-          state={state}
-          dest={{ rallyId: rally.id }}
-          idPrefix={`rally-${rally.id}`}
-          onGoThere={token ? () => post(() => soloFlightFn({ data: { token: token!, goToRallyId: rally.id } }), "go there") : undefined}
-        />
-      )}
 
       {/* The roster — every member's forces, in the open. */}
       <ul className="divide-y divide-line/60 rounded-lg border border-line">

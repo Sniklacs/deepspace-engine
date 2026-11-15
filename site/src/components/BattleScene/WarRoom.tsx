@@ -53,7 +53,6 @@ import { encodeFormationShare, decodeFormationShare } from "../../game/war/forma
 import { getReplay } from "../../game/war/battle-replays";
 import { OffTheWall } from "./OffTheWall";
 import { OperationsBoard } from "./OperationsBoard";
-import type { GoThereDest } from "../GoThereDoor";
 import LearnHome from "../tutorial/LearnHome";
 import { YourCommandsPanel } from "../YourCommandsPanel";
 import { RallyMusterPanel } from "../RallyMusterPanel";
@@ -149,9 +148,6 @@ export interface WarRoomProps {
     state: GameState;
     onEnterBattle?: (battleId: string) => void;
     onGoHome?: () => void;
-    /** GO THERE (owner, Nov 14 2026): the board's third door —
-     *  the host posts the solo flight with the operation's id. */
-    onGoThere?: (dest: GoThereDest) => void;
   } | null;
   /** BUILDING TIERS (§12): the highest Chorus grade open in PRACTICE
    *  at the Arena's tier (T1: G3, T2: G4, T5: G5). Absent → every
@@ -392,7 +388,6 @@ export function WarRoom({ roster, warRoom, leaderLevel, gameId, raceId, wall, ba
               onEnterBattle={ops.onEnterBattle}
               onGoHome={ops.onGoHome}
               onNavigate={onClose}
-              onGoThere={ops.onGoThere}
             />
           </div>
         )}

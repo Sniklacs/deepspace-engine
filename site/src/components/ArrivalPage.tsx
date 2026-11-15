@@ -28,6 +28,8 @@ import {
   stagingPostStrikeFn,
   turretPackDeployGroundFn,
   turretPackDismantleFn,
+  turretPackStockFn,
+  supplyTurretDryFn,
 } from "../game/api";
 import { stagingPostStateOf, stagingPostsOnGround } from "../game/staging-post";
 import {
@@ -49,8 +51,6 @@ import { groundShipArt } from "../game/ground/buggy-skins";
 import SiteGroundPage from "./SiteGroundPage";
 import { CrossingStack } from "./TransitLine";
 import { requestDoorGuide } from "../game/ground-mode";
-import { requestCrossingReturn } from "../game/crossing-return";
-import { requestRallyBoard } from "../game/rally-entry";
 import { sound } from "../game/sound";
 import { useT } from "./i18n/I18n";
 
@@ -118,14 +118,6 @@ export default function ArrivalPage({
       .catch(() => setPostMsg("The post didn't answer — try again."));
   };
   const groundPosts = stagingPostsOnGround(stagingPostStateOf(state), record.id);
-  // GO THERE's arrival half: HIS operations standing on THIS world —
-  // the raids fighting/working here and his rallies in the field.
-  const fightsHere = (state.worldMap?.raids ?? []).filter(
-    (r) => r && r.targetServerId === worldId && (r.status === "deploying" || r.status === "tactical" || r.status === "working"),
-  );
-  const ralliesHere = Object.values(state.rallies ?? {}).filter(
-    (r) => r?.muster?.crossWorld?.worldId === worldId && r.muster.phase === "field" && (r.state === "open" || r.state === "launched"),
-  );
 
   return (
     <div className="fixed inset-0 z-[70] flex flex-col bg-surf-0 text-gray-200" data-testid="arrival-page">
@@ -197,55 +189,6 @@ export default function ArrivalPage({
           >
             🚀 {t("solo.flyHome", "Fly home")}
           </button>
-
-          {/* YOUR FIGHT ON THIS WORLD (owner, Nov 14 2026 — GO
-              THERE's arrival half): the man crossed to stand with
-              his own operation; the bench names it and the door
-              walks him to its command seat, where his orders count.
-              A gleaning crew names its party door the same way. */}
-          {(fightsHere.length > 0 || ralliesHere.length > 0) && (
-            <div data-testid="arrival-fights">
-              <h3 className="text-[13px] font-semibold text-text-1">
-                ⚔ {t("arrival.fightTitle", "Your fight on this world")}
-              </h3>
-              <ul className="mt-1 space-y-1">
-                {fightsHere.map((r) => (
-                  <li key={r.id}>
-                    <button
-                      type="button"
-                      data-testid={`arrival-join-fight-${r.id}`}
-                      onClick={() => {
-                        sound.click();
-                        requestCrossingReturn({ kind: "raid", raidId: r.id });
-                        onClose();
-                      }}
-                      className="flex min-h-[40px] w-full items-center justify-center rounded-xl border border-red-300/50 bg-red-400/15 px-3 py-2 text-sm font-bold text-red-100 hover:bg-red-400/25"
-                    >
-                      {r.status === "working"
-                        ? `🧹 ${t("arrival.gleanCrewAt", "Go to your gleaning crew at {target}", { target: r.targetOwnerName ?? worldName })}`
-                        : `⚔ ${t("arrival.joinFightAt", "Join the fight at {target}", { target: r.targetOwnerName ?? worldName })}`}
-                    </button>
-                  </li>
-                ))}
-                {ralliesHere.map((r) => (
-                  <li key={r.id}>
-                    <button
-                      type="button"
-                      data-testid={`arrival-join-rally-${r.id}`}
-                      onClick={() => {
-                        sound.click();
-                        requestRallyBoard();
-                        onClose();
-                      }}
-                      className="flex min-h-[40px] w-full items-center justify-center rounded-xl border border-violet-300/50 bg-violet-400/15 px-3 py-2 text-sm font-bold text-violet-100 hover:bg-violet-400/25"
-                    >
-                      🛡 {t("arrival.rallyHere", "Go to the rally — {name}", { name: r.name })}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
 
           {/* THE CHARTED SITES — the probe's cargo (owner addition,
               Nov 13 2026): name, tier, bearing and distance from
@@ -346,6 +289,14 @@ export default function ArrivalPage({
             onStrikeStagingPost={(postId) => {
               if (!token) return;
               postVerb(stagingPostStrikeFn({ data: { token, postId } }));
+            }}
+            onStockSupplyTurret={(turretId, amount) => {
+              if (!token) return;
+              postVerb(turretPackStockFn({ data: { token, turretId, amount } }));
+            }}
+            onSupplyFeedDry={(turretId) => {
+              if (!token) return;
+              supplyTurretDryFn({ data: { token, turretId } }).catch(() => {});
             }}
             onPresenceStand={(stand) => {
               if (!token) return;

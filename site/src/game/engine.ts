@@ -141,7 +141,6 @@ import { processHeroEarn } from "./hero-earn";
 // BATTLE REWARDS (battle-rewards.ts): the victory-reward post-pass —
 // hero-earn's twin scan paying battle/arena wins into unclaimedRewards.
 import { processBattleRewards } from "./battle-rewards";
-import { processAfterActionReports } from "./after-action";
 import { accrueEscortExperience, assignFieldHero, escortCandidates, escortHeroUnit, ESCORT_CONFIG } from "./escort";
 import {
   createMemorial,
@@ -200,6 +199,10 @@ import {
   stagingPostStateOf,
   STAGING_POST_PLANT_REACH_M,
 } from "./staging-post";
+import {
+  stockSupplyTurret as stockSupplyTurretPure,
+  supplyStoreOf,
+} from "./supply-feed";
 import { resolvePresence } from "./presence";
 import { ensureArena, expireArenaChallenges, resolveArenaBattles } from "./war/arena";
 import { ensureDuels, expireDuels, resolveDuelBattles } from "./war/duels";
@@ -1268,9 +1271,60 @@ export function dismantleTurretPack(
 ): { ok: boolean; error?: string; state: GameState } {
   advance(state, now);
   ensureTurretPacks(state, now);
+  // THE SUPPLY TURRET'S STORE (Nov 15 2026): dismantle follows the
+  // staging post's strike grain — what the thing holds comes back
+  // whole. The pack verb returns the pack; the store remainder is
+  // credited here, where the colony's resources live, and the
+  // receipt says so.
+  const standing = state.turretPacks!.fielded.find((t) => t.id === turretId);
+  const storeBack = standing && standing.kind === "supply-turret" ? supplyStoreOf(standing) : 0;
   const res = dismantleFieldedTurret(state.turretPacks!, turretId);
   if (!res.ok) return fail(res.error ?? "The dismantle was refused.");
   if (res.note) log(state, `🛠️ ${res.note}`);
+  if (storeBack > 0) {
+    state.resources.supplies = Math.floor(state.resources.supplies) + storeBack;
+    log(state, `📦 The Supply Turret's store came home with it: ${storeBack} supplies back in the colony stores.`);
+  }
+  return { ok: true, state };
+}
+
+/** STOCK A SUPPLY TURRET (Nov 15 2026) — haul colony supplies into
+ *  a fielded Supply Turret's store; guns with no bunker feed in its
+ *  reach eat from it in the ground fight (game/supply-feed.ts owns
+ *  the rule and the refusals). The receipt rides the colony log. */
+export function stockSupplyTurret(
+  state: GameState,
+  turretId: string,
+  amount: number,
+  now = Date.now(),
+): { ok: boolean; error?: string; state: GameState } {
+  advance(state, now);
+  ensureTurretPacks(state, now);
+  const res = stockSupplyTurretPure(state, turretId, amount);
+  if (!res.ok) return fail(res.error);
+  if (res.note) log(state, `📦 ${res.note}`);
+  return { ok: true, state };
+}
+
+/** THE DRY REPORT (Nov 15 2026): the ground fight's word that a gun
+ *  fed by a Supply Turret stood silent because the turret's store
+ *  ran dry. The fight is the judge; this records its verdict in the
+ *  colony log so the owner is TOLD — never left guessing whether
+ *  the turret works. The view reports once per ground entry per
+ *  turret; a record that no longer stands (or is not a supply
+ *  turret) is refused quietly. */
+export function reportSupplyTurretDry(
+  state: GameState,
+  turretId: string,
+  now = Date.now(),
+): { ok: boolean; error?: string; state: GameState } {
+  advance(state, now);
+  ensureTurretPacks(state, now);
+  const turret = state.turretPacks!.fielded.find((t) => t.id === turretId);
+  if (!turret || turret.kind !== "supply-turret") {
+    return fail("That turret is no longer standing — it may already be down.");
+  }
+  log(state, `📦 Your Supply Turret ran dry — the guns it feeds stand silent until you haul more supplies into it.`);
   return { ok: true, state };
 }
 
@@ -2939,13 +2993,6 @@ export function advance(state: GameState, now = Date.now()): GameState {
   // rewards verb, stamped per battle id exactly once. Duel-circle
   // bouts pay neither (their escrow pot is the prize).
   processBattleRewards(state, now);
-  // AFTER-ACTION REPORTS (after-action.ts; GO THERE, Nov 14 2026):
-  // with every operation resolver above done, each operation that
-  // resolved — a raid home, a rally's field phase ended, a battle
-  // settled — files its after-action report to the World desk's
-  // shelf, exactly once, and the filing speaks its receipt into
-  // the colony log so the report is findable the moment it lands.
-  for (const line of processAfterActionReports(state, now)) log(state, line);
   // THE MUSTER (design/muster-troops.md): resolve finished muster orders,
   // charge upkeep from the supply stockpile, run the hunger clock
   // (grace → desertion → mercenary bands). Lazy and idempotent like every
@@ -4813,11 +4860,9 @@ export function departSoloFlight(
     state,
     res.record.kind === "home"
       ? `🚀 You lifted for home — ${res.record.toWorldName} in 2 minutes. The crossing is the ruled one: a minute out, a minute in.`
-      : res.record.opRef
-        ? `🚀 You lifted for ${res.record.toWorldName} — GO THERE: touchdown at ${res.record.landAt?.label ?? "the operation's ground"} in 2 minutes, to stand with your own operation. A minute out of the atmosphere, a minute coming in.`
-        : res.record.landAt
-          ? `🚀 You lifted for ${res.record.toWorldName} — touchdown at your staging post in 2 minutes. A minute out of the atmosphere, a minute coming in.`
-          : `🚀 You lifted for ${res.record.toWorldName} — touchdown at its arrival section in 2 minutes. A minute out of the atmosphere, a minute coming in.`,
+      : res.record.landAt
+        ? `🚀 You lifted for ${res.record.toWorldName} — touchdown at your staging post in 2 minutes. A minute out of the atmosphere, a minute coming in.`
+        : `🚀 You lifted for ${res.record.toWorldName} — touchdown at its arrival section in 2 minutes. A minute out of the atmosphere, a minute coming in.`,
   );
   return { ok: true, state };
 }

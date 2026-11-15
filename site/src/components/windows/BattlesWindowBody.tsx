@@ -32,8 +32,6 @@ import { fmtClock } from "../../game/battle-decisions";
 import { fmtEtaMs } from "../../game/system-view";
 import { requestCrossingReturn } from "../../game/crossing-return";
 import { requestRallyBoard } from "../../game/rally-entry";
-import { soloFlightFn } from "../../game/api";
-import GoThereDoor, { goThereFnArgs } from "../GoThereDoor";
 import { closeWindow } from "../../game/windows/window-store";
 import { startTutorialAct, useTutorial } from "../../game/tutorial/ui-store";
 import { isActComplete } from "../../game/tutorial/framework";
@@ -132,67 +130,33 @@ export function BattlesWindowBody({ windowId, ctx }: { windowId: string; ctx: Wi
           <p className="text-[11px] font-bold uppercase tracking-wider text-text-3">
             {t("battlesWin.operations", "Operations")}
           </p>
-          {ops.map((op) => {
-            // GO THERE (owner, Nov 14 2026): the third door — on
-            // fight/work rows only; a transit row's party is still
-            // crossing, and the manifest/desk doors own it (the
-            // crossing stack's standing routing).
-            const goThereDest = op.phase === "fight" || op.phase === "work"
-              ? op.raidId
-                ? ({ raidId: op.raidId } as const)
-                : op.rallyId
-                  ? ({ rallyId: op.rallyId } as const)
-                  : null
-              : null;
-            return (
-            <div
+          {ops.map((op) => (
+            <button
               key={op.key}
+              type="button"
+              data-testid={`battles-window-op-${op.key}`}
+              onClick={() => goOperation(op)}
               className={
-                "rounded-lg border p-3 transition-colors " +
+                "w-full rounded-lg border p-3 text-start transition-colors " +
                 (op.phase === "fight"
-                  ? "border-red-400/40 bg-red-950/25"
-                  : "border-sky-400/30 bg-sky-950/20")
+                  ? "border-red-400/40 bg-red-950/25 hover:bg-red-950/40"
+                  : "border-sky-400/30 bg-sky-950/20 hover:bg-sky-950/35")
               }
             >
-              <button
-                type="button"
-                data-testid={`battles-window-op-${op.key}`}
-                onClick={() => goOperation(op)}
-                className="block w-full text-start"
-              >
-                <span className="flex items-center justify-between gap-2">
-                  <span className="truncate text-sm font-medium text-text-1">
-                    {op.kind === "raid" ? "⚔ " : op.kind === "glean" ? "🧹 " : "🛡 "}
-                    {opLine(op)}
-                  </span>
-                  {op.phase === "fight" && (
-                    <span className="report-blink h-2 w-2 shrink-0 rounded-full bg-ember" aria-hidden="true" />
-                  )}
+              <span className="flex items-center justify-between gap-2">
+                <span className="truncate text-sm font-medium text-text-1">
+                  {op.kind === "raid" ? "⚔ " : op.kind === "glean" ? "🧹 " : "🛡 "}
+                  {opLine(op)}
                 </span>
-                <span className="mt-1 block text-right text-xs font-bold uppercase tracking-wider text-ember-soft">
-                  {opDoor(op)}
-                </span>
-              </button>
-              {goThereDest && (
-                <div className="mt-1.5">
-                  <GoThereDoor
-                    state={ctx!.state}
-                    dest={goThereDest}
-                    idPrefix={`battles-window-${op.key}`}
-                    onGoThere={
-                      ctx?.token && ctx?.onAction
-                        ? (dest) => {
-                            closeWindow(windowId);
-                            ctx.onAction!(() => soloFlightFn({ data: { token: ctx.token!, ...goThereFnArgs(dest) } }), "go there");
-                          }
-                        : undefined
-                    }
-                  />
-                </div>
-              )}
-            </div>
-            );
-          })}
+                {op.phase === "fight" && (
+                  <span className="report-blink h-2 w-2 shrink-0 rounded-full bg-ember" aria-hidden="true" />
+                )}
+              </span>
+              <span className="mt-1 block text-right text-xs font-bold uppercase tracking-wider text-ember-soft">
+                {opDoor(op)}
+              </span>
+            </button>
+          ))}
         </div>
       )}
       {guidedLive && (

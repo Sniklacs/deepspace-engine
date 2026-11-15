@@ -40,28 +40,6 @@
 // sub-colony) leaves by that ground's own door first — a flight
 // home never lifts him out of a ground he hasn't exited.
 //
-// GO THERE (owner, Nov 14 2026 ~00:06 — "GO THERE — FULL"): every
-// operation carries a third door beside its report and its join
-// door — the man HIMSELF crosses to the operation, on this same
-// ruled crossing, and stands on the target colony's OWN section.
-// The destination is resolved HERE, from the operation's own record
-// on his books (a raid party, a cross-world rally, or — from a
-// filed report's door — a colony his map holds), never trusted
-// from the client. A resolved operation destination WAIVES the
-// probe gate: the operation is the road in — the party flies
-// there, his map holds the target, and a man following his own
-// operation needs no second charting. Every other gate stands.
-//
-// THE LANDING SPLIT, said plainly: a rally MUSTER lands at the
-// staging offset, one section east — a party in force never lands
-// on top of its target (rally doctrine). The avatar's own arrival
-// under this ruling lands at the colony's OWN section, as the
-// owner worded it. The arrival-ground scene is one section's
-// ground, so the landing point is the scene origin (the plain
-// crossing's own point) and the stand's LABEL carries the address,
-// the rally targetPoint label's grain; the section itself is
-// computed by the rally module's own math and rides the record.
-//
 // THE HOME WAYPOINT (owner addition, Nov 13 2026): "There's always
 // a waypoint back to my colony." The home mark is SYNTHETIC —
 // computed at read time by homeWaypointRead below, never stored in
@@ -86,7 +64,7 @@ import { HOME_GROUND_ID } from "./home-ground";
 import { homeGroundOf } from "./home-ground";
 import { WORLD_CONFIG } from "./world-config";
 import { planetDefById } from "./system-view";
-import { colonyGlobePosition, siteTier, worldSiteGlobePosition } from "./globe-layers";
+import { siteTier, worldSiteGlobePosition } from "./globe-layers";
 import { getZone } from "./zones";
 import {
   RALLY_CROSS_ATMOSPHERE_IN_MS,
@@ -147,24 +125,8 @@ export interface SoloFlightRecord {
    *  ground instead of the bare arrival point. Absent/null = the
    *  plain arrival-section landing. The post's coords are copied at
    *  departure: the flight lands where the post stood when he left,
-   *  even if the post is struck mid-crossing.
-   *  GO THERE (Nov 14 2026): an operation landing also rides here —
-   *  the point is the arrival scene's origin and the LABEL names
-   *  the target colony's own section, the address the stand
-   *  carries. settleSoloFlight prefers a carried label. */
-  landAt?: { x: number; z: number; label?: string } | null;
-  /** GO THERE (Nov 14 2026): the operation this crossing answers,
-   *  copied at departure from the operation's own record — the
-   *  arrival can name whose ground he came to stand on. Absent on
-   *  plain and staging-post crossings. */
-  opRef?: {
-    kind: "raid" | "rally" | "colony";
-    id: string;
-    colonyName?: string;
-  } | null;
-  /** GO THERE: the target colony's own section on the far world's
-   *  grid (the rally module's math), when the landing names one. */
-  landSection?: { col: number; row: number } | null;
+   *  even if the post is struck mid-crossing. */
+  landAt?: { x: number; z: number } | null;
 }
 
 /** The far landing ground id — the rally cross-world namespacing. */
@@ -252,170 +214,7 @@ export function homeWaypointRead(
 // Departure — the verb's whole judgement, in plain words.
 // ---------------------------------------------------------------------------
 
-export type SoloFlightDest =
-  | {
-      kind: "out";
-      toWorldId: string;
-      landAtPost?: boolean;
-      /** GO THERE (Nov 14 2026): fly to one of MY raid parties,
-       *  resolved from its own record — never a named destination. */
-      goToRaidId?: string;
-      /** GO THERE: fly to one of MY cross-world rallies, resolved
-       *  from its muster record. */
-      goToRallyId?: string;
-      /** GO THERE from a filed report's door: fly to a colony my
-       *  map holds, resolved from the known book (fog law). */
-      goToColony?: { worldId: string; colonyId: string };
-    }
-  | { kind: "home" };
-
-// ---------------------------------------------------------------------------
-// GO THERE — the operation destination, resolved from his own books.
-// ---------------------------------------------------------------------------
-
-export interface GoToLanding {
-  toWorldId: string;
-  /** The stand label the landing writes — the address he arrives
-   *  at, in the rally targetPoint label's grain. */
-  label: string;
-  /** The target colony's own section (absent for a blind/named
-   *  rally landing, whose label already names its ground). */
-  section: { col: number; row: number } | null;
-  opRef: { kind: "raid" | "rally" | "colony"; id: string; colonyName?: string };
-}
-
-/** A colony's own section on its world's grid — the rally module's
- *  math (sectionOfPosition over colonyGlobePosition), the same
- *  resolution a muster aims by. */
-function colonyOwnSection(worldId: string, colonyId: string): { col: number; row: number } {
-  return sectionOfPosition(colonyGlobePosition(`${worldId}:${colonyId}`), DEFAULT_WORLD_SIZE);
-}
-
-function colonyLanding(
-  worldId: string,
-  colonyId: string | undefined,
-  colonyName: string | undefined,
-  opRef: GoToLanding["opRef"],
-  fallbackLabel?: string,
-): GoToLanding {
-  const worldName = planetDefById(worldId, WORLD_CONFIG.worldId)?.name ?? worldId;
-  if (colonyId && colonyName) {
-    return {
-      toWorldId: worldId,
-      label: `${colonyName} — her own section (${worldName})`,
-      section: colonyOwnSection(worldId, colonyId),
-      opRef,
-    };
-  }
-  return {
-    toWorldId: worldId,
-    label: fallbackLabel ?? `${worldName} — arrival section`,
-    section: null,
-    opRef,
-  };
-}
-
-/**
- * Resolve a GO THERE destination against the operation's own record.
- * Every refusal is one plain line naming the state the operation is
- * actually in — the Button Law's grain: the door stays, the tap
- * explains.
- */
-export function resolveGoToLanding(
-  state: GameState,
-  dest: { goToRaidId?: string; goToRallyId?: string; goToColony?: { worldId: string; colonyId: string } },
-): { ok: true; landing: GoToLanding } | { ok: false; error: string } {
-  if (dest.goToRaidId) {
-    const raid = (state.worldMap?.raids ?? []).find((r) => r && r.id === dest.goToRaidId);
-    if (!raid) {
-      return { ok: false, error: "That party isn't on your books any more — the operation it names is gone." };
-    }
-    if (raid.status === "preparing") {
-      return {
-        ok: false,
-        error: "Your party is still forming at home — there's no fight abroad to go to yet. Launch it, and this door follows it out.",
-      };
-    }
-    if (raid.status === "returning") {
-      return {
-        ok: false,
-        error: "Your party is already flying home — its after-action report files when it lands, and the report carries the doors.",
-      };
-    }
-    if (raid.status === "done") {
-      return {
-        ok: false,
-        error: "That operation is over — its after-action report stands in the World desk, with the doors on it.",
-      };
-    }
-    return {
-      ok: true,
-      landing: colonyLanding(raid.targetServerId, raid.targetColonyId, raid.targetOwnerName || undefined, {
-        kind: "raid",
-        id: raid.id,
-        colonyName: raid.targetOwnerName || undefined,
-      }),
-    };
-  }
-  if (dest.goToRallyId) {
-    const rally = state.rallies?.[dest.goToRallyId];
-    if (!rally || !rally.muster) {
-      return { ok: false, error: "That rally isn't on your books any more — the operation it names is gone." };
-    }
-    const cw = rally.muster.crossWorld;
-    if (!cw) {
-      return {
-        ok: false,
-        error: "That rally fights on this world — there's no crossing to fly. The muster board walks you to it.",
-      };
-    }
-    if (rally.state !== "open" && rally.state !== "launched") {
-      return {
-        ok: false,
-        error: "That rally is over — its after-action report stands in the World desk, with the doors on it.",
-      };
-    }
-    if (rally.muster.phase !== "transit" && rally.muster.phase !== "field") {
-      return {
-        ok: false,
-        error: "The rally hasn't jumped yet — it musters at home. When it crosses, this door follows it.",
-      };
-    }
-    const me = state.gameId ?? "";
-    if (rally.callerId !== me && !(rally.pledges ?? []).some((p) => p && p.colonyId === me)) {
-      return { ok: false, error: "That rally isn't yours to chase — you're not on its roster." };
-    }
-    return {
-      ok: true,
-      landing: colonyLanding(
-        cw.worldId,
-        cw.colonyId,
-        cw.colonyName,
-        { kind: "rally", id: rally.id, colonyName: cw.colonyName },
-        rally.muster.targetPoint.label,
-      ),
-    };
-  }
-  if (dest.goToColony) {
-    const { worldId, colonyId } = dest.goToColony;
-    const known = state.worldMap?.known?.[`${worldId}:${colonyId}`];
-    if (!known) {
-      return {
-        ok: false,
-        error: "That colony isn't on your map — a probe or a visit puts it there, and then this door flies you to it.",
-      };
-    }
-    return {
-      ok: true,
-      landing: colonyLanding(worldId, colonyId, known.ownerName || undefined, {
-        kind: "colony",
-        id: colonyId,
-        colonyName: known.ownerName || undefined,
-      }),
-    };
-  }
-  return { ok: false, error: "That door names no operation to fly to." };
-}
+export type SoloFlightDest = { kind: "out"; toWorldId: string; landAtPost?: boolean } | { kind: "home" };
 
 export function beginSoloFlight(
   state: GameState,
@@ -467,29 +266,16 @@ export function beginSoloFlight(
     return { ok: true, record };
   }
 
-  // GO THERE (Nov 14 2026): an operation destination resolves
-  // FIRST, from the operation's own record — it names the world,
-  // and it is the road in (the probe gate below is waived for it:
-  // the party flies there, his map holds the target). The op door
-  // is the stronger address: it wins over a staging-post ask,
-  // which the api never sends together with it anyway.
-  let goTo: GoToLanding | null = null;
-  if (dest.goToRaidId || dest.goToRallyId || dest.goToColony) {
-    const resolved = resolveGoToLanding(state, dest);
-    if (!resolved.ok) return resolved;
-    goTo = resolved.landing;
-  }
-
   // THE OUTWARD LEG — the probe is the road in (the ruling's shape:
   // "after probing a planet, I would like to actually go there").
-  const toWorldId = goTo?.toWorldId ?? dest.toWorldId;
+  const toWorldId = dest.toWorldId;
   if (!toWorldId || toWorldId === WORLD_CONFIG.worldId) {
     return { ok: false, error: "Name another world to fly to — you're standing on this one." };
   }
   const planet = planetDefById(toWorldId, WORLD_CONFIG.worldId);
   if (!planet) return { ok: false, error: "That isn't a world on the chart." };
   const report = state.worldMap?.reports?.[toWorldId];
-  if (!report && !goTo) {
+  if (!report) {
     return {
       ok: false,
       error: `No probe has charted ${planet.name} — launch a scout probe first, and when its report is back, this door flies you there.`,
@@ -518,12 +304,8 @@ export function beginSoloFlight(
   // STAGING POST LANDING (Nov 14 2026): the crossing may be flown
   // TO his post on the far world — the arrival anchor's solo face.
   // The post must stand when he departs; its coords ride the record.
-  // GO THERE: an operation landing rides the same slot — the scene
-  // origin for the point, the colony's own section in the label.
-  let landAt: { x: number; z: number; label?: string } | null = null;
-  if (goTo) {
-    landAt = { x: 0, z: 0, label: goTo.label };
-  } else if (dest.landAtPost) {
+  let landAt: { x: number; z: number } | null = null;
+  if (dest.landAtPost) {
     const post = stagingPostForWorldArrival(stagingPostStateOf(state), toWorldId);
     if (!post) {
       return {
@@ -543,7 +325,6 @@ export function beginSoloFlight(
     departsAt: now,
     arrivesAt: now + RALLY_CROSS_WORLD_TRANSIT_MS,
     landAt,
-    ...(goTo ? { opRef: goTo.opRef, landSection: goTo.section } : {}),
   };
   state.soloFlight = record;
   return { ok: true, record };
@@ -566,11 +347,9 @@ export function settleSoloFlight(state: GameState, now: number): boolean {
     // A post landing writes the stand at the post's own ground; the
     // plain crossing lands at the arrival point (0, 0).
     const at = rec.landAt ?? { x: 0, z: 0 };
-    const label =
-      rec.landAt?.label ??
-      (rec.landAt
-        ? `${rec.toWorldName} — your staging post`
-        : `${rec.toWorldName} — arrival section`);
+    const label = rec.landAt
+      ? `${rec.toWorldName} — your staging post`
+      : `${rec.toWorldName} — arrival section`;
     recordStand(state, { groundId, groundLabel: label, x: at.x, z: at.z, yaw: 0 }, now);
     carryMachinesWithJump(state, rec.fromStand.groundId, { groundId, x: at.x, z: at.z });
   } else {
