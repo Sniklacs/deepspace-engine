@@ -1492,32 +1492,6 @@ export function bakeSparkSprite(): SpritePixels {
   return s;
 }
 
-/** FIELD GLOW — a soft body of colored light: white-hot heart
- *  melting into the family's color, gone at the edge. The EMP +
- *  Graviton throw no shot; their fire IS the field, and this is the
- *  light the view stamps along the field's rim and over the emitter
- *  while it works (turret-fire, Nov 18 2026) — a glow, never a line,
- *  in the same sprite doctrine as every other combat light here. */
-export function bakeGlowSprite(r: number, g: number, b: number): SpritePixels {
-  const s = sprite(96, 96);
-  const cx = 48;
-  const cy = 48;
-  for (let y = 0; y < s.h; y++) {
-    for (let x = 0; x < s.w; x++) {
-      const d = Math.hypot(x - cx, y - cy) / 48; // 0 heart → 1 edge
-      if (d >= 1) continue;
-      const body = Math.exp(-d * d * 3.4);
-      const core = Math.exp(-d * d * 16);
-      const rr = Math.min(255, core * 255 + body * r);
-      const gg = Math.min(255, core * 250 + body * g);
-      const bb = Math.min(255, core * 242 + body * b);
-      const a = Math.min(255, body * 235 + core * 20);
-      if (a > 4) spx(s, x, y, rr, gg, bb, a);
-    }
-  }
-  return s;
-}
-
 /** DUST + SMOKE — one cloud bake, two weathers: dust is warm and
  *  thin (a round striking ground), smoke is dark and heavy (a
  *  machine cooking off). Blobs sum into a ragged, eroded edge — the

@@ -307,7 +307,6 @@ import {
   bakePlatingTexture,
   bakeFlashSprite,
   bakeFloorMap,
-  bakeGlowSprite,
   bakeGroundTextures,
   bakeMaterialTiles,
   bakePuffSprite,
@@ -328,7 +327,6 @@ import {
   createFight,
   fightTurretsFromScene,
   groundEventXY,
-  groundFieldEmitters,
   groundListenerPose,
   heroShoot,
   memberTargetHeight,
@@ -354,7 +352,6 @@ import {
 import { WORLD_CONFIG_PUBLIC } from "../game/world-config";
 import { FORWARD_BASE_CONFIG, quoteSiteLaunch, stagedCount, type ForwardBaseSite } from "../game/forward-base";
 import { battleSfx } from "../game/war/battle-sfx";
-import { fieldRadiusM } from "../game/war/field-effects";
 import {
   bearingWeapons,
   createOpticsState,
@@ -4432,10 +4429,6 @@ export default function GroundView({
   // on its build clock, so the scaffold rises live and the gun
   // stands the moment its thirty seconds are up.
   const fieldedSigRef = useRef<string>("");
-  // The hauled stores' signature (key:store): stocking a supply
-  // turret changes no box, but the live feed ledgers must top up in
-  // the same session (turret-fire, Nov 18 2026).
-  const feedSigRef = useRef<string>("");
   const syncFieldedIntoScene = () => {
     const sceneNow = sceneRef.current;
     if (!sceneNow) return;
@@ -4474,13 +4467,7 @@ export default function GroundView({
         changed = true;
       }
     }
-    // A store change alone (stocking through the turret's card) moves
-    // no box, but it must still reach the layers: their strike tops
-    // the live depot up by the store's growth.
-    const feedSig = groundFeedSources().map((s) => `${s.key}:${s.store}`).join("|");
-    const feedChanged = feedSig !== feedSigRef.current;
-    feedSigRef.current = feedSig;
-    if (changed || feedChanged) {
+    if (changed) {
       if (opticsRef.current) syncOpticsSeats(opticsRef.current, sceneNow, beachhead, viewerColonyId, groundExtraFeed());
       if (turretAutoRef.current && opticsRef.current) {
         syncTurretAuto(turretAutoRef.current, sceneNow, beachhead, viewerColonyId, opticsRef.current.supply, groundExtraFeed());
@@ -4496,10 +4483,7 @@ export default function GroundView({
   useEffect(() => {
     const iv = window.setInterval(() => {
       const ps = packStateRef.current;
-      const sig =
-        (ps?.fielded ?? []).map((f) => `${f.id}:${f.status}:${f.spotId}`).join("|") +
-        "#" +
-        groundFeedSources().map((s) => `${s.key}:${s.store}`).join("|");
+      const sig = (ps?.fielded ?? []).map((f) => `${f.id}:${f.status}:${f.spotId}`).join("|");
       const anyBuilding = (ps?.fielded ?? []).some((f) => f.status === "building");
       if (!anyBuilding && sig === fieldedSigRef.current) return;
       fieldedSigRef.current = sig;
@@ -4979,10 +4963,6 @@ export default function GroundView({
     const boltC = spriteCanvas(bakeBoltSprite());
     const flashC = spriteCanvas(bakeFlashSprite());
     const sparkC = spriteCanvas(bakeSparkSprite());
-    // The fields' light (turret-fire, Nov 18 2026): the EMP's pale
-    // cyan and the Graviton's violet, baked once like every sprite.
-    const fieldGlowCyanC = spriteCanvas(bakeGlowSprite(110, 205, 245));
-    const fieldGlowVioletC = spriteCanvas(bakeGlowSprite(168, 118, 255));
     const puffC = spriteCanvas(bakePuffSprite("dust"));
     const smokeC = spriteCanvas(bakePuffSprite("smoke"));
     const decalC = spriteCanvas(bakeScorchDecal());
@@ -5622,12 +5602,6 @@ export default function GroundView({
       // The engine voice's live truth (jet-stick sound drive): which
       // loops are actually loaded and playing in this seat.
       engine: () => engineVoice.debugLive(),
-      // The battle mix's own log (turret-fire, Nov 18 2026):
-      // battle-sfx names spatialEvents() the read-only proof surface
-      // "for tests and the driven harness (via the battle probe)" —
-      // the ground probe never carried it, so a drive could not read
-      // what the mix actually played (loop starts + their gains).
-      sfx: () => battleSfx.spatialEvents(),
     };
     (canvas as unknown as { __ground?: typeof probe }).__ground = probe;
 
@@ -9450,54 +9424,6 @@ export default function GroundView({
           bufCtx.globalAlpha = Math.pow(1 - k, 1.4);
           bufCtx.drawImage(sparkC, p.x - size / 2, p.y - size / 2, size, size);
           bufCtx.restore();
-        }
-        // ---------- THE FIELDS, DRAWN (turret-fire, Nov 18 2026) ----
-        // The EMP + Graviton throw no shot — their fire IS the field,
-        // and until tonight the ground drew nothing of it: the player
-        // watched his two biggest turrets stand mute while they
-        // worked (Hans, Nov 15 2026: "I didn't see anything shoot").
-        // This pass reads the judge's own emitter list — the same
-        // groundFieldEmitters over the same boxes stepFight steps —
-        // so the light and the effect are one event (the field
-        // Truth Law): a breathing arc of glow beads where the field's
-        // rim crosses the ground in view, and a glow standing on the
-        // emitter's head, in the family's colors (EMP pale cyan,
-        // Graviton violet). Combat light is bodies, never stroked
-        // lines — the rim is stamped sprites, like the barrier's
-        // ripples, depth-tested by the same column read.
-        if (fight && fight.phase === "fighting") {
-          const emitters = groundFieldEmitters(scene.boxes);
-          if (emitters.length > 0) {
-            const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 480);
-            bufCtx.save();
-            bufCtx.globalCompositeOperation = "lighter";
-            for (const em of emitters) {
-              const glowC = em.kind === "emp-turret" ? fieldGlowCyanC : fieldGlowVioletC;
-              const head = projectPt(em.x, em.y, 2.2);
-              if (head) {
-                const colC = Math.max(0, Math.min(W - 1, Math.floor(head.x)));
-                if (!(depth[colC] < head.dp - 0.4)) {
-                  const gs = Math.max(10, Math.min(90, 900 / head.dp)) * uiScale * (0.85 + 0.3 * pulse);
-                  bufCtx.globalAlpha = 0.5 + 0.3 * pulse;
-                  bufCtx.drawImage(glowC, head.x - gs / 2, head.y - gs / 2, gs, gs);
-                }
-              }
-              const R = fieldRadiusM(em.kind);
-              const BEADS = 128;
-              for (let bi = 0; bi < BEADS; bi++) {
-                const a = (bi / BEADS) * Math.PI * 2;
-                const p = projectPt(em.x + Math.cos(a) * R, em.y + Math.sin(a) * R, 0.35);
-                if (!p) continue;
-                if (p.x < -20 || p.x > W + 20 || p.y < -20 || p.y > H + 20) continue;
-                const colC = Math.max(0, Math.min(W - 1, Math.floor(p.x)));
-                if (depth[colC] < p.dp - 0.4) continue;
-                const bs = Math.max(3, Math.min(30, 700 / p.dp)) * uiScale;
-                bufCtx.globalAlpha = 0.34 + 0.26 * pulse;
-                bufCtx.drawImage(glowC, p.x - bs / 2, p.y - bs / 2, bs, bs);
-              }
-            }
-            bufCtx.restore();
-          }
         }
         // ---------- THE OPTICS ON THE FIELD ----------
         // The selected gun wears a breathing ring at its base; every

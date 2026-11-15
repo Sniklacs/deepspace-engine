@@ -556,33 +556,3 @@ describe("mid-session seat sync (Nov 14 2026)", () => {
     expect(opticsSeat(state, "gp-pt-thunder")?.building).toBe(false);
   });
 });
-
-// THE OPTICS STRIKE TOPS UP TOO (turret-fire, Nov 18 2026): the rail
-// and the auto layer share one supply map; a rail gun fed from a
-// hauled store stocked after fielding gains the growth on sync —
-// and a bunker depot, struck from the bunker's own book, never does.
-describe("the optics feed strike tops up from a stocked store", () => {
-  const KEY = "st:supply-1";
-  const feedScene = (): GroundScene => ({
-    boxes: [turretBox("gp-rail-1", "trebuchet", 5, 5, KEY)],
-    spawn: { x: 0, z: 100, yaw: Math.PI, pitch: 0 },
-    door: { x: 0, z: 125 },
-    bunkerCount: 4,
-    turretCount: 1,
-    rockCount: 0,
-    demo: false,
-  });
-  test("a trebuchet on a supply key: struck 0 at fielding, 500 after the stock sync", () => {
-    const scene = feedScene();
-    const state = createOpticsState(scene, BEACHHEAD, ME, new Map([[KEY, 0]]));
-    expect(state.supply.get(KEY)?.ledger.frontStockpile).toBe(0);
-    syncOpticsSeats(state, scene, BEACHHEAD, ME, new Map([[KEY, 500]]));
-    expect(state.supply.get(KEY)?.ledger.frontStockpile).toBe(500);
-  });
-  test("a bunker depot keeps its entry strike — no top-up machinery touches it", () => {
-    const state = createOpticsState(SCENE, BEACHHEAD, ME);
-    const before = state.supply.get("bk-mine-1")?.ledger.frontStockpile;
-    syncOpticsSeats(state, SCENE, BEACHHEAD, ME, new Map([["bk-mine-1", 9999]]));
-    expect(state.supply.get("bk-mine-1")?.ledger.frontStockpile).toBe(before);
-  });
-});

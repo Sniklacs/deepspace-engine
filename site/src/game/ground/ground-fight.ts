@@ -671,11 +671,9 @@ export function heroShoot(
 // field over the fight — the shared math is war/field-effects.ts (the
 // judge's own constants; this module only reads the ground's boxes).
 // An emitter is a STANDING turret pedestal (kit still going up throws
-// nothing, a wreck throws nothing). Emplaced kit's side is its
-// bunker's holder: the hero's own kit ("mine") works the patrol,
-// Chorus and other holders' kit works the hero — and each other's,
-// when both stand in it. A FIELDED PACK's side is its owner's — the
-// hero's — wherever it stands (turret-fire, Nov 18 2026). The
+// nothing) on a HELD bunker; its side is the bunker's holder: the
+// hero's own kit ("mine") works the patrol, Chorus and other holders'
+// kit works the hero — and each other's, when both stand in it. The
 // fields ignore the concrete entirely: losClear is a weapon law, and
 // a field is not a weapon — a body behind a bunker inside the radius
 // is worked exactly as hard as one in the open (the pins prove it).
@@ -691,20 +689,6 @@ export function groundFieldEmitters(boxes: GroundBox[]): FieldEmitter[] {
     if (b.kind !== "turret") continue;
     if (b.kitKind !== "emp-turret" && b.kitKind !== "graviton-turret") continue;
     if (b.buildProgress !== undefined && b.buildProgress < 1) continue; // still going up
-    if (b.wrecked) continue; // a dead emitter throws no field (field-effects law)
-    // A FIELDED PACK is its owner's own kit, wherever it stands: the
-    // pack book is the player's, so its side is the hero's — read
-    // straight off the box, never through a bunker. (Turret-fire,
-    // Nov 18 2026: the free-placed box's bunkerId is its FEED key —
-    // st:<id>, a staging post's key — which no bunker wears, so the
-    // holder read below used to skip the emitter whole and a pack
-    // planted on open ground threw no field at all; a spot-placed
-    // pack on a foreign bunker read as the ENEMY's field. Hans's
-    // Nov 15 arrival-ground fight stood on exactly that ground.)
-    if (b.fieldedId) {
-      out.push({ x: b.cx, y: b.cz, side: "hero", kind: b.kitKind, up: true });
-      continue;
-    }
     const holder = b.bunkerId ? (holderByBunker.get(b.bunkerId) ?? "none") : "none";
     if (holder === "none") continue; // unheld ground throws no field
     out.push({
@@ -1539,31 +1523,6 @@ export function stepFight(
 export interface FightTurretSupply {
   ledger: SupplyLedgerState;
   book: TurretFeedBook;
-  /** FEED-STRIKE BASELINE (turret-fire, Nov 18 2026): for a depot
-   *  struck from a hauled store (a supply turret's or staging post's
-   *  extraFeed), the store count this ledger was last struck/topped
-   *  to. Bunker depots leave it undefined — a bunker's depot is its
-   *  own book, struck at entry, never topped. The strike used to be
-   *  one-shot: a turret fielded and THEN stocked through its card
-   *  (the natural order — plant, stock, fight) left the live depot
-   *  standing at the pre-stock count, usually 0, while its card read
-   *  FEEDING from the save — the gun stood silent in the fight it was
-   *  stocked for. topUpFeedDepot carries the store's GROWTH into the
-   *  live ledger; it never shrinks one (a fight may have spent from
-   *  it, and the spent grain is the ledger's own). */
-  feedStruck?: number;
-}
-
-/** Carry a hauled store's growth into a live feed ledger: adds only
- *  the delta above the last strike, so shots already spent are never
- *  refunded and a shrinking store never claws a live fight's book
- *  back. Returns true when the ledger moved. */
-export function topUpFeedDepot(supply: FightTurretSupply, storeNow: number): boolean {
-  if (supply.feedStruck === undefined) return false;
-  if (storeNow <= supply.feedStruck) return false;
-  supply.ledger.frontStockpile += storeNow - supply.feedStruck;
-  supply.feedStruck = storeNow;
-  return true;
 }
 
 /** Resolve one turret shot for this fight through the Supply Law gate. */

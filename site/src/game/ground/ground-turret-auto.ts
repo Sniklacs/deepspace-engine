@@ -91,7 +91,6 @@ import {
   losBoxesForShooter,
   losClear,
   pickTurretTarget,
-  topUpFeedDepot,
   turretShoot,
   type ChorusMember,
   type FightState,
@@ -298,21 +297,12 @@ function strikeAutoSupply(
   extraFeed?: ReadonlyMap<string, number>,
 ): void {
   for (const t of guns) {
-    const existing = supply.get(t.bunkerId);
-    if (existing) {
-      // Same top-up as the optics strike (the two layers share this
-      // map; the baseline on the entry makes it idempotent).
-      const storeNow = extraFeed?.get(t.bunkerId);
-      if (storeNow !== undefined) topUpFeedDepot(existing, storeNow);
-      continue;
-    }
+    if (supply.has(t.bunkerId)) continue;
     const bunker = beachhead.bunkers.find((b) => b.id === t.bunkerId);
-    const fromStore = extraFeed?.get(t.bunkerId);
-    const struck = fromStore ?? (bunker ? bunkerDepot(bunker) : 0);
+    const struck = extraFeed?.get(t.bunkerId) ?? (bunker ? bunkerDepot(bunker) : 0);
     supply.set(t.bunkerId, {
       ledger: createSupplyLedger(0, struck),
       book: createTurretFeedBook(),
-      ...(fromStore !== undefined ? { feedStruck: fromStore } : {}),
     });
   }
 }

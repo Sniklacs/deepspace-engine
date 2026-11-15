@@ -67,7 +67,6 @@ import { holderOf, type GroundScene } from "./ground-model";
 import {
   fightTurretFire,
   godsEyeStrike,
-  topUpFeedDepot,
   turretShoot,
   type FightState,
   type FightTurretSupply,
@@ -277,23 +276,12 @@ function strikeOpticsSupply(
   extraFeed?: ReadonlyMap<string, number>,
 ): void {
   for (const s of seats) {
-    if (!s.commandable || s.kind === "gods-eye" || !s.bunkerId) continue;
-    const existing = supply.get(s.bunkerId);
-    if (existing) {
-      // Already struck: a hauled store stocked AFTER the strike tops
-      // its ledger up by the growth (turret-fire, Nov 18 2026) — the
-      // card's stock must reach the live fight in the same session.
-      const storeNow = extraFeed?.get(s.bunkerId);
-      if (storeNow !== undefined) topUpFeedDepot(existing, storeNow);
-      continue;
-    }
+    if (!s.commandable || s.kind === "gods-eye" || !s.bunkerId || supply.has(s.bunkerId)) continue;
     const bunker = beachhead.bunkers.find((b) => b.id === s.bunkerId);
-    const fromStore = extraFeed?.get(s.bunkerId);
-    const struck = fromStore ?? (bunker ? bunkerDepot(bunker) : 0);
+    const struck = extraFeed?.get(s.bunkerId) ?? (bunker ? bunkerDepot(bunker) : 0);
     supply.set(s.bunkerId, {
       ledger: createSupplyLedger(0, struck),
       book: createTurretFeedBook(),
-      ...(fromStore !== undefined ? { feedStruck: fromStore } : {}),
     });
   }
 }
