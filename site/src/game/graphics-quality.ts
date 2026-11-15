@@ -230,11 +230,8 @@ export function effectiveDpr(
 /** The total pixel budget for a big scene canvas (owner: 800,000 as
  *  first ruled Nov 9 2026, amended to 600,000 the same evening, then
  *  to 400,000 on Nov 10 2026 — "cut graphics back to point four" —
- *  then to 380,000 that evening: "go back to 0.38 million" — then to
- *  300,000 on Nov 15 2026, the owner's word on a live walk: still
- *  crashing out on the Galaxy A17 in a ground fight — "take them
- *  down to point three"). */
-export const RENDER_PIXEL_BUDGET = 300_000;
+ *  then to 380,000 that evening: "go back to 0.38 million"). */
+export const RENDER_PIXEL_BUDGET = 380_000;
 
 /**
  * The render scale at which a cssW × cssH canvas exactly fills the

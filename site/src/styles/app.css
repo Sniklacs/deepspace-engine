@@ -997,29 +997,6 @@
 .site-glow {
   animation: siteGlowPulse 3.8s ease-in-out infinite;
 }
-/* SKIN SHOW (Nov 15 2026): the DOM banner wave — a banner painting is
-   drawn as vertical slices (components/WavingBanner.tsx); each slice
-   rides the same eased travelling wave the ground renderer's canvas
-   flags fly (game/ground/flag-wave.ts), phase-stepped per slice so
-   the ripple runs hoist → fly. Transform ONLY — the compositor runs
-   it for free; the global reduced-motion cap above stills it like
-   every other animation in the game. */
-@keyframes flagSliceWave {
-  0%,
-  100% {
-    transform: translateY(0) skewY(0deg);
-  }
-  25% {
-    transform: translateY(-5%) skewY(-1.4deg);
-  }
-  75% {
-    transform: translateY(4%) skewY(1.4deg);
-  }
-}
-.flag-slice {
-  animation: flagSliceWave 2.8s ease-in-out infinite;
-  will-change: transform;
-}
 @keyframes siteSparkRise {
   0% {
     transform: translate3d(0, 0, 0);

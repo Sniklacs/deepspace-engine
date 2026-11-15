@@ -29,7 +29,6 @@
 // probed colony a valid raid target.
 
 import type { GameState, RaceId } from "./types";
-import { showcaseOf, type ColonyShowcase } from "./cosmetic-art";
 import type { AccountSaves } from "./store";
 import { currentHomeGlobePosition, siteTier } from "./globe-layers";
 import { isAbandoned } from "./worldmap";
@@ -64,15 +63,6 @@ export interface CensusColony {
    *  defenses above, and hive template scaling (Q10A) reads it for
    *  allied members. A level only — never stores, never headcounts. */
   defenseLevel: number;
-  /** SKIN SHOW (Nov 15 2026): the colony's SHOWCASE — the cosmetic ids
-   *  it has EQUIPPED in the three visitor-visible slots (facade,
-   *  banner, leader garb), so a visitor's colony card can dress the
-   *  face they are looking at. Pure looks by construction: ids of
-   *  appearance pieces, no store, no strength, no headcount — the
-   *  same public-by-law family as the defenses above. Optional: a
-   *  colony showing nothing equipped omits it, and an older world
-   *  answering without it still reads clean. */
-  showcase?: ColonyShowcase;
 }
 
 /** One enterable SITE on the answering world, as its own census
@@ -175,10 +165,6 @@ export function censusColonyOf(gameId: string, state: GameState, now: number): C
     position: currentHomeGlobePosition(state),
     defenses: defenseSummaryOf(state, gameId),
     defenseLevel: defenseSystemsLevel(state.techsResearched ?? []),
-    // SKIN SHOW: the showcase key stands ONLY when the colony shows
-    // something — an undressed colony's entry carries exactly the
-    // fields it always carried (the honesty pin below holds).
-    ...(showcaseOf(state.entitlements) ? { showcase: showcaseOf(state.entitlements) } : {}),
   };
 }
 

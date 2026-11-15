@@ -47,14 +47,11 @@ import {
   waypointsSyncFn,
   recoveryVerbFn,
   turretPackDismantleFn,
-  turretPackStockFn,
-  supplyTurretDryFn,
   stagingPostPlantFn,
   stagingPostStockFn,
   stagingPostStrikeFn,
 } from "../game/api";
 import { stagingPostStateOf, stagingPostsOnGround } from "../game/staging-post";
-import { equippedCosmeticArt } from "../game/cosmetic-art";
 import { registerSiteGroundZone, siteBeachheadRecord, siteGroundDeposits, siteGroundId } from "../game/site-ground";
 import { homeWaypointRead } from "../game/solo-flight";
 import { requestReturnToAvatar } from "../game/presence-return";
@@ -773,8 +770,6 @@ export default function SiteGroundPage({
               if (!token) return;
               void turretPackDismantleFn({ data: { token, turretId } });
             }}
-            bannerArt={equippedCosmeticArt(state.entitlements, "banner")}
-            trimId={state.entitlements.equips.vehicleTrim ?? null}
             stagingPosts={stagingPostsOnGround(stagingPostStateOf(state), siteBeachheadRecord(zone).id)}
             onPlantStagingPost={(x, z) => {
               if (!token) return;
@@ -787,14 +782,6 @@ export default function SiteGroundPage({
             onStrikeStagingPost={(postId) => {
               if (!token) return;
               runVerb(stagingPostStrikeFn({ data: { token, postId } }));
-            }}
-            onStockSupplyTurret={(turretId, amount) => {
-              if (!token) return;
-              runVerb(turretPackStockFn({ data: { token, turretId, amount } }));
-            }}
-            onSupplyFeedDry={(turretId) => {
-              if (!token) return;
-              supplyTurretDryFn({ data: { token, turretId } }).catch(() => {});
             }}
             onPresenceStand={(stand) => {
               // PRESENCE (Nov 9 2026): the stand's heartbeat home —

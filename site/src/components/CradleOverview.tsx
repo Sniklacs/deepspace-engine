@@ -22,7 +22,6 @@ import { isSatelliteTech } from "../game/satellites";
 import { useT } from "./i18n/I18n";
 import { Panel } from "./ui/Panel";
 import CradleBanner from "./CradleBanner";
-import { equippedCosmeticArt } from "../game/cosmetic-art";
 
 export type SpeedupKind = "research" | "armory_build" | "domain_deploy";
 
@@ -85,7 +84,6 @@ export default function CradleOverview({
           art file yet. The scrim keeps the header readable on the art. */}
       <CradleBanner
         raceId={state.race}
-        artOverride={equippedCosmeticArt(state.entitlements, "cradleFacade")}
         title={t("overview.title")}
         sub={
           <>

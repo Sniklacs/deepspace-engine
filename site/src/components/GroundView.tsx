@@ -174,8 +174,6 @@ import {
   type Pose,
 } from "../game/ground/ground-model";
 import { BurstFlickTracker } from "../game/ground/burst-gesture";
-import { FLAG_STRIPES, flagStripeOffset, flagStripeSrc } from "../game/ground/flag-wave";
-import { trimPalette } from "../game/cosmetic-art";
 import { renderScale } from "../game/graphics-quality";
 import { awardMechSeatXpFn, beltLivesSyncFn, beltUnloadFn, jamTargetFn, jumpShipFn, machineRefuelFn, paintTargetFn, rallyMusterArriveFn, sweepFn } from "../game/api";
 import type { BeltLedgerRead } from "../game/belt-ledger";
@@ -575,13 +573,6 @@ import {
   stagingPostFeedKey,
   type StagingPost,
 } from "../game/staging-post";
-import {
-  nearestFeedKey,
-  supplyFeedRead,
-  supplyTurretFeedSources,
-  supplyTurretIdFromFeedKey,
-  type FeedSource,
-} from "../game/supply-feed";
 import TurretCardPanel from "./TurretCard";
 import { HAULER_SPECS, shipRoutePosition01 } from "../game/supply-runs";
 import { turretPaintingUrl, turretWreckSpriteUrl } from "../game/turret-art";
@@ -1963,7 +1954,7 @@ function fieldedPackBoxes(
   packState: TurretPackState | null,
   beachhead: Beachhead,
   now: number,
-  feedSources?: readonly FeedSource[],
+  feedSources?: readonly { key: string; x: number; z: number }[],
   ownSpotIds?: ReadonlySet<string>,
 ): GroundBox[] {
   const boxes: GroundBox[] = [];
@@ -1976,23 +1967,27 @@ function fieldedPackBoxes(
   // stay the judge's.
   for (const f of packState?.fielded ?? []) {
     if (!f.groundPos) continue;
-    // EXTRA FEED (Nov 14 2026 staging posts; Nov 15 2026 supply
-    // turrets): a free-placed gun whose spot is NO bunker on this
-    // beachhead (the bare-foreign-ground case — its spot names a
-    // feed this ground doesn't hold) eats from an extra feed source
-    // in reach instead: the NEAREST source within its own reach —
-    // a staging post or a live Supply Turret, nearest-first across
-    // kinds (game/supply-feed.ts nearestFeedKey, the one assignment
-    // the card's working read also uses) — lends the box its feed
-    // key, and the fight's ledgers strike from that source's store.
-    // A bunker spot always wins — the standing feed law is
-    // untouched where a bunker stands. The gun must stand on THIS
-    // ground to eat here (ownSpotIds names this ground's own spots
-    // — its ground id, its free-placement spot): a gun planted on
-    // another ground never eats from this ground's sources.
+    // STAGING POST FEED (Nov 14 2026): a free-placed gun whose spot
+    // is NO bunker on this beachhead (the bare-foreign-ground case —
+    // its spot names a feed this ground doesn't hold) eats from the
+    // staging post in reach instead: the nearest feed source within
+    // the post's feed radius lends the box its feed key, and the
+    // fight's ledgers strike from the post's store. A bunker spot
+    // always wins — the standing feed law is untouched where a
+    // bunker stands. The gun must stand on THIS ground to eat here
+    // (ownSpotIds names this ground's own spots — its ground id,
+    // its free-placement spot): a gun planted on another ground
+    // never eats from this ground's post.
     let feedKey: string | undefined = beachhead.bunkers.some((b) => b.id === f.spotId) ? f.spotId : undefined;
     if (!feedKey && feedSources && (!ownSpotIds || ownSpotIds.has(f.spotId))) {
-      feedKey = nearestFeedKey(f.groundPos.x, f.groundPos.z, feedSources) ?? undefined;
+      let best = STAGING_POST_FEED_RADIUS_M;
+      for (const s of feedSources) {
+        const d = Math.hypot(f.groundPos.x - s.x, f.groundPos.z - s.z);
+        if (d <= best) {
+          best = d;
+          feedKey = s.key;
+        }
+      }
     }
     boxes.push({
       id: `gp-${f.id}`,
@@ -2126,17 +2121,12 @@ export default function GroundView({
   onPlantStagingPost,
   onStockStagingPost,
   onStrikeStagingPost,
-  onStockSupplyTurret,
-  onSupplyFeedDry,
   homeWaypoint,
   onFlyHome,
   resumePose,
   machineRace,
   buggyAboardShip,
   onRecoveryVerb,
-  bannerArt,
-  trimId,
-  homeBanner,
 }: {
   beachhead: Beachhead;
   viewerColonyId: string;
@@ -2383,16 +2373,6 @@ export default function GroundView({
   onStockStagingPost?: ((postId: string, amount: number) => void) | null;
   /** Strike a standing post — its store remainder comes home. */
   onStrikeStagingPost?: ((postId: string) => void) | null;
-  /** SUPPLY TURRET FEED (owner-live, Nov 15 2026; game/supply-
-   *  feed.ts): haul colony supplies into a fielded Supply Turret's
-   *  store — the turret card's Haul-in verb. Absent = the card
-   *  shows the turret's working ledger but cannot stock it. */
-  onStockSupplyTurret?: ((turretId: string, amount: number) => void) | null;
-  /** SUPPLY TURRET FEED (Nov 15 2026): a gun fed by a Supply
-   *  Turret stood silent on its dry store in this ground's fight —
-   *  the host posts the report home so the colony log tells the
-   *  owner. Fired once per turret per ground entry. */
-  onSupplyFeedDry?: ((turretId: string) => void) | null;
   /** THE PERMANENT HOME WAYPOINT (owner, Nov 13 2026;
    *  game/solo-flight.ts homeWaypointRead): the synthetic mark that
    *  always stands in the Nav panel — never stored in the book,
@@ -2420,20 +2400,6 @@ export default function GroundView({
    *  hero the ship fit seats. Absent = deeds settle unpaid (the
    *  ledger still settles: a later host never re-pays old minutes). */
   onPilotXp?: ((heroId: string, awards: PilotXpAward[], downs?: JudgedDownFact[]) => void) | null;
-  /** SKIN SHOW (owner order Nov 13 2026; built Nov 15 2026): the
-   *  colony's EQUIPPED banner painting (game/cosmetic-art.ts is the
-   *  seam the host reads). It flies on the buggy's whip antenna on
-   *  every ground, and on the home flagpole where homeBanner stands.
-   *  Absent = no banner flies here. Looks only, always. */
-  bannerArt?: string | null;
-  /** SKIN SHOW: the equipped vehicle trim's id — its palette
-   *  (game/cosmetic-art.ts TRIM_PALETTES) paints the accent stripe
-   *  and lamps on the buggy and the command ship. Absent = no trim. */
-  trimId?: string | null;
-  /** SKIN SHOW: this ground is the colony's HOME ground — the
-   *  flagpole stands beside the command door flying bannerArt.
-   *  Only the home host sets it; a banner never poles foreign dirt. */
-  homeBanner?: boolean;
 }) {
   const t = useT();
   // Vaskar points at what he names (tutorial, Nov 12 2026): while
@@ -2760,20 +2726,6 @@ export default function GroundView({
   beltLedgerRef.current = beltLedger;
   const turretDownRef = useRef(onTurretDown);
   turretDownRef.current = onTurretDown;
-  // SUPPLY FEED DRY REPORT (Nov 15 2026): when a gun fed by a
-  // Supply Turret stands silent on the turret's dry store, the
-  // owner is TOLD — the report goes home once per turret per
-  // ground entry (the colony log carries it from there), beside
-  // the standing dry line the optics rail already speaks.
-  const supplyDryRef = useRef(onSupplyFeedDry);
-  supplyDryRef.current = onSupplyFeedDry;
-  const supplyDryToldRef = useRef<Set<string>>(new Set());
-  const noteFeedDry = (feedKey: string | null | undefined) => {
-    const turretId = supplyTurretIdFromFeedKey(feedKey);
-    if (!turretId || supplyDryToldRef.current.has(turretId)) return;
-    supplyDryToldRef.current.add(turretId);
-    supplyDryRef.current?.(turretId);
-  };
   const toggleCamRef = useRef(() => setCamMode((m) => (m === "first" ? "third" : "first")));
   toggleCamRef.current = () => setCamMode((m) => (m === "first" ? "third" : "first"));
 
@@ -3793,48 +3745,6 @@ export default function GroundView({
     };
   }, []);
 
-  // SKIN SHOW (Nov 15 2026): the colony's dress on this ground — the
-  // equipped banner painting + trim id + whether this is home dirt,
-  // mirrored into a ref for the frame loop (the stagingPosts pattern).
-  // The banner painting loads through the same image→canvas seam as
-  // every figure skin; until it lands, no flag flies (a missing
-  // picture never breaks the ground — the stand-in rule).
-  const showcaseRef = useRef<{ bannerArt: string | null; trimId: string | null; home: boolean }>({
-    bannerArt: null,
-    trimId: null,
-    home: false,
-  });
-  showcaseRef.current = { bannerArt: bannerArt ?? null, trimId: trimId ?? null, home: homeBanner === true };
-  const bannerSkinRef = useRef<FigureSkin | null>(null);
-  const bannerSkinUrlRef = useRef<string | null>(null);
-  useEffect(() => {
-    const url = bannerArt ?? null;
-    if (!url) {
-      bannerSkinRef.current = null;
-      bannerSkinUrlRef.current = null;
-      return;
-    }
-    if (bannerSkinUrlRef.current === url) return;
-    bannerSkinUrlRef.current = url;
-    let live = true;
-    const img = new Image();
-    img.onload = () => {
-      if (!live || img.naturalWidth === 0 || img.naturalHeight === 0) return;
-      if (bannerSkinUrlRef.current !== url) return;
-      const cv = document.createElement("canvas");
-      cv.width = img.naturalWidth;
-      cv.height = img.naturalHeight;
-      const g = cv.getContext("2d");
-      if (!g) return;
-      g.drawImage(img, 0, 0);
-      bannerSkinRef.current = { canvas: cv, aspect: img.naturalWidth / img.naturalHeight };
-    };
-    img.src = url;
-    return () => {
-      live = false;
-    };
-  }, [bannerArt]);
-
   // THE WRECKS' SKINS (turret death, Nov 3 2026 — train marriage):
   // every kind's WRECK cutout, loaded the same way and stood by the
   // figure seam when the box's wrecked verdict reads true. Until a
@@ -4319,26 +4229,10 @@ export default function GroundView({
   // EXTRA FEED (key → store) strikes the fight's ledgers from it.
   const stagingPostsRef = useRef<StagingPost[]>(stagingPosts ?? []);
   stagingPostsRef.current = stagingPosts ?? [];
-  // EXTRA FEED SOURCES (Nov 14 2026 posts; Nov 15 2026 supply
-  // turrets): every non-bunker feed standing on this ground, in the
-  // assignment's tiebreak order — the ground's staging posts first,
-  // then its LIVE supply turrets (game/supply-feed.ts). SOURCES
-  // (position + reach + key) assign a planted turret its feed;
-  // EXTRA FEED (key → store) strikes the fight's ledgers from it.
-  const ownSpotIdSet = (): ReadonlySet<string> =>
-    new Set([beachhead.id, ...(freeSpotId ? [freeSpotId] : [])]);
-  const groundFeedSources = (): FeedSource[] => [
-    ...(stagingPostsRef.current ?? []).map((p) => ({
-      key: stagingPostFeedKey(p.id),
-      x: p.x,
-      z: p.z,
-      radiusM: STAGING_POST_FEED_RADIUS_M,
-      store: p.store,
-    })),
-    ...supplyTurretFeedSources(packStateRef.current, Date.now(), ownSpotIdSet()),
-  ];
-  const groundExtraFeed = (): Map<string, number> =>
-    new Map(groundFeedSources().map((s) => [s.key, s.store] as const));
+  const postFeedSources = (): { key: string; x: number; z: number }[] =>
+    (stagingPostsRef.current ?? []).map((p) => ({ key: stagingPostFeedKey(p.id), x: p.x, z: p.z }));
+  const postExtraFeed = (): Map<string, number> =>
+    new Map((stagingPostsRef.current ?? []).map((p) => [stagingPostFeedKey(p.id), p.store] as const));
   const fbDoorRef = useRef<HTMLDivElement | null>(null);
   const fbDoorSiteRef = useRef<string | null>(null);
   // The door prompt names the base it opens ("Enter Forward Base 2");
@@ -4377,7 +4271,7 @@ export default function GroundView({
     // re-reads when a turret is fielded while the player stands
     // here (Nov 14 2026: the next-entry rule below is STRUCK for
     // pack turrets; only the forward bases still join on re-entry).
-    for (const b of fieldedPackBoxes(packState ?? null, beachhead, Date.now(), groundFeedSources(), ownSpotIdSet())) {
+    for (const b of fieldedPackBoxes(packState ?? null, beachhead, Date.now(), postFeedSources(), new Set([beachhead.id, ...(freeSpotId ? [freeSpotId] : [])]))) {
       built.boxes.push(b);
     }
     // STAGING POSTS (Nov 14 2026): a post standing on this ground is
@@ -4399,7 +4293,7 @@ export default function GroundView({
   // model and turns its events into light and sound.
   const opticsRef = useRef<OpticsState | null>(null);
   if (!opticsRef.current) {
-    opticsRef.current = createOpticsState(scene, beachhead, viewerColonyId, groundExtraFeed());
+    opticsRef.current = createOpticsState(scene, beachhead, viewerColonyId, postExtraFeed());
   }
   // ---------- THE GUNS SHOOT FOR THEMSELVES (owner, Nov 3 2026) --
   // The autonomous layer stands beside the goggle: the same scene's
@@ -4409,7 +4303,7 @@ export default function GroundView({
   // auto.ts owns the truth; the frame loop steps it and renders).
   const turretAutoRef = useRef<TurretAutoState | null>(null);
   if (!turretAutoRef.current) {
-    turretAutoRef.current = createTurretAutoState(scene, beachhead, viewerColonyId, opticsRef.current.supply, groundExtraFeed());
+    turretAutoRef.current = createTurretAutoState(scene, beachhead, viewerColonyId, opticsRef.current.supply, postExtraFeed());
   }
   // ---------- MID-SESSION FIELDED SYNC (Nov 14 2026) ----------
   // The scene above is built once per entry — but a pack turret
@@ -4438,7 +4332,7 @@ export default function GroundView({
     // layers in the same session, and a turret's feed key follows
     // the post book (the bunkerId compare below carries it).
     const want = [
-      ...fieldedPackBoxes(packStateRef.current, beachhead, Date.now(), groundFeedSources(), ownSpotIdSet()),
+      ...fieldedPackBoxes(packStateRef.current, beachhead, Date.now(), postFeedSources(), new Set([beachhead.id, ...(freeSpotId ? [freeSpotId] : [])])),
       ...stagingPostBoxes(stagingPostsRef.current),
     ];
     const wantIds = new Set(want.map((b) => b.id));
@@ -4468,9 +4362,9 @@ export default function GroundView({
       }
     }
     if (changed) {
-      if (opticsRef.current) syncOpticsSeats(opticsRef.current, sceneNow, beachhead, viewerColonyId, groundExtraFeed());
+      if (opticsRef.current) syncOpticsSeats(opticsRef.current, sceneNow, beachhead, viewerColonyId, postExtraFeed());
       if (turretAutoRef.current && opticsRef.current) {
-        syncTurretAuto(turretAutoRef.current, sceneNow, beachhead, viewerColonyId, opticsRef.current.supply, groundExtraFeed());
+        syncTurretAuto(turretAutoRef.current, sceneNow, beachhead, viewerColonyId, opticsRef.current.supply, postExtraFeed());
       }
     }
   };
@@ -7638,7 +7532,6 @@ export default function GroundView({
                       name: opticsSeatName(seat),
                     }),
                   );
-                  noteFeedDry(seat.bunkerId);
                 }
               }
             }
@@ -7716,10 +7609,6 @@ export default function GroundView({
                     name: TURRETS[ev.kind]?.name ?? ev.kind,
                   }),
                 );
-                const dryGun =
-                  auto.turrets.find((x) => x.id === ev.turretId) ??
-                  (auto.flak ?? []).find((x) => x.id === ev.turretId);
-                noteFeedDry(dryGun?.bunkerId);
               }
             }
           }
@@ -8422,193 +8311,6 @@ export default function GroundView({
         return { scx: base.x, topY: top.y, botY: visBotY, figW, figH: visH };
       };
 
-      // ---------- SKIN SHOW: flags + vehicle dress (Nov 15 2026) ---
-      // The owner's condition (Nov 13 2026): a banner waves RIGHT or
-      // it does not ship. The wave is game/ground/flag-wave.ts — a
-      // travelling sine under a smoothstep hoist→fly envelope — and
-      // both flags below draw the banner painting in vertical stripes
-      // displaced by it, under the same per-column depth test every
-      // figure obeys: a wall in front hides the cloth exactly.
-      // FRAME COST: the flagpole flag is 12 drawImage stripes, the
-      // whip flag 8 — no new buffers, no per-pixel work; the stripes
-      // blit from the already-loaded painting.
-      const drawWavingFlag = (
-        skinC: FigureSkin,
-        wx: number,
-        wz: number,
-        topH: number,
-        widthM: number,
-        heightM: number,
-        tSec: number,
-        phase: number,
-      ) => {
-        const g2 = bufCtx;
-        if (!g2) return;
-        const top = projectPt(wx, wz, topH);
-        const bot = projectPt(wx, wz, topH - heightM);
-        if (!top || !bot) return;
-        const flagH = bot.y - top.y;
-        if (flagH <= 2) return;
-        const flagW = (widthM * proj) / bot.dp;
-        if (flagW <= 4) return;
-        const pxPerM = flagH / heightM;
-        const n = FLAG_STRIPES;
-        const stripeW = flagW / n;
-        for (let i = 0; i < n; i++) {
-          const u = (i + 0.5) / n;
-          const off = flagStripeOffset(u, tSec + phase, widthM);
-          const dx = off.sway * (flagW / widthM) * 0.35;
-          const dy = -off.lift * pxPerM;
-          const sx = top.x + i * stripeW + dx;
-          const sy = top.y + dy;
-          const { sx: srcX, sw: srcW } = flagStripeSrc(i, n, skinC.canvas.width);
-          const seg = (y0: number, y1: number) => {
-            if (y1 - y0 < 1) return;
-            const srcY = ((y0 - sy) / flagH) * skinC.canvas.height;
-            const srcH = ((y1 - y0) / flagH) * skinC.canvas.height;
-            g2.drawImage(skinC.canvas, srcX, srcY, srcW, srcH, sx, y0, stripeW + 0.7, y1 - y0);
-          };
-          const col = Math.max(0, Math.min(W - 1, Math.floor(sx + stripeW / 2)));
-          if (depth[col] > bot.dp + 0.05) {
-            seg(sy, sy + flagH);
-            continue;
-          }
-          const wTop = wallSpanTop[col];
-          const wBot = wallSpanBot[col];
-          if (!(wBot > wTop)) {
-            seg(sy, sy + flagH);
-            continue;
-          }
-          seg(sy, Math.min(sy + flagH, wTop));
-          seg(Math.max(sy, wBot), sy + flagH);
-        }
-      };
-
-      // THE HOME FLAGPOLE: a steel pole beside the command door with
-      // the colony's banner flying from its head. Drawn as one figure
-      // job so nearer bodies stand in front of it honestly.
-      const drawFlagpole = (wx: number, wz: number, skinC: FigureSkin, tSec: number) => {
-        const g2 = bufCtx;
-        if (!g2) return;
-        const POLE_H = 7;
-        const ground = projectPt(wx, wz, 0);
-        const top = projectPt(wx, wz, POLE_H);
-        if (!ground || !top || top.y >= ground.y) return;
-        const colC = Math.max(0, Math.min(W - 1, Math.floor(ground.x)));
-        if (depth[colC] < ground.dp - 0.4) {
-          g2.fillStyle = "rgba(0,0,0,0.35)";
-          g2.beginPath();
-          g2.ellipse(ground.x, ground.y, Math.max(2, (1.1 * proj) / ground.dp), Math.max(1, (0.3 * proj) / ground.dp), 0, 0, Math.PI * 2);
-          g2.fill();
-        }
-        g2.strokeStyle = "#2c3036";
-        g2.lineWidth = Math.max(2, 3.4 * uiScale);
-        g2.beginPath();
-        g2.moveTo(ground.x + 1, ground.y);
-        g2.lineTo(top.x + 1, top.y);
-        g2.stroke();
-        g2.strokeStyle = "#aeb9c2";
-        g2.lineWidth = Math.max(1.2, 2 * uiScale);
-        g2.beginPath();
-        g2.moveTo(ground.x, ground.y);
-        g2.lineTo(top.x, top.y);
-        g2.stroke();
-        g2.fillStyle = "#d8b25c";
-        g2.beginPath();
-        g2.arc(top.x, top.y, Math.max(1.4, 2.6 * uiScale), 0, Math.PI * 2);
-        g2.fill();
-        drawWavingFlag(skinC, wx, wz, POLE_H - 0.3, 2.6, 1.7, tSec, 0);
-      };
-
-      // THE WHIP FLAG (screen space, riding the buggy figure's own
-      // box): the same wave at miniature scale, phase-shifted so the
-      // whip and the pole never flap in machine unison.
-      const drawWhipFlag = (
-        skinC: FigureSkin,
-        tipX: number,
-        tipY: number,
-        flagW: number,
-        flagH: number,
-        tSec: number,
-        dir: number,
-      ) => {
-        const g2 = bufCtx;
-        if (!g2 || flagW <= 3 || flagH <= 2) return;
-        const n = 8;
-        const stripeW = flagW / n;
-        const pxPerM = flagH / 1.7;
-        for (let i = 0; i < n; i++) {
-          const u = (i + 0.5) / n;
-          const off = flagStripeOffset(u, tSec + 2.1, 2.2);
-          const dx = off.sway * (flagW / 2.2) * 0.35;
-          const dy = -off.lift * pxPerM;
-          const sx = dir > 0 ? tipX + i * stripeW + dx : tipX - (i + 1) * stripeW + dx;
-          const { sx: srcX, sw: srcW } = flagStripeSrc(i, n, skinC.canvas.width);
-          g2.drawImage(skinC.canvas, srcX, 0, srcW, skinC.canvas.height, sx, tipY + dy, stripeW + 0.7, flagH);
-        }
-      };
-
-      // THE BUGGY'S DRESS: the equipped trim's stripe + lamps across
-      // the hull (column-tested in slices, like the figures) and the
-      // whip antenna at her rear quarter flying the colony banner.
-      const dressBuggy = (
-        r: { scx: number; topY: number; botY: number; figW: number; figH: number },
-        bx: number,
-        bz: number,
-        flip: boolean,
-        tSec: number,
-      ) => {
-        const g2 = bufCtx;
-        if (!g2) return;
-        const show = showcaseRef.current;
-        const base = projectPt(bx, bz, 0);
-        const tp = trimPalette(show.trimId);
-        if (tp && base) {
-          const y0 = r.topY + r.figH * 0.54;
-          const y1 = r.topY + r.figH * 0.62;
-          const x0 = r.scx - r.figW * 0.46;
-          const x1 = r.scx + r.figW * 0.46;
-          g2.save();
-          g2.globalAlpha = 0.88;
-          g2.fillStyle = tp.stripe;
-          const segs = 10;
-          for (let i = 0; i < segs; i++) {
-            const sx0 = x0 + ((x1 - x0) * i) / segs;
-            const sx1 = x0 + ((x1 - x0) * (i + 1)) / segs;
-            const col = Math.max(0, Math.min(W - 1, Math.floor((sx0 + sx1) / 2)));
-            if (depth[col] <= base.dp + 0.05) {
-              const wTop = wallSpanTop[col];
-              const wBot = wallSpanBot[col];
-              if (wBot > wTop && y1 > wTop && y0 < wBot) continue;
-            }
-            g2.fillRect(sx0, y0, sx1 - sx0 + 0.7, y1 - y0);
-          }
-          g2.globalAlpha = 1;
-          g2.fillStyle = tp.lamp;
-          for (const lx of [x0 + r.figW * 0.035, x1 - r.figW * 0.035]) {
-            g2.beginPath();
-            g2.arc(lx, (y0 + y1) / 2, Math.max(1.2, r.figH * 0.028), 0, Math.PI * 2);
-            g2.fill();
-          }
-          g2.restore();
-        }
-        const skin = bannerSkinRef.current;
-        if (skin) {
-          const rear = flip ? 1 : -1;
-          const ax = r.scx + rear * r.figW * 0.36;
-          const ay = r.topY + r.figH * 0.1;
-          const tx = ax + rear * r.figW * 0.08;
-          const ty = ay - r.figH * 0.52;
-          g2.strokeStyle = "rgba(18,20,24,0.92)";
-          g2.lineWidth = Math.max(1, r.figH * 0.012);
-          g2.beginPath();
-          g2.moveTo(ax, ay);
-          g2.lineTo(tx, ty);
-          g2.stroke();
-          drawWhipFlag(skin, tx, ty, r.figW * 0.3, r.figH * 0.17, tSec, rear);
-        }
-      };
-
       // ---------- ONE FIGURE ORDER (turret ground presentation) ----
       // Every standing body on this ground — tree, troop, staged
       // line, Chorus, turret — draws from ONE distance-sorted pass:
@@ -8744,17 +8446,6 @@ export default function GroundView({
         figJobs.push({ d2: figDist2(b.cx, b.cz), run: () => drawTurretFigure(b) });
       }
 
-      // SKIN SHOW: the home flagpole stands beside the command door
-      // (3.4 m off its centre — clear of the doorway's own span) on
-      // home ground only, when a banner is equipped and its painting
-      // has landed. One figure job: the pole sorts with every body.
-      if (showcaseRef.current.home && bannerSkinRef.current) {
-        const skin = bannerSkinRef.current;
-        const px = scene.door.x + 3.4;
-        const pz = scene.door.z + 0.8;
-        figJobs.push({ d2: figDist2(px, pz), run: () => drawFlagpole(px, pz, skin, ts / 1000) });
-      }
-
       // ---------- the machines (Doom Buggy + the ship) ----------
       // The buggy rides the same drawFigure seam as every turret and
       // troop — occlusion and all. The ship carries her own small
@@ -8786,30 +8477,15 @@ export default function GroundView({
               d2: figDist2(b.x, b.z),
               run: () => {
                 drawFigure(underSkin, b.x, b.z, 2.6, 0, view.under.alpha, { flip: view.under.flip, shadow: underDominant });
-                const rr = drawFigure(overSkin, b.x, b.z, 2.6, 0, over.alpha, { flip: over.flip, shadow: !underDominant });
-                // SKIN SHOW: trim + whip dress ride the finished figure.
-                if (rr) dressBuggy(rr, b.x, b.z, over.flip, ts / 1000);
+                drawFigure(overSkin, b.x, b.z, 2.6, 0, over.alpha, { flip: over.flip, shadow: !underDominant });
               },
             });
           } else if (single) {
             const flip = underSkin ? view.under.flip : view.over?.flip ?? false;
-            figJobs.push({
-              d2: figDist2(b.x, b.z),
-              run: () => {
-                const rr = drawFigure(single, b.x, b.z, 2.6, 0, 1, { flip });
-                if (rr) dressBuggy(rr, b.x, b.z, flip, ts / 1000);
-              },
-            });
+            figJobs.push({ d2: figDist2(b.x, b.z), run: () => drawFigure(single, b.x, b.z, 2.6, 0, 1, { flip }) });
           } else {
             const skin = veh.skins[buggyViewAngle(b.heading, pose.yaw)];
-            if (skin)
-              figJobs.push({
-                d2: figDist2(b.x, b.z),
-                run: () => {
-                  const rr = drawFigure(skin, b.x, b.z, 2.6);
-                  if (rr) dressBuggy(rr, b.x, b.z, false, ts / 1000);
-                },
-              });
+            if (skin) figJobs.push({ d2: figDist2(b.x, b.z), run: () => drawFigure(skin, b.x, b.z, 2.6) });
           }
         }
         if (veh.ship && (veh.shipSkin || veh.shipAngleSet)) {
@@ -8903,28 +8579,6 @@ export default function GroundView({
                 }
               }
               }
-                // SKIN SHOW (Nov 15 2026): the equipped trim rides the
-                // hull — a stripe band + lamp dots drawn inside this
-                // same save (the pass's alpha and flip apply), in
-                // screen space across the hull's waist. Symmetric, so
-                // a mirrored master wears it identically.
-                const tp = trimPalette(showcaseRef.current.trimId);
-                if (tp) {
-                  const halfW = ((figH * skin.aspect) / 2) * 0.92;
-                  const by0 = top.y + figH * 0.6;
-                  const by1 = top.y + figH * 0.68;
-                  g2.save();
-                  g2.globalAlpha *= 0.88;
-                  g2.fillStyle = tp.stripe;
-                  g2.fillRect(base.x - halfW, by0, halfW * 2, by1 - by0);
-                  g2.fillStyle = tp.lamp;
-                  for (const lx of [base.x - halfW * 0.94, base.x + halfW * 0.94]) {
-                    g2.beginPath();
-                    g2.arc(lx, (by0 + by1) / 2, Math.max(1.2, figH * 0.02), 0, Math.PI * 2);
-                    g2.fill();
-                  }
-                  g2.restore();
-                }
                 g2.restore();
               };
               // WHICH PAINTING (ship-straight, Nov 14 2026): the
@@ -10271,35 +9925,6 @@ export default function GroundView({
           if (groundTurretRec) onDismantlePack?.(groundTurretRec.id);
           setGroundTurretId(null);
         },
-        // SUPPLY FEED (Nov 15 2026): a Supply Turret's card carries
-        // its WORKING read — the store, the guns it feeds, the dry
-        // state — computed by the one assignment the fight itself
-        // uses, so the card and the guns can never disagree. The
-        // Haul-in verb rides when the host wired it.
-        supplyFeed:
-          groundTurretRec.kind === "supply-turret"
-            ? (() => {
-                const read = supplyFeedRead(
-                  packState ?? null,
-                  groundTurretRec.id,
-                  groundFeedSources(),
-                  new Set(beachhead.bunkers.map((b) => b.id)),
-                  ownSpotIdSet(),
-                  Date.now(),
-                );
-                if (!read) return null;
-                return {
-                  store: read.store,
-                  cap: read.cap,
-                  feeding: read.feeding,
-                  state: read.state,
-                  have: Math.floor(homeSupplies ?? 0),
-                  stock: onStockSupplyTurret
-                    ? (amount: number) => { sound.click(); onStockSupplyTurret(groundTurretRec.id, amount); }
-                    : undefined,
-                };
-              })()
-            : null,
       }
     : null;
 

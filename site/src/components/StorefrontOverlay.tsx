@@ -50,8 +50,6 @@ import {
   PREMIUM_PASS_PRICE_VOTIVES,
   PURCHASABLE_COSMETICS,
   DEED_COSMETICS,
-  COSMETICS,
-  SEASON_COSMETICS,
   SEASON_TIERS,
   tierFromXp,
   type PackGrant,
@@ -61,8 +59,7 @@ import {
   type TimeTokenBundleDef,
 } from "../game/monetization";
 import { isSellable } from "../game/payments/xsolla-catalog";
-import { applyXpPackFn, equipCosmeticFn, purchasePremiumPassFn, purchaseStoreOfferFn, purchaseWithVotivesFn, unequipCosmeticFn, xsollaCheckoutFn } from "../game/api";
-import { COSMETIC_ART } from "../game/cosmetic-art";
+import { applyXpPackFn, purchasePremiumPassFn, purchaseStoreOfferFn, purchaseWithVotivesFn, xsollaCheckoutFn } from "../game/api";
 import {
   EXTRACTION_CONTRACT,
   RECOVERY_EXPEDITE,
@@ -122,29 +119,23 @@ const SLOT_ICON: Record<CosmeticSlot, IconName> = {
 };
 
 /** Per-cosmetic shelf PICTURES (owner 2026-11-13: every cosmetic row
- *  carries a picture and one plain line). The table itself now lives
- *  in game/cosmetic-art.ts — the ONE seam every show surface reads
- *  (skin-show build, Nov 15 2026): the shelf, the public face, the
- *  Cradle facade, the arena showroom and the ground flags all dress
- *  from the same pictures. An id with no art yet stands on its slot
- *  icon rather than a faked picture. */
+ *  carries a picture and one plain line). Keyed by cosmetic id, pointing
+ *  at an existing asset under public/art. NO asset exists for any
+ *  cosmetic yet — the art pass fills this table; until an id lands here
+ *  its row stands on the slot icon rather than a faked picture. */
+const COSMETIC_ART: Record<string, string> = {};
 
 /** The plain line's second half, per slot: where the piece shows, and
  *  that it is looks-only. The catalogue keys are
  *  `store.cosmetic.where.<slot>`; these literals are the English fallback
  *  in the component's own convention. The blurb (what the piece IS) is
- *  the first half, rendered from the cosmetic catalogue as before.
- *  SKIN SHOW (Nov 15 2026): the lines now name the surfaces that
- *  actually render the piece — the flagpole and whip antenna for
- *  banners, the public face and arena showroom for garb (the ground
- *  hero's painted skin cannot wear a coat overlay; that gap is named
- *  in the build report, never papered over here). */
+ *  the first half, rendered from the cosmetic catalogue as before. */
 const COSMETIC_WHERE: Record<CosmeticSlot, string> = {
-  cradleFacade: "Shows on your Cradle's outside, and on your colony's public face for visitors. Looks only — nothing in play changes.",
-  banner: "Flies on your home-ground flagpole and your buggy's whip antenna, and on your colony's public face. Looks only — nothing in play changes.",
+  cradleFacade: "Shows on your Cradle's outside, over your home ground. Looks only — nothing in play changes.",
+  banner: "Shows on the banner your exploration column flies. Looks only — nothing in play changes.",
   vehicleTrim: "Shows on your vehicles in the field. Looks only — nothing in play changes.",
   shrineMotif: "Shows at your shrine in the Cradle. Looks only — nothing in play changes.",
-  leaderGarb: "Your Leader wears it in the arena showroom, and it dresses your colony's public face. Looks only — nothing in play changes.",
+  leaderGarb: "Shows on your appointed Leader, wherever they stand. Looks only — nothing in play changes.",
   sigilFrame: "Shows as the frame around your colony emblem. Looks only — nothing in play changes.",
   palette: "Shows in the colours of your purchased skins. Looks only — nothing in play changes.",
 };
@@ -1650,108 +1641,6 @@ export function StorefrontOverlay({
     }
   };
 
-  // ---- SKIN SHOW equip doors (owner order Nov 13 2026; built Nov 15
-  // 2026): the equip verb shipped with the entitlement service but no
-  // door ever called it — a player could own a banner and never fly
-  // it. Putting a piece on (or taking it off) is a server write like
-  // any other: same press gate, same out-loud refusals, fresh state
-  // handed up through onPurchaseState so every surface re-dresses
-  // from the server's truth.
-  const equips = state.entitlements.equips;
-  const [equippingKey, setEquippingKey] = useState<string | null>(null);
-  const equipGateRef = useRef(createPressGate());
-  const setEquip = async (itemId: string | null, slot: CosmeticSlot, name: string) => {
-    const fail = (msg: string) => {
-      console.warn(`[storefront] equip failed (${itemId ?? slot}): ${msg}`);
-      setBuyError(msg);
-      sound.error();
-      onError?.(msg);
-    };
-    if (!equipGateRef.current.tryAcquire()) return;
-    if (equippingKey) { equipGateRef.current.release(); return; }
-    if (!token) {
-      fail(t("store.buySignIn", "Sign in to purchase."));
-      equipGateRef.current.release();
-      return;
-    }
-    const key = itemId ?? `off:${slot}`;
-    setEquippingKey(key);
-    setBuyError(null);
-    setOfferNotice(null);
-    try {
-      const res = await withCheckoutTimeout(
-        itemId
-          ? equipCosmeticFn({ data: { token, itemId, slot } })
-          : unequipCosmeticFn({ data: { token, slot } }),
-      );
-      if (res.ok && res.state) {
-        onPurchaseState?.(res.state);
-        setOfferNotice(
-          itemId
-            ? t("store.showcase.equippedNotice", "Put on: {name} — the world can see it now.", { name })
-            : t("store.showcase.removedNotice", "Taken off: {name}.", { name }),
-        );
-        sound.success();
-      } else if (res.signedOut) {
-        fail(t("store.buySignedOut", "Your session expired — sign in again to purchase."));
-      } else {
-        fail(res.error ?? t("store.buyFailed", "Checkout failed — try again in a moment."));
-      }
-    } catch (err) {
-      fail(`${t("store.buyFailed", "Checkout failed — try again in a moment.")} (${(err as Error)?.message ?? err})`);
-    } finally {
-      setEquippingKey(null);
-      equipGateRef.current.release();
-    }
-  };
-
-  /** The Put on / Take off control for one OWNED cosmetic — rendered
-   *  on its catalogue row and on its showcase card. A piece already
-   *  on show carries the ON SHOW chip; the button stays present in
-   *  every state (the Button Law), and a press always answers. */
-  const equipControl = (c: { id: string; slot: CosmeticSlot; name: string }) => {
-    if (!signedIn || !token) return null;
-    const isOn = equips[c.slot] === c.id;
-    const busy = equippingKey === c.id || equippingKey === `off:${c.slot}`;
-    const btnCls =
-      "flex min-h-[36px] shrink-0 items-center rounded-md border border-line bg-surf-3 px-2.5 text-[11px] font-semibold text-text-1 transition-transform active:scale-[0.97] active:brightness-90 disabled:opacity-70";
-    if (isOn) {
-      return (
-        <span className="flex shrink-0 items-center gap-1.5">
-          <span className="chip bg-purity font-semibold text-[#11161d]">
-            <Icon name="check" size={12} className="mr-1" />
-            {t("store.showcase.on", "ON SHOW")}
-          </span>
-          <button
-            type="button"
-            onClick={() => { playAction("press"); void setEquip(null, c.slot, c.name); }}
-            disabled={busy}
-            aria-disabled={busy}
-            data-testid={`store-unequip-${c.slot}`}
-            className={btnCls}
-          >
-            {busy ? "…" : t("store.showcase.takeOff", "Take off")}
-          </button>
-        </span>
-      );
-    }
-    return (
-      <button
-        type="button"
-        onClick={() => { playAction("press"); void setEquip(c.id, c.slot, c.name); }}
-        disabled={busy}
-        aria-disabled={busy}
-        data-testid={`store-equip-${c.id}`}
-        className={btnCls}
-      >
-        {busy ? t("store.showcase.puttingOn", "Putting on…") : t("store.showcase.putOn", "Put on")}
-      </button>
-    );
-  };
-
-  /** Every cosmetic the colony owns, both catalogues — the showcase's stock. */
-  const ownedShowcase = [...COSMETICS, ...SEASON_COSMETICS].filter((c) => ownedCosmetics.has(c.id));
-
   // The specials board + its rotation clock. Recomputed from the pure
   // rotation on a 1s tick while the sheet is open; the server re-resolves
   // the same board at purchase time, so a stale render can never buy
@@ -2257,53 +2146,6 @@ export function StorefrontOverlay({
           </p>
         </div>
 
-        {/* ---- SKIN SHOW: the showcase (Nov 15 2026) — what the colony
-            has put ON, and the door to change it. Stands above the
-            shelves: a returning player finds their dress first, the
-            shop second (Findability: the picker stands where the
-            player already looks for their pieces). ---- */}
-        <div className="pt-5" data-testid="store-showcase">
-          <SectionHeading>{t("store.showcase.heading", "Your Showcase — what the world sees")}</SectionHeading>
-          <p className="mt-1 text-xs text-text-2">
-            {t(
-              "store.showcase.sub",
-              "Put a piece on and it shows: your banner flies on the home-ground flagpole and the buggy's whip antenna, your facade dresses the Cradle and your colony's public face, your Leader's garb stands in the arena showroom, your trim rides your vehicles. Looks only — nothing in play ever changes.",
-            )}
-          </p>
-          {ownedShowcase.length === 0 ? (
-            <p className="mt-2 text-xs text-text-3">
-              {t("store.showcase.empty", "Nothing owned yet. Pieces you buy or earn will stand here, ready to put on.")}
-            </p>
-          ) : (
-            <div className="mt-2 grid grid-cols-2 gap-1.5">
-              {ownedShowcase.map((c) => {
-                const art = COSMETIC_ART[c.id];
-                const isOn = equips[c.slot] === c.id;
-                return (
-                  <div
-                    key={c.id}
-                    className={`rounded-md border bg-surf-2 p-2 ${isOn ? "border-purity" : "border-line"}`}
-                    data-testid={`store-showcase-${c.id}`}
-                  >
-                    {art ? (
-                      <img src={art} alt="" className="h-20 w-full rounded object-cover" />
-                    ) : (
-                      <div className="flex h-20 w-full items-center justify-center rounded bg-surf-3">
-                        <Icon name={SLOT_ICON[c.slot]} size={26} className="text-text-3" />
-                      </div>
-                    )}
-                    <div className="mt-1.5 text-xs font-semibold text-text-1">{c.name}</div>
-                    <div className="text-[11px] leading-snug text-text-3">
-                      {t(`store.cosmetic.where.${c.slot}`, COSMETIC_WHERE[c.slot])}
-                    </div>
-                    <div className="mt-1.5">{equipControl(c)}</div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
         {/* ---- Cosmetic catalog (purchasable) ---- */}
         <div className="pt-5">
           <SectionHeading>{t("store.headingsCosmetics", "Cradle Cosmetics")}</SectionHeading>
@@ -2332,12 +2174,10 @@ export function StorefrontOverlay({
                     </div>
                   </div>
                   {owned ? (
-                    equipControl(c) ?? (
-                      <span className="chip shrink-0 bg-surf-4 text-text-3">
-                        <Icon name="check" size={12} className="mr-1" />
-                        {t("store.owned", "OWNED")}
-                      </span>
-                    )
+                    <span className="chip shrink-0 bg-surf-4 text-text-3">
+                      <Icon name="check" size={12} className="mr-1" />
+                      {t("store.owned", "OWNED")}
+                    </span>
                   ) : c.priceVotives != null && enabled && signedIn && !!token ? (
                     <button
                       type="button"
@@ -2392,14 +2232,7 @@ export function StorefrontOverlay({
                       {t(`store.cosmetic.where.${c.slot}`, COSMETIC_WHERE[c.slot])}
                     </div>
                   </div>
-                  {owned ? (
-                    <span className="flex shrink-0 flex-col items-end gap-1">
-                      <EarnedBadge />
-                      {equipControl(c)}
-                    </span>
-                  ) : (
-                    <DeedLockedChip />
-                  )}
+                  {owned ? <EarnedBadge /> : <DeedLockedChip />}
                 </div>
               );
             })}

@@ -114,13 +114,6 @@ export interface KnownColony {
    *  probe has ever reported this colony's level — readers must say
    *  "unknown", never guess. */
   defenseLevel?: number;
-  /** SKIN SHOW (Nov 15 2026): the colony's equipped SHOWCASE as a
-   *  probe last reported it (census.ts — cosmetic ids in the facade /
-   *  banner / leader-garb slots; pure looks, public by the same law
-   *  as the defenses). The colony card dresses the face from this.
-   *  Absent = no probe has reported a showcase (or the colony shows
-   *  nothing) — readers render the plain face, never a guessed one. */
-  showcase?: import("./cosmetic-art").ColonyShowcase;
   /** Sub-colony claim (subcolonies.ts). Set when a husk is claimed; the
    *  colony's status moves husk → setting_up → sub_colony. */
   subClaim?: import("./subcolonies").SubColonyClaim | null;
@@ -518,11 +511,6 @@ export function learnColoniesFromCensus(
       // level stays whatever a previous probe reported (possibly
       // still unknown), never a fabricated number.
       defenseLevel: typeof c.defenseLevel === "number" ? c.defenseLevel : existing?.defenseLevel,
-      // SKIN SHOW: the showcase refreshes like the other probe-grade
-      // fields — a colony that takes its banner down must stop
-      // flying it on other players' maps, so a reported absence
-      // (undefined) REPLACES, never keeps, the older dress.
-      showcase: c.showcase,
     };
     wm.known[key] = entry;
     written.push(entry);

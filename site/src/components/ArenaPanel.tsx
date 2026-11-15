@@ -41,101 +41,6 @@ import { ARENA_TIERS, arenaTierFx } from "../game/building-tiers";
 import { warRoomDeleteFormationFn, warRoomSaveFormationFn, warRoomSetLockFn, allianceSaveDoctrineFn, renameSquadFn } from "../game/api";
 import { allianceOf } from "../game/war/alliances";
 import { wallContextualTips, wallLiveFeed, wallOracleWord, type WallContext } from "../game/war/off-the-wall";
-import { cosmeticArtUrl, trimPalette } from "../game/cosmetic-art";
-import { COSMETIC_BY_ID, SEASON_COSMETIC_BY_ID, type CosmeticDef } from "../game/monetization";
-import { WavingBanner } from "./WavingBanner";
-
-/** SKIN SHOW (owner order Nov 13 2026; built Nov 15 2026): the arena
- *  SHOWROOM — the colony's dress on display where the world gathers:
- *  the facade, the banner FLYING (the slice wave), the Leader's garb
- *  on its stand, the vehicle trim. Owned pieces not on show are
- *  listed by name; changing the dress happens in the Cradle Ledger's
- *  Showcase, and this room says so (Findability — never a dead end).
- *  Looks only: nothing here touches a number that plays. */
-function ArenaShowroom({ state }: { state: GameState }) {
-  const t = useT();
-  const equips = state.entitlements.equips;
-  const owned = new Set(state.entitlements.cosmetics);
-  const defOf = (id?: string): CosmeticDef | null =>
-    id ? (COSMETIC_BY_ID[id] ?? SEASON_COSMETIC_BY_ID[id] ?? null) : null;
-  const onShow: Array<{ slot: string; def: CosmeticDef }> = [];
-  for (const slot of ["cradleFacade", "banner", "leaderGarb", "vehicleTrim"] as const) {
-    const def = defOf(equips[slot]);
-    if (def) onShow.push({ slot, def });
-  }
-  const offShow = [...owned]
-    .map((id) => defOf(id))
-    .filter((d): d is CosmeticDef => !!d && equips[d.slot] !== d.id);
-  if (owned.size === 0) {
-    return (
-      <div className="rounded-xl border border-line bg-surf-1/60 p-4" data-testid="arena-showroom">
-        <h4 className="text-sm font-semibold text-text-1">{t("arena.showroom.title", "🏛️ The Showroom")}</h4>
-        <p className="mt-0.5 text-xs text-text-3">
-          {t("arena.showroom.empty", "Nothing to show yet. Cosmetics you earn or buy stand here on display — dress your colony in the Cradle Ledger's Showcase.")}
-        </p>
-      </div>
-    );
-  }
-  return (
-    <div className="rounded-xl border border-line bg-surf-1/60 p-4" data-testid="arena-showroom">
-      <h4 className="text-sm font-semibold text-text-1">{t("arena.showroom.title", "🏛️ The Showroom")}</h4>
-      <p className="mt-0.5 text-xs text-text-3">
-        {t("arena.showroom.sub", "Your colony's dress, on display. Looks only — nothing in play changes. Change what shows in the Cradle Ledger's Showcase.")}
-      </p>
-      {onShow.length > 0 ? (
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          {onShow.map(({ slot, def }) => {
-            const art = cosmeticArtUrl(def.id);
-            const tp = slot === "vehicleTrim" ? trimPalette(def.id) : null;
-            return (
-              <div key={def.id} className="overflow-hidden rounded-lg border border-line bg-surf-2/60" data-testid={`arena-showroom-${def.id}`}>
-                {slot === "banner" && art ? (
-                  <WavingBanner art={art} className="h-28 w-full" />
-                ) : slot === "leaderGarb" && art ? (
-                  <div className="flex h-36 items-end justify-center bg-[#17181d]">
-                    <img src={art} alt="" className="h-full object-contain" />
-                  </div>
-                ) : art ? (
-                  <img src={art} alt="" className="h-28 w-full object-cover" />
-                ) : (
-                  <div className="flex h-28 w-full items-center justify-center bg-surf-3 text-text-3">
-                    <Icon name="emblem" size={26} />
-                  </div>
-                )}
-                <div className="p-2.5">
-                  <div className="text-xs font-semibold text-text-1">{def.name}</div>
-                  <div className="text-[11px] text-text-3">
-                    {slot === "cradleFacade" && t("arena.showroom.facade", "The Cradle's face")}
-                    {slot === "banner" && t("arena.showroom.banner", "The colony banner, flying")}
-                    {slot === "leaderGarb" && t("arena.showroom.garb", "The Leader's garb, on its stand")}
-                    {slot === "vehicleTrim" && t("arena.showroom.trim", "Vehicle trim")}
-                    {tp && (
-                      <span className="ml-1.5 inline-flex items-center gap-1 align-middle">
-                        <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: tp.stripe }} />
-                        <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: tp.lamp }} />
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <p className="mt-2 text-xs text-text-3">
-          {t("arena.showroom.noneOn", "Nothing on show right now — put a piece on in the Cradle Ledger's Showcase and it stands here.")}
-        </p>
-      )}
-      {offShow.length > 0 && (
-        <p className="mt-3 text-[11px] leading-snug text-text-3">
-          {t("arena.showroom.offShow", "Owned, not on show: {names}", {
-            names: offShow.map((d) => d.name).join(" · "),
-          })}
-        </p>
-      )}
-    </div>
-  );
-}
 import { leaderLevel } from "../game/leader-xp";
 import { rosterCount } from "../game/war/troops";
 import { buildSquadBookScene } from "../game/war/deploy-loadout";
@@ -737,11 +642,6 @@ export default function ArenaPanel({ state, token, onAction, onGoToBarracks, onP
         </span>
         <span aria-hidden="true" className="shrink-0 text-lg text-violet-200">→</span>
       </button>
-
-      {/* SKIN SHOW (Nov 15 2026): the showroom stands on the arena's
-          floor beside the Game Hall door — the dress on display
-          where the world gathers. */}
-      <ArenaShowroom state={state} />
 
       {/* PROVING GROUND (owner 2026-10-05): the 2D battle scene lives on the
           Arena tab — the arena is bloodless mock battles on the real engine,

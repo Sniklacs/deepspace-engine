@@ -58,67 +58,6 @@ import { globeViewStore } from "../game/globe-view-store";
 import OriginBackBar from "./shell/OriginBackBar";
 import type { Tab } from "../game/nav-slots";
 import { currentHomeGlobePosition } from "../game/globe-layers";
-import { cosmeticArtUrl, type ColonyShowcase } from "../game/cosmetic-art";
-import { COSMETIC_BY_ID, SEASON_COSMETIC_BY_ID } from "../game/monetization";
-import { WavingBanner } from "./WavingBanner";
-
-/** SKIN SHOW (Nov 15 2026): a colony's PUBLIC FACE — the dress a probe
- *  reported (census showcase: facade / banner / leader garb, cosmetic
- *  ids only). Rendered on the colony card (compact) and in the detail
- *  panel (the full face a visitor studies). A colony showing nothing
- *  renders nothing here — the plain face is the honest face. */
-function ColonyShowcaseFace({ showcase, full }: { showcase: ColonyShowcase; full?: boolean }) {
-  const t = useT();
-  const nameOf = (id?: string) => (id ? (COSMETIC_BY_ID[id] ?? SEASON_COSMETIC_BY_ID[id])?.name ?? null : null);
-  const facadeArt = cosmeticArtUrl(showcase.facade);
-  const bannerArt = cosmeticArtUrl(showcase.banner);
-  const garbArt = cosmeticArtUrl(showcase.garb);
-  const facadeName = nameOf(showcase.facade);
-  const bannerName = nameOf(showcase.banner);
-  const garbName = nameOf(showcase.garb);
-  if (!facadeArt && !bannerArt && !garbArt && !facadeName && !bannerName && !garbName) return null;
-  if (!full) {
-    return (
-      <div className="mt-1.5 flex items-center gap-2" data-testid="colony-showcase">
-        {facadeArt && <img src={facadeArt} alt="" className="h-8 w-12 shrink-0 rounded object-cover" />}
-        {bannerArt && <WavingBanner art={bannerArt} className="h-9 w-6 shrink-0 rounded-sm" slices={6} />}
-        <span className="min-w-0 truncate text-[11px] text-gray-300">
-          {[facadeName, bannerName].filter(Boolean).join(" · ")}
-        </span>
-      </div>
-    );
-  }
-  return (
-    <div className="mt-2" data-testid="colony-showcase-full">
-      {facadeArt && (
-        <img src={facadeArt} alt="" className="h-28 w-full rounded-lg border border-white/10 object-cover" />
-      )}
-      <div className="mt-1.5 space-y-1 text-[11px] text-gray-300">
-        {facadeName && (
-          <div>
-            {t("worldmap.showcase.facade", "Facade")}: <b className="text-gray-100">{facadeName}</b>
-          </div>
-        )}
-        {bannerName && (
-          <div className="flex items-center gap-2">
-            {bannerArt && <WavingBanner art={bannerArt} className="h-12 w-8 shrink-0 rounded-sm" slices={8} />}
-            <span>
-              {t("worldmap.showcase.banner", "Banner flying")}: <b className="text-gray-100">{bannerName}</b>
-            </span>
-          </div>
-        )}
-        {garbName && (
-          <div className="flex items-center gap-2">
-            {garbArt && <img src={garbArt} alt="" className="h-12 w-8 shrink-0 rounded object-cover" />}
-            <span>
-              {t("worldmap.showcase.garb", "The Leader wears")}: <b className="text-gray-100">{garbName}</b>
-            </span>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
 import { memorialNodeIds } from "../game/memorials";
 import { allianceOf } from "../game/war/alliances";
 import { openRallies } from "../game/war/rallies";
@@ -1468,7 +1407,6 @@ function ColonyCard({
           </span>
         )}
       </div>
-      {colony.showcase && <ColonyShowcaseFace showcase={colony.showcase} />}
     </button>
   );
 }
@@ -1575,11 +1513,6 @@ function ColonyDetail({
           ✕
         </button>
       </div>
-
-      {/* SKIN SHOW (Nov 15 2026): the colony's public face stands at
-          the head of its detail — the dress is what a visitor SEES;
-          the intel below is what a scout counts. */}
-      {colony.showcase && <ColonyShowcaseFace showcase={colony.showcase} full />}
 
       {/* Intel lines */}
       <div className="mt-3 space-y-1 text-[12px] leading-relaxed text-gray-300">

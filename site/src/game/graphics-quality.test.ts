@@ -117,49 +117,48 @@ describe("effectiveDpr", () => {
   });
 });
 
-describe("THE PIXEL BUDGET (owner ruling, Nov 9 2026 — 0.8M, amended to 0.6M the same evening, then 0.4M on Nov 10, then 0.38M that evening, then 0.30M on Nov 15 2026 — still crashing on the A17: 'take them down to point three')", () => {
-  test("the budget is exactly 300,000 pixels — one number, every device", () => {
-    expect(RENDER_PIXEL_BUDGET).toBe(300_000);
+describe("THE PIXEL BUDGET (owner ruling, Nov 9 2026 — 0.8M, amended to 0.6M the same evening, then 0.4M on Nov 10, then 0.38M that evening)", () => {
+  test("the budget is exactly 380,000 pixels — one number, every device", () => {
+    expect(RENDER_PIXEL_BUDGET).toBe(380_000);
   });
 
-  test("the owner's phone class (412×859 CSS, DPR 2.625): scale ≈0.921, buffer ≈0.30M", () => {
+  test("the owner's phone class (412×859 CSS, DPR 2.625): scale ≈1.036, buffer ≈0.38M", () => {
     const s = renderScale(412, 859, 2.625, 2.625);
-    expect(s).toBeCloseTo(0.921, 2);
+    expect(s).toBeCloseTo(1.036, 2);
     const px = Math.round(412 * s) * Math.round(859 * s);
     expect(px).toBeLessThan(RENDER_PIXEL_BUDGET * 1.01);
     expect(px).toBeGreaterThan(RENDER_PIXEL_BUDGET * 0.99);
   });
 
-  test("a big tablet (800×1280 CSS, DPR 2): the same total, spread thinner (≈0.541)", () => {
+  test("a big tablet (800×1280 CSS, DPR 2): the same total, spread thinner (≈0.609)", () => {
     const s = renderScale(800, 1280, 2, 2.625);
-    expect(s).toBeCloseTo(0.541, 2);
+    expect(s).toBeCloseTo(0.609, 2);
     const px = Math.round(800 * s) * Math.round(1280 * s);
     expect(px).toBeLessThan(RENDER_PIXEL_BUDGET * 1.01);
     expect(px).toBeGreaterThan(RENDER_PIXEL_BUDGET * 0.99);
   });
 
-  test("the budget never upscales past the device: a small screen keeps its full DPR where the budget clears it", () => {
-    // At 0.30M the budget scale at 240×320 is ≈1.98 — under DPR 2,
-    // so the budget now BINDS even there (at 0.38M it was ≈2.20 and
-    // the device won). At DPR 1 the device still wins outright.
+  test("the budget never upscales past the device: a small screen keeps its full DPR", () => {
+    // 240×320 CSS is under the 0.38M budget even at DPR 2 — the
+    // device wins. (At 0.8M the 320×480 case also cleared; at 0.6M
+    // its budget scale was ≈1.98; at 0.4M ≈1.61; at 0.38M ≈1.57,
+    // binding further under DPR 2.)
     expect(renderScale(240, 320, 1, 2.625)).toBe(1);
-    expect(renderScale(240, 320, 2, 2.625)).toBeCloseTo(1.976, 2);
-    expect(budgetScale(240, 320)).toBeCloseTo(1.976, 2);
+    expect(renderScale(240, 320, 2, 2.625)).toBe(2);
+    expect(budgetScale(240, 320)).toBeGreaterThan(2);
     expect(renderScale(320, 480, 1, 2.625)).toBe(1);
   });
 
   test("the standing ceiling still binds where it binds first", () => {
     // A smaller screen at a high-DPR panel: the budget scale at
-    // 200×200 is ≈2.74, above the 2.625 device-truth ceiling — the
+    // 200×200 is ≈3.08, above the 2.625 device-truth ceiling — the
     // ceiling rules, the budget never raises a canvas above the old
-    // full-render size. (At 280×280 the 0.30M budget scale is ≈1.96
+    // full-render size. (At 280×280 the 0.38M budget scale is ≈2.20
     // and binds FIRST — that case moved to the budget tests above.)
     expect(renderScale(200, 200, 3, 2.625)).toBe(2.625);
     // A surface with no standing ceiling (the star map's raw device
-    // truth) renders at the device DPR when the budget doesn't bind —
-    // and at the budget scale where it does (240×320 at 0.30M).
-    expect(renderScale(240, 320, 2)).toBeCloseTo(1.976, 2);
-    expect(renderScale(200, 200, 2)).toBe(2);
+    // truth) renders at the device DPR when the budget doesn't bind.
+    expect(renderScale(240, 320, 2)).toBe(2);
   });
 
   test("no ladder rung can raise a canvas above the budget", () => {
@@ -169,7 +168,7 @@ describe("THE PIXEL BUDGET (owner ruling, Nov 9 2026 — 0.8M, amended to 0.6M t
     // budget, never above it (the ladder trades fx, never pixels).
     for (const level of GRAPHICS_LEVELS) {
       const s = Math.min(effectiveDpr(2.625, level), budgetScale(412, 859));
-      expect(s).toBeCloseTo(0.921, 2);
+      expect(s).toBeCloseTo(1.036, 2);
       expect(s).toBeLessThan(2.625);
     }
   });

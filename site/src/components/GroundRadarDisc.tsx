@@ -26,29 +26,10 @@
 // assets — the one mark that is also his way out.
 // ============================================================================
 
-import { useEffect, useId, useRef, useState } from "react";
-import { useDeviceSettings, useT } from "./i18n/I18n";
-import { RADAR_SCALE_MAX, RADAR_SCALE_MIN, setDeviceRadarScale } from "../game/i18n";
+import { useId, useRef } from "react";
+import { useT } from "./i18n/I18n";
 import type { AvatarRelation, RadarDiscModel } from "../game/ground/ground-radar-disc";
 import type { HolderKind } from "../game/ground/ground-model";
-
-/** THE RADAR'S OWN GEOMETRY (owner, Nov 15 2026 — "Make the radar
- *  sizable by itself"): the ground disc's design stand is 9.5rem
- *  (152px) at factor 1, priced by the device record's radarScale
- *  ALONE — the HUD scale dial no longer touches any radar, so a
- *  player who runs his dials down for small buttons keeps the
- *  radar at the size HE set for the radar. The band lives in
- *  game/i18n/device.ts (RADAR_SCALE_MIN/MAX, pencils). */
-export const RADAR_BASE_PX = 152;
-/** The mini disc's design stand (5.25rem) — the same factor,
- *  clamped to stay a mini: [64px, 120px]. */
-export const RADAR_MINI_BASE_PX = 84;
-/** THE HIT-AREA FLOOR (owner amendment, Nov 15 2026 — "let alone
- *  target something"): a mark's tap target never shrinks below a
- *  fingertip, whatever the disc's size — the hit circle may stand
- *  larger than the picture it names. 44px diameter, the standing
- *  thumb-honest target. */
-export const RADAR_HIT_MIN_DIAMETER_PX = 44;
 
 // THE COLOR LAW (owner, Nov 8 2026 — the palette completed the
 // same morning): own assets read emerald, the enemy (the Chorus)
@@ -240,7 +221,6 @@ function DiscMark({
   tone,
   commandShip,
   onTap,
-  hitR,
 }: {
   kind: RadarMarkKind;
   at: { x: number; y: number };
@@ -248,10 +228,6 @@ function DiscMark({
   tone?: string;
   commandShip?: boolean;
   onTap?: () => void;
-  /** the tap target's radius, in disc units — floored by the
-   *  glass at RADAR_HIT_MIN_DIAMETER_PX of real screen, so a mark
-   *  stays tappable even when the disc stands small. */
-  hitR: number;
 }) {
   return (
     <g
@@ -264,19 +240,27 @@ function DiscMark({
     >
       <RadarMarkGlyph kind={kind} tone={tone} commandShip={commandShip} />
       {/* THE HIT AREA (the keystone): a thumb-honest circle over
-          the picture — its radius is the reach the glass's tap
-          field resolves against (NEAREST MARK WINS, below), and
-          its measured size is what the size proofs read. It takes
-          no pointer events itself; the tap field over the whole
-          glass does the answering. */}
+          the picture — r 0.15 of the half-glass ≈ a 40px target on
+          the full disc. The tap names the mark and stops there (it
+          never falls through to the glass's way-home tap). */}
       {onTap && (
         <circle
           data-testid={`${testid}-hit`}
           cx={0}
           cy={0}
-          r={hitR}
+          r={0.15}
           fill="transparent"
-          pointerEvents="none"
+          pointerEvents="all"
+          style={{ cursor: "pointer" }}
+          onPointerDown={(e) => {
+            // A press that starts on a mark belongs to the mark —
+            // it never arms the glass's empty-ground long-press.
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            onTap();
+          }}
         />
       )}
     </g>
@@ -315,96 +299,9 @@ export function RadarDiscGlass({
   const ring = model.ring;
   const tappable = typeof onMarkTap === "function";
   const tap = (kind: string, id: string) => (tappable ? () => onMarkTap!({ kind, id }) : undefined);
-  // THE HIT-AREA FLOOR, measured (owner amendment, Nov 15 2026):
-  // the glass watches its own rendered size and prices every
-  // mark's tap target in REAL pixels — the radius in disc units
-  // grows as the disc shrinks, so the target never falls below
-  // RADAR_HIT_MIN_DIAMETER_PX of fingertip. Capped at 0.65 units:
-  // past that the targets would swallow the whole glass (at the
-  // smallest stand the cap, not the floor, prices the target —
-  // ≈42px on a 71px disc). An unmeasured glass (first paint, a
-  // test rig) keeps the shipped 0.15 — the pre-amendment truth
-  // at design size.
-  const svgRef = useRef<SVGSVGElement | null>(null);
-  const [pxPerUnit, setPxPerUnit] = useState(0);
-  useEffect(() => {
-    const el = svgRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const read = () => setPxPerUnit(el.getBoundingClientRect().width / 2.18);
-    read();
-    const ro = new ResizeObserver(read);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  const hitR =
-    pxPerUnit > 0
-      ? Math.min(0.65, Math.max(0.15, RADAR_HIT_MIN_DIAMETER_PX / 2 / pxPerUnit))
-      : 0.15;
-
-  // NEAREST MARK WINS (Nov 15 2026 — the sizing amendment: "I can't
-  // see anything on that small thing let alone target something").
-  // Where fingertip halos overlap — the spawn cluster: the hero, his
-  // ship and his buggy inside twenty meters of each other — paint
-  // order used to decide which mark a tap designated, and the mark
-  // the player AIMED at lost to whichever halo painted last. Now one
-  // tap field covers the glass and a tap designates the mark whose
-  // CENTER stands nearest the tap, inside the same hit radius the
-  // halos promise. The per-mark halo circles stay in the tree (they
-  // carry the testids and the measured target size) but take no
-  // pointer events. A tap with no point mark in reach falls to the
-  // enemy-presence sectors (a containing sector answers, as it did
-  // when its own path took the tap), and a tap on truly empty glass
-  // bubbles on to the disc's own press handling, exactly as before.
-  const tapCandidates: { x: number; y: number; kind: string; id: string }[] = [];
-  if (tappable) {
-    for (const b of model.bunkers) tapCandidates.push({ x: b.at.x, y: b.at.y, kind: "bunker", id: b.id });
-    for (const t of model.turrets) tapCandidates.push({ x: t.at.x, y: t.at.y, kind: "turret", id: t.id });
-    for (const v of model.vehicles) tapCandidates.push({ x: v.at.x, y: v.at.y, kind: v.kind === "ship" ? "ship" : "buggy", id: v.id });
-    for (const s of model.troops) tapCandidates.push({ x: s.at.x, y: s.at.y, kind: "squad", id: s.id });
-    for (const a of model.avatars) tapCandidates.push({ x: a.at.x, y: a.at.y, kind: "avatar", id: a.id });
-    for (const b of model.bases) tapCandidates.push({ x: b.at.x, y: b.at.y, kind: "base", id: b.id });
-    for (const w of model.waypoints) tapCandidates.push({ x: w.at.x, y: w.at.y, kind: "waypoint", id: w.id });
-    for (const c of model.contacts) tapCandidates.push({ x: c.at.x, y: c.at.y, kind: "contact", id: c.id });
-  }
-  const tapPoint = (e: { clientX: number; clientY: number }): { x: number; y: number } | null => {
-    const el = svgRef.current;
-    if (!el) return null;
-    const rect = el.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return null;
-    return {
-      x: ((e.clientX - rect.left) / rect.width) * 2.18 - 1.09,
-      y: ((e.clientY - rect.top) / rect.height) * 2.18 - 1.09,
-    };
-  };
-  const nearestTapMark = (e: { clientX: number; clientY: number }): { kind: string; id: string } | null => {
-    const p = tapPoint(e);
-    if (!p) return null;
-    let best: { kind: string; id: string } | null = null;
-    let bestD = hitR;
-    for (const c of tapCandidates) {
-      const d = Math.hypot(c.x - p.x, c.y - p.y);
-      if (d <= bestD) { bestD = d; best = c; }
-    }
-    if (best) return best;
-    // No point mark in reach — a containing presence sector answers
-    // (polar test in the sector path's own convention: 0° = up,
-    // clockwise; x = r·sin(a), y = −r·cos(a)).
-    const r = Math.hypot(p.x, p.y);
-    if (r > 0) {
-      let bearing = (Math.atan2(p.x, -p.y) * 180) / Math.PI;
-      if (bearing < 0) bearing += 360;
-      for (const s of model.heroPresence) {
-        if (r < s.rIn || r > s.rOut) continue;
-        let diff = Math.abs(bearing - s.midDeg) % 360;
-        if (diff > 180) diff = 360 - diff;
-        if (diff <= s.halfWidthDeg) return { kind: "presence", id: s.id };
-      }
-    }
-    return null;
-  };
 
   return (
-    <svg ref={svgRef} viewBox="-1.09 -1.09 2.18 2.18" className="h-full w-full">
+    <svg viewBox="-1.09 -1.09 2.18 2.18" className="h-full w-full">
       <defs>
         <clipPath id={clipId}>
           <circle cx={0} cy={0} r={1} />
@@ -448,32 +345,26 @@ export function RadarDiscGlass({
               fill="#ef4444"
               opacity={0.1 + 0.3 * p.firmness}
               className={p.firmness < 0.5 ? "animate-pulse" : undefined}
-              pointerEvents="none"
+              pointerEvents={tappable ? "all" : undefined}
+              style={tappable ? { cursor: "pointer" } : undefined}
+              onPointerDown={tappable ? (e) => { e.stopPropagation(); } : undefined}
+              onClick={
+                tappable
+                  ? (e) => {
+                      e.stopPropagation();
+                      onMarkTap!({ kind: "presence", id: p.id });
+                    }
+                  : undefined
+              }
             />
           </g>
-        ))}
-        {/* BUNKER HIT AREAS (Nov 15 2026): the bunkers' fingertip
-            halos, in the tree beside their glyphs below — like
-            every mark's halo they carry the testid and the measured
-            target size, and take no pointer events; the tap field
-            resolves the nearest center, bunkers included. */}
-        {tappable && model.bunkers.map((b) => (
-          <circle
-            key={`bhit-${b.id}`}
-            data-testid={`ground-radar-bunker-${b.id}-hit`}
-            cx={b.at.x}
-            cy={b.at.y}
-            r={hitR}
-            fill="transparent"
-            pointerEvents="none"
-          />
         ))}
         {/* his turrets — ARTILLERY GUNS (owner, Nov 8 2026: the
             ■ square is struck — "make it look more like a gun, like
             an artillery gun"): a base block and a barrel angled up
             off it, a picture of the thing itself. */}
         {model.turrets.map((b) => (
-          <DiscMark key={b.id} kind="turret" at={b.at} testid={`ground-radar-turret-${b.id}`} onTap={tap("turret", b.id)} hitR={hitR} />
+          <DiscMark key={b.id} kind="turret" at={b.at} testid={`ground-radar-turret-${b.id}`} onTap={tap("turret", b.id)} />
         ))}
         {/* his machines — PICTURES, not badges (THE PICTOGRAM LAW,
             owner, Nov 8 2026): the buggy is a vehicle in profile —
@@ -490,13 +381,12 @@ export function RadarDiscGlass({
             commandShip={v.commandShip}
             testid={`ground-radar-vehicle-${v.id}`}
             onTap={tap(v.kind === "ship" ? "ship" : "buggy", v.id)}
-            hitR={hitR}
           />
         ))}
         {/* his squads — THREE SOLDIERS on foot (the ✚ plus is
             struck): heads, bodies, legs — people, read at a glance. */}
         {model.troops.map((s) => (
-          <DiscMark key={s.id} kind="squad" at={s.at} testid={`ground-radar-troop-${s.id}`} onTap={tap("squad", s.id)} hitR={hitR} />
+          <DiscMark key={s.id} kind="squad" at={s.at} testid={`ground-radar-troop-${s.id}`} onTap={tap("squad", s.id)} />
         ))}
         {/* AVATARS — a PERSON each (owner, Nov 8 2026: heroes on
             the radar, marked): his own people standing individually
@@ -511,13 +401,12 @@ export function RadarDiscGlass({
             tone={AVATAR_FILL[a.relation]}
             testid={`ground-radar-avatar-${a.id}`}
             onTap={tap("avatar", a.id)}
-            hitR={hitR}
           />
         ))}
         {/* his forward bases — HOUSES (the ◆ diamond is struck):
             a roof over walls with a door in it — home, at a glance. */}
         {model.bases.map((b) => (
-          <DiscMark key={b.id} kind="base" at={b.at} testid={`ground-radar-base-${b.id}`} onTap={tap("base", b.id)} hitR={hitR} />
+          <DiscMark key={b.id} kind="base" at={b.at} testid={`ground-radar-base-${b.id}`} onTap={tap("base", b.id)} />
         ))}
         {/* THE DOOR — a doorway: frame + the leaf's seam. The only
             way off the ground, drawn exact like his own assets, in
@@ -558,7 +447,7 @@ export function RadarDiscGlass({
         {model.bunkers.map((b) => (
           <g key={b.id}>
             {b.inRange && (
-              <circle cx={b.at.x} cy={b.at.y} r={0.095} fill="none" stroke="#fca5a5" strokeWidth={0.02} className="animate-pulse" pointerEvents="none" />
+              <circle cx={b.at.x} cy={b.at.y} r={0.095} fill="none" stroke="#fca5a5" strokeWidth={0.02} className="animate-pulse" />
             )}
             <circle
               data-testid={`ground-radar-bunker-${b.id}`}
@@ -570,8 +459,23 @@ export function RadarDiscGlass({
               fill={HOLDER_FILL[b.holder]}
               stroke="rgba(0,0,0,0.55)"
               strokeWidth={0.01}
-              pointerEvents="none"
             />
+            {tappable && (
+              <circle
+                data-testid={`ground-radar-bunker-${b.id}-hit`}
+                cx={b.at.x}
+                cy={b.at.y}
+                r={0.15}
+                fill="transparent"
+                pointerEvents="all"
+                style={{ cursor: "pointer" }}
+                onPointerDown={(e) => { e.stopPropagation(); }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onMarkTap!({ kind: "bunker", id: b.id });
+                }}
+              />
+            )}
           </g>
         ))}
         {/* tower-gated contacts — anonymous RED presence dots
@@ -619,9 +523,15 @@ export function RadarDiscGlass({
                 data-testid={`ground-radar-contact-${c.id}-hit`}
                 cx={c.at.x}
                 cy={c.at.y}
-                r={hitR}
+                r={0.15}
                 fill="transparent"
-                pointerEvents="none"
+                pointerEvents="all"
+                style={{ cursor: "pointer" }}
+                onPointerDown={(e) => { e.stopPropagation(); }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onMarkTap!({ kind: "contact", id: c.id });
+                }}
               />
             )}
           </g>
@@ -644,7 +554,6 @@ export function RadarDiscGlass({
               tone={w.active ? "#fbbf24" : "#7dd3fc"}
               testid={`ground-radar-waypoint-${w.id}`}
               onTap={tap("waypoint", w.id)}
-              hitR={hitR}
             />
             <text
               x={w.at.x}
@@ -683,34 +592,6 @@ export function RadarDiscGlass({
       <text x={0} y={-0.885} textAnchor="middle" fontSize={0.115} fontWeight={700} fill="rgba(254,243,199,0.95)">
         N
       </text>
-      {/* THE TAP FIELD (Nov 15 2026): one transparent field over the
-          whole glass — the only pointer surface the marks have. A
-          press that starts within a mark's reach belongs to that
-          mark (it never arms the empty-ground long-press, the same
-          law the halo circles kept); a click in a mark's reach
-          designates the NEAREST mark; anything else passes through
-          to the disc's own handling untouched. */}
-      {tappable && (
-        <rect
-          data-testid="ground-radar-tapfield"
-          x={-1.09}
-          y={-1.09}
-          width={2.18}
-          height={2.18}
-          fill="transparent"
-          pointerEvents="all"
-          onPointerDown={(e) => {
-            if (nearestTapMark(e)) e.stopPropagation();
-          }}
-          onClick={(e) => {
-            const mark = nearestTapMark(e);
-            if (mark) {
-              e.stopPropagation();
-              onMarkTap!({ kind: mark.kind, id: mark.id });
-            }
-          }}
-        />
-      )}
     </svg>
   );
 }
@@ -766,24 +647,6 @@ export default function GroundRadarDisc({
 }) {
   const t = useT();
   const ring = model.ring;
-  // THE RADAR'S OWN SIZE (owner, Nov 15 2026): the stored factor
-  // prices this frame — NOT the HUD dial. While the corner handle
-  // is dragged, a live local factor stands in; letting go writes
-  // the number to the device record and the local one steps aside.
-  const device = useDeviceSettings();
-  const [dragScale, setDragScale] = useState<number | null>(null);
-  const effScale = dragScale ?? device.radarScale;
-  // THE CORNER DRAG (owner, Nov 15 2026): the scale is read off
-  // the pointer's distance from the glass's left edge — the frame
-  // is anchored at the left and grows rightward, so the edge the
-  // finger holds IS the width it names. Captured at drag start;
-  // the anchor never moves mid-drag.
-  const glassWrapRef = useRef<HTMLDivElement | null>(null);
-  const dragRef = useRef<{ pointerId: number; left: number } | null>(null);
-  const scaleAt = (clientX: number): number => {
-    const left = dragRef.current?.left ?? 0;
-    return Math.min(RADAR_SCALE_MAX, Math.max(RADAR_SCALE_MIN, (clientX - left) / RADAR_BASE_PX));
-  };
   const glass = <RadarDiscGlass model={model} onMarkTap={mini ? undefined : onMarkTap} />;
   // The empty-glass long-press (waypoints): a press held on the
   // glass itself arms a timer; a tap, a drift, or a release
@@ -815,10 +678,8 @@ export default function GroundRadarDisc({
           onClick={onMiniTap}
           className="relative block rounded-full"
           style={{
-            // the mini wears the same factor, clamped to stay a
-            // mini — [64px, 120px] around its 84px design stand.
-            width: Math.min(120, Math.max(64, Math.round(RADAR_MINI_BASE_PX * device.radarScale))),
-            height: Math.min(120, Math.max(64, Math.round(RADAR_MINI_BASE_PX * device.radarScale))),
+            width: "max(64px, calc(5.25rem * var(--hud-s)))",
+            height: "max(64px, calc(5.25rem * var(--hud-s)))",
           }}
         >
           {glass}
@@ -845,12 +706,8 @@ export default function GroundRadarDisc({
   return (
     <div
       className="absolute left-2 top-[4.25rem] z-20 flex flex-col"
-      style={{
-        width: Math.round(RADAR_BASE_PX * effScale),
-        maxWidth: "calc(100vw - 1rem)",
-      }}
+      style={{ width: "calc(9.5rem * var(--hud-s))" }}
       data-testid="ground-radar-disc-frame"
-      data-radar-scale={effScale.toFixed(2)}
     >
       {/* the chrome row — the Window Law's handles, clear of the glass */}
       <div className="flex items-center justify-between">
@@ -881,7 +738,6 @@ export default function GroundRadarDisc({
       {/* THE GLASS — one press: the way home lights up (the door's
           beacon + the edge arrow). It is not an exit; there is no
           tap-to-leave. The door on the glass is walked to. */}
-      <div className="relative" ref={glassWrapRef}>
       <button
         type="button"
         data-testid="ground-radar-disc"
@@ -928,58 +784,6 @@ export default function GroundRadarDisc({
       >
         {glass}
       </button>
-      {/* THE SIZE HANDLE (owner, Nov 15 2026 — "sizable by
-          itself", where he stands): drag the corner and the glass
-          grows or shrinks under the finger, live — letting go
-          writes his number to the device record. A fixed 40px
-          hand, priced by NO dial, so it stays grabbable at the
-          smallest glass and the lowest settings. Arrow keys step
-          it too, and commit on the spot. */}
-      <button
-        type="button"
-        data-testid="ground-radar-resize"
-        aria-label={t("ground.radarDisc.resize", "Drag to size the radar")}
-        className="absolute -bottom-1 -right-1 z-10 grid h-10 w-10 cursor-nwse-resize touch-none select-none place-items-center rounded-full border border-sky-200/50 bg-sky-950/85 text-sm text-sky-100 shadow-lg"
-        onPointerDown={(e) => {
-          e.stopPropagation();
-          const wrap = glassWrapRef.current;
-          if (!wrap) return;
-          dragRef.current = { pointerId: e.pointerId, left: wrap.getBoundingClientRect().left };
-          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-          setDragScale(scaleAt(e.clientX));
-        }}
-        onPointerMove={(e) => {
-          if (dragRef.current && e.pointerId === dragRef.current.pointerId) {
-            setDragScale(scaleAt(e.clientX));
-          }
-        }}
-        onPointerUp={(e) => {
-          if (!dragRef.current) return;
-          const final = scaleAt(e.clientX);
-          dragRef.current = null;
-          setDragScale(null);
-          setDeviceRadarScale(final);
-        }}
-        onPointerCancel={() => {
-          dragRef.current = null;
-          setDragScale(null);
-        }}
-        onKeyDown={(e) => {
-          const step =
-            e.key === "ArrowRight" || e.key === "ArrowUp"
-              ? 0.05
-              : e.key === "ArrowLeft" || e.key === "ArrowDown"
-                ? -0.05
-                : 0;
-          if (step !== 0) {
-            e.preventDefault();
-            setDeviceRadarScale(device.radarScale + step);
-          }
-        }}
-      >
-        <span aria-hidden="true">⤡</span>
-      </button>
-      </div>
       {/* the captions — one fact per line, nothing to decode */}
       <div className="pointer-events-none mt-0.5 flex flex-col items-start gap-0.5">
         <span className="rounded bg-black/55 px-1.5 py-0.5 text-[10px] font-semibold text-white/85">
@@ -1012,7 +816,7 @@ export default function GroundRadarDisc({
         {/* THE LEGEND (THE PICTOGRAM LAW): the marks are pictures
             that need no legend; this row is backup text only — the
             SAME pictures, small, each with its word. */}
-        <span className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded bg-black/55 px-1.5 py-0.5 text-[10px] text-white/70">
+        <span className="flex max-w-[11rem] flex-wrap items-center gap-x-2 gap-y-0.5 rounded bg-black/55 px-1.5 py-0.5 text-[10px] text-white/70">
           {(
             [
               ["avatar", t("ground.radarDisc.kindAvatar", "avatar")],

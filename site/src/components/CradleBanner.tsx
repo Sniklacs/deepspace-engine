@@ -26,23 +26,16 @@ export default function CradleBanner({
   raceId,
   title,
   sub,
-  artOverride,
 }: {
   /** the player's race id (grays, nephilim, draconians, anunnaki, ashtar, watchers) */
   raceId: string | null | undefined;
   title: string;
   sub?: ReactNode;
-  /** SKIN SHOW (Nov 15 2026): the EQUIPPED cradleFacade cosmetic's
-   *  painting (game/cosmetic-art.ts) — the Cradle's outside face
-   *  wears what the colony put on. It takes the band over the race
-   *  art; a missing file falls back to the race art, then the dome —
-   *  the same guarded chain, never a broken band. */
-  artOverride?: string | null;
 }) {
-  const wanted = artOverride ?? cradleArtFor(raceId);
+  const wanted = cradleArtFor(raceId);
   const [src, setSrc] = useState(wanted);
-  // Re-arm when the race (or the worn facade) changes.
-  useEffect(() => setSrc(artOverride ?? cradleArtFor(raceId)), [raceId, artOverride]);
+  // Re-arm when the race changes (account switch, etc.).
+  useEffect(() => setSrc(cradleArtFor(raceId)), [raceId]);
 
   return (
     <div className="dial-banner-bleed relative overflow-hidden rounded-t-2xl">
@@ -51,12 +44,9 @@ export default function CradleBanner({
         alt=""
         aria-hidden="true"
         onError={() => {
-          // A missing facade painting falls back to the race art; a
-          // missing race file falls back to the default dome painting.
-          // Guarded so a missing default cannot loop.
-          const raceArt = cradleArtFor(raceId);
-          if (src !== raceArt && src !== DEFAULT_ART) setSrc(raceArt);
-          else if (src !== DEFAULT_ART) setSrc(DEFAULT_ART);
+          // The race file does not exist yet: fall back to the default dome
+          // painting. Guarded so a missing default cannot loop.
+          if (src !== DEFAULT_ART) setSrc(DEFAULT_ART);
         }}
         className="h-40 w-full object-cover object-[center_35%] sm:h-52"
         loading="eager"

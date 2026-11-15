@@ -26,9 +26,8 @@ import { useEffect, useRef, useState } from "react";
 import { liveFights } from "../game/nav-badges";
 import type { GameState } from "../game/types";
 import type { GameResult } from "../game/api";
-import { awardPilotXpFn, beltLedgerFn, presenceStandFn, recoveryVerbFn, stagingPostPlantFn, stagingPostStockFn, stagingPostStrikeFn, supplyTurretDryFn, turretPackDeployFn, turretPackDismantleFn, turretPackStockFn, vehicleMachinesSyncFn, waypointsSyncFn } from "../game/api";
+import { awardPilotXpFn, beltLedgerFn, presenceStandFn, recoveryVerbFn, stagingPostPlantFn, stagingPostStockFn, stagingPostStrikeFn, turretPackDeployFn, turretPackDismantleFn, vehicleMachinesSyncFn, waypointsSyncFn } from "../game/api";
 import { stagingPostStateOf, stagingPostsOnGround } from "../game/staging-post";
-import { equippedCosmeticArt } from "../game/cosmetic-art";
 import type { BeltLedgerRead } from "../game/belt-ledger";
 import type { SpaceRock } from "../game/space-belts";
 import RockGroundPage from "./RockGroundPage";
@@ -175,9 +174,6 @@ export default function HomeGroundPage({
                   t("defense.takeOff", "Take off — pack back"),
                 );
               }}
-              bannerArt={equippedCosmeticArt(state.entitlements, "banner")}
-              trimId={state.entitlements.equips.vehicleTrim ?? null}
-              homeBanner
               stagingPosts={stagingPostsOnGround(stagingPostStateOf(state), hg.id)}
               onPlantStagingPost={(x, z) => {
                 if (!token || !onAction) return;
@@ -199,17 +195,6 @@ export default function HomeGroundPage({
                   () => stagingPostStrikeFn({ data: { token, postId } }),
                   t("staging.strike", "Strike the post — its store comes home"),
                 );
-              }}
-              onStockSupplyTurret={(turretId, amount) => {
-                if (!token || !onAction) return;
-                onAction(
-                  () => turretPackStockFn({ data: { token, turretId, amount } }),
-                  t("supplyfeed.stock", "Haul in {n}", { n: amount }),
-                );
-              }}
-              onSupplyFeedDry={(turretId) => {
-                if (!token) return;
-                supplyTurretDryFn({ data: { token, turretId } }).catch(() => {});
               }}
               onPresenceStand={(stand) => {
                 // PRESENCE (Nov 9 2026): the stand's heartbeat home —

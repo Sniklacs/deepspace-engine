@@ -51,7 +51,6 @@ import { orbitalLevel } from "../game/research";
 import { countsByType, homeRoster } from "../game/site-dropship";
 import { TROOP_TYPES, type TroopType } from "../game/war/troops";
 import { turretPackStateOf } from "../game/turret-packs";
-import { equippedCosmeticArt } from "../game/cosmetic-art";
 import {
   beltLedgerFn,
   beltLivesSyncFn,
@@ -389,8 +388,6 @@ export default function RockGroundPage({
           heroId={null}
           homeSupplies={state.resources.supplies}
           machineRace={state.race ?? null}
-          bannerArt={equippedCosmeticArt(state.entitlements, "banner")}
-          trimId={state.entitlements.equips.vehicleTrim ?? null}
           packState={packState}
           onPresenceStand={(stand) => {
             if (!token) return;

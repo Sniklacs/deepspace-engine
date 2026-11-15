@@ -37,22 +37,6 @@ export interface TurretCardView {
   wrecked?: boolean;
   canClearWreck?: boolean;
   clearWreck?: () => void;
-  /** SUPPLY FEED (owner-live, Nov 15 2026): a Supply Turret's
-   *  WORKING read — its store, how many guns in reach eat from it,
-   *  and whether it is feeding or dry (game/supply-feed.ts owns the
-   *  read). The card SHOWS ITS WORKING: a player who plants one can
-   *  see it work. `stock` rides only the doors that can haul (the
-   *  ground door); without it the ledger reads and no buttons show.
-   *  Absent/null = not a supply turret (or no read on this door). */
-  supplyFeed?: {
-    store: number;
-    cap: number;
-    feeding: number;
-    state: "building" | "wrecked" | "dry" | "feeding";
-    /** Colony supplies on hand — prices the Haul-in buttons. */
-    have: number;
-    stock?: (amount: number) => void;
-  } | null;
 }
 
 type TFn = (key: string, fallback: string, vars?: Record<string, string | number>) => string;
@@ -156,46 +140,6 @@ export default function TurretCardPanel({
           <div className="mt-1 max-h-[38vh] overflow-y-auto pr-0.5">
             <TurretInfoRows kind={view.kind as TurretKind} showFeed optimumLabel={t("defense.infoBest", "At its best")} />
           </div>
-          {/* SUPPLY FEED (Nov 15 2026): the Supply Turret's working
-              ledger — one fact per short line, read live off the
-              record. It shows its working or the player is left
-              guessing (the Click Law). */}
-          {view.supplyFeed && (
-            <div className="mt-2 rounded-lg border border-white/15 bg-white/5 p-2.5" data-testid="supply-feed-ledger">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-text-3">
-                {t("supplyfeed.title", "Supply feed")}
-              </p>
-              <p className="mt-1 text-[13px] font-medium leading-snug text-text-1">
-                {t("supplyfeed.storeLine", "STORE: {n} / {cap} supplies in this turret", { n: view.supplyFeed.store, cap: view.supplyFeed.cap })}
-              </p>
-              <p className="text-[13px] font-medium leading-snug text-text-1">
-                {t("supplyfeed.feedingLine", "FEEDING: {n} guns in reach eat from this store", { n: view.supplyFeed.feeding })}
-              </p>
-              <p className={`text-[13px] font-semibold leading-snug ${view.supplyFeed.state === "dry" ? "text-red-300" : "text-emerald-200"}`}>
-                {view.supplyFeed.state === "dry"
-                  ? t("supplyfeed.stateDry", "STATE: DRY — its guns stand silent")
-                  : view.supplyFeed.state === "building"
-                    ? t("supplyfeed.stateBuilding", "STATE: BUILDING — it feeds when it stands live")
-                    : t("supplyfeed.stateFeeding", "STATE: FEEDING — its guns can fire")}
-              </p>
-              {view.supplyFeed.stock && (
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {[100, 500].map((amt) => (
-                    <button
-                      key={amt}
-                      type="button"
-                      data-testid={`supply-stock-${amt}`}
-                      disabled={view.supplyFeed!.have < amt || view.supplyFeed!.store + amt > view.supplyFeed!.cap}
-                      onClick={() => view.supplyFeed!.stock!(amt)}
-                      className="flex min-h-[48px] items-center rounded-lg border border-white/25 bg-black/50 px-3 text-[13px] font-semibold text-white disabled:opacity-50"
-                    >
-                      {t("supplyfeed.stock", "Haul in {n}", { n: amt })}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
           <button
             type="button"
             data-testid="turret-card-dismantle"

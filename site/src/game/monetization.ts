@@ -901,21 +901,6 @@ export function equipCosmetic(state: GameState, itemId: string, slot: CosmeticSl
   return { ok: true };
 }
 
-/** Unequip whatever a slot currently shows (skin-show build, Nov 15
- *  2026: equipping shipped with the entitlement service, but no door
- *  ever called it and no verb could take a piece back off — the show
- *  surfaces made both doors necessary). Idempotent: an empty slot is
- *  a quiet success, never an error. */
-export function unequipCosmetic(state: GameState, slot: CosmeticSlot): EntitlementResult {
-  ensureMonetization(state);
-  const current = state.entitlements.equips[slot];
-  if (!current) return { ok: true, idempotent: true };
-  delete state.entitlements.equips[slot];
-  const def = COSMETIC_BY_ID[current] ?? SEASON_COSMETIC_BY_ID[current];
-  log(state, `🎨 ${def?.name ?? current} taken off (${slot}).`);
-  return { ok: true };
-}
-
 // ======================================================================
 // DEED COSMETICS (spec §2.2) — D1–D7 map to engine resolve points.
 // `wired` lists which deeds already have an engine event to fire; the rest

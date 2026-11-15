@@ -141,8 +141,6 @@ import {
   walletView,
   purchaseWithVotives,
   purchasePremiumPass,
-  equipCosmetic,
-  unequipCosmetic,
   createPaymentProvider,
 } from "./monetization";
 import {
@@ -3562,39 +3560,6 @@ const turretPackDismantleFn = createServerFn({ method: "POST" }).validator(
     return res.ok ? { ok: true } : { ok: false, error: res.error ?? "The dismantle was refused." };
   })
 );
-// SUPPLY TURRET FEED (owner-live, Nov 15 2026): STOCK a fielded
-// Supply Turret — colony supplies move into its store, and guns
-// with no bunker feed in its reach eat from it in the ground fight
-// (engine.stockSupplyTurret / game/supply-feed.ts own the rule and
-// the NEED / HAVE / SHORT refusals).
-const turretPackStockFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    turretId: z.string().min(1).max(96),
-    amount: z.number().min(0).max(100000),
-  })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st, ctx) => {
-    const res = engine.stockSupplyTurret(st, data.turretId, data.amount, ctx.now);
-    return res.ok ? { ok: true } : { ok: false, error: res.error ?? "The haul was refused." };
-  })
-);
-// SUPPLY TURRET FEED (Nov 15 2026): THE DRY REPORT — the ground
-// fight's word that a gun fed by a Supply Turret stood silent on a
-// dry store; the engine writes it to the colony log so the owner is
-// told (the fight is the judge; this records its verdict, exactly
-// like turretPackWreckFn).
-const supplyTurretDryFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    turretId: z.string().min(1).max(96),
-  })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st, ctx) => {
-    const res = engine.reportSupplyTurretDry(st, data.turretId, ctx.now);
-    return res.ok ? { ok: true } : { ok: false, error: res.error ?? "The report could not be recorded." };
-  })
-);
 // TURRET DEATH (owner, Nov 3 2026): CLEAR a fielded pack turret's
 // wreck — the ruin is hauled off its spot and NOTHING comes back
 // (no pack; dismantle refuses wrecks for exactly this reason).
@@ -5794,45 +5759,6 @@ const purchaseWithVotivesFn = createServerFn({ method: "POST" }).validator(
     if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
   }
   return { ok: res.ok, error: res.error, state: res.state ? publicState(res.state) : undefined };
-});
-
-/** SKIN SHOW (owner order Nov 13 2026 23:03; built Nov 15 2026) — equip
- *  an OWNED cosmetic into its slot so the show surfaces can dress the
- *  colony with it: the flagpole + buggy whip banner, the Cradle facade,
- *  the leader's garb, the vehicle trim, the public face a visitor sees.
- *  The engine verb has existed since the entitlement service shipped;
- *  no door ever called it — a player could own a banner and never fly
- *  it. Ownership and slot-fit are judged server-side by the verb; this
- *  door only carries the ask. Looks only, always: equipping never
- *  touches a number that plays. */
-const equipCosmeticFn = createServerFn({ method: "POST" }).validator(
-  z.object({ token: z.string(), itemId: z.string(), slot: z.enum(["cradleFacade", "banner", "vehicleTrim", "shrineMotif", "leaderGarb", "sigilFrame", "palette"]) })
-).handler(async ({ data }): Promise<GameResult> => {
-  const accountId = await accountForToken(data.token);
-  if (!accountId) return { ok: false, signedOut: true, error: "Not signed in." };
-  const st = await loadActiveState(accountId);
-  if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const res = equipCosmetic(st, data.itemId, data.slot, Date.now());
-  if (!res.ok) return { ok: false, error: res.error };
-  const saved = await saveActiveState(accountId, st);
-  if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
-  return { ok: true, state: publicState(st) };
-});
-
-/** Take a slot's cosmetic back off (the show surfaces go plain again).
- *  Idempotent — an empty slot is a quiet success. */
-const unequipCosmeticFn = createServerFn({ method: "POST" }).validator(
-  z.object({ token: z.string(), slot: z.enum(["cradleFacade", "banner", "vehicleTrim", "shrineMotif", "leaderGarb", "sigilFrame", "palette"]) })
-).handler(async ({ data }): Promise<GameResult> => {
-  const accountId = await accountForToken(data.token);
-  if (!accountId) return { ok: false, signedOut: true, error: "Not signed in." };
-  const st = await loadActiveState(accountId);
-  if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const res = unequipCosmetic(st, data.slot);
-  if (!res.ok) return { ok: false, error: res.error };
-  const saved = await saveActiveState(accountId, st);
-  if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
-  return { ok: true, state: publicState(st) };
 });
 
 /** THE GILT CHRONICLE (owner ruling 2026-10-15; design/gilt-chronicle.md) —
@@ -8080,8 +8006,6 @@ export {
   turretPackDeployAtFn,
   turretPackDeployGroundFn,
   turretPackDismantleFn,
-  turretPackStockFn,
-  supplyTurretDryFn,
   turretPackClearWreckFn,
   turretPackWreckFn,
   sectionTurretDeployFn,
@@ -8225,8 +8149,6 @@ export {
   applyTimeTokenFn,
   setTimeTokenLockFn,
   purchaseWithVotivesFn,
-  equipCosmeticFn,
-  unequipCosmeticFn,
   purchasePremiumPassFn,
   purchaseStoreOfferFn,
   applyXpPackFn,

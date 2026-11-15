@@ -55,7 +55,6 @@ import {
   turretPackStateOf,
 } from "../game/turret-packs";
 import { placeTurretCapForLevel } from "../game/defense-systems";
-import { equippedCosmeticArt } from "../game/cosmetic-art";
 import { TROOP_TYPES, type TroopType } from "../game/war/troops";
 import GroundView, { type GroundExitReport } from "./GroundView";
 import { requestDoorGuide } from "../game/ground-mode";
@@ -412,8 +411,6 @@ export default function SubColonySectionPage({
             heroId={null}
             homeSupplies={state.resources.supplies}
               machineRace={state.race ?? null}
-            bannerArt={equippedCosmeticArt(state.entitlements, "banner")}
-            trimId={state.entitlements.equips.vehicleTrim ?? null}
             packState={packState}
             defenseLevel={defenseSystemsLevelOf(state)}
             freePlacement
