@@ -371,3 +371,54 @@ describe("device HUD dials", () => {
     }
   });
 });
+
+describe("the radar's own size (owner, Nov 15 2026 — 'sizable by itself')", () => {
+  test("default is the design size (1) — nobody's radar moves until he resizes it", async () => {
+    const { deviceSnapshot, deviceDefaults, resetDeviceCache } = await import("./device");
+    try {
+      resetDeviceCache();
+      expect(deviceSnapshot().radarScale).toBe(1);
+      expect(deviceDefaults().radarScale).toBe(1);
+    } finally {
+      resetDeviceCache();
+    }
+  });
+
+  test("the setter persists per device, clamps to the band, and never touches the HUD dials", async () => {
+    const { deviceSnapshot, setDeviceRadarScale, resetDeviceCache, RADAR_SCALE_MIN, RADAR_SCALE_MAX } =
+      await import("./device");
+    const store = new Map<string, string>();
+    (globalThis as { window?: unknown }).window = {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => void store.set(k, v),
+      },
+      location: { search: "" },
+    };
+    try {
+      resetDeviceCache();
+      // The band is the amendment's: floor ≈ a pocket glass, ceiling ≈
+      // a disc a fingertip can pick one mark out of, on a phone.
+      expect(RADAR_SCALE_MIN).toBeLessThan(0.5);
+      expect(RADAR_SCALE_MAX).toBe(2.5);
+      setDeviceRadarScale(99);
+      expect(deviceSnapshot().radarScale).toBe(RADAR_SCALE_MAX); // clamped at write
+      setDeviceRadarScale(0.01);
+      expect(deviceSnapshot().radarScale).toBe(RADAR_SCALE_MIN);
+      setDeviceRadarScale(1.8);
+      resetDeviceCache();
+      const s = deviceSnapshot();
+      expect(s.radarScale).toBe(1.8); // stands across a fresh read
+      // Decoupled: writing the radar never moves the HUD dials.
+      expect(s.hudScale).toBe(1);
+      expect(s.hudText).toBe(1);
+      // A nonsense stored value resolves to the design size, never a broken radar.
+      store.set("dse.device.v1", JSON.stringify({ radarScale: "huge" }));
+      resetDeviceCache();
+      expect(deviceSnapshot().radarScale).toBe(1);
+    } finally {
+      delete (globalThis as { window?: unknown }).window;
+      resetDeviceCache();
+    }
+  });
+});

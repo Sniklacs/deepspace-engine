@@ -41,7 +41,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { MutableRefObject } from "react";
-import { useT } from "./i18n/I18n";
+import { useDeviceSettings, useT } from "./i18n/I18n";
 import { RadarDiscGlass } from "./GroundRadarDisc";
 import type { RadarDiscModel } from "../game/ground/ground-radar-disc";
 import {
@@ -168,9 +168,16 @@ export default function CockpitDash({
 
   const word = { fontSize: "max(10px, calc(0.6875rem * var(--hud-ts)))" } as const;
   const bigWord = { fontSize: "max(17px, calc(1.375rem * var(--hud-ts)))" } as const;
+  // THE RADAR'S OWN SIZE (owner, Nov 15 2026 — "sizable by
+  // itself"): the binnacle's two stands (6.4rem / 10.5rem) are
+  // priced by the player's radar factor, NOT the HUD dial — the
+  // same stored number as the ground disc, so the radar he sized
+  // on the ground is the radar that stands in the dash. The vw
+  // caps stay: the dash's geometry is not the player's to break.
+  const device = useDeviceSettings();
   const radarSize = expanded
-    ? "min(calc(10.5rem * var(--hud-s)), 42vw)"
-    : "min(calc(6.4rem * var(--hud-s)), 26vw)";
+    ? `min(${Math.round(168 * device.radarScale)}px, 42vw)`
+    : `min(${Math.round(102 * device.radarScale)}px, 26vw)`;
   const wheelSize = "min(calc(7.6rem * var(--hud-s)), 30vw)";
 
   const markWord = (kind: string): string => {

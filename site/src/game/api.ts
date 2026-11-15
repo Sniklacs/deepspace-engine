@@ -3544,39 +3544,6 @@ const turretPackDismantleFn = createServerFn({ method: "POST" }).validator(
     return res.ok ? { ok: true } : { ok: false, error: res.error ?? "The dismantle was refused." };
   })
 );
-// SUPPLY TURRET FEED (owner-live, Nov 15 2026): STOCK a fielded
-// Supply Turret — colony supplies move into its store, and guns
-// with no bunker feed in its reach eat from it in the ground fight
-// (engine.stockSupplyTurret / game/supply-feed.ts own the rule and
-// the NEED / HAVE / SHORT refusals).
-const turretPackStockFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    turretId: z.string().min(1).max(96),
-    amount: z.number().min(0).max(100000),
-  })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st, ctx) => {
-    const res = engine.stockSupplyTurret(st, data.turretId, data.amount, ctx.now);
-    return res.ok ? { ok: true } : { ok: false, error: res.error ?? "The haul was refused." };
-  })
-);
-// SUPPLY TURRET FEED (Nov 15 2026): THE DRY REPORT — the ground
-// fight's word that a gun fed by a Supply Turret stood silent on a
-// dry store; the engine writes it to the colony log so the owner is
-// told (the fight is the judge; this records its verdict, exactly
-// like turretPackWreckFn).
-const supplyTurretDryFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    turretId: z.string().min(1).max(96),
-  })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st, ctx) => {
-    const res = engine.reportSupplyTurretDry(st, data.turretId, ctx.now);
-    return res.ok ? { ok: true } : { ok: false, error: res.error ?? "The report could not be recorded." };
-  })
-);
 // TURRET DEATH (owner, Nov 3 2026): CLEAR a fielded pack turret's
 // wreck — the ruin is hauled off its spot and NOTHING comes back
 // (no pack; dismantle refuses wrecks for exactly this reason).
@@ -8023,8 +7990,6 @@ export {
   turretPackDeployAtFn,
   turretPackDeployGroundFn,
   turretPackDismantleFn,
-  turretPackStockFn,
-  supplyTurretDryFn,
   turretPackClearWreckFn,
   turretPackWreckFn,
   sectionTurretDeployFn,

@@ -28,8 +28,6 @@ import {
   stagingPostStrikeFn,
   turretPackDeployGroundFn,
   turretPackDismantleFn,
-  turretPackStockFn,
-  supplyTurretDryFn,
 } from "../game/api";
 import { stagingPostStateOf, stagingPostsOnGround } from "../game/staging-post";
 import {
@@ -289,14 +287,6 @@ export default function ArrivalPage({
             onStrikeStagingPost={(postId) => {
               if (!token) return;
               postVerb(stagingPostStrikeFn({ data: { token, postId } }));
-            }}
-            onStockSupplyTurret={(turretId, amount) => {
-              if (!token) return;
-              postVerb(turretPackStockFn({ data: { token, turretId, amount } }));
-            }}
-            onSupplyFeedDry={(turretId) => {
-              if (!token) return;
-              supplyTurretDryFn({ data: { token, turretId } }).catch(() => {});
             }}
             onPresenceStand={(stand) => {
               if (!token) return;
