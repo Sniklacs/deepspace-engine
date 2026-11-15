@@ -77,7 +77,6 @@ import { DEFAULT_WORLD_SIZE, sectionOfPosition, worldPeriodM, wrappedDeltaM } fr
 import { SECTION_M } from "./ground/ground-radar-disc";
 import { compassDeg } from "./ground/ground-model";
 import { noteFirst } from "./firsts";
-import { stagingPostForWorldArrival, stagingPostStateOf } from "./staging-post";
 import type { CensusSite } from "./census";
 import type { Beachhead } from "./war/beachheads";
 
@@ -119,14 +118,6 @@ export interface SoloFlightRecord {
   departsAt: number;
   /** departsAt + RALLY_CROSS_WORLD_TRANSIT_MS. Nobody lands early. */
   arrivesAt: number;
-  /** STAGING POST LANDING (Nov 14 2026): set when the crossing was
-   *  flown TO his staging post on the far world — the landing writes
-   *  his stand (and parks his carried machines) at the post's own
-   *  ground instead of the bare arrival point. Absent/null = the
-   *  plain arrival-section landing. The post's coords are copied at
-   *  departure: the flight lands where the post stood when he left,
-   *  even if the post is struck mid-crossing. */
-  landAt?: { x: number; z: number } | null;
 }
 
 /** The far landing ground id — the rally cross-world namespacing. */
@@ -214,7 +205,7 @@ export function homeWaypointRead(
 // Departure — the verb's whole judgement, in plain words.
 // ---------------------------------------------------------------------------
 
-export type SoloFlightDest = { kind: "out"; toWorldId: string; landAtPost?: boolean } | { kind: "home" };
+export type SoloFlightDest = { kind: "out"; toWorldId: string } | { kind: "home" };
 
 export function beginSoloFlight(
   state: GameState,
@@ -301,20 +292,6 @@ export function beginSoloFlight(
       error: "Your ship doesn't stand on this ground — a crossing is flown in your own hull. Board her where she stands, then fly.",
     };
   }
-  // STAGING POST LANDING (Nov 14 2026): the crossing may be flown
-  // TO his post on the far world — the arrival anchor's solo face.
-  // The post must stand when he departs; its coords ride the record.
-  let landAt: { x: number; z: number } | null = null;
-  if (dest.landAtPost) {
-    const post = stagingPostForWorldArrival(stagingPostStateOf(state), toWorldId);
-    if (!post) {
-      return {
-        ok: false,
-        error: `No staging post of yours stands on ${planet.name} — fly the plain crossing and plant one, and this door lands you on it next time.`,
-      };
-    }
-    landAt = { x: post.x, z: post.z };
-  }
   const record: SoloFlightRecord = {
     kind: "out",
     fromWorldId: WORLD_CONFIG.worldId,
@@ -324,7 +301,6 @@ export function beginSoloFlight(
     fromStand,
     departsAt: now,
     arrivesAt: now + RALLY_CROSS_WORLD_TRANSIT_MS,
-    landAt,
   };
   state.soloFlight = record;
   return { ok: true, record };
@@ -344,14 +320,9 @@ export function settleSoloFlight(state: GameState, now: number): boolean {
   if (now < rec.arrivesAt) return false;
   if (rec.kind === "out") {
     const groundId = soloArrivalGroundId(rec.toWorldId);
-    // A post landing writes the stand at the post's own ground; the
-    // plain crossing lands at the arrival point (0, 0).
-    const at = rec.landAt ?? { x: 0, z: 0 };
-    const label = rec.landAt
-      ? `${rec.toWorldName} — your staging post`
-      : `${rec.toWorldName} — arrival section`;
-    recordStand(state, { groundId, groundLabel: label, x: at.x, z: at.z, yaw: 0 }, now);
-    carryMachinesWithJump(state, rec.fromStand.groundId, { groundId, x: at.x, z: at.z });
+    const label = `${rec.toWorldName} — arrival section`;
+    recordStand(state, { groundId, groundLabel: label, x: 0, z: 0, yaw: 0 }, now);
+    carryMachinesWithJump(state, rec.fromStand.groundId, { groundId, x: 0, z: 0 });
   } else {
     const pt = homeColonyPoint(state);
     recordStand(state, { groundId: HOME_GROUND_ID, groundLabel: pt.label, x: pt.x, z: pt.z, yaw: 0 }, now);

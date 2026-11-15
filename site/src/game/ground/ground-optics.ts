@@ -263,24 +263,17 @@ function godsEyeSeat(): OpticsSeat {
 
 /** Strike a depot ledger for every commandable seat's bunker that
  *  does not carry one yet (the entry build and the sync share it, so
- *  a late-joining gun's feed is struck the same way). STAGING POSTS
- *  (Nov 14 2026): a seat whose feed key names no bunker on this
- *  beachhead may name a staging post instead — `extraFeed` carries
- *  feed key → the post's store, and the ledger strikes from the
- *  post's store exactly as a bunker's strikes from its depot (the
- *  Supply Law's one grain: a fight-local book, never written back). */
+ *  a late-joining gun's feed is struck the same way). */
 function strikeOpticsSupply(
   supply: Map<string, FightTurretSupply>,
   seats: OpticsSeat[],
   beachhead: Beachhead,
-  extraFeed?: ReadonlyMap<string, number>,
 ): void {
   for (const s of seats) {
     if (!s.commandable || s.kind === "gods-eye" || !s.bunkerId || supply.has(s.bunkerId)) continue;
     const bunker = beachhead.bunkers.find((b) => b.id === s.bunkerId);
-    const struck = extraFeed?.get(s.bunkerId) ?? (bunker ? bunkerDepot(bunker) : 0);
     supply.set(s.bunkerId, {
-      ledger: createSupplyLedger(0, struck),
+      ledger: createSupplyLedger(0, bunker ? bunkerDepot(bunker) : 0),
       book: createTurretFeedBook(),
     });
   }
@@ -290,7 +283,6 @@ export function createOpticsState(
   scene: GroundScene,
   beachhead: Beachhead,
   viewerColonyId: string,
-  extraFeed?: ReadonlyMap<string, number>,
 ): OpticsState {
   const seats: OpticsSeat[] = [...deriveOpticsSeats(scene, beachhead, viewerColonyId), godsEyeSeat()];
   const cycles = new Map<string, SeatCycle>();
@@ -298,7 +290,7 @@ export function createOpticsState(
     if (s.commandable) cycles.set(s.id, { readyAt: 0, queued: null });
   }
   const supply = new Map<string, FightTurretSupply>();
-  strikeOpticsSupply(supply, seats, beachhead, extraFeed);
+  strikeOpticsSupply(supply, seats, beachhead);
   return { on: false, selectedId: null, seats, cycles, supply, events: [], nowT: 0 };
 }
 
@@ -317,7 +309,6 @@ export function syncOpticsSeats(
   scene: GroundScene,
   beachhead: Beachhead,
   viewerColonyId: string,
-  extraFeed?: ReadonlyMap<string, number>,
 ): boolean {
   const desired = deriveOpticsSeats(scene, beachhead, viewerColonyId);
   const existing = new Map(state.seats.map((s) => [s.id, s] as const));
@@ -349,7 +340,7 @@ export function syncOpticsSeats(
       state.cycles.set(s.id, { readyAt: 0, queued: null });
     }
   }
-  strikeOpticsSupply(state.supply, seats, beachhead, extraFeed);
+  strikeOpticsSupply(state.supply, seats, beachhead);
   if (state.selectedId && !keep.has(state.selectedId)) {
     state.selectedId = null;
     changed = true;

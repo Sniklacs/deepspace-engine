@@ -26,8 +26,7 @@ import { useEffect, useRef, useState } from "react";
 import { liveFights } from "../game/nav-badges";
 import type { GameState } from "../game/types";
 import type { GameResult } from "../game/api";
-import { awardPilotXpFn, beltLedgerFn, presenceStandFn, recoveryVerbFn, stagingPostPlantFn, stagingPostStockFn, stagingPostStrikeFn, turretPackDeployFn, turretPackDismantleFn, vehicleMachinesSyncFn, waypointsSyncFn } from "../game/api";
-import { stagingPostStateOf, stagingPostsOnGround } from "../game/staging-post";
+import { awardPilotXpFn, beltLedgerFn, presenceStandFn, recoveryVerbFn, turretPackDeployFn, turretPackDismantleFn, vehicleMachinesSyncFn, waypointsSyncFn } from "../game/api";
 import type { BeltLedgerRead } from "../game/belt-ledger";
 import type { SpaceRock } from "../game/space-belts";
 import RockGroundPage from "./RockGroundPage";
@@ -172,28 +171,6 @@ export default function HomeGroundPage({
                 onAction(
                   () => turretPackDismantleFn({ data: { token, turretId } }),
                   t("defense.takeOff", "Take off — pack back"),
-                );
-              }}
-              stagingPosts={stagingPostsOnGround(stagingPostStateOf(state), hg.id)}
-              onPlantStagingPost={(x, z) => {
-                if (!token || !onAction) return;
-                onAction(
-                  () => stagingPostPlantFn({ data: { token, groundId: hg.id, x, z } }),
-                  t("staging.plant", "Plant the staging post here"),
-                );
-              }}
-              onStockStagingPost={(postId, amount) => {
-                if (!token || !onAction) return;
-                onAction(
-                  () => stagingPostStockFn({ data: { token, postId, amount } }),
-                  t("staging.stock", "Haul in {n}", { n: amount }),
-                );
-              }}
-              onStrikeStagingPost={(postId) => {
-                if (!token || !onAction) return;
-                onAction(
-                  () => stagingPostStrikeFn({ data: { token, postId } }),
-                  t("staging.strike", "Strike the post — its store comes home"),
                 );
               }}
               onPresenceStand={(stand) => {

@@ -192,14 +192,6 @@ import { applyTithe, ensureStockpile } from "./shipyard";
 import { advanceRallies, ensureRallies } from "./war/rallies";
 import { advanceMusterRallies } from "./war/rally-muster";
 import { beginSoloFlight, settleSoloFlight, type SoloFlightDest } from "./solo-flight";
-import {
-  plantStagingPost as plantStagingPostPure,
-  stockStagingPost as stockStagingPostPure,
-  strikeStagingPost as strikeStagingPostPure,
-  stagingPostStateOf,
-  STAGING_POST_PLANT_REACH_M,
-} from "./staging-post";
-import { resolvePresence } from "./presence";
 import { ensureArena, expireArenaChallenges, resolveArenaBattles } from "./war/arena";
 import { ensureDuels, expireDuels, resolveDuelBattles } from "./war/duels";
 import {
@@ -4805,73 +4797,9 @@ export function departSoloFlight(
     state,
     res.record.kind === "home"
       ? `🚀 You lifted for home — ${res.record.toWorldName} in 2 minutes. The crossing is the ruled one: a minute out, a minute in.`
-      : res.record.landAt
-        ? `🚀 You lifted for ${res.record.toWorldName} — touchdown at your staging post in 2 minutes. A minute out of the atmosphere, a minute coming in.`
-        : `🚀 You lifted for ${res.record.toWorldName} — touchdown at its arrival section in 2 minutes. A minute out of the atmosphere, a minute coming in.`,
+      : `🚀 You lifted for ${res.record.toWorldName} — touchdown at its arrival section in 2 minutes. A minute out of the atmosphere, a minute coming in.`,
   );
   return { ok: true, state };
-}
-
-// ---------------------------------------------------------------------------
-// STAGING POSTS (owner, Nov 14 2026; game/staging-post.ts owns the
-// rule) — the light foothold planted where he stands on foreign
-// ground: a supply cache feeding his turrets in reach, a waypoint
-// on the standing book, an arrival anchor the rally muster and the
-// solo crossing can both choose. The plant is judged against his
-// RECORDED STAND (presence): he plants where he stands, so the
-// plant point must be on the ground he stands on, within reach of
-// his boots — a client can name a point, never a different field.
-// ---------------------------------------------------------------------------
-
-export function plantStagingPost(
-  state: GameState,
-  req: { groundId: string; x: number; z: number },
-  now = Date.now(),
-): { ok: boolean; error?: string; state: GameState } {
-  advance(state, now);
-  const stand = resolvePresence(state, now).stand;
-  if (!stand) return fail("You have no stand recorded — step onto the ground first, then plant.");
-  if (stand.groundId !== req.groundId) {
-    return fail("You plant where you stand — this is not the ground under your boots.");
-  }
-  const d = Math.hypot(stand.x - req.x, stand.z - req.z);
-  if (d > STAGING_POST_PLANT_REACH_M) {
-    return fail("You plant where you stand — that point is beyond arm's reach of your boots.");
-  }
-  const res = plantStagingPostPure(state, { groundId: req.groundId, x: req.x, z: req.z }, now);
-  if (!res.ok) return fail(res.error);
-  log(state, `🚩 ${res.note}`);
-  return { ok: true, state };
-}
-
-export function stockStagingPost(
-  state: GameState,
-  postId: string,
-  amount: number,
-  now = Date.now(),
-): { ok: boolean; error?: string; state: GameState } {
-  advance(state, now);
-  const res = stockStagingPostPure(state, postId, amount);
-  if (!res.ok) return fail(res.error);
-  log(state, `🚩 ${res.note}`);
-  return { ok: true, state };
-}
-
-export function strikeStagingPost(
-  state: GameState,
-  postId: string,
-  now = Date.now(),
-): { ok: boolean; error?: string; state: GameState } {
-  advance(state, now);
-  const res = strikeStagingPostPure(state, postId);
-  if (!res.ok) return fail(res.error);
-  log(state, `🚩 ${res.note}`);
-  return { ok: true, state };
-}
-
-/** Read helper for the api layer: the standing posts, resolved. */
-export function stagingPostsOf(state: GameState) {
-  return stagingPostStateOf(state);
 }
 
 // ---------------------------------------------------------------------------

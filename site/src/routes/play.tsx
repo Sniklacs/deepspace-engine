@@ -2037,7 +2037,6 @@ function PlayPage() {
           onLaunchProbePair={(a, b) => act(() => launchProbePairFn({ data: { token: token!, serverIdA: a, serverIdB: b } }), "launchProbe")}
           onCollectProbe={(pid) => act(() => collectProbeFn({ data: { token: token!, probeId: pid } }), "collectProbe")}
           onFlyThere={(sid) => act(() => soloFlightFn({ data: { token: token!, toWorldId: sid } }), "soloFlight")}
-          onFlyToPost={(sid) => act(() => soloFlightFn({ data: { token: token!, toWorldId: sid, landAtPost: true } }), "soloFlight")}
           onFlyHome={() => act(() => soloFlightFn({ data: { token: token!, home: true } }), "soloFlight")}
           onBuildTier={(id) => act(() => startBuildingTierFn({ data: { token: token!, buildingId: id } }), "build")}
           onGoCradle={() => switchTab("colony")}

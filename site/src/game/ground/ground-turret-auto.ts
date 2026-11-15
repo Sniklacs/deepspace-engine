@@ -286,22 +286,17 @@ export function deriveAutoGuns(
   return { turrets, flak };
 }
 
-/** One depot book per bunker, shared with the commanded layer.
- *  STAGING POSTS (Nov 14 2026): a gun whose feed key names no bunker
- *  may name a staging post — `extraFeed` (feed key → store) strikes
- *  its ledger from the post's store, the optics layer's own grain. */
+/** One depot book per bunker, shared with the commanded layer. */
 function strikeAutoSupply(
   supply: Map<string, FightTurretSupply>,
   guns: { bunkerId: string }[],
   beachhead: Beachhead,
-  extraFeed?: ReadonlyMap<string, number>,
 ): void {
   for (const t of guns) {
     if (supply.has(t.bunkerId)) continue;
     const bunker = beachhead.bunkers.find((b) => b.id === t.bunkerId);
-    const struck = extraFeed?.get(t.bunkerId) ?? (bunker ? bunkerDepot(bunker) : 0);
     supply.set(t.bunkerId, {
-      ledger: createSupplyLedger(0, struck),
+      ledger: createSupplyLedger(0, bunker ? bunkerDepot(bunker) : 0),
       book: createTurretFeedBook(),
     });
   }
@@ -312,10 +307,9 @@ export function createTurretAutoState(
   beachhead: Beachhead,
   viewerColonyId: string,
   supply: Map<string, FightTurretSupply>,
-  extraFeed?: ReadonlyMap<string, number>,
 ): TurretAutoState {
   const { turrets, flak } = deriveAutoGuns(scene, beachhead, viewerColonyId);
-  strikeAutoSupply(supply, [...turrets, ...flak], beachhead, extraFeed);
+  strikeAutoSupply(supply, [...turrets, ...flak], beachhead);
   return { turrets, flak, events: [] };
 }
 
@@ -332,7 +326,6 @@ export function syncTurretAuto(
   beachhead: Beachhead,
   viewerColonyId: string,
   supply: Map<string, FightTurretSupply>,
-  extraFeed?: ReadonlyMap<string, number>,
 ): boolean {
   const desired = deriveAutoGuns(scene, beachhead, viewerColonyId);
   let changed = false;
@@ -357,7 +350,7 @@ export function syncTurretAuto(
   };
   state.turrets = reconcile(state.turrets, desired.turrets);
   state.flak = reconcile(state.flak ?? [], desired.flak);
-  strikeAutoSupply(supply, [...state.turrets, ...state.flak], beachhead, extraFeed);
+  strikeAutoSupply(supply, [...state.turrets, ...state.flak], beachhead);
   return changed;
 }
 

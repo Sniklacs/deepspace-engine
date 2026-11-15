@@ -13,7 +13,6 @@ import { useRef, useState } from "react";
 import type { GameState } from "../game/types";
 import { buildPlanets, fmtEtaMs, probeGate, type PlanetDef } from "../game/system-view";
 import { soloFlightLeg, soloFlightOf } from "../game/solo-flight";
-import { stagingPostForWorldArrival, stagingPostStateOf } from "../game/staging-post";
 import { probeTierFx } from "../game/building-tiers";
 import { SCOUT_TECH_ID } from "../game/worldmap";
 import { useT } from "./i18n/I18n";
@@ -35,7 +34,6 @@ export default function PlanetSheet({
   onGoToResearch,
   onEnterHome,
   onFlyThere,
-  onFlyToPost,
   onFlyHome,
   onRaidReport,
   onRallyReport,
@@ -50,10 +48,6 @@ export default function PlanetSheet({
   /** SOLO FLIGHT (owner, Nov 13 2026): fly himself to this probed
    *  world — one tap, no rally. Offered only with a report in hand. */
   onFlyThere?: (serverId: string) => void;
-  /** STAGING POST LANDING (Nov 14 2026): the same crossing, landed
-   *  ON his staging post on this world instead of the bare arrival
-   *  section. Offered only while a post of his stands there. */
-  onFlyToPost?: (serverId: string) => void;
   /** THE RETURN (owner correction, Nov 13 2026): fly home from a
    *  foreign ground — probe-free, unconditional. Home sheet only. */
   onFlyHome?: () => void;
@@ -212,7 +206,6 @@ export default function PlanetSheet({
             onCollectProbe={onCollectProbe}
             onGoToResearch={onGoToResearch}
             onFlyThere={onFlyThere}
-            onFlyToPost={onFlyToPost}
             onRaidReport={onRaidReport}
             onRallyReport={onRallyReport}
             hint={hint}
@@ -325,7 +318,6 @@ function ProbeSection({
   onCollectProbe,
   onGoToResearch,
   onFlyThere,
-  onFlyToPost,
   onRaidReport,
   onRallyReport,
   hint,
@@ -341,7 +333,6 @@ function ProbeSection({
   onCollectProbe?: (probeId: string) => void;
   onGoToResearch?: () => void;
   onFlyThere?: (serverId: string) => void;
-  onFlyToPost?: (serverId: string) => void;
   onRaidReport?: (serverId: string) => void;
   onRallyReport?: (serverId: string) => void;
   hint: string | null;
@@ -568,21 +559,6 @@ function ProbeSection({
           <p className="mt-1 text-[11px] leading-snug text-gray-400">
             {t("planetsheet.flyThereSub", "Your ship, your crossing — two minutes, and you stand on its arrival ground.")}
           </p>
-          {onFlyToPost && stagingPostForWorldArrival(stagingPostStateOf(state), planet.id) && (
-            <>
-              <button
-                type="button"
-                data-testid="planet-fly-to-post"
-                onClick={() => { sound.click(); onFlyToPost(planet.id); }}
-                className="mt-2 min-h-[44px] w-full rounded-xl border border-amber-300/50 bg-amber-400/15 px-3 py-2.5 text-sm font-bold text-amber-100 hover:bg-amber-400/25"
-              >
-                🚩 {t("planetsheet.flyToPost", "Fly to your staging post on {world}", { world: planet.name })}
-              </button>
-              <p className="mt-1 text-[11px] leading-snug text-gray-400">
-                {t("planetsheet.flyToPostSub", "Your post stands there — its cache, its mark, your ground. The crossing lands you on it.")}
-              </p>
-            </>
-          )}
         </div>
       )}
     </div>

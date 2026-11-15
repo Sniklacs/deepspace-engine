@@ -443,15 +443,6 @@ export interface GameState {
    *  publicState — the player's own marks, the presence precedent.
    *  Optional: absent = no marks set anywhere yet. */
   waypoints?: import("./waypoints").WaypointState;
-  /** STAGING POSTS (owner, Nov 14 2026; game/staging-post.ts): the
-   *  player's own light footholds — a supply cache + waypoint +
-   *  arrival anchor planted where he stands on any ground, foreign
-   *  ground first of all. Written by the staging-post server verbs
-   *  (api.ts stagingPost*Fn); every read resolves through
-   *  staging-post.ts's sanitizers. Ships whole in publicState — the
-   *  player's own posts, the waypoints precedent. Optional: absent =
-   *  no post planted anywhere yet. */
-  stagingPosts?: import("./staging-post").StagingPostState;
   /** SOLO FLIGHT (owner, Nov 13 2026; game/solo-flight.ts): the one
    *  personal cross-world crossing in flight — the man himself, his
    *  ship, no rally. Written by the solo-flight server verb, landed

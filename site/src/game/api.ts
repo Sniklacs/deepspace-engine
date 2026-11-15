@@ -1908,7 +1908,6 @@ const soloFlightFn = createServerFn({ method: "POST" }).validator(
     token: z.string(),
     toWorldId: z.string().max(64).optional(),
     home: z.boolean().optional(),
-    landAtPost: z.boolean().optional(),
   })
 ).handler(async ({ data }): Promise<GameResult> => {
   const accountId = await accountForToken(data.token);
@@ -1917,7 +1916,7 @@ const soloFlightFn = createServerFn({ method: "POST" }).validator(
   if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
   const dest = data.home
     ? ({ kind: "home" } as const)
-    : ({ kind: "out", toWorldId: data.toWorldId ?? "", landAtPost: data.landAtPost === true } as const);
+    : ({ kind: "out", toWorldId: data.toWorldId ?? "" } as const);
   const res = engine.departSoloFlight(st, dest, Date.now());
   if (res.ok && res.state) {
     const saved = await saveActiveState(accountId, res.state);
@@ -1925,50 +1924,6 @@ const soloFlightFn = createServerFn({ method: "POST" }).validator(
   }
   return { ok: res.ok, error: res.error, state: res.state ? publicState(res.state) : undefined };
 });
-
-// ---- staging posts (Nov 14 2026) -------------------------------------------
-// THE STAGING POST (owner, Nov 14 2026 01:02 — build anywhere):
-// plant / stock / strike the light foothold on foreign ground.
-// engine.plantStagingPost judges the plant against his recorded
-// stand (he plants where he stands); the model's own gates (one
-// post per ground, the plant cost, the store cap) speak NEED /
-// HAVE / SHORT. Every verb's receipt rides the colony log.
-const stagingPostPlantFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    groundId: z.string().min(1).max(96),
-    x: z.number().min(-4000).max(4000),
-    z: z.number().min(-4000).max(4000),
-  })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st, ctx) => {
-    const res = engine.plantStagingPost(st, { groundId: data.groundId, x: data.x, z: data.z }, ctx.now);
-    return res.ok ? { ok: true } : { ok: false, error: res.error ?? "The planting was refused." };
-  })
-);
-const stagingPostStockFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    postId: z.string().min(1).max(64),
-    amount: z.number().min(0).max(100000),
-  })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st, ctx) => {
-    const res = engine.stockStagingPost(st, data.postId, data.amount, ctx.now);
-    return res.ok ? { ok: true } : { ok: false, error: res.error ?? "The haul was refused." };
-  })
-);
-const stagingPostStrikeFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    postId: z.string().min(1).max(64),
-  })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st, ctx) => {
-    const res = engine.strikeStagingPost(st, data.postId, ctx.now);
-    return res.ok ? { ok: true } : { ok: false, error: res.error ?? "The strike was refused." };
-  })
-);
 
 // ---- extractors (Phase 2) ------------------------------------------------
 // The settle: the extractor tick is lazy and needs the world's
@@ -3486,43 +3441,6 @@ const turretPackDeployAtFn = createServerFn({ method: "POST" }).validator(
     const res = engine.deployTurretPack(
       st,
       { kind: data.kind, spotId: feed.id, chair: data.chair, groundPos: { x: gx, z: gz } },
-      ctx.now,
-    );
-    return res.ok ? { ok: true } : { ok: false, error: res.error ?? "The deployment was refused." };
-  })
-);
-// TURRET PACKS ON BARE GROUND (Nov 14 2026 — the staging post's
-// sibling door): turretPackDeployAtFn above plants on a BEACHHEAD,
-// feeding from its nearest bunker, and refuses a bunkerless field
-// outright ("No bunker on this beachhead to feed the gun"). A bare
-// ground — a foreign arrival section, any ground with no bunkers at
-// all — had NO deploy door, so the build-anywhere ruling stopped at
-// the water's edge. This verb plants where he stands on such a
-// ground: the record's spot names the GROUND itself (its feed is
-// the staging post in reach, read by the ground fight's ledgers —
-// game/staging-post.ts), the position clamps to the field the scene
-// builds, and the plant is judged against his recorded stand: he
-// deploys where he stands, never on a ground he isn't on.
-const turretPackDeployGroundFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    kind: z.string().min(1).max(32),
-    groundId: z.string().min(1).max(96),
-    x: z.number().min(-4000).max(4000),
-    z: z.number().min(-4000).max(4000),
-  })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st, ctx) => {
-    const stand = resolvePresence(st, ctx.now).stand;
-    if (!stand || stand.groundId !== data.groundId) {
-      return { ok: false, error: "You deploy where you stand — this is not the ground under your boots." };
-    }
-    const FIELD_W = 520, FIELD_D = 320;
-    const gx = Math.max(-FIELD_W / 2, Math.min(FIELD_W / 2, data.x));
-    const gz = Math.max(-FIELD_D / 2, Math.min(FIELD_D / 2, data.z));
-    const res = engine.deployTurretPack(
-      st,
-      { kind: data.kind, spotId: data.groundId, chair: "ground", groundPos: { x: gx, z: gz } },
       ctx.now,
     );
     return res.ok ? { ok: true } : { ok: false, error: res.error ?? "The deployment was refused." };
@@ -7988,7 +7906,6 @@ export {
   extractorPackBuildFn,
   turretPackDeployFn,
   turretPackDeployAtFn,
-  turretPackDeployGroundFn,
   turretPackDismantleFn,
   turretPackClearWreckFn,
   turretPackWreckFn,
@@ -8034,9 +7951,6 @@ export {
   victorRecallFn,
   jumpShipFn,
   soloFlightFn,
-  stagingPostPlantFn,
-  stagingPostStockFn,
-  stagingPostStrikeFn,
   sitePlantExtractorFn,
   siteLoadExtractorFn,
   siteServiceExtractorFn,

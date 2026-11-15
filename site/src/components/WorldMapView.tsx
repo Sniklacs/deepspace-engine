@@ -1918,7 +1918,6 @@ export default function WorldMapView({
   onLaunchProbePair,
   onCollectProbe,
   onFlyThere,
-  onFlyToPost,
   onFlyHome,
   onBuildTier,
   onGoCradle,
@@ -1944,9 +1943,6 @@ export default function WorldMapView({
   /** SOLO FLIGHT (owner, Nov 13 2026): the planet sheet's doors —
    *  fly himself to a probed world / fly home from a foreign one. */
   onFlyThere?: (serverId: string) => void;
-  /** STAGING POST LANDING (Nov 14 2026): the planet sheet's post
-   *  door — the same crossing, landed on his staging post there. */
-  onFlyToPost?: (serverId: string) => void;
   onFlyHome?: () => void;
   /** BUILDING TIERS: raise a house's tier (the Probe Station card). */
   onBuildTier?: (id: import("../game/building-tiers").ColonyBuildingId) => void;
@@ -2891,7 +2887,6 @@ export default function WorldMapView({
           onLaunchProbePair={onLaunchProbePair}
           onCollectProbe={onCollectProbe}
           onFlyThere={onFlyThere}
-          onFlyToPost={onFlyToPost}
           onFlyHome={onFlyHome}
           onRaidReport={(serverId) => { setSelectedPlanetId(null); handleReportRaid(serverId); }}
           onRallyReport={(serverId) => requestRallyPreset(serverId)}

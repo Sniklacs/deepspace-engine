@@ -47,11 +47,7 @@ import {
   waypointsSyncFn,
   recoveryVerbFn,
   turretPackDismantleFn,
-  stagingPostPlantFn,
-  stagingPostStockFn,
-  stagingPostStrikeFn,
 } from "../game/api";
-import { stagingPostStateOf, stagingPostsOnGround } from "../game/staging-post";
 import { registerSiteGroundZone, siteBeachheadRecord, siteGroundDeposits, siteGroundId } from "../game/site-ground";
 import { homeWaypointRead } from "../game/solo-flight";
 import { requestReturnToAvatar } from "../game/presence-return";
@@ -769,19 +765,6 @@ export default function SiteGroundPage({
             onDismantlePack={(turretId) => {
               if (!token) return;
               void turretPackDismantleFn({ data: { token, turretId } });
-            }}
-            stagingPosts={stagingPostsOnGround(stagingPostStateOf(state), siteBeachheadRecord(zone).id)}
-            onPlantStagingPost={(x, z) => {
-              if (!token) return;
-              runVerb(stagingPostPlantFn({ data: { token, groundId: siteBeachheadRecord(zone).id, x, z } }));
-            }}
-            onStockStagingPost={(postId, amount) => {
-              if (!token) return;
-              runVerb(stagingPostStockFn({ data: { token, postId, amount } }));
-            }}
-            onStrikeStagingPost={(postId) => {
-              if (!token) return;
-              runVerb(stagingPostStrikeFn({ data: { token, postId } }));
             }}
             onPresenceStand={(stand) => {
               // PRESENCE (Nov 9 2026): the stand's heartbeat home —

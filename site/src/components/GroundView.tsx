@@ -566,13 +566,6 @@ import {
   type FieldedTurret,
   type TurretPackState,
 } from "../game/turret-packs";
-import {
-  STAGING_POST_FEED_RADIUS_M,
-  STAGING_POST_PLANT_COST_SUPPLIES,
-  STAGING_POST_STORE_CAP,
-  stagingPostFeedKey,
-  type StagingPost,
-} from "../game/staging-post";
 import TurretCardPanel from "./TurretCard";
 import { HAULER_SPECS, shipRoutePosition01 } from "../game/supply-runs";
 import { turretPaintingUrl, turretWreckSpriteUrl } from "../game/turret-art";
@@ -1619,12 +1612,6 @@ function GroundBuildPanel({
   onDeployPackAt,
   sectionSpots,
   onDeploySectionPack,
-  stagingPosts,
-  homeSupplies,
-  plantPos,
-  onPlantStagingPost,
-  onStockStagingPost,
-  onStrikeStagingPost,
 }: {
   t: GroundT;
   beachhead: Beachhead;
@@ -1652,17 +1639,6 @@ function GroundBuildPanel({
    *  buildSpot/onSpot like every other spot. */
   sectionSpots?: { spotId: string; label: string }[];
   onDeploySectionPack?: (kind: string, spotId: string) => void;
-  /** STAGING POST (Nov 14 2026): this ground's standing posts (the
-   *  host reads them off the colony record) + the colony's supply
-   *  stores for the plant/stock ledgers + where a planting would
-   *  land (the chosen free position, else the hero's boots). The
-   *  section stands only when the host wires the plant verb. */
-  stagingPosts?: StagingPost[] | null;
-  homeSupplies?: number;
-  plantPos?: { x: number; z: number } | null;
-  onPlantStagingPost?: ((x: number, z: number) => void) | null;
-  onStockStagingPost?: ((postId: string, amount: number) => void) | null;
-  onStrikeStagingPost?: ((postId: string) => void) | null;
 }) {
   const sectionMode = !!sectionSpots?.length;
   const secSpot = sectionMode
@@ -1865,78 +1841,6 @@ function GroundBuildPanel({
               ))}
             </div>
           )}
-          {/* THE STAGING POST (owner, Nov 14 2026): the light
-              foothold — plant it where you stand on foreign ground.
-              A supply cache that feeds your turrets in reach, a
-              waypoint on the standing book, an anchor a rally or a
-              return crossing can land on. Ledger first, one fact
-              per line; the doors stay standing in every state. */}
-          {onPlantStagingPost && (
-            <div className="mt-4 border-t border-white/10 pt-3" data-testid="ground-build-staging">
-              <p className="text-xs font-semibold uppercase tracking-wider text-white/60">🚩 {t("staging.title", "Staging post")}</p>
-              {(() => {
-                const post = (stagingPosts ?? [])[0] ?? null;
-                const have = Math.floor(homeSupplies ?? 0);
-                if (!post) {
-                  const short = Math.max(0, STAGING_POST_PLANT_COST_SUPPLIES - have);
-                  return (
-                    <div className="mt-1.5 text-[13px] leading-snug text-white/85">
-                      <p>{t("staging.blurb", "A light foothold where you stand: a supply cache for your turrets in reach, a waypoint on your radar, a place a rally can land on.")}</p>
-                      <div className="mt-2 rounded-lg border border-white/15 bg-white/5 p-2.5" data-testid="staging-plant-ledger">
-                        <p>{t("staging.needLine", "NEED: {n} supplies", { n: STAGING_POST_PLANT_COST_SUPPLIES })}</p>
-                        <p>{t("staging.haveLine", "HAVE: {n} in the colony stores", { n: have })}</p>
-                        <p>{t("staging.shortLine", "SHORT: {n}", { n: short })}</p>
-                      </div>
-                      <button
-                        type="button"
-                        data-testid="staging-plant"
-                        disabled={!plantPos || short > 0}
-                        onClick={() => { if (plantPos) { sound.click(); onPlantStagingPost(plantPos.x, plantPos.z); } }}
-                        className="mt-2 flex min-h-[48px] w-full items-center justify-center rounded-lg border border-emerald-300/50 bg-emerald-900/70 text-sm font-bold text-emerald-50 disabled:opacity-50"
-                      >
-                        🚩 {t("staging.plant", "Plant the staging post here")}
-                      </button>
-                      {short > 0 && (
-                        <p className="mt-1.5 text-[13px] font-medium text-red-300">{t("staging.plantShort", "The colony stores are short — the post is makeshift, but it is not free.")}</p>
-                      )}
-                    </div>
-                  );
-                }
-                return (
-                  <div className="mt-1.5 text-[13px] leading-snug text-white/85">
-                    <div className="rounded-lg border border-white/15 bg-white/5 p-2.5" data-testid="staging-post-ledger">
-                      <p>{t("staging.storeLine", "STORE: {n} / {cap} supplies in the post", { n: post.store, cap: STAGING_POST_STORE_CAP })}</p>
-                      <p>{t("staging.haveLine", "HAVE: {n} in the colony stores", { n: have })}</p>
-                      <p>{t("staging.feedLine", "FEEDS: your turrets planted within {m} m eat from this store", { m: STAGING_POST_FEED_RADIUS_M })}</p>
-                    </div>
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {[100, 500].map((amt) => (
-                        <button
-                          key={amt}
-                          type="button"
-                          data-testid={`staging-stock-${amt}`}
-                          disabled={have < amt || post.store + amt > STAGING_POST_STORE_CAP}
-                          onClick={() => { sound.click(); onStockStagingPost?.(post.id, amt); }}
-                          className="flex min-h-[48px] items-center rounded-lg border border-white/25 bg-black/50 px-3 text-[13px] font-semibold text-white disabled:opacity-50"
-                        >
-                          {t("staging.stock", "Haul in {n}", { n: amt })}
-                        </button>
-                      ))}
-                    </div>
-                    <button
-                      type="button"
-                      data-testid="staging-strike"
-                      onClick={() => { sound.click(); onStrikeStagingPost?.(post.id); }}
-                      className="mt-2 flex min-h-[48px] w-full items-center justify-center rounded-lg border border-red-300/40 bg-red-950/60 text-sm font-bold text-red-100"
-                    >
-                      {t("staging.strike", "Strike the post — its store comes home")}
-                    </button>
-                    <p className="mt-1.5 text-white/55">{t("staging.strikeNote", "The frame is scrap — the plant cost stays spent. The store comes back whole.")}</p>
-                  </div>
-                );
-              })()}
-            </div>
-          )}
         </>
     </GroundPanel>
   );
@@ -1954,8 +1858,6 @@ function fieldedPackBoxes(
   packState: TurretPackState | null,
   beachhead: Beachhead,
   now: number,
-  feedSources?: readonly { key: string; x: number; z: number }[],
-  ownSpotIds?: ReadonlySet<string>,
 ): GroundBox[] {
   const boxes: GroundBox[] = [];
   // FREE-PLACED GUNS (Nov 4 2026): a pack planted on open terrain
@@ -1967,28 +1869,6 @@ function fieldedPackBoxes(
   // stay the judge's.
   for (const f of packState?.fielded ?? []) {
     if (!f.groundPos) continue;
-    // STAGING POST FEED (Nov 14 2026): a free-placed gun whose spot
-    // is NO bunker on this beachhead (the bare-foreign-ground case —
-    // its spot names a feed this ground doesn't hold) eats from the
-    // staging post in reach instead: the nearest feed source within
-    // the post's feed radius lends the box its feed key, and the
-    // fight's ledgers strike from the post's store. A bunker spot
-    // always wins — the standing feed law is untouched where a
-    // bunker stands. The gun must stand on THIS ground to eat here
-    // (ownSpotIds names this ground's own spots — its ground id,
-    // its free-placement spot): a gun planted on another ground
-    // never eats from this ground's post.
-    let feedKey: string | undefined = beachhead.bunkers.some((b) => b.id === f.spotId) ? f.spotId : undefined;
-    if (!feedKey && feedSources && (!ownSpotIds || ownSpotIds.has(f.spotId))) {
-      let best = STAGING_POST_FEED_RADIUS_M;
-      for (const s of feedSources) {
-        const d = Math.hypot(f.groundPos.x - s.x, f.groundPos.z - s.z);
-        if (d <= best) {
-          best = d;
-          feedKey = s.key;
-        }
-      }
-    }
     boxes.push({
       id: `gp-${f.id}`,
       kind: "turret",
@@ -2004,7 +1884,7 @@ function fieldedPackBoxes(
       // three, so its kills were unreportable and its wreck
       // entered every fight at full hull.
       tex: turretTexFor(f.kind, fieldedWrecked(f)),
-      bunkerId: feedKey,
+      bunkerId: beachhead.bunkers.some((b) => b.id === f.spotId) ? f.spotId : undefined,
       kitKind: f.kind,
       fieldedId: f.id,
       wrecked: fieldedWrecked(f),
@@ -2046,27 +1926,6 @@ function fieldedPackBoxes(
     });
   }
   return boxes;
-}
-
-/** STAGING POST BOXES (Nov 14 2026): a planted post stands on the
- *  ground as a real box — the forward-base precedent (kind "bunker",
- *  plated as the player's own work, NO bunkerId: it is not a feed or
- *  garrison bunker, and the radar's bare-ground structure marks read
- *  kind "bunker" boxes, so the post stands on the disc by the same
- *  read). One construction, read by the entry build and the
- *  mid-session sync alike. */
-function stagingPostBoxes(posts: readonly StagingPost[] | null | undefined): GroundBox[] {
-  return (posts ?? []).map((p) => ({
-    id: `sp-box-${p.id}`,
-    kind: "bunker" as const,
-    cx: p.x,
-    cz: p.z,
-    hw: 3,
-    hd: 3,
-    height: 2.6,
-    tex: TEX.bunkerMine,
-    holder: "mine" as const,
-  }));
 }
 
 export default function GroundView({
@@ -2117,10 +1976,6 @@ export default function GroundView({
   onPresenceStand,
   waypoints,
   onWaypoints,
-  stagingPosts,
-  onPlantStagingPost,
-  onStockStagingPost,
-  onStrikeStagingPost,
   homeWaypoint,
   onFlyHome,
   resumePose,
@@ -2357,22 +2212,6 @@ export default function GroundView({
    *  (a ground whose host never wired the record). */
   waypoints?: WaypointBook | null;
   onWaypoints?: ((book: WaypointBook) => void) | null;
-  /** STAGING POSTS (owner, Nov 14 2026; game/staging-post.ts): the
-   *  player's posts standing on THIS ground, read off the colony
-   *  record by the host. The view stands each as a real box (world +
-   *  radar), strikes the fight's feed ledgers from a post's store
-   *  for the turrets in its reach, and the build panel carries the
-   *  plant / stock / strike doors when the host wires the verbs.
-   *  Absent = no posts stand here and the panel shows no post row. */
-  stagingPosts?: StagingPost[] | null;
-  /** Plant a post at the given ground position (the panel's chosen
-   *  spot, or the hero's boots) — the server judges the plant
-   *  against his recorded stand. */
-  onPlantStagingPost?: ((x: number, z: number) => void) | null;
-  /** Haul colony supplies into a standing post's store. */
-  onStockStagingPost?: ((postId: string, amount: number) => void) | null;
-  /** Strike a standing post — its store remainder comes home. */
-  onStrikeStagingPost?: ((postId: string) => void) | null;
   /** THE PERMANENT HOME WAYPOINT (owner, Nov 13 2026;
    *  game/solo-flight.ts homeWaypointRead): the synthetic mark that
    *  always stands in the Nav panel — never stored in the book,
@@ -4222,17 +4061,6 @@ export default function GroundView({
   // dismantled at the prompt must stop offering itself) through a ref.
   const packStateRef = useRef<TurretPackState | null>(packState ?? null);
   packStateRef.current = packState ?? null;
-  // STAGING POSTS (Nov 14 2026): the scene sync and the fight layers
-  // read the live post list through a ref, like the pack book. The
-  // feed derivations are the post system's two faces in this view:
-  // SOURCES (position + key) assign a planted turret its feed;
-  // EXTRA FEED (key → store) strikes the fight's ledgers from it.
-  const stagingPostsRef = useRef<StagingPost[]>(stagingPosts ?? []);
-  stagingPostsRef.current = stagingPosts ?? [];
-  const postFeedSources = (): { key: string; x: number; z: number }[] =>
-    (stagingPostsRef.current ?? []).map((p) => ({ key: stagingPostFeedKey(p.id), x: p.x, z: p.z }));
-  const postExtraFeed = (): Map<string, number> =>
-    new Map((stagingPostsRef.current ?? []).map((p) => [stagingPostFeedKey(p.id), p.store] as const));
   const fbDoorRef = useRef<HTMLDivElement | null>(null);
   const fbDoorSiteRef = useRef<string | null>(null);
   // The door prompt names the base it opens ("Enter Forward Base 2");
@@ -4271,13 +4099,7 @@ export default function GroundView({
     // re-reads when a turret is fielded while the player stands
     // here (Nov 14 2026: the next-entry rule below is STRUCK for
     // pack turrets; only the forward bases still join on re-entry).
-    for (const b of fieldedPackBoxes(packState ?? null, beachhead, Date.now(), postFeedSources(), new Set([beachhead.id, ...(freeSpotId ? [freeSpotId] : [])]))) {
-      built.boxes.push(b);
-    }
-    // STAGING POSTS (Nov 14 2026): a post standing on this ground is
-    // a real box from entry — and one planted mid-session joins
-    // through the same sync that reconciles the pack turrets.
-    for (const b of stagingPostBoxes(stagingPostsRef.current)) {
+    for (const b of fieldedPackBoxes(packState ?? null, beachhead, Date.now())) {
       built.boxes.push(b);
     }
     sceneRef.current = built;
@@ -4293,7 +4115,7 @@ export default function GroundView({
   // model and turns its events into light and sound.
   const opticsRef = useRef<OpticsState | null>(null);
   if (!opticsRef.current) {
-    opticsRef.current = createOpticsState(scene, beachhead, viewerColonyId, postExtraFeed());
+    opticsRef.current = createOpticsState(scene, beachhead, viewerColonyId);
   }
   // ---------- THE GUNS SHOOT FOR THEMSELVES (owner, Nov 3 2026) --
   // The autonomous layer stands beside the goggle: the same scene's
@@ -4303,7 +4125,7 @@ export default function GroundView({
   // auto.ts owns the truth; the frame loop steps it and renders).
   const turretAutoRef = useRef<TurretAutoState | null>(null);
   if (!turretAutoRef.current) {
-    turretAutoRef.current = createTurretAutoState(scene, beachhead, viewerColonyId, opticsRef.current.supply, postExtraFeed());
+    turretAutoRef.current = createTurretAutoState(scene, beachhead, viewerColonyId, opticsRef.current.supply);
   }
   // ---------- MID-SESSION FIELDED SYNC (Nov 14 2026) ----------
   // The scene above is built once per entry — but a pack turret
@@ -4326,20 +4148,12 @@ export default function GroundView({
   const syncFieldedIntoScene = () => {
     const sceneNow = sceneRef.current;
     if (!sceneNow) return;
-    // STAGING POSTS (Nov 14 2026): the post boxes reconcile on the
-    // same seam — a post planted (or struck) while the player stands
-    // here joins (or leaves) the world, the radar and the fight
-    // layers in the same session, and a turret's feed key follows
-    // the post book (the bunkerId compare below carries it).
-    const want = [
-      ...fieldedPackBoxes(packStateRef.current, beachhead, Date.now(), postFeedSources(), new Set([beachhead.id, ...(freeSpotId ? [freeSpotId] : [])])),
-      ...stagingPostBoxes(stagingPostsRef.current),
-    ];
+    const want = fieldedPackBoxes(packStateRef.current, beachhead, Date.now());
     const wantIds = new Set(want.map((b) => b.id));
     let changed = false;
     for (let i = sceneNow.boxes.length - 1; i >= 0; i--) {
       const b = sceneNow.boxes[i];
-      if ((b.id.startsWith("gp-") || b.id.startsWith("sp-box-")) && !wantIds.has(b.id)) {
+      if (b.id.startsWith("gp-") && !wantIds.has(b.id)) {
         sceneNow.boxes.splice(i, 1);
         changed = true;
       }
@@ -4354,7 +4168,6 @@ export default function GroundView({
         ex.cz !== wb.cz ||
         ex.tex !== wb.tex ||
         ex.wrecked !== wb.wrecked ||
-        ex.bunkerId !== wb.bunkerId ||
         ex.buildProgress !== wb.buildProgress
       ) {
         Object.assign(ex, wb);
@@ -4362,9 +4175,9 @@ export default function GroundView({
       }
     }
     if (changed) {
-      if (opticsRef.current) syncOpticsSeats(opticsRef.current, sceneNow, beachhead, viewerColonyId, postExtraFeed());
+      if (opticsRef.current) syncOpticsSeats(opticsRef.current, sceneNow, beachhead, viewerColonyId);
       if (turretAutoRef.current && opticsRef.current) {
-        syncTurretAuto(turretAutoRef.current, sceneNow, beachhead, viewerColonyId, opticsRef.current.supply, postExtraFeed());
+        syncTurretAuto(turretAutoRef.current, sceneNow, beachhead, viewerColonyId, opticsRef.current.supply);
       }
     }
   };
@@ -4373,7 +4186,7 @@ export default function GroundView({
     // The sync reads refs + the mount's own beachhead by design;
     // packState is the trigger, not an input it closes over.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [packState, stagingPosts]);
+  }, [packState]);
   useEffect(() => {
     const iv = window.setInterval(() => {
       const ps = packStateRef.current;
@@ -11847,12 +11660,6 @@ export default function GroundView({
           onDeployPackAt={onDeployPackAt}
           sectionSpots={sectionSpots}
           onDeploySectionPack={onDeploySectionPack}
-          stagingPosts={stagingPosts ?? null}
-          homeSupplies={homeSupplies}
-          plantPos={poseRef.current ? { x: poseRef.current.x, z: poseRef.current.z } : null}
-          onPlantStagingPost={onPlantStagingPost}
-          onStockStagingPost={onStockStagingPost}
-          onStrikeStagingPost={onStrikeStagingPost}
         />
       )}
       {/* camera switch — both skins, one body (owner amendment).

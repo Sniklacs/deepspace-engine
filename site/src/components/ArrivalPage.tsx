@@ -23,13 +23,7 @@ import {
   awardPilotXpFn,
   recoveryVerbFn,
   soloFlightFn,
-  stagingPostPlantFn,
-  stagingPostStockFn,
-  stagingPostStrikeFn,
-  turretPackDeployGroundFn,
-  turretPackDismantleFn,
 } from "../game/api";
-import { stagingPostStateOf, stagingPostsOnGround } from "../game/staging-post";
 import {
   arrivalBeachheadRecord,
   chartedSiteReads,
@@ -102,20 +96,6 @@ export default function ArrivalPage({
     sound.click();
     void soloFlightFn({ data: { token, home: true } }).then(() => onClose());
   };
-
-  // THE STAGING POST (Nov 14 2026): the foothold's doors on foreign
-  // ground. The verbs answer in the colony log (the receipt rides
-  // the journal); a REFUSAL speaks here at once, in the open — a
-  // verb that fails silent is a freeze wearing a button's clothes.
-  const [postMsg, setPostMsg] = useState<string | null>(null);
-  const postVerb = (p: Promise<{ ok: boolean; error?: string }>) => {
-    void p
-      .then((r) => {
-        if (r && !r.ok) setPostMsg(r.error ?? "The post refused.");
-      })
-      .catch(() => setPostMsg("The post didn't answer — try again."));
-  };
-  const groundPosts = stagingPostsOnGround(stagingPostStateOf(state), record.id);
 
   return (
     <div className="fixed inset-0 z-[70] flex flex-col bg-surf-0 text-gray-200" data-testid="arrival-page">
@@ -234,24 +214,6 @@ export default function ArrivalPage({
         </div>
       )}
 
-      {postMsg && (
-        <div
-          className="flex shrink-0 items-center gap-2 border-b border-red-300/30 bg-red-950/70 px-3 py-2 text-[13px] font-medium text-red-100"
-          data-testid="arrival-post-msg"
-          role="alert"
-        >
-          <span className="min-w-0 flex-1 whitespace-pre-line">{postMsg}</span>
-          <button
-            type="button"
-            aria-label={t("sheet.close", "Close")}
-            onClick={() => setPostMsg(null)}
-            className="flex h-9 w-9 flex-none items-center justify-center rounded-lg border border-white/25 text-white"
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
       <div className="relative min-h-0 flex-1">
         {onGround ? (
           <GroundView
@@ -265,29 +227,6 @@ export default function ArrivalPage({
             machineRace={state.race ?? null}
             packState={turretPackStateOf(state)}
             defenseLevel={defenseSystemsLevelOf(state)}
-            freePlacement
-            freeSpotId={record.id}
-            onDeployPackAt={(kind, x, z) => {
-              if (!token) return;
-              postVerb(turretPackDeployGroundFn({ data: { token, kind, groundId: record.id, x, z } }));
-            }}
-            onDismantlePack={(turretId) => {
-              if (!token) return;
-              postVerb(turretPackDismantleFn({ data: { token, turretId } }));
-            }}
-            stagingPosts={groundPosts}
-            onPlantStagingPost={(x, z) => {
-              if (!token) return;
-              postVerb(stagingPostPlantFn({ data: { token, groundId: record.id, x, z } }));
-            }}
-            onStockStagingPost={(postId, amount) => {
-              if (!token) return;
-              postVerb(stagingPostStockFn({ data: { token, postId, amount } }));
-            }}
-            onStrikeStagingPost={(postId) => {
-              if (!token) return;
-              postVerb(stagingPostStrikeFn({ data: { token, postId } }));
-            }}
             onPresenceStand={(stand) => {
               if (!token) return;
               presenceStandFn({ data: { token, stand } }).catch(() => {});
