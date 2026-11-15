@@ -156,16 +156,6 @@ export interface DeviceSettings {
    *  Default "full": the new system shows itself whole until he
    *  chooses the leaner glass. */
   navMode: "full" | "minimal";
-  /** THE RADAR'S OWN SIZE (owner, Nov 15 2026 — "Make the radar
-   *  sizable by itself"): the radar was priced by the HUD scale
-   *  dial, so a player who runs his dials down for small buttons
-   *  got a radar too small to read, let alone target on. This
-   *  factor prices the radar ALONE — the ground disc, its mini
-   *  and the cockpit binnacle — and nothing else reads it. 1 is
-   *  the shipped design size (the ground disc's 9.5rem stand);
-   *  the band and the geometry live with the glass:
-   *  components/GroundRadarDisc.tsx (RADAR_BASE_PX). */
-  radarScale: number;
 }
 
 /* THE DOWN AMENDMENT (owner, Nov 10 2026): "You don't have to stick
@@ -189,15 +179,6 @@ export const LEGACY_TEXT_SIZE_LARGE = 1.15;
 export const LEGACY_TEXT_SIZE_LARGER = 1.3;
 export const ROT_SENS_MIN = 0.3;
 export const ROT_SENS_MAX = 3.0;
-/** THE RADAR SIZE BAND (owner, Nov 15 2026 — pencils, his grade
- *  settles them): the factor's floor prices the ground disc at
- *  ≈72px (a pocket glass, still floored by the 44px hit-area law
- *  in the glass itself); the ceiling prices it at ≈380px — on a
- *  390px-wide phone that is a disc a fingertip can pick one mark
- *  out of a cluster on, which is the amendment's whole point
- *  ("let alone target something"). */
-export const RADAR_SCALE_MIN = 0.47;
-export const RADAR_SCALE_MAX = 2.5;
 
 export function deviceDefaults(): DeviceSettings {
   return {
@@ -209,7 +190,6 @@ export function deviceDefaults(): DeviceSettings {
     autoFire: false, autoRun: true, prologueAutoplay: true, adjutantPopups: true,
     hudScale: 1, hudText: 1, rotSens: 1, railHome: null,
     voiceMicOpen: false, boomZoomM: BOOM_DEFAULT_M, navMode: "full",
-    radarScale: 1,
   };
 }
 
@@ -336,14 +316,11 @@ export function resolveDeviceSettings(): DeviceSettings {
   // dial — an old record (no field) reads the shipped stand.
   const boomZoomM = sensIn(rec.boomZoomM, BOOM_MIN_M, BOOM_MAX_M, BOOM_DEFAULT_M);
   const navMode = rec.navMode === "minimal" ? "minimal" : "full";
-  // The radar's own size (Nov 15 2026): clamped at read like every
-  // other dial — a device that never chose reads the design size.
-  const radarScale = sensIn(rec.radarScale, RADAR_SCALE_MIN, RADAR_SCALE_MAX, 1);
   return {
     lang, chosen: !!(pinned ?? stored), suggested, quality, chatChime, burstAlerts,
     lookSens, fineAimSens, invertY, fireSteer, aimFriction,
     stickSize, stickOpacity, stickColor, stickHome, autoFire, autoRun, prologueAutoplay, adjutantPopups,
-    hudScale, hudText, rotSens, railHome, voiceMicOpen, boomZoomM, navMode, radarScale,
+    hudScale, hudText, rotSens, railHome, voiceMicOpen, boomZoomM, navMode,
   };
 }
 
@@ -559,18 +536,6 @@ export function setDeviceRotSens(v: number): void {
  *  read, so the boom he set is the boom that stands. */
 export function setDeviceBoomZoom(v: number): void {
   writeRecord({ boomZoomM: sensIn(v, BOOM_MIN_M, BOOM_MAX_M, BOOM_DEFAULT_M) });
-  snapshot = resolveDeviceSettings();
-  applyToDocument(snapshot);
-  emit();
-}
-
-/** THE RADAR'S OWN SIZE (owner, Nov 15 2026): written by the
- *  corner drag on the glass itself and by the Settings → Display
- *  row — two doors, one number. Clamped at write AND at read, so
- *  the radar he set is the radar that stands, on every surface
- *  the shared glass stands on, whatever his HUD dials say. */
-export function setDeviceRadarScale(v: number): void {
-  writeRecord({ radarScale: sensIn(v, RADAR_SCALE_MIN, RADAR_SCALE_MAX, 1) });
   snapshot = resolveDeviceSettings();
   applyToDocument(snapshot);
   emit();

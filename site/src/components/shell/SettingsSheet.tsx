@@ -24,8 +24,6 @@ import {
   HUD_SCALE_MIN,
   HUD_TEXT_MAX,
   HUD_TEXT_MIN,
-  RADAR_SCALE_MAX,
-  RADAR_SCALE_MIN,
   langMeta,
   setDeviceAimFriction,
   setDeviceAutoFire,
@@ -37,7 +35,6 @@ import {
   setDeviceFireSteer,
   setDeviceHudScale,
   setDeviceHudText,
-  setDeviceRadarScale,
   setDeviceInvertY,
   setDeviceLang,
   setDeviceLookSens,
@@ -293,38 +290,6 @@ export default function SettingsSheet({
             />
             <span className="text-[11px] leading-snug text-text-3">
               {t("settings.hudTextSub", "The words on every screen, independent of the boxes they ride in — down to ×0.20 if you want them small.")}
-            </span>
-          </div>
-          {/* THE RADAR'S OWN SIZE (owner, Nov 15 2026 — "Make the
-              radar sizable by itself"): its own number, beside the
-              dials it used to ride on. The corner handle on the
-              glass itself writes this same value — two doors, one
-              number. */}
-          <div className="block">
-            <span className="flex items-center justify-between text-[12px] font-semibold text-zinc-200">
-              <span>{t("settings.radarScale", "Radar size")}</span>
-              <DialNumberField
-                value={s.radarScale}
-                min={RADAR_SCALE_MIN}
-                max={RADAR_SCALE_MAX}
-                testid="settings-radar-scale-input"
-                ariaLabel={t("settings.radarScale", "Radar size")}
-                onCommit={setDeviceRadarScale}
-              />
-            </span>
-            <input
-              type="range"
-              min={RADAR_SCALE_MIN}
-              max={RADAR_SCALE_MAX}
-              step={0.05}
-              value={s.radarScale}
-              data-testid="settings-radar-scale"
-              aria-label={t("settings.radarScale", "Radar size")}
-              onChange={(e) => setDeviceRadarScale(Number(e.target.value))}
-              className="min-h-[44px] w-full accent-amber-400"
-            />
-            <span className="text-[11px] leading-snug text-text-3">
-              {t("settings.radarScaleSub", "The radar alone — the ground disc and the cockpit scope — bigger or smaller without touching any other size. You can also drag the corner of the radar itself, right where you stand.")}
             </span>
           </div>
           {/* Window look — the EVE-style boxes' opacity + tint
