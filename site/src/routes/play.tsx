@@ -219,7 +219,7 @@ import type { GameState, RaceId, DomainId, Zone, FeedbackRecord, FeedbackCategor
 import { timeTokenRefusalText } from "../components/screens/CradleScreen";
 import { ResearchTreeView, LeadersView } from "../components/ResearchViews";
 import { ProgressBar, useSecondTick } from "../components/ProgressBar";
-import { BTN_PRIMARY, BTN_PRIMARY_CYAN, BTN_SECONDARY, BTN_TAB } from "../components/ui/button-classes";
+import { BTN_PRIMARY, BTN_PRIMARY_CYAN, BTN_TAB } from "../components/ui/button-classes";
 
 export const Route = createFileRoute("/play")({
   component: PlayRoute,
@@ -2121,7 +2121,7 @@ function PlayPage() {
           muted={muted}
         />
       )}
-      {tab === "lab" && <LabTab state={state} now={now} viewRequest={labViewRequest} onGoExpeditions={() => switchTab("expeditions")} onStudy={(k, burn) => act(() => studyFn({ data: { token: token!, kind: k, ...(burn !== undefined ? { burn } : {}) } }), "study")} onDeploy={(d) => act(() => deployFn({ data: { token: token!, domain: d } }), "deploy")} onBeginResearch={(t, l) => act(() => beginResearchFn({ data: { token: token!, techId: t, leaderId: l } }), "research")} onAllocatePoint={(lid, attr) => act(() => allocateLeaderPointFn({ data: { token: token!, leaderId: lid, attr } }), "success")} onChooseSpec={(lid, path) => act(() => chooseSpecializationFn({ data: { token: token!, leaderId: lid, path } }), "success")} onChooseRevelation={(c) => act(() => chooseRevelationFn({ data: { token: token!, choice: c } }), "success")} onBuildProbe={() => act(() => buildProbeFn({ data: { token: token! } }), "buildProbe")} onLaunchProbe={(sid) => act(() => launchProbeFn({ data: { token: token!, serverId: sid } }), "launchProbe")} onCollectProbe={(pid) => act(() => collectProbeFn({ data: { token: token!, probeId: pid } }), "collectProbe")} onBuildTier={(id) => act(() => startBuildingTierFn({ data: { token: token!, buildingId: id } }), "build")} onGoCradle={() => switchTab("colony")} />}
+      {tab === "lab" && <LabTab state={state} now={now} viewRequest={labViewRequest} onGoExpeditions={() => switchTab("expeditions")} onStudy={(k) => act(() => studyFn({ data: { token: token!, kind: k } }), "study")} onDeploy={(d) => act(() => deployFn({ data: { token: token!, domain: d } }), "deploy")} onBeginResearch={(t, l) => act(() => beginResearchFn({ data: { token: token!, techId: t, leaderId: l } }), "research")} onAllocatePoint={(lid, attr) => act(() => allocateLeaderPointFn({ data: { token: token!, leaderId: lid, attr } }), "success")} onChooseSpec={(lid, path) => act(() => chooseSpecializationFn({ data: { token: token!, leaderId: lid, path } }), "success")} onChooseRevelation={(c) => act(() => chooseRevelationFn({ data: { token: token!, choice: c } }), "success")} onBuildProbe={() => act(() => buildProbeFn({ data: { token: token! } }), "buildProbe")} onLaunchProbe={(sid) => act(() => launchProbeFn({ data: { token: token!, serverId: sid } }), "launchProbe")} onCollectProbe={(pid) => act(() => collectProbeFn({ data: { token: token!, probeId: pid } }), "collectProbe")} onBuildTier={(id) => act(() => startBuildingTierFn({ data: { token: token!, buildingId: id } }), "build")} onGoCradle={() => switchTab("colony")} />}
       </AppShell>
       <SettingsSheet
         open={settingsOpen}
@@ -4099,7 +4099,7 @@ function StudyProgress({ job, now }: { job: GameState["studies"][number]; now: n
   return (
     <div data-testid="lab-study-progress" className="rounded-lg bg-white/5 p-3">
       <div className="flex justify-between text-xs text-gray-300">
-        <span>{job.kind === "ember" ? (job.burn != null ? t("play.lab.studyingEmbersBatch", "🔬 Studying Embers — burning {n} 🧯", { n: job.burn }) : t("play.lab.studyingEmbers", "🔬 Studying Embers")) : t("play.lab.studyingChipset", "🔬 Studying a Chipset")}</span>
+        <span>{job.kind === "ember" ? t("play.lab.studyingEmbers", "🔬 Studying Embers") : t("play.lab.studyingChipset", "🔬 Studying a Chipset")}</span>
         <span className="flex items-center gap-1">
           <Bdi dir="ltr">{t("rviews.progressPct", "{pct}%", { pct })}</Bdi>
           <span aria-hidden="true">·</span>
@@ -4153,7 +4153,7 @@ function DeployProgress({ state, now }: { state: GameState; now: number }) {
   );
 }
 
-function LabTab({ state, now, onStudy, onDeploy, onBeginResearch, onAllocatePoint, onChooseSpec, onChooseRevelation, onBuildProbe, onLaunchProbe, onCollectProbe, viewRequest, onGoExpeditions, onBuildTier, onGoCradle }: { state: GameState; now: number; onStudy: (k: "ember" | "chipset", burn?: number) => void; onDeploy: (d: DomainId) => void; onBeginResearch: (techId: string, leaderId: string) => void; onAllocatePoint: (leaderId: string, attr: "research" | "economy" | "combat" | "engineering") => void; onChooseSpec: (leaderId: string, path: "scholar" | "marshal" | "quartermaster") => void; onChooseRevelation: (choice: "sealed" | "open") => void; onBuildProbe: () => void; onLaunchProbe: (serverId: string) => void; onCollectProbe: (probeId: string) => void; /** BUILDING TIERS: raise the Lab's tier; the trunk gate's Go walks to the Cradle. */
+function LabTab({ state, now, onStudy, onDeploy, onBeginResearch, onAllocatePoint, onChooseSpec, onChooseRevelation, onBuildProbe, onLaunchProbe, onCollectProbe, viewRequest, onGoExpeditions, onBuildTier, onGoCradle }: { state: GameState; now: number; onStudy: (k: "ember" | "chipset") => void; onDeploy: (d: DomainId) => void; onBeginResearch: (techId: string, leaderId: string) => void; onAllocatePoint: (leaderId: string, attr: "research" | "economy" | "combat" | "engineering") => void; onChooseSpec: (leaderId: string, path: "scholar" | "marshal" | "quartermaster") => void; onChooseRevelation: (choice: "sealed" | "open") => void; onBuildProbe: () => void; onLaunchProbe: (serverId: string) => void; onCollectProbe: (probeId: string) => void; /** BUILDING TIERS: raise the Lab's tier; the trunk gate's Go walks to the Cradle. */
   onBuildTier: (id: ColonyBuildingId) => void; onGoCradle?: () => void; /** A Go-button landing from a gated surface asks for a view by nonce (owner, Oct 20 2026). */
   viewRequest?: { view: "deploy" | "research" | "leaders"; nonce: number } | null; /** A short deploy's "Go earn embers" leaves for Expeditions. */
   onGoExpeditions?: () => void }) {
@@ -4166,19 +4166,6 @@ function LabTab({ state, now, onStudy, onDeploy, onBeginResearch, onAllocatePoin
   // balance lives, and nobody leaves the Lab to check their Embers.
   const emberLedger = engineHelpers.studyLedger(state, "ember");
   const chipsetLedger = engineHelpers.studyLedger(state, "chipset");
-  // LAB BATCH BURN (owner Nov 19 2026): the batch the next Ember study
-  // will eat — null = the tier's base burn. The effective burn is
-  // clamped to [base, min(100, held)] at render, so a spend or a tier
-  // rise can never leave the picker pointing at a number the engine
-  // would refuse; when held < base the picker rests at base and the
-  // card reads SHORT. Every number below is the engine's own.
-  const [batchPick, setBatchPick] = useState<number | null>(null);
-  const baseBurn = engineHelpers.studyBaseBurn(state);
-  const batchCap = Math.max(baseBurn, Math.min(engineHelpers.studyBatchMax(), Math.floor(r.embers)));
-  const batch = Math.min(Math.max(batchPick ?? baseBurn, baseBurn), batchCap);
-  const batchLedger = engineHelpers.studyLedger(state, "ember", batch);
-  const batchSecs = engineHelpers.studySecsForBurn(state, batch);
-  const batchYield = engineHelpers.studyYieldForBurn(state, batch);
   const [view, setView] = useState<"deploy" | "research" | "leaders">("deploy");
   // A Go-button landing files its view ask by nonce; honour it on arrival
   // and on any later re-ask while the Lab is already open.
@@ -4278,50 +4265,19 @@ function LabTab({ state, now, onStudy, onDeploy, onBeginResearch, onAllocatePoin
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <div className="rounded-xl border border-white/10 bg-white/5 p-4">
             <Tooltip content={tipT(t, "lab", "studyEmbers", LAB_TIPS.studyEmbers)}>
-              <div className="flex items-center justify-between"><span className="font-semibold text-amber-200">{t("lab.studyEmbers")}</span><span className="text-xs text-text-3">{t("play.lab.studyCostEmberBatch", "burn {burn} 🧯 · ~{time}", { burn: batch, time: fmtDuration(t, batchSecs * 1000) })}</span></div>
+              <div className="flex items-center justify-between"><span className="font-semibold text-amber-200">{t("lab.studyEmbers")}</span><span className="text-xs text-text-3">{t("play.lab.studyCostEmber", "cost: 2 🧯 · ~{secs}s", { secs: engineHelpers.studySecs(state, "ember") })}</span></div>
             </Tooltip>
-            <p className="mt-1 text-xs text-gray-400">{t("play.lab.studyEmberDescBatch", "One bench burns the whole batch — more Embers in, more insight out, longer on the bench.")}</p>
+            <p className="mt-1 text-xs text-gray-400">{t("play.lab.studyEmberDesc", "Consumes 2 Embers, yields ~{n} insight, over real time.", { n: engineHelpers.insightFor(state, "ember") })}</p>
             <div className="mt-2">
               <MaterialTag id="embers" count={Math.floor(r.embers)} />
             </div>
-            {/* LAB BATCH BURN picker (owner Nov 19 2026): presets and
-                steppers in the compact button standard, the number
-                itself riding between the steppers. */}
-            <p className="mt-3 text-xs font-semibold text-gray-300">{t("play.lab.batchTitle", "Batch burn — how many Embers this study eats")}</p>
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              <button type="button" onClick={() => { sound.click(); setBatchPick(baseBurn); }} className={`${BTN_SECONDARY} border-white/20 bg-white/5 px-2.5 text-xs text-gray-100 hover:bg-white/10 ${batch === baseBurn ? "ring-1 ring-amber-300" : ""}`}>{t("play.lab.batchBase", "Base {n}", { n: baseBurn })}</button>
-              {[5, 10].map((mult) => {
-                const v = Math.min(baseBurn * mult, batchCap);
-                return (
-                  <button key={mult} type="button" onClick={() => { sound.click(); setBatchPick(v); }} className={`${BTN_SECONDARY} border-white/20 bg-white/5 px-2.5 text-xs text-gray-100 hover:bg-white/10 ${batch === v && v !== baseBurn ? "ring-1 ring-amber-300" : ""}`}>×{mult}</button>
-                );
-              })}
-              <button type="button" onClick={() => { sound.click(); setBatchPick(batchCap); }} className={`${BTN_SECONDARY} border-white/20 bg-white/5 px-2.5 text-xs text-gray-100 hover:bg-white/10 ${batch === batchCap && batchCap !== baseBurn ? "ring-1 ring-amber-300" : ""}`}>{t("play.lab.batchMax", "MAX {n}", { n: batchCap })}</button>
-              <span className="ml-auto inline-flex items-center gap-1.5">
-                <button type="button" aria-label="decrease batch" onClick={() => { sound.click(); setBatchPick(batch - 1); }} className={`${BTN_SECONDARY} border-white/20 bg-white/5 px-2.5 text-xs text-gray-100 hover:bg-white/10`}>−</button>
-                <Bdi dir="ltr"><span className="inline-block min-w-8 text-center text-sm font-bold text-amber-100">{batch}</span></Bdi>
-                <button type="button" aria-label="increase batch" onClick={() => { sound.click(); setBatchPick(batch + 1); }} className={`${BTN_SECONDARY} border-white/20 bg-white/5 px-2.5 text-xs text-gray-100 hover:bg-white/10`}>+</button>
-              </span>
-            </div>
-            {/* THE LEDGER (the Ledger Rule): BURN / HAVE / TIME / YIELD —
-                one fact per short line, every number the engine's own,
-                quoted for the batch on the picker right now. */}
-            <div className="mt-3 space-y-0.5 text-xs">
-              <p className="text-gray-300">{t("play.lab.batchLedgerBurn", "🧯 BURN {burn}", { burn: batch })}</p>
-              <p className={batchLedger.affordable ? "text-gray-400" : "font-medium text-amber-200"}>
-                {batchLedger.affordable
-                  ? t("play.lab.batchLedgerHave", "HAVE {have} · {after} left after", { have: batchLedger.held, after: batchLedger.after })
-                  : t("play.lab.batchLedgerHaveShort", "HAVE {have} — SHORT {short}", { have: batchLedger.held, short: batch - batchLedger.held })}
-              </p>
-              <p className="text-gray-400">{t("play.lab.batchLedgerTime", "TIME ~{time}", { time: fmtDuration(t, batchSecs * 1000) })}</p>
-              <p className="text-gray-400">{t("play.lab.batchLedgerYield", "YIELD ~{n} insight", { n: batchYield })}</p>
-            </div>
-            {/* THE BUTTON LAW: never a dead button — when the batch can't
-                be afforded the button stays tappable, names the need on
-                its face, and the tap brings the engine's own reason back
-                (act flashes it) while the card's SHORT line stands. */}
-            <button onClick={() => onStudy("ember", batch)} disabled={busy} className={`mt-3 w-full ${BTN_PRIMARY}`}>
-              {busy ? t("play.lab.allBusy", "All scientists busy") : !emberLedger.affordable ? t("play.lab.needEmbersBatch", "Need {n} Embers", { n: baseBurn }) : !batchLedger.affordable ? t("play.lab.needEmbersBatch", "Need {n} Embers", { n: batch }) : t("play.lab.beginStudy", "Begin Study")}
+            <p className={`mt-2 text-xs ${emberLedger.affordable ? "text-gray-400" : "font-medium text-amber-200"}`}>
+              {emberLedger.affordable
+                ? t("play.lab.studyLedgerEmber", "🧯 You hold {have} · costs {cost} · {after} left after", { have: emberLedger.held, cost: emberLedger.cost, after: emberLedger.after })
+                : t("play.lab.studyLedgerEmberShort", "🧯 You hold {have} · costs {cost} — short {short}", { have: emberLedger.held, cost: emberLedger.cost, short: emberLedger.cost - emberLedger.held })}
+            </p>
+            <button onClick={() => onStudy("ember")} disabled={busy || r.embers < 2} className={`mt-3 w-full ${BTN_PRIMARY}`}>
+              {busy ? t("play.lab.allBusy", "All scientists busy") : r.embers < 2 ? t("play.lab.needEmbers", "Need 2 Embers") : t("play.lab.beginStudy", "Begin Study")}
             </button>
           </div>
           <div className="rounded-xl border border-cyan-400/20 bg-cyan-400/5 p-4">

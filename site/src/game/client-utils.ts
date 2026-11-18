@@ -15,10 +15,7 @@ import {
   ORDNANCE_EMBERS_PER_UNIT,
   RUNG_ENTRY_R,
   studyDurationMs,
-  studyDurationForBurn,
   studyEmberCost,
-  studyInsightGranted,
-  STUDY_BATCH_MAX,
   insightFor,
   deployCost,
   domainAtMaxLevel,
@@ -161,23 +158,20 @@ export function codicesLedger(state: GameState, cost: number): SpendLedger {
 export interface StudyLedger extends SpendLedger {
   kind: "ember" | "chipset";
   /** whether beginning the study CONSUMES the resource. An Ember study
-   *  burns its batch (the tier's burn, or the player's chosen batch up
-   *  to 100). A Chipset study does NOT consume:
+   *  burns `STUDY_EMBER_COST` Embers. A Chipset study does NOT consume:
    *  `beginStudy` requires one Chipset in hand and deducts nothing (a filed
    *  engine defect, priced around by the valuation). The ledger states the
    *  truth the engine will actually do. */
   consumes: boolean;
 }
 
-export function studyLedger(state: GameState, kind: "ember" | "chipset", burn?: number): StudyLedger {
+export function studyLedger(state: GameState, kind: "ember" | "chipset"): StudyLedger {
   if (kind === "ember") {
     const held = Math.floor(state.resources.embers);
     // BUILDING TIERS (§5): the burn is the Lab tier's throughput
     // (2 → 4 → 6 → 10 → 14) — the engine's studyEmberCost is the
     // one source, so the Ledger always matches the charge.
-    // LAB BATCH BURN (owner Nov 19 2026): with a batch chosen, the
-    // ledger prices THAT batch — the same number beginStudy charges.
-    return { kind, ...spendLedger(held, burn ?? studyEmberCost(state)), consumes: true };
+    return { kind, ...spendLedger(held, studyEmberCost(state)), consumes: true };
   }
   const held = state.resources.chipsets;
   return { kind, held, cost: 1, after: held, affordable: held >= 1, consumes: false };
@@ -390,25 +384,8 @@ export const engineHelpers = {
   codicesLedger(state: GameState, cost: number) {
     return codicesLedger(state, cost);
   },
-  studyLedger(state: GameState, kind: "ember" | "chipset", burn?: number) {
-    return studyLedger(state, kind, burn);
-  },
-  /** LAB BATCH BURN (owner Nov 19 2026): the picker's numbers, all read
-   *  from the engine — the tier's base burn (the minimum batch), the
-   *  batch ceiling, and for any chosen batch its real duration and its
-   *  expected yield, so the card's TIME and YIELD lines are the same
-   *  numbers the engine will keep. */
-  studyBaseBurn(state: GameState) {
-    return studyEmberCost(state);
-  },
-  studyBatchMax() {
-    return STUDY_BATCH_MAX;
-  },
-  studySecsForBurn(state: GameState, burn: number) {
-    return Math.round(studyDurationForBurn(state, burn) / 1000);
-  },
-  studyYieldForBurn(state: GameState, burn: number) {
-    return studyInsightGranted(state, "ember", burn);
+  studyLedger(state: GameState, kind: "ember" | "chipset") {
+    return studyLedger(state, kind);
   },
   researchProgress(job: { startedAt: number; durationMs: number }, now: number) {
     return researchProgress(job, now);

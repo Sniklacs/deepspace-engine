@@ -13,7 +13,6 @@
 // tokens only. Every target is ≥44px.
 import { useState } from "react";
 import { LANGS, SOURCE_LANG, chooseDeviceLang, makeT } from "../../game/i18n";
-import BetaSignupDoor from "../BetaSignupDoor";
 
 export function LanguageRows({
   value,
@@ -140,12 +139,6 @@ export function LanguagePicker({
           {tf("lang.continue")}
         </button>
       </div>
-      {/* THE BETA DOOR STANDS HERE TOO (owner ruling, Nov 18 2026): the
-          language chooser is the first screen a stranger ever sees, so
-          the floating signup door docks at its lower edge — clear of the
-          centered card and its CONTINUE button, one tap to the panel,
-          Hide folds it back and the chooser stands exactly as it was. */}
-      <BetaSignupDoor className="fixed inset-x-0 bottom-3 z-10" />
     </div>
   );
 }

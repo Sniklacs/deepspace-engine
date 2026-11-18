@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import StarMap from "~/components/StarMap";
 import BetaSignupPanel from "~/components/BetaSignupPanel";
-import BetaSignupDoor from "~/components/BetaSignupDoor";
 import LandingCollage from "~/components/LandingCollage";
 import SiteFooter from "~/components/shell/SiteFooter";
 import { useT } from "~/components/i18n/I18n";
@@ -433,14 +432,6 @@ export default function IntroSequence() {
     return (
       <>
         <LandingCollage t={t} onEnter={begin} />
-        {/* THE BETA DOOR STANDS ON THE SPLASH TOO (owner ruling, Nov 18
-            2026): docked above the collage's TAP TO ENTER door (its top
-            edge stands 104px off the bottom; this bar spans 112–156px),
-            clear of the muted-only sound pill at bottom-40, above the
-            collage (z-50) and below nothing the visitor needs. One tap
-            opens the signup panel right here; Hide returns the splash
-            exactly as it stood. */}
-        <BetaSignupDoor className="fixed inset-x-0 bottom-28 z-[60]" />
         {muted ? (
           // THE MUTE TRAP, disarmed (owner field report 2026-10-25: "no
           // sound at all"). The mute is a persisted DEVICE setting — one
@@ -484,16 +475,6 @@ export default function IntroSequence() {
       >
         {skipLabel}
       </button>
-      {/* THE BETA DOOR STANDS ON THE FILM TOO (owner ruling, Nov 18
-          2026): docked above the Skip pill (Skip spans 32–76px off the
-          bottom; this bar spans 96–140px), pointer-shielded — the whole
-          screen is a tap-to-skip surface, and opening the signup must
-          never skip the film. Hide folds the panel back and the film
-          stands exactly where it was. */}
-      <BetaSignupDoor
-        shieldPointerDown
-        className="absolute inset-x-0 bottom-24 z-10"
-      />
     </div>
   );
 }

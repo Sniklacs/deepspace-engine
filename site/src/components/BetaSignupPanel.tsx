@@ -2,7 +2,6 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useT } from "~/components/i18n/I18n";
 import { IS_PORTAL_BUILD } from "~/game/site-origin";
 import { betaSignupProbeUrl, betaSignupTarget } from "~/game/beta-signup-target";
-import { readBetaSignupMemory, rememberBetaSignup } from "~/game/beta-signup-memory";
 
 /**
  * BetaSignupPanel — the Early Access door on the landing page (owner
@@ -26,15 +25,6 @@ import { readBetaSignupMemory, rememberBetaSignup } from "~/game/beta-signup-mem
  * signup must never gate the way in. Expanded, it behaves as a bottom
  * sheet: height capped, its own internal scroll, the map above it stays
  * visible and tappable, and Hide folds it back to the bar.
- *
- * THE SIGN-UP STICKS (owner amendments, Nov 18 2026): a successful
- * signup is remembered on this device (game/beta-signup-memory.ts), and
- * on any later visit — the panel now stands on every landing scene via
- * BetaSignupDoor — the window's resting state is the "You're on the
- * list" view with the signed-up email(s) showing, never a blank form
- * pretending nothing happened. The saved state NEVER locks the window:
- * the done view carries a "Sign up another email" door to a fresh form,
- * and each new success joins the remembered list.
  */
 
 type PanelState =
@@ -57,21 +47,6 @@ export default function BetaSignupPanel({
   const [email, setEmail] = useState("");
   const [state, setState] = useState<PanelState>({ kind: "idle" });
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
-  // The emails this device has already signed up (owner amendment,
-  // Nov 18 2026). Loaded on mount — the server holds the signups; this
-  // is the visitor's own proof on their own screen.
-  const [remembered, setRemembered] = useState<string[]>([]);
-
-  // THE SIGN-UP STICKS: a device with a remembered signup opens on the
-  // list state, not a blank form. Declared before the portal probe so
-  // the probe's idle-only degrade can never paint over it.
-  useEffect(() => {
-    const saved = readBetaSignupMemory();
-    if (saved.length > 0) {
-      setRemembered(saved);
-      setState((s) => (s.kind === "idle" ? { kind: "done" } : s));
-    }
-  }, []);
 
   // THE PORTAL'S HONEST DEGRADE (Nov 12 2026 hub rebuild): the hub owns
   // no database — its form posts to production's endpoint. Before
@@ -117,9 +92,6 @@ export default function BetaSignupPanel({
         body: JSON.stringify({ email: value }),
       });
       if (res.ok) {
-        // Remember it on this device before showing the list state, so
-        // the email that just landed is the first thing the state shows.
-        setRemembered(rememberBetaSignup(value));
         setState({ kind: "done" });
       } else if (res.status === 400) {
         setState({ kind: "error", messageKey: "beta.invalid" });
@@ -136,15 +108,7 @@ export default function BetaSignupPanel({
       <button
         type="button"
         data-testid="beta-signup-show"
-        onClick={() => {
-          setCollapsed(false);
-          // The list is the resting state: a device that has signed up
-          // re-opens on its proof, even if an "another email" form was
-          // left standing when the panel was last folded.
-          if (remembered.length > 0) {
-            setState((s) => (s.kind === "idle" ? { kind: "done" } : s));
-          }
-        }}
+        onClick={() => setCollapsed(false)}
         className="min-h-[44px] w-full rounded-xl border border-amber-300/40 bg-black/70 px-4 py-2 text-sm font-bold tracking-widest text-amber-200 backdrop-blur-sm hover:bg-black/85"
       >
         {t("beta.show", "BETA — SIGN UP")}
@@ -182,38 +146,9 @@ export default function BetaSignupPanel({
       </ul>
 
       {state.kind === "done" ? (
-        <div className="mt-4">
-          <p data-testid="beta-signup-done" className="rounded-lg bg-emerald-400/10 px-3 py-2.5 text-sm font-semibold text-emerald-200">
-            {t("beta.done", "You're on the list. Watch your inbox — the gates open in days.")}
-          </p>
-          {remembered.length > 0 ? (
-            <>
-              <p className="mt-3 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                {t("beta.onList", "On the list from this device:")}
-              </p>
-              <ul data-testid="beta-signup-remembered" className="mt-1 space-y-0.5 text-sm font-semibold text-zinc-100">
-                {remembered.map((addr) => (
-                  <li key={addr}>{addr}</li>
-                ))}
-              </ul>
-            </>
-          ) : null}
-          {/* NEVER LOCKED (owner amendment, Nov 18 2026): the saved
-              state always carries the door to one more signup — a
-              friend, a second email — a fresh blank form, no clearing
-              or fighting the remembered list. */}
-          <button
-            type="button"
-            data-testid="beta-signup-another"
-            onClick={() => {
-              setEmail("");
-              setState({ kind: "idle" });
-            }}
-            className="mt-3 flex min-h-[44px] items-center rounded-lg border border-amber-300/40 px-4 text-sm font-bold tracking-widest text-amber-200 hover:bg-white/5"
-          >
-            {t("beta.another", "Sign up another email")}
-          </button>
-        </div>
+        <p data-testid="beta-signup-done" className="mt-4 rounded-lg bg-emerald-400/10 px-3 py-2.5 text-sm font-semibold text-emerald-200">
+          {t("beta.done", "You're on the list. Watch your inbox — the gates open in days.")}
+        </p>
       ) : state.kind === "reconnecting" ? (
         <p data-testid="beta-signup-reconnecting" className="mt-4 rounded-lg bg-amber-400/10 px-3 py-2.5 text-sm font-semibold text-amber-200">
           {t("beta.reconnecting", "Signups are being reconnected — the list reopens shortly. The worlds above are open: pick one and play meanwhile.")}
