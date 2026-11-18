@@ -76,13 +76,6 @@ export interface StudyJob {
   startedAt: number;
   durationMs: number;
   status: "studying" | "complete";
-  /** LAB BATCH BURN (owner Nov 19 2026 — "Batch it: one study can burn up
-   *  to 100 Embers"): how many Embers THIS study burns, chosen at start
-   *  (the Lab tier's base burn … 100). The record carries its own burn so
-   *  a reload mid-batch still completes for the full burn and yield.
-   *  Absent on pre-batch saves: such a study completes at its tier burn,
-   *  exactly as it always did. Chipset studies never carry it. */
-  burn?: number;
 }
 
 export interface DomainLevel {

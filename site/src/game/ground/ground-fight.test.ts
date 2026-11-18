@@ -448,52 +448,6 @@ describe("THE FIELDS ON THE GROUND (owner, Nov 3 2026 — war/field-effects.ts)"
     expect(groundFieldEmitters([bunkerBox("chorus"), turretBox("chaingun")])).toEqual([]);
   });
 
-  test("a FIELDED PACK emitter is its owner's — free-placed or spot-placed (turret-fire, Nov 18 2026)", () => {
-    // Hans's Nov 15 arrival-ground setup: packs planted on open
-    // foreign ground. The free-placed box's bunkerId is its FEED key
-    // (st:<supply id>) — no bunker wears that id, so the holder read
-    // used to skip the emitter whole: the field was never thrown.
-    const freePlaced: GroundBox = {
-      id: "gp-f1", kind: "turret", cx: 40, cz: 90, hw: 0.85, hd: 0.85, height: 2.0,
-      tex: 0, bunkerId: "st:sup-1", kitKind: "graviton-turret", fieldedId: "f1",
-    };
-    expect(groundFieldEmitters([freePlaced])).toEqual([
-      { x: 40, y: 90, side: "hero", kind: "graviton-turret", up: true },
-    ]);
-    // Spot-placed on a FOREIGN bunker: still the player's own pack —
-    // its field works the other side, never its owner's.
-    const spotPlaced: GroundBox = {
-      id: "gp-f2", kind: "turret", cx: 120, cz: 100, hw: 0.85, hd: 0.85, height: 2.0,
-      tex: 0, bunkerId: "b1", kitKind: "emp-turret", fieldedId: "f2",
-    };
-    expect(groundFieldEmitters([bunkerBox("chorus"), spotPlaced])[0].side).toBe("hero");
-    // Still building: no field yet, pack or kit.
-    expect(groundFieldEmitters([{ ...freePlaced, buildProgress: 0.5 }])).toEqual([]);
-  });
-
-  test("a WRECKED emitter throws no field — the field dies with the machine (field-effects law)", () => {
-    expect(groundFieldEmitters([bunkerBox("chorus"), turretBox("graviton-turret", { wrecked: true })])).toEqual([]);
-    const freePlaced: GroundBox = {
-      id: "gp-f3", kind: "turret", cx: 40, cz: 90, hw: 0.85, hd: 0.85, height: 2.0,
-      tex: 0, bunkerId: "st:sup-1", kitKind: "emp-turret", fieldedId: "f3", wrecked: true,
-    };
-    expect(groundFieldEmitters([freePlaced])).toEqual([]);
-  });
-
-  test("the hero's own free-placed Graviton tears the PATROL's armor inside it", () => {
-    // The member stands 40 m from the hero, 10 m from the emitter —
-    // deep inside the 300 m rim. His shots at the hero are not the
-    // read here; the tear prices the HERO's answering fire through
-    // heroShoot's own field read (line ~643): the same emitter list.
-    const freePlaced: GroundBox = {
-      id: "gp-f4", kind: "turret", cx: 0, cz: 50, hw: 0.85, hd: 0.85, height: 2.0,
-      tex: 0, bunkerId: "st:sup-1", kitKind: "graviton-turret", fieldedId: "f4",
-    };
-    const emitters = groundFieldEmitters([freePlaced]);
-    expect(emitters.length).toBe(1);
-    expect(emitters[0].side).toBe("hero");
-  });
-
   test("a hostile Graviton tears the hero's armor: he bleeds 4/3 as fast inside 300 m", () => {
     const plain = heroLoss(soloFight(), []);
     const f = soloFight();

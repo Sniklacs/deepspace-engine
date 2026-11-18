@@ -1,4 +1,4 @@
-import type { DomainId, GameState, Leader, RaceId, ResearchJob, StudyJob, Zone } from "./types";
+import type { DomainId, GameState, Leader, RaceId, ResearchJob, Zone } from "./types";
 import { getRace } from "./races";
 import { getZone, MAX_DOMAIN_LEVEL, RUNG_TIMER_MS, rungOfZone, rungTimerMs, runTimerMs, legacyZoneBaseMs } from "./zones";
 import {
@@ -2339,10 +2339,6 @@ export function emberYieldNominal(state: GameState, zone: Zone, scientists: numb
  */
 export const STUDY_EMBER_COST = 2;
 export const WATCHERS_STUDY_BOOST = 1.3;
-/** LAB BATCH BURN (owner Nov 19 2026): the most Embers ONE study may burn.
- *  A batch still occupies a single bench/scientist — it is one study that
- *  eats deeper, not many studies at once. */
-export const STUDY_BATCH_MAX = 100;
 
 /** Embers one Ember study burns in THIS colony — the Lab tier's number. */
 export function studyEmberCost(state: GameState): number {
@@ -2353,30 +2349,10 @@ export function studyEmberCost(state: GameState): number {
  *  BUILDING TIERS (§5): an Ember study's yield scales with its burn —
  *  the tier raises THROUGHPUT (more embers in, proportionally more
  *  insight out), never the price of insight itself. At T1 the factor
- *  is exactly 1: today's study, unchanged.
- *  LAB BATCH BURN (owner Nov 19 2026): pass the STUDY's own burn and the
- *  yield reads that burn, not the tier's — a 100-burn pays 100 Embers'
- *  worth of insight, no more, no less. No burn passed = the tier's burn
- *  (the pricing readers in valuation.ts, and legacy studies in flight). */
-export function studyInsightGranted(state: GameState, kind: "ember" | "chipset", burn?: number): number {
-  const throughput = kind === "ember" ? (burn ?? studyEmberCost(state)) / STUDY_EMBER_COST : 1;
+ *  is exactly 1: today's study, unchanged. */
+export function studyInsightGranted(state: GameState, kind: "ember" | "chipset"): number {
+  const throughput = kind === "ember" ? studyEmberCost(state) / STUDY_EMBER_COST : 1;
   return Math.round(insightFor(state, kind) * throughput * (state.race === "watchers" ? WATCHERS_STUDY_BOOST : 1));
-}
-
-/** The burn a study record carries, resolved for readers that meet a
- *  pre-batch save: a study with no burn of its own burns its tier's
- *  number — the study it always was. Chipset studies burn nothing. */
-export function studyBurnOf(state: GameState, s: StudyJob): number {
-  return s.kind === "ember" ? (s.burn ?? studyEmberCost(state)) : 0;
-}
-
-/** LAB BATCH BURN: how long a study burning `burn` Embers sits on its
- *  bench — the base study's duration stretched by burn ÷ base burn, so
- *  the per-Ember rate never moves: duration = studyDurationMs × burn/base.
- *  At burn = base this is exactly today's duration. */
-export function studyDurationForBurn(state: GameState, burn: number): number {
-  const base = studyEmberCost(state);
-  return Math.round((studyDurationMs(state, "ember") * burn) / base);
 }
 
 
@@ -2834,13 +2810,10 @@ export function advance(state: GameState, now = Date.now()): GameState {
   for (const s of state.studies) {
     if (s.status === "studying" && now - s.startedAt >= s.durationMs) {
       s.status = "complete";
-      // LAB BATCH BURN: the yield reads the STUDY's burn (studyBurnOf
-      // falls back to the tier burn for pre-batch saves — their study
-      // completes exactly as it always did).
-      const gained = studyInsightGranted(state, s.kind, s.kind === "ember" ? studyBurnOf(state, s) : undefined);
+      const gained = studyInsightGranted(state, s.kind);
       state.insight += gained;
       const prog = state.race === "watchers" ? "A taint lingers in the Academy's lesson. " : "";
-      log(state, `${prog}A scientist finished studying ${s.kind === "ember" ? `${studyBurnOf(state, s)} Embers` : "a Chipset"}. Knowledge distilled — insight +${gained}.`);
+      log(state, `${prog}A scientist finished studying ${s.kind === "ember" ? "an Ember" : "a Chipset"}. Knowledge distilled — insight +${gained}.`);
     }
   }
 
@@ -3954,37 +3927,15 @@ export function craftItemBatch(state: GameState, kind: CraftKind, count: number,
   return { ok: crafted > 0, crafted, error, state };
 }
 
-export function beginStudy(state: GameState, kind: "ember" | "chipset", now = Date.now(), batchBurn?: number): { ok: boolean; error?: string; state: GameState } {
+export function beginStudy(state: GameState, kind: "ember" | "chipset", now = Date.now()): { ok: boolean; error?: string; state: GameState } {
   advance(state, now);
   if (!state.race) return fail("Choose a race first.");
   if (state.studies.filter((s) => s.status === "studying").length >= state.scientists) {
     return fail(`All ${state.scientists} scientist(s) are already busy. Deploy Logistics AI to raise capacity.`);
   }
   const emberBurn = studyEmberCost(state);
-  // LAB BATCH BURN (owner Nov 19 2026): an Ember study may burn any whole
-  // batch from the tier's base burn up to STUDY_BATCH_MAX — the study
-  // record carries the number, so the burn survives reload and the yield
-  // reads the study, not the tier. Chipset studies take no batch: the
-  // parameter is ignored for them entirely.
-  let burn = emberBurn;
-  if (kind === "ember" && batchBurn !== undefined) {
-    if (!Number.isInteger(batchBurn) || batchBurn < 1) {
-      return fail("A batch burns a whole number of Embers.");
-    }
-    if (batchBurn < emberBurn) {
-      return fail(`A study at this Lab tier burns at least ${emberBurn} Embers.`);
-    }
-    if (batchBurn > STUDY_BATCH_MAX) {
-      return fail(`One study can burn at most ${STUDY_BATCH_MAX} Embers.`);
-    }
-    burn = batchBurn;
-  }
-  if (kind === "ember" && state.resources.embers < burn) {
-    return fail(
-      burn > emberBurn
-        ? `Need ${burn} Embers for this batch — you hold ${Math.floor(state.resources.embers)}.`
-        : `Need at least ${emberBurn} Embers to study.`,
-    );
+  if (kind === "ember" && state.resources.embers < emberBurn) {
+    return fail(`Need at least ${emberBurn} Embers to study.`);
   }
   // DEFECT (filed, NOT fixed here): the chipset branch checks a Chipset and
   // deducts NOTHING, so one Chipset is infinite insight. Do not "fix" it in a
@@ -3992,18 +3943,11 @@ export function beginStudy(state: GameState, kind: "ember" | "chipset", now = Da
   if (kind === "chipset") {
     if (state.resources.chipsets < 1) return fail("You have no Chipsets. Only deep scientific sites yield them.");
   } else {
-    state.resources.embers -= burn;
+    state.resources.embers -= emberBurn;
   }
   const id = "std-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
-  state.studies.push({
-    id,
-    kind,
-    startedAt: now,
-    durationMs: kind === "ember" ? studyDurationForBurn(state, burn) : studyDurationMs(state, kind),
-    status: "studying",
-    ...(kind === "ember" ? { burn } : {}),
-  });
-  log(state, `A scientist begins studying ${kind === "ember" ? `${burn} Embers` : "a Chipset"}. A lesson is forming.`);
+  state.studies.push({ id, kind, startedAt: now, durationMs: studyDurationMs(state, kind), status: "studying" });
+  log(state, `A scientist begins studying ${kind === "ember" ? `${emberBurn} Embers` : "a Chipset"}. A lesson is forming.`);
   recordSeasonEvent(state, "study", now); // Season 0 daily objective
   // V7 daily to-do: a started study completes study_ember / study_chipset.
   noteDailyEvent(state, kind === "ember" ? "study_ember" : "study_chipset", now);
