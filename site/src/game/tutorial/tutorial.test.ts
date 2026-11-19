@@ -84,19 +84,19 @@ describe("step machine", () => {
   });
 
   test("vector matching honors a list (either flank satisfies the flank step)", () => {
-    const run = runAt("battle", 3, 1); // entries (lesson 3 since the camera lesson took 1, Nov 19 2026): swing a flank
+    const run = runAt("battle", 2, 1); // entries: swing a flank
     const main = applyTutEvent(run, TUT_ACTS, { name: "order", orderKind: "move", vector: "MAIN" });
-    expect([main.lesson, main.step]).toEqual([3, 1]);
+    expect([main.lesson, main.step]).toEqual([2, 1]);
     const flank = applyTutEvent(run, TUT_ACTS, { name: "order", orderKind: "move", vector: "FLANK_RIGHT" });
-    expect([flank.lesson, flank.step]).toEqual([3, 2]);
+    expect([flank.lesson, flank.step]).toEqual([2, 2]);
   });
 
   test("order kind must match — a plain move is not a hot drop", () => {
-    const run = runAt("battle", 3, 2); // entries: hot-drop the reserve
+    const run = runAt("battle", 2, 2); // entries: hot-drop the reserve
     const move = applyTutEvent(run, TUT_ACTS, { name: "order", orderKind: "move", vector: "RESERVE" });
-    expect([move.lesson, move.step]).toEqual([3, 2]);
+    expect([move.lesson, move.step]).toEqual([2, 2]);
     const drop = applyTutEvent(run, TUT_ACTS, { name: "order", orderKind: "hotdrop", vector: "RESERVE" });
-    expect([drop.lesson, drop.step]).toEqual([3, 3]);
+    expect([drop.lesson, drop.step]).toEqual([2, 3]);
   });
 
   test("skip lesson forgives the rest of the lesson and lands on the next", () => {
@@ -222,9 +222,7 @@ describe("battle observer", () => {
       orderLog: [{ id: 99, squadName: "Main Squad", dest: "north", verdict: "accepted", kind: "move" }],
     };
     const evs = eventsFromSceneSnapshots(prev, next);
-    // Nov 19 2026: the event also carries the logged destination —
-    // a step can wait for one specific order (the spoken charge).
-    expect(hasEvent(evs, { name: "order", orderKind: "move", vector: "MAIN", dest: "north" })).toBe(true);
+    expect(hasEvent(evs, { name: "order", orderKind: "move", vector: "MAIN" })).toBe(true);
   });
 
   test("a rejected order is an order-rejected event; comms chatter is ignored", () => {
@@ -292,7 +290,6 @@ describe("act completion is reachable — every act, driven end to end", () => {
     if (d.orderKind !== undefined) ev.orderKind = d.orderKind;
     if (d.vector !== undefined) ev.vector = Array.isArray(d.vector) ? d.vector[0] : d.vector;
     if (d.leader !== undefined) ev.leader = d.leader;
-    if (d.dest !== undefined) ev.dest = d.dest;
     return ev;
   }
 
@@ -376,7 +373,6 @@ describe("arena mastery act", () => {
     // (2026-11-11) standing between commitment and the free field
     expect(BATTLE_ACT.lessons.map((l) => l.id)).toEqual([
       "vectors",
-      "camera",
       "tap-move",
       "entries",
       "cover",

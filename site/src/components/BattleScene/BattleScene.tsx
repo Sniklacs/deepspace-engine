@@ -282,15 +282,9 @@ import {
   windowSnapshot,
   windowServerSnapshot,
   openWindow,
-  closeWindow,
   closeBattleWindows,
   closeOtherBattleWindows,
 } from "../../game/windows/window-store";
-import {
-  registerBattleReport,
-  unregisterBattleReport,
-  type BattleReportSaveArgs,
-} from "../../game/war/battle-report-host";
 import type { ManeuverVector } from "../../game/war/war-types";
 import { Fx } from "./effects";
 // POV phase 2 (owner 2026-10-12): TRUE perspective projection for the
@@ -304,7 +298,6 @@ import {
   POV_DEFAULTS,
   POV_HOVER_UNITS,
   POV_MAX_DEPTH,
-  POV_ORBIT_AZ_PER_PX,
   povOrbitCenter,
   povOrbitDrag,
   povOrbitHeight,
@@ -1315,70 +1308,16 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
     if (resolvedSide) closeBattleWindows(scene.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resolvedSide]);
-  // THE REPORT IS A WINDOW NOW (defect fix, Nov 19 2026): the fixed
-  // end-of-battle sheet is gone — when the battle resolves, the scene
-  // registers its report record and opens the "battle-report" window
-  // (WindowHost renders it above the scene and its rail; the frame
-  // drags, resizes, minimizes, closes, and its body scrolls). The
-  // record carries the scene's own verbs (retry / re-challenge / save
-  // / watch / exit) and mirrors; the window body owns the view state
-  // the sheet used to keep here (actions/report/save, the save form).
-  // The kind is deliberately NOT one of BATTLE_WINDOW_KINDS:
-  // closeBattleWindows above retires the desk at this very moment,
-  // and the report is the one surface that must survive it (owner
-  // 2026-10-14: "the result sheet is the only battle surface left
-  // standing"). This scene closes its report itself when the battle
-  // leaves — unmount, retry, or re-challenge.
-  useEffect(() => {
-    if (!resolvedSide) return;
-    registerBattleReport({
-      battleId: scene.id,
-      verdict: resolvedSide,
-      attackerName: scene.attackerName,
-      sceneName: scene.name,
-      pvp: !!scene.pvp,
-      durationS: () => simTRef.current,
-      keyMoments: () => commsRef.current.filter((c) => c.critical),
-      replayId: () => replayIdRef.current,
-      replaySaved: () => replaySavedRef.current,
-      canSaveFormation: !!(onSaveFormation || onSaveDoctrine),
-      canSaveDoctrine: !!onSaveDoctrine,
-      actions: {
-        retry: () => retryBattle(),
-        rechallenge: () => rechallengeBattle(),
-        saveReplay: () => saveReplay(),
-        watchReplay: () => {
-          battleSfx.uiClick();
-          setWatchingReplay(true);
-        },
-        saveFormation: (args) => saveFormationAction(args),
-        exit: () => {
-          battleSfx.uiClick();
-          onClose?.();
-        },
-      },
-    });
-    openWindow("battle-report", {
-      key: scene.id,
-      titleFallback: "After-action report",
-      props: { battleId: scene.id },
-    });
-    return () => {
-      closeWindow(`battle-report::${scene.id}`);
-      unregisterBattleReport(scene.id);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolvedSide, scene.id]);
+  const [saveName, setSaveName] = useState("");
+  const [savedInWarRoom, setSavedInWarRoom] = useState(false);
+  // End-of-battle action bar (owner 2026-10-11): retry / re-challenge /
+  // report / save replay / watch replay / save formation(+doctrine).
+  const [resultView, setResultView] = useState<"actions" | "report" | "save">("actions");
   const [replayId, setReplayId] = useState<string | null>(null);
   const [replaySaved, setReplaySaved] = useState(false);
   const [watchingReplay, setWatchingReplay] = useState(false);
-  // Live mirrors for the report record's getters (registered once per
-  // resolution; the getters must read the CURRENT values, not the
-  // render that registered them).
-  const replayIdRef = useRef<string | null>(null);
-  replayIdRef.current = replayId;
-  const replaySavedRef = useRef(false);
-  replaySavedRef.current = replaySaved;
+  const [saveWithReplay, setSaveWithReplay] = useState(true);
+  const [saveDest, setSaveDest] = useState<"personal" | "doctrine">("personal");
   /** Replay capture: 1Hz keyframes + sparse events, finalized at resolve. */
   const replayFramesRef = useRef<ReplayFrame[]>([]);
   const replayEventsRef = useRef<ReplayEvent[]>([]);
@@ -1617,6 +1556,8 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       simTRef.current = 0;
       victorRef.current = null;
       setResolvedSide(null);
+      setSaveName("");
+      setSavedInWarRoom(false);
       phaseRef.current = null;
       counterRef.current = false;
       counterAccRef.current = 0;
@@ -1733,7 +1674,10 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
     replayStartRef.current = Date.now();
     setReplayId(null);
     setReplaySaved(false);
+    setResultView("actions");
     setWatchingReplay(false);
+    setSaveName("");
+    setSavedInWarRoom(false);
     commsRef.current = [];
     formationSnapshotRef.current = snapshotFormation(scene);
   }, [scene, battleRunId]);
@@ -3802,99 +3746,19 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
             dNear = dFar;
           }
         }
-        // THE FAR FIELD (owner 2026-11-09 intent, rebuilt Nov 19 2026):
-        // the rows between the deepest painted band and the horizon
-        // line are the ground at a grazing angle — hundreds of bake
-        // rows compressed into a short screen span. This pass draws
-        // them as what they are: ONE minifying draw of the bake slice
-        // the view faces — its rim (the edge melt that fades to the
-        // surround tone) plus the first true texture behind it — so
-        // the span reads as compressed far ground, melt at the
-        // horizon, texture at its foot, full width, no seam.
-        //
-        // The 2026-11-09 implementation drew the CANVAS onto itself
-        // (drawImage(c.canvas, 0, groundTopRow, w, 2, …)) — and that
-        // was the photographed defect (owner, Nov 19 2026: smeared
-        // curtains, a void eating the field). A drawImage source
-        // rectangle is read in the SOURCE IMAGE's pixels, but
-        // groundTopRow/w are frame-space (CSS) units: whenever the
-        // pixel budget set the render scale ≠ 1 (every phone), the
-        // strip read the WRONG rows — a mid-field texture row, whose
-        // speckle stretched into vertical curtains — and when the
-        // scale was < 1 the source rect overran the canvas width, so
-        // the destination clipped to a fraction of the screen width
-        // and the rest of the span stayed unpainted void. (Extending
-        // the band loop past the bake's edge instead was tried the
-        // same morning: the clamp collapses each far band's source to
-        // a single rim row and the span reads as dripping streaks.
-        // Minification is the honest read at a grazing angle.)
+        // THE HORIZON STRIP (owner 2026-11-09): the bands stop at
+        // POV_MAX_DEPTH, and the rows between there and the horizon
+        // line used to be carried by the haze. With the fog struck,
+        // stretch the deepest painted ground row up to the horizon —
+        // at that grazing angle the far ground IS a smear of the rim
+        // rows, so the field now reads as textured ground all the way
+        // to the sky: no void band, no seam. (Self-drawImage: the
+        // source rows are snapshotted by the canvas implementation.)
         if (groundTopRow !== Infinity && groundTopRow > hz + 1) {
-          const tlH = unprojectToGround(cam, w, h, 0, groundTopRow);
-          const trH = unprojectToGround(cam, w, h, w, groundTopRow);
-          if (tlH && trH) {
-            const rimPx = gb.size * 0.07;
-            const clampB = (v: number) => Math.max(rimPx, Math.min(gb.size - rimPx, v));
-            const [axR, ayR] = bakePx(tlH.x, tlH.y);
-            const [bxR, byR] = bakePx(trH.x, trH.y);
-            const ax = clampB(axR);
-            const ay = clampB(ayR);
-            const bx = clampB(bxR);
-            const by = clampB(byR);
-            // The faced rim slice: 320 bake px — the melt plus the
-            // first true texture. One clipped affine maps bake space
-            // onto the span: the LATERAL axis (along the faced edge)
-            // runs across the screen, the DEPTH axis (edge → inward)
-            // runs from the horizon down to the deepest band, for
-            // every facing — a north look reads bake-y as depth, an
-            // east look reads bake-x as depth (the source transposes;
-            // a plain drawImage rect cannot).
-            const SLICE = 320;
-            const spanH = groundTopRow - hz;
-            let ma = 0, mb = 0, mc = 0, md = 0, me = 0, mf = 0;
-            if (Math.abs(bx - ax) >= Math.abs(by - ay)) {
-              // Facing north or south: lateral = bake-x segment,
-              // depth = bake-y from the faced edge.
-              const sx = Math.min(ax, bx);
-              const sw = Math.max(8, Math.abs(bx - ax));
-              ma = w / sw;
-              me = -sx * ma;
-              if ((ay + by) / 2 < gb.size / 2) {
-                md = spanH / SLICE;
-                mf = hz;
-              } else {
-                md = -spanH / SLICE;
-                mf = hz + gb.size * (spanH / SLICE);
-              }
-            } else {
-              // Facing east or west: lateral = bake-y segment,
-              // depth = bake-x from the faced edge.
-              const sy = Math.min(ay, by);
-              const sh = Math.max(8, Math.abs(by - ay));
-              mc = w / sh;
-              me = -sy * mc;
-              if ((ax + bx) / 2 < gb.size / 2) {
-                mb = spanH / SLICE;
-                mf = hz;
-              } else {
-                mb = -spanH / SLICE;
-                mf = hz + gb.size * (spanH / SLICE);
-              }
-            }
-            c.save();
-            c.beginPath();
-            c.rect(0, hz, w, spanH);
-            c.clip();
-            c.imageSmoothingEnabled = true;
-            c.imageSmoothingQuality = "high";
-            c.transform(ma, mb, mc, md, me, mf);
-            c.drawImage(bake, 0, 0);
-            c.restore();
-          } else {
-            // The deepest row's corners don't unproject (a level or
-            // rising eye): the bake's surround tone carries the span.
-            c.fillStyle = nightF > 0.5 ? "#171a26" : "#6b5b40";
-            c.fillRect(0, hz, w, groundTopRow - hz);
-          }
+          c.save();
+          c.imageSmoothingEnabled = true;
+          c.drawImage(c.canvas, 0, groundTopRow, w, 2, 0, hz, w, groundTopRow - hz);
+          c.restore();
         }
         // NO distance haze over the ground (owner 2026-11-09: the fog
         // is struck — the field reads at full clarity to the horizon).
@@ -5809,22 +5673,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
    *  last centroid (cx, cy) — the orbit reads the centroid's travel
    *  while the pinch reads the spread's change; one decomposition, no
    *  cross-talk (see onPointerMove). */
-  const pinchRef = useRef<{ d: number; cx: number; cy: number; ang: number } | null>(null);
-  /** TUTORIAL EARS (Nov 19 2026): accumulated camera travel toward the
-   *  guided battle's camera-lesson thresholds — orbit azimuth/elevation
-   *  (radians) and drag-scroll center travel (world units). The orbit
-   *  funnel (povOrbitBy) and the drag-scroll (povPanDrag) feed it;
-   *  crossing a threshold reports the move on the tutorial bus and
-   *  resets that axis, so a lesson step completes only on a real,
-   *  deliberate camera move — from any input path. */
-  const camTeachRef = useRef<{ az: number; el: number; move: number; zoom: number; cx: number | null; cy: number | null }>({
-    az: 0,
-    el: 0,
-    move: 0,
-    zoom: 0,
-    cx: null,
-    cy: null,
-  });
+  const pinchRef = useRef<{ d: number; cx: number; cy: number } | null>(null);
   /** The right-mouse orbit drag (desktop parity for the two-finger
    *  orbit). Tracked OUTSIDE pointersRef on purpose: a mouse held for
    *  orbiting must never be mistaken for a second pinch finger. */
@@ -5922,18 +5771,6 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
     const center = povOrbitCenter(pv.cam);
     pv.cx = center.x;
     pv.cy = center.y;
-    // TUTORIAL EARS: a real drag-scroll moves the view's center —
-    // accumulate the travel; a deliberate move reports itself (the
-    // camera lesson's MOVE step). One finger or the mouse's left
-    // button both land here — the same ears for every device.
-    const acc = camTeachRef.current;
-    if (acc.cx !== null && acc.cy !== null) acc.move += Math.hypot(center.x - acc.cx, center.y - acc.cy);
-    acc.cx = center.x;
-    acc.cy = center.y;
-    if (acc.move >= 0.03) {
-      acc.move = 0;
-      noteTutEvent({ name: "camera-move" });
-    }
   };
 
   /** THE ORBIT gesture (owner 2026-11-12: "Can I have that? Of
@@ -5949,26 +5786,9 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
   const povOrbitBy = (dcxPx: number, dcyPx: number) => {
     if (sceneUISnapshot().cameraMode !== "command") return;
     const pv = povRef.current;
-    const prevAz = pv.az;
-    const prevEl = pv.el;
     const next = povOrbitDrag({ az: pv.az, el: pv.el }, dcxPx, dcyPx);
     pv.az = next.az;
     pv.el = next.el;
-    // TUTORIAL EARS: every orbit path funnels through here (two-finger
-    // drag, two-finger twist, right-mouse drag) — accumulate each axis
-    // and report a real tilt / rotate once the travel crosses a
-    // deliberate-move threshold (the camera lesson's steps).
-    const acc = camTeachRef.current;
-    acc.az += wrapPovAngle(next.az - prevAz);
-    acc.el += next.el - prevEl;
-    if (Math.abs(acc.az) >= 0.14) {
-      acc.az = 0;
-      noteTutEvent({ name: "camera-rotate" });
-    }
-    if (Math.abs(acc.el) >= 0.1) {
-      acc.el = 0;
-      noteTutEvent({ name: "camera-tilt" });
-    }
   };
 
   /** Zoom around a focal point (canvas-relative CSS px). */
@@ -5989,21 +5809,6 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
     const zMax = mode === "ground" ? GROUND_ZOOM_MAX : ZOOM_MAX;
     const newUz = Math.max(ZOOM_MIN, Math.min(zMax, ui.zoomLevel * factor));
     if (newUz === ui.zoomLevel) return;
-    // TUTORIAL EARS (zoom): every zoom path funnels through here
-    // (pinch, wheel) — accumulate the signed level travel and report
-    // a deliberate zoom at a real threshold. The observer's plain
-    // "zoom" event fires on ANY level change (the wide-picture
-    // lesson reads it); the camera lesson reads this gated one, so
-    // gesture noise — the transient spread wobble inside a two-finger
-    // drag, which cancels signed — can never complete its zoom step.
-    {
-      const acc = camTeachRef.current;
-      acc.zoom += newUz - ui.zoomLevel;
-      if (Math.abs(acc.zoom) >= 0.2) {
-        acc.zoom = 0;
-        noteTutEvent({ name: "camera-zoom" });
-      }
-    }
     const { w, h } = canvasCss();
     const oldEz = Math.max(0.2, cam.zoom);
     // World point under the focal point, in tactical fractions.
@@ -6276,10 +6081,6 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       },
       selectSquad: (squadId) => setSelectedSquad(squadId),
       demoMove: (squadId, dest) => issueDemoOrderRef.current(squadId, dest.x, dest.y),
-      voiceOrder: (text, asAdjutant) => {
-        if (asAdjutant) postComms("adjutant", text);
-        dispatchVoiceCommand(text);
-      },
     });
     return () => registerTutDemoDriver(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -6424,10 +6225,6 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
     }
     const second = routeCommsOverhear(rawText, mkCtx());
     if (applyComms(second)) return;
-    // TUTORIAL EARS (Nov 19 2026): a line nobody claimed is a MISS —
-    // the comms lesson counts two of them on its spoken-charge step
-    // and offers the same order as a tap (no shame, no stall).
-    noteTutEvent({ name: "voice-miss" });
     // Nobody claimed the line. If the battle lane parsed it and
     // refused, its refusal speaks with the echo + nearest-order chips;
     // anything else keeps the plain not-heard.
@@ -7089,12 +6886,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       }
     } else if (pointersRef.current.size === 2) {
       const [a, b] = [...pointersRef.current.values()];
-      pinchRef.current = {
-        d: Math.hypot(a.x - b.x, a.y - b.y),
-        cx: (a.x + b.x) / 2,
-        cy: (a.y + b.y) / 2,
-        ang: Math.atan2(b.y - a.y, b.x - a.x),
-      };
+      pinchRef.current = { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
       downRef.current = null; // two fingers: no tap
       siegeDragRef.current = null;
       povDragRef.current = null; // pinch is zoom — the grab releases
@@ -7128,41 +6920,22 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       const d = Math.hypot(a.x - b.x, a.y - b.y);
       const midX = (a.x + b.x) / 2;
       const midY = (a.y + b.y) / 2;
-      const ang = Math.atan2(b.y - a.y, b.x - a.x);
       const pr = pinchRef.current;
       if (pr && pr.d > 0 && d > 0) {
         const r = e.currentTarget.getBoundingClientRect();
-        // ONE gesture, THREE independent reads (owner 2026-11-12;
-        // the twist read added Nov 19 2026 to complete his named
-        // scheme — drag up/down = tilt, TWIST = rotate, pinch = zoom):
+        // ONE gesture, TWO independent reads (owner 2026-11-12):
         // the SPREAD's change is the pinch — zoom, telescope law,
         // the ship does not move; the CENTROID's travel is the
-        // orbit — azimuth/elevation swing around the center point;
-        // the pointer AXIS's rotation is the twist — a turn in place
-        // swings the azimuth through the same orbit funnel, at the
-        // same rate as a sideways drag. A pure pinch has no centroid
-        // travel and no axis rotation, so it never orbits; a pure
-        // orbit drag holds the spread at ratio 1, so zoomBy returns
-        // on an unchanged level and it never zooms; a pure twist
-        // holds spread and centroid, so it only rotates. No read can
-        // leak into another.
+        // orbit — azimuth/elevation swing around the center point.
+        // A pure pinch has no centroid travel, so it never orbits;
+        // a pure orbit drag holds the spread at ratio 1, so zoomBy
+        // returns on an unchanged level and it never zooms. Neither
+        // read can leak into the other.
         zoomBy(d / pr.d, midX - r.left, midY - r.top);
         panBy(dx / 2, dy / 2);
         povOrbitBy(midX - pr.cx, midY - pr.cy);
-        // THE TWIST: the axis angle is only meaningful while the
-        // fingers are spread (atan2 noise on a closing pinch would
-        // spin the view) — under 40px of spread it is not read. It is
-        // also only read on a SETTLED move: pointer events arrive one
-        // finger at a time, so mid-drag the pair is briefly skewed
-        // (one finger reported, the other stale) and that transient
-        // must not read as a twist — a real twist holds its centroid
-        // and its spread while it turns.
-        if (pr.d > 40 && Math.hypot(midX - pr.cx, midY - pr.cy) <= 6 && Math.abs(d - pr.d) <= 6) {
-          const dAng = wrapPovAngle(ang - pr.ang);
-          if (Math.abs(dAng) > 0.002) povOrbitBy(dAng / POV_ORBIT_AZ_PER_PX, 0);
-        }
       }
-      pinchRef.current = { d, cx: midX, cy: midY, ang };
+      pinchRef.current = { d, cx: midX, cy: midY };
       return;
     }
     const dn = downRef.current;
@@ -7269,17 +7042,17 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
    * personal war room or alliance doctrine. Optional replay attachment:
    * the tape travels with the formation so the war room can show proof.
    */
-  const saveFormationAction = (args: BattleReportSaveArgs) => {
-    const nm = args.name.trim();
+  const confirmSaveFormation = () => {
+    const nm = saveName.trim();
     if (!nm) return;
     const snap = formationSnapshotRef.current;
     const draft = formationFromBattle(snap.squads, snap.units);
     let rid: string | undefined;
-    if (args.withReplay && replayId) {
+    if (saveWithReplay && replayId) {
       if (markReplaySaved(replayId)) setReplaySaved(true);
       rid = replayId;
     }
-    if (args.dest === "doctrine" && onSaveDoctrine) {
+    if (saveDest === "doctrine" && onSaveDoctrine) {
       const rp = replayId ? getReplay(replayId) : null;
       onSaveDoctrine({
         name: nm,
@@ -7303,6 +7076,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       });
     }
     battleSfx.uiClick();
+    setSavedInWarRoom(true);
   };
 
   const gunner = ui.gunnerId ? turretsRef.current.find((t) => t.id === ui.gunnerId) : null;
@@ -7362,19 +7136,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
   // again or closing the window).
   if (fullscreen) {
     return (
-      <div
-        className="fixed inset-0 z-[60] bg-[#0b0d13]"
-        data-testid="battle-scene-fullscreen"
-        // PAGE-ZOOM LOCK (Nov 19 2026): every gesture on the battle
-        // root belongs to the battle — the canvas's camera, the HUD,
-        // the windows' own drags — never to the browser. touch-action
-        // none here means a pinch that starts anywhere on this surface
-        // is delivered to the game's handlers instead of zooming the
-        // page (scrollable children — window bodies, the comms
-        // receipts — keep their own scrolling: the browser intersects
-        // touch-action only up to the element that scrolls).
-        style={{ touchAction: "none" }}
-      >
+      <div className="fixed inset-0 z-[60] bg-[#0b0d13]" data-testid="battle-scene-fullscreen">
         {/* canvas fills the viewport edge to edge */}
         <div ref={wrapRef} className="absolute inset-0">
           <canvas
@@ -7404,20 +7166,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
           className="absolute inset-x-0 top-0 z-10 border-b border-white/10 bg-black/55 backdrop-blur-md"
           style={{ paddingTop: "calc(env(safe-area-inset-top) + 0.5rem)" }}
         >
-          {/* The content row is padded clear of the cockpit frame's
-              own geometry (defect fix, Nov 19 2026): the frame (z-20)
-              paints OVER this band (z-10) — its brow dips to ~3.1% of
-              height at the content's x and its pillars span ~5.6% of
-              width at this height, so text starting at the band's edge
-              slid UNDER the hull art and lost its first letters at
-              phone widths ("uided first battle", the clock's leading
-              digit). 6.5% sides + 3.2vh top puts every glyph on the
-              glass. The band's background still runs full-bleed under
-              the frame, exactly as before. */}
-          <div
-            className="flex items-start justify-between gap-3 pb-2"
-            style={{ paddingLeft: "6.5%", paddingRight: "6.5%", paddingTop: "3.2vh" }}
-          >
+          <div className="flex items-start justify-between gap-3 px-3 pb-2">
             <div className="min-w-0 flex-1">
               <SceneHeader name={scene.name} tier={scene.tier} sub={sceneSub} clock={false} band="Z4" />
               <div className="mt-1.5 max-w-[430px]" data-testid="battle-scene-header-clock">
@@ -7470,11 +7219,300 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
           battleId={scene.id}
         />
 
-        {/* THE AFTER-ACTION REPORT IS A WINDOW (defect fix, Nov 19
-            2026): no fixed sheet renders here any more — when the
-            battle resolves, the effect by resolvedSide registers the
-            report record and opens the "battle-report" window; the
-            WindowHost renders it above this scene and its rail. */}
+        {/* battle result sheet — the canvas draws the victor banner; this
+            DOM sheet carries the commander's end-of-battle actions (owner
+            2026-10-11): retry, re-challenge, report, save/watch replay, and
+            save formation — personal war room or alliance doctrine. */}
+        {resolvedSide && (
+          <div
+            className="absolute inset-x-0 bottom-0 z-30 flex justify-center px-4"
+            style={{
+              // The cockpit's bottom deck is gone (owner Nov 2 2026) —
+              // the sheet sits at the plain no-deck offset.
+              paddingBottom: "calc(env(safe-area-inset-bottom) + 4.5rem)",
+            }}
+          >
+            <div
+              className="w-full max-w-[420px] rounded-2xl border border-white/15 bg-black/80 p-4 shadow-2xl backdrop-blur-md"
+              data-testid="battle-result-sheet"
+            >
+              <p
+                className="text-center text-sm font-extrabold tracking-wide"
+                style={{ color: resolvedSide === "attacker" ? "#34d399" : "#f87171" }}
+              >
+                {resolvedSide === "attacker"
+                  ? `${scene.attackerName.toUpperCase()} HOLDS THE FIELD`
+                  : "THE DEFENSE HELD — RAID FAILED"}
+              </p>
+
+              {resultView === "actions" && (
+                <div className="mt-3 grid grid-cols-3 gap-1.5" data-testid="battle-actions">
+                  <button
+                    type="button"
+                    onClick={retryBattle}
+                    data-testid="battle-retry"
+                    className="rounded-lg border border-white/15 bg-black/60 px-2 py-2.5 text-[11px] font-bold text-zinc-200 active:scale-[0.97]"
+                  >
+                    🔁<br />Retry
+                  </button>
+                  <button
+                    type="button"
+                    onClick={rechallengeBattle}
+                    data-testid="battle-rechallenge"
+                    aria-label="Re-challenge — same forces, new field"
+                    className="rounded-lg border border-white/15 bg-black/60 px-2 py-2.5 text-[11px] font-bold text-zinc-200 active:scale-[0.97]"
+                  >
+                    ⚔️<br />Re-challenge
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { battleSfx.uiClick(); setResultView("report"); }}
+                    data-testid="battle-report"
+                    className="rounded-lg border border-white/15 bg-black/60 px-2 py-2.5 text-[11px] font-bold text-zinc-200 active:scale-[0.97]"
+                  >
+                    📋<br />Report
+                  </button>
+                  {!replaySaved ? (
+                    <button
+                      type="button"
+                      onClick={saveReplay}
+                      data-testid="battle-save-replay"
+                      disabled={!replayId}
+                      className="rounded-lg border border-white/15 bg-black/60 px-2 py-2.5 text-[11px] font-bold text-zinc-200 active:scale-[0.97] disabled:opacity-40"
+                    >
+                      💾<br />Save replay
+                    </button>
+                  ) : (
+                    <span className="rounded-lg border border-emerald-400/30 bg-emerald-950/40 px-2 py-2.5 text-center text-[11px] font-bold text-emerald-200">
+                      ✓<br />{scene.pvp ? "Auto-saved" : "Saved"}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => { battleSfx.uiClick(); setWatchingReplay(true); }}
+                    data-testid="battle-watch-replay"
+                    disabled={!replayId}
+                    className="rounded-lg border border-white/15 bg-black/60 px-2 py-2.5 text-[11px] font-bold text-zinc-200 active:scale-[0.97] disabled:opacity-40"
+                  >
+                    🎬<br />Watch replay
+                  </button>
+                  {(onSaveFormation || onSaveDoctrine) && !savedInWarRoom ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        battleSfx.uiClick();
+                        setSaveName((cur) => cur || defaultBattleName(scene.name));
+                        setResultView("save");
+                      }}
+                      data-testid="battle-save-formation"
+                      className="rounded-lg border border-amber-300/40 bg-amber-950/50 px-2 py-2.5 text-[11px] font-bold text-amber-200 active:scale-[0.97]"
+                    >
+                      📚<br />Save formation
+                    </button>
+                  ) : savedInWarRoom ? (
+                    <span className="rounded-lg border border-emerald-400/30 bg-emerald-950/40 px-2 py-2.5 text-center text-[11px] font-bold text-emerald-200">
+                      ✓<br />Saved
+                    </span>
+                  ) : (
+                    <span className="rounded-lg border border-white/10 bg-black/40 px-2 py-2.5 text-center text-[11px] text-zinc-500">
+                      📚<br />Save N/A
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {resultView === "report" && (
+                <div className="mt-3" data-testid="battle-report-view">
+                  <div className="mb-2 flex items-center justify-between">
+                    <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-400">
+                      After-action report
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setResultView("actions")}
+                      className="text-[11px] font-semibold text-zinc-400 underline"
+                    >
+                      ← Actions
+                    </button>
+                  </div>
+                  {/* per-squad casualties — the numbers Hans watched tick up */}
+                  <div className="space-y-1">
+                    {[...ui.squads]
+                      .sort((a, b) => b.total - b.alive - (a.total - a.alive))
+                      .map((s) => {
+                        const dead = Math.max(0, s.total - s.alive);
+                        const frac = s.total > 0 ? dead / s.total : 0;
+                        return (
+                          <div key={s.id} className="flex items-center gap-2 text-[11px]">
+                            <span className="w-20 flex-none truncate font-semibold text-zinc-200">{s.name}</span>
+                            <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/10">
+                              <div
+                                className="h-full rounded-full bg-red-500/80"
+                                style={{ width: `${Math.round(frac * 100)}%` }}
+                              />
+                            </div>
+                            <span className="w-16 flex-none text-right tabular-nums text-zinc-400">
+                              <span className="text-emerald-300">{s.alive}</span>/{s.total}
+                              {dead > 0 && <span className="ml-1 font-bold text-red-400">−{dead}</span>}
+                            </span>
+                          </div>
+                        );
+                      })}
+                  </div>
+                  <p className="mt-2 text-[11px] text-zinc-400">
+                    Confirmed down: <span className="font-bold text-amber-300">{ui.kills.attacker}✕</span> theirs ·{" "}
+                    <span className="font-bold text-red-400">{ui.kills.defender}✕</span> yours ·{" "}
+                    {fmtClock(simTRef.current)} of battle.
+                  </p>
+                  {/* key moments */}
+                  {commsRef.current.filter((c) => c.critical).length > 0 && (
+                    <div className="mt-2">
+                      <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-400">
+                        Key moments
+                      </p>
+                      <ul className="max-h-24 space-y-0.5 overflow-y-auto">
+                        {commsRef.current
+                          .filter((c) => c.critical)
+                          .map((c) => (
+                            <li key={c.id} className="text-[11px] text-zinc-300">
+                              <span className="tabular-nums text-zinc-500">{fmtClock(c.atS)}</span> — {c.message}
+                            </li>
+                          ))}
+                      </ul>
+                    </div>
+                  )}
+                  {/* order timeline */}
+                  {ui.orderLog.length > 0 && (
+                    <div className="mt-2">
+                      <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-400">
+                        Orders
+                      </p>
+                      <ul className="max-h-24 space-y-0.5 overflow-y-auto">
+                        {ui.orderLog.slice(0, 12).map((o) => (
+                          <li key={o.id} className="text-[11px] text-zinc-400">
+                            {orderReceipt(o).text}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {resultView === "save" && !savedInWarRoom && (
+                <div className="mt-3" data-testid="battle-save-view">
+                  <div className="mb-2 flex items-center justify-between">
+                    <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-400">
+                      Save formation
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setResultView("actions")}
+                      className="text-[11px] font-semibold text-zinc-400 underline"
+                    >
+                      ← Actions
+                    </button>
+                  </div>
+                  <p className="mb-2 text-[11px] text-zinc-400">
+                    Captures this battle's squads, composition, and starting positions — every saved
+                    formation needs a name so it's findable later.
+                  </p>
+                  <label
+                    htmlFor="battle-save-name"
+                    className="mb-1 block text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-400"
+                  >
+                    Formation name
+                  </label>
+                  <input
+                    id="battle-save-name"
+                    type="text"
+                    value={saveName}
+                    onChange={(e) => setSaveName(e.target.value)}
+                    placeholder={defaultBattleName(scene.name)}
+                    maxLength={40}
+                    data-testid="battle-save-name"
+                    className="w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-sm text-white placeholder:text-zinc-600"
+                  />
+                  <label className="mt-2 flex cursor-pointer items-center gap-2 text-[12px] text-zinc-200">
+                    <input
+                      type="checkbox"
+                      checked={saveWithReplay}
+                      onChange={(e) => setSaveWithReplay(e.target.checked)}
+                      data-testid="battle-save-with-replay"
+                      className="h-4 w-4 accent-amber-500"
+                    />
+                    🎬 Save replay with this formation
+                  </label>
+                  {onSaveDoctrine && (
+                    <div className="mt-2 flex gap-1.5" data-testid="battle-save-dest">
+                      <button
+                        type="button"
+                        onClick={() => setSaveDest("personal")}
+                        aria-pressed={saveDest === "personal"}
+                        className={`flex-1 rounded-lg border px-2 py-2 text-[11px] font-bold ${
+                          saveDest === "personal"
+                            ? "border-amber-300/50 bg-amber-950/50 text-amber-200"
+                            : "border-white/15 bg-black/50 text-zinc-400"
+                        }`}
+                      >
+                        📚 My war room
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSaveDest("doctrine")}
+                        aria-pressed={saveDest === "doctrine"}
+                        className={`flex-1 rounded-lg border px-2 py-2 text-[11px] font-bold ${
+                          saveDest === "doctrine"
+                            ? "border-amber-300/50 bg-amber-950/50 text-amber-200"
+                            : "border-white/15 bg-black/50 text-zinc-400"
+                        }`}
+                      >
+                        📜 Alliance doctrine
+                      </button>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={confirmSaveFormation}
+                    disabled={!saveName.trim()}
+                    data-testid="battle-save-confirm"
+                    className="mt-2 w-full rounded-lg bg-amber-500 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-black disabled:opacity-40"
+                  >
+                    {saveDest === "doctrine" ? "📜 Save as doctrine" : "📚 Save formation"}
+                  </button>
+                  {!saveName.trim() && (
+                    <p className="mt-1 text-center text-[11px] text-zinc-500">
+                      Name it — no unnamed formations.
+                    </p>
+                  )}
+                </div>
+              )}
+              {savedInWarRoom && (
+                <p className="mt-3 text-center text-xs font-semibold text-emerald-300" data-testid="warroom-saved-flag">
+                  ✓ {saveDest === "doctrine" ? "Saved to the alliance doctrine library." : "Saved in the war room — locked down and ready to deploy."}
+                </p>
+              )}
+              {/* THE EXIT (Exit Law, owner 2026-10-13): the result sheet
+                  carries its own door, in EVERY view (actions / report /
+                  save) — Retry and Re-challenge may never be the only ways
+                  out of a finished battle. Hans stood on this sheet with
+                  no way out but a undersized header pill labeled for the
+                  place he was leaving TO, not out of the battle. Full-size,
+                  44px floor, plain label. */}
+              {onClose && (
+                <button
+                  type="button"
+                  onClick={() => { battleSfx.uiClick(); onClose(); }}
+                  data-testid="battle-result-exit"
+                  aria-label="Exit the battle"
+                  className="mt-3 flex min-h-[44px] w-full items-center justify-center rounded-lg border border-white/25 bg-white/10 px-4 text-[12px] font-extrabold uppercase tracking-wider text-white active:scale-[0.98]"
+                >
+                  🚪 Exit battle
+                </button>
+              )}
+            </div>
+          </div>
+        )}
         {watchingReplay && replayId && (() => {
           const rp = getReplay(replayId);
           return rp ? (

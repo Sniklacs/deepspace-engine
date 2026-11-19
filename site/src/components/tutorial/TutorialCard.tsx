@@ -38,11 +38,9 @@ import {
   currentLesson,
   currentStep,
   lessonPurposeChunks,
-  splitSpeech,
   stepSpeechChunks,
   type TutStep,
 } from "../../game/tutorial/framework";
-import GestureArt, { type GestureMove } from "./GestureArt";
 import { useLocalizedActs } from "./useLocalizedActs";
 import {
   confirmCurrentStep,
@@ -193,16 +191,6 @@ export default function TutorialCard() {
   // of the framework's run. (Hooks stand above the early returns; the
   // step key is null-safe.)
   const stepKey = run ? `${run.actId}|${run.lesson}|${run.step}|${run.status}` : null;
-  // THE PLAYER'S HAND (Nov 19 2026): a mouse-primary device learns the
-  // mouse legs — the card picks the step's mouse speech/doLabel and
-  // draws the mouse version of its gesture art. Read once at mount:
-  // the hand that starts the lesson is the hand being taught.
-  const [finePointer] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(pointer: fine)").matches,
-  );
   const [page, setPage] = useState(0);
   useEffect(() => {
     setPage(0);
@@ -282,8 +270,6 @@ export default function TutorialCard() {
   // The lesson and step come from the LOCALIZED acts, so their words
   // are already in the language in force — chunking pages them here,
   // in that language, under the same word cap.
-  const stepChunks =
-    finePointer && step.bodyMouse ? splitSpeech(step.bodyMouse) : stepSpeechChunks(step);
   const speech: { text: string; purpose: boolean }[] = [
     ...(run.step === 0
       ? lessonPurposeChunks(lesson).map((text) => ({
@@ -291,7 +277,7 @@ export default function TutorialCard() {
           purpose: true,
         }))
       : []),
-    ...stepChunks.map((text) => ({
+    ...stepSpeechChunks(step).map((text) => ({
       text,
       purpose: false,
     })),
@@ -381,7 +367,7 @@ export default function TutorialCard() {
           <span aria-hidden="true" className="inline-block h-2 w-2 flex-none animate-pulse rounded-full bg-amber-300" />
           <span>
             {tt("ui.yourMove", "Your move:")}{" "}
-            {(finePointer && step.doLabelMouse) || step.doLabel || ""}
+            {step.doLabel ?? ""}
           </span>
         </p>
       ) : (
@@ -392,17 +378,6 @@ export default function TutorialCard() {
           <span aria-hidden="true" className="inline-block h-2 w-2 flex-none animate-pulse rounded-full bg-sky-300" />
           <span>{tt("ui.watchFirst", "Watch first — then it's your turn.")}</span>
         </p>
-      )}
-
-      {/* THE TEACHING ART (owner, Nov 19 2026): while a camera step
-          stands, its gesture diagram stands with it — animated, on
-          every page of the step — drawn for the player's own hand
-          (two fingers on touch, a mouse on desktop). The picture
-          carries the teaching; the line above only names it. */}
-      {step.art && (["tilt", "rotate", "zoom", "move"] as const).includes(step.art as GestureMove) && (
-        <div className={`${strip ? "mt-1.5" : "mt-2"} mx-auto w-full max-w-[252px]`}>
-          <GestureArt move={step.art as GestureMove} device={finePointer ? "mouse" : "touch"} />
-        </div>
       )}
 
       {/* page progress: dots + the plain count + a way back one chunk */}

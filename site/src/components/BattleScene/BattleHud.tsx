@@ -70,13 +70,8 @@ export function BattleHud({
   useSyncExternalStore(subscribeWindows, windowSnapshot, windowServerSnapshot);
   const fs = variant === "fullscreen";
   // Below the slim header overlay in fullscreen; top of the wrap embedded.
-  // The bubbles perch under the header — ride the header's MEASURED
-  // height (--win-top-reserve, set by the scene's header effect), not
-  // a fixed rem guess: when the header grew (Nov 19 2026: its content
-  // padded clear of the cockpit frame), the fixed 6.75rem perch left
-  // the bubbles sitting inside the clock row.
   const commsStyle = fs
-    ? { top: "calc(var(--win-top-reserve, 6.75rem) + 0.5rem)" }
+    ? { top: "calc(env(safe-area-inset-top) + 6.75rem)" }
     : undefined;
 
   const ui = useSyncExternalStore(subscribeSceneUI, sceneUISnapshot, sceneUIServerSnapshot);

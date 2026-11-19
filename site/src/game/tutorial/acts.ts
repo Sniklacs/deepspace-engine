@@ -150,25 +150,6 @@ function commsLessonSteps(): TutStep[] {
       done: { kind: "read" },
     },
     {
-      // AUDIO WAKES HERE (owner, Nov 19 2026): this scene is the new
-      // player's audio turn-on — the game runs on voice, and the mic
-      // ask is made in-fiction, in the adjutant's voice. The ask
-      // itself fires from the mic button / recorder when the player
-      // taps (a browser permission needs a real gesture); denied or
-      // unavailable is a one-line fact, never a wall — the typed lane
-      // always works, and the voice gate further down this lesson is
-      // where his own voice gets configured.
-      id: "audio-wakes",
-      body: "One thing before the parts, Commander: this game runs on VOICE. I speak to you, your squads speak back, and comms carries all of it. Your comms run on your voice — when the game asks for your microphone, that is me asking. Allow it, and I can hear you. Deny it, and nothing breaks: the typed lane always works.",
-      chunks: [
-        "One thing before the parts, Commander: this game runs on VOICE. I speak to you, your squads speak back, and comms carries all of it.",
-        "Your comms run on your voice — when the game asks for your microphone, that is me asking. Allow it, and I can hear you.",
-        "Deny it, and nothing breaks: the typed lane always works.",
-      ],
-      focus: "comms-tab",
-      done: { kind: "read" },
-    },
-    {
       id: "demo-open-comms",
       body: "Watch me open comms and put my hand on the parts — the type box, the mic, the receipts. Then you open it yourself.",
       focus: "comms-tab",
@@ -180,21 +161,6 @@ function commsLessonSteps(): TutStep[] {
       doLabel: "Tap the 📻 Comms tab on the right edge to open the comms window.",
       focus: "comms-tab",
       done: { kind: "event", event: "comms-open" },
-    },
-    {
-      // THE TUTOR USES COMMS FIRST (owner, Nov 19 2026): before the
-      // player is asked to speak, he watches the whole circuit once —
-      // the adjutant gives a real order over comms, a squad answers in
-      // its own voice, and its boots move. Performed by the demo
-      // runner ("comms-order") through the scene's own comms door.
-      id: "tutor-order",
-      body: "Now watch comms WORK, end to end. I'll give an order over the radio. Listen for the squad's answer — and watch its boots. Order, answer, movement: that is the whole circuit, and it is about to be yours.",
-      chunks: [
-        "Now watch comms WORK, end to end. I'll give an order over the radio.",
-        "Listen for the squad's answer — and watch its boots. Order, answer, movement: that is the whole circuit, and it is about to be yours.",
-      ],
-      focus: "comms-tab",
-      done: { kind: "demo", demo: "comms-order" },
     },
     {
       id: "the-sayable",
@@ -252,27 +218,6 @@ function commsLessonSteps(): TutStep[] {
       focus: "comms-input",
       done: { kind: "event", event: "order", orderKind: "order" },
     },
-    {
-      // THEN THE PLAYER SPEAKS (owner, Nov 19 2026): the lesson's
-      // finale is a SPOKEN order — Hans's own words for it: "All
-      // squads, charge the line." The step completes on the charge's
-      // accepted log line (kind "order", dest "CHARGE THE LINE" —
-      // dest is what tells it apart from the typed hold above). The
-      // comms button flashes while the step stands (the focus pulse),
-      // the mix ducks under the voice (Audio Priority Law), and after
-      // two unheard attempts the guided host offers the same order as
-      // a tap — no shame, no stall (see GuidedBattle).
-      id: "speak-charge",
-      body: "Last one, Commander, and this one you SAY. Press the mic and give the order every commander gives first: “All squads — charge the line.” Say it plain, like you mean it. Every squad charges, and a squad answers you. That sound is the game.",
-      chunks: [
-        "Last one, Commander, and this one you SAY. Press the mic and give the order every commander gives first:",
-        "“All squads — charge the line.” Say it plain, like you mean it.",
-        "Every squad charges, and a squad answers you. That sound is the game.",
-      ],
-      doLabel: "Press the 🎙 mic in Comms and say: All squads — charge the line.",
-      focus: "comms-input",
-      done: { kind: "event", event: "order", orderKind: "order", dest: "CHARGE THE LINE" },
-    },
   ];
 }
 
@@ -313,66 +258,6 @@ export const BATTLE_ACT: TutAct = {
           body: "Every squad answers to your tap. Select one and its panel opens — strength, stance, orders.",
           doLabel: "Tap any one of your squads — its row in the Squads list, or the squad itself on the field.",
           done: { kind: "event", event: "squad" },
-        },
-      ],
-    },
-    {
-      // THE CAMERA LESSON (owner, Nov 19 2026): the two-finger camera
-      // is not the industry habit, so it is TAUGHT, here, before the
-      // first order — "if the question is solved before they even ask
-      // it, it's called teaching." Four moves, one at a time, each
-      // advancing only when the player PERFORMS it (the scene reports
-      // real camera travel on the bus: camera-tilt / camera-rotate /
-      // zoom / camera-move). The card shows each move as ANIMATED ART
-      // (step.art → GestureArt) — the picture carries it, the speech
-      // only names it. Mouse players get the mouse legs in the same
-      // steps (bodyMouse/doLabelMouse, drawn as a mouse). The battle
-      // still stands in MANUAL — nothing moves, nothing is lost, and
-      // Skip stands like everywhere else in the school.
-      id: "camera",
-      title: "Work the camera",
-      purpose:
-        "You watch this battle from your command ship, and the view is yours to work — tilt it, swing it, zoom it, drag it. Four moves, learned by doing them, right now, while the field holds still for you.",
-      steps: [
-        {
-          id: "tilt",
-          body: "Tilt: two fingers on the field, drag up or down together — the view tips, horizon to dirt.",
-          doLabel: "Drag two fingers up or down on the field.",
-          bodyMouse: "Tilt: hold the RIGHT mouse button and drag up or down — the view tips, horizon to dirt.",
-          doLabelMouse: "Right-drag up or down on the field.",
-          focus: "field",
-          art: "tilt",
-          done: { kind: "event", event: "camera-tilt" },
-        },
-        {
-          id: "rotate",
-          body: "Rotate: twist your two fingers like turning a dial — the view swings around the field.",
-          doLabel: "Twist two fingers on the field, like a dial.",
-          bodyMouse: "Rotate: hold the RIGHT mouse button and drag sideways — the view swings around the field.",
-          doLabelMouse: "Right-drag sideways on the field.",
-          focus: "field",
-          art: "rotate",
-          done: { kind: "event", event: "camera-rotate" },
-        },
-        {
-          id: "zoom",
-          body: "Zoom: pinch two fingers apart to close in, draw them together to pull back.",
-          doLabel: "Pinch apart — then together — on the field.",
-          bodyMouse: "Zoom: roll the mouse wheel — forward closes in, back pulls out.",
-          doLabelMouse: "Roll the wheel over the field.",
-          focus: "field",
-          art: "zoom",
-          done: { kind: "event", event: "camera-zoom" },
-        },
-        {
-          id: "move",
-          body: "Move: one finger drags the field itself — put the fight where you want it.",
-          doLabel: "Drag one finger across the field.",
-          bodyMouse: "Move: drag with the LEFT mouse button — the field moves under your hand.",
-          doLabelMouse: "Left-drag across the field.",
-          focus: "field",
-          art: "move",
-          done: { kind: "event", event: "camera-move" },
         },
       ],
     },

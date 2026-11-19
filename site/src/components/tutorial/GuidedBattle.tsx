@@ -11,13 +11,11 @@
 // the run, progress kept). The card's Leave ends only the LESSONS — the
 // scene stays open as free-play practice, because leaving a teacher must
 // never eject a player from a fight they chose to be in.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { BattleSceneFullscreen } from "../BattleScene/BattleSceneFullscreen";
-import { useT } from "../i18n/I18n";
 import type { BattleSpeed, CrewMember } from "../../game/war/battle-scene-ui-store";
 import { sceneUISnapshot, setBattleSpeed, setManual, subscribeSceneUI } from "../../game/war/battle-scene-ui-store";
-import { noteTutEvent, subscribeTutEvents } from "../../game/tutorial/framework";
-import { tutDemoDriver } from "../../game/tutorial/demo-driver";
+import { noteTutEvent } from "../../game/tutorial/framework";
 import { eventsFromSceneSnapshots, eventsFromWindowSnapshots } from "../../game/tutorial/battle-observer";
 import { subscribeWindows, windowSnapshot } from "../../game/windows/window-store";
 import { buildTrainingScene } from "../../game/tutorial/training-scene";
@@ -51,34 +49,6 @@ export default function GuidedBattle({
   // the enrollment — the gate's substance — is device-local and real.
   const stepNow = tut.run ? currentStep(TUT_ACTS, tut.run) : null;
   const showConfigPanel = cardOpen && stepNow?.done.kind === "configure";
-  // THE GATE ALREADY STANDING (Nov 19 2026): the configure step
-  // completes when the panel REPORTS — but a commander whose voice
-  // already stands (configured before this lesson, or on a resumed
-  // run) would stand on the step with nothing left to report, and
-  // Skip is gate-blocked: a soft-lock. If the flag already stands
-  // when the step mounts, report it through the same door.
-  const voiceAlreadyConfigured = !!tut.progress.voiceConfigured;
-  useEffect(() => {
-    if (showConfigPanel && voiceAlreadyConfigured) markVoiceConfigured();
-  }, [showConfigPanel, voiceAlreadyConfigured]);
-  const t = useT();
-  // THE SPOKEN CHARGE'S SAFETY VALVE (owner, Nov 19 2026): while the
-  // comms lesson's speak-charge step stands, count the comms misses
-  // the scene reports (a line nobody claimed). At two, the same order
-  // is offered as a TAP under the card — no shame, no stall; the tap
-  // goes through the same comms door and completes the step as the
-  // player's own order.
-  const onChargeStep = cardOpen && stepNow?.id === "speak-charge";
-  const [chargeMisses, setChargeMisses] = useState(0);
-  useEffect(() => {
-    if (!onChargeStep) {
-      setChargeMisses(0);
-      return;
-    }
-    return subscribeTutEvents((ev) => {
-      if (ev.name === "voice-miss") setChargeMisses((n) => n + 1);
-    });
-  }, [onChargeStep]);
 
   // THE DOOR (spec D5): the training scene runs at REALTIME pace — a new
   // player's first fight cannot spend two wall-minutes marching at SLOW.
@@ -149,24 +119,6 @@ export default function GuidedBattle({
           className="fixed inset-x-2 bottom-[248px] z-[125] max-h-[46vh] overflow-y-auto rounded-2xl border border-amber-300/35 bg-[#0b0e14]/95 p-3 shadow-2xl"
         >
           <YourCommandsPanel squads={sanitizeSquadBook(undefined)} onConfigured={markVoiceConfigured} />
-        </div>
-      )}
-      {onChargeStep && chargeMisses >= 2 && (
-        <div
-          data-testid="tutorial-charge-fallback"
-          className="fixed inset-x-2 bottom-[248px] z-[125] rounded-2xl border border-amber-300/35 bg-[#0b0e14]/95 p-3 shadow-2xl"
-        >
-          <p className="text-[12px] leading-snug text-zinc-200">
-            {t("tut.chargeFallback", "The radio didn't catch that — it happens to every commander. The order stands ready as a tap instead:")}
-          </p>
-          <button
-            type="button"
-            data-testid="tutorial-charge-tap"
-            onClick={() => tutDemoDriver()?.voiceOrder("All squads, charge the line")}
-            className="mt-2 flex min-h-[44px] w-full items-center justify-center rounded-lg bg-red-600 px-4 text-[13px] font-extrabold uppercase tracking-wider text-white active:scale-[0.98]"
-          >
-            {t("tut.chargeFallbackBtn", "⚔️ Tap the order: All squads — charge the line")}
-          </button>
         </div>
       )}
       {/* The demonstration performer (tutorial-rebuild, Nov 11 2026):

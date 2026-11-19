@@ -32,7 +32,7 @@
 // This store owns chrome state ONLY (open/minimized/z-order/size). Window
 // CONTENT data (chat messages, research state) stays in its own store.
 
-export type WindowKind = "chat" | "satellite-research" | "battle-controls" | "battle-squads" | "battle-enemy-forces" | "battle-report" | "comms" | "commands" | "vehicle-fit" | "vehicle-panel" | "belt-stand" | "battles" | "rally";
+export type WindowKind = "chat" | "satellite-research" | "battle-controls" | "battle-squads" | "battle-enemy-forces" | "comms" | "commands" | "vehicle-fit" | "vehicle-panel" | "belt-stand" | "battles" | "rally";
 
 export interface WindowProps {
   /** satellite-research: the covered node id, e.g. "rim-3" */
@@ -301,8 +301,6 @@ function defaultTitle(kind: WindowKind): { titleKey: string; titleFallback: stri
       return { titleKey: "windows.battleSquadsTitle", titleFallback: "Squads" };
     case "battle-enemy-forces":
       return { titleKey: "windows.battleEnemyForcesTitle", titleFallback: "Enemy Forces" };
-    case "battle-report":
-      return { titleKey: "windows.battleReportTitle", titleFallback: "After-action report" };
     case "comms":
       return { titleKey: "comms.title", titleFallback: "Comms" };
     case "commands":

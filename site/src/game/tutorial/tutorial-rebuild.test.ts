@@ -27,7 +27,6 @@ import {
   speechWordCount,
   splitSpeech,
   stepSpeechChunks,
-  type TutEvent,
 } from "./framework";
 import { BATTLE_ACT, BATTLE_MASTERY_ACT, COMMS_UNSAYABLE, COMMS_VOCAB, TUT_ACTS } from "./acts";
 import { eventsFromSceneSnapshots } from "./battle-observer";
@@ -181,20 +180,14 @@ describe("the comms lesson — built from the parser's truth", () => {
         run = completeConfigureStep(run, TUT_ACTS);
       } else if (s.done.kind === "event" && s.done.event === "order") {
         // the honest traffic a typed "Squad 1 hold" produces: the scene
-        // log files it kind "order", the observer names it so. A step
-        // that waits for one specific order (the spoken charge) is fed
-        // that order's own logged destination, as the observer carries it.
-        const ev: TutEvent = { name: "order", orderKind: "order", vector: "MAIN" };
-        if (s.done.dest !== undefined) ev.dest = s.done.dest;
-        run = applyTutEvent(run, TUT_ACTS, ev);
+        // log files it kind "order", the observer names it so
+        run = applyTutEvent(run, TUT_ACTS, { name: "order", orderKind: "order", vector: "MAIN" });
       } else throw new Error(`unhandled step ${s.id}`);
     }
     expect(stepIds).toEqual([
       "what-comms-is",
-      "audio-wakes",
       "demo-open-comms",
       "open-comms-yours",
-      "tutor-order",
       "the-sayable",
       "the-unsayable",
       "the-channel",
@@ -202,7 +195,6 @@ describe("the comms lesson — built from the parser's truth", () => {
       "demo-commands-config",
       "configure-your-voice",
       "your-first-order",
-      "speak-charge",
     ]);
     expect(run.lesson).toBe(commsIdx + 1);
   });

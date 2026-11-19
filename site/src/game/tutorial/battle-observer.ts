@@ -70,10 +70,6 @@ export function eventsFromSceneSnapshots(prev: SceneUIState | null, next: SceneU
         name: "order",
         orderKind: entry.kind ?? "move",
         vector: vectorOfSquadId(squadIdByName.get(entry.squadName)),
-        // The logged destination rides along (Nov 19 2026): a step
-        // can wait for one specific order — the spoken charge
-        // ("CHARGE THE LINE") — among all orders of its kind.
-        dest: entry.dest,
       });
     } else {
       events.push({ name: "order-rejected" });

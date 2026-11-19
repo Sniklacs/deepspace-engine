@@ -30,17 +30,7 @@ export const Route = createRootRoute({
   head: () => ({
     meta: [
       { charSet: "utf-8" },
-      // PAGE-ZOOM LOCK (owner defect fix, Nov 19 2026): this is a game,
-      // not a document — the browser must never pinch-zoom or
-      // double-tap-zoom the page itself. Two players on two phones hit
-      // the same wall the same night: the page zoomed mid-battle, the
-      // view cropped at both edges, and one had to reset the page to
-      // play. Every zoom inside the game belongs to a camera (the
-      // battle canvas takes pinch itself, touch-action: none) — the
-      // page's own zoom has no job here, so it is locked off at the
-      // viewport. iOS Safari ignores user-scalable=no; RootComponent
-      // carries the gesturestart block for it.
-      { name: "viewport", content: "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" },
+      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { title: "The Unbound | Free Sci-Fi Strategy MMO — Six Worlds at War" },
       {
         name: "description",
@@ -147,23 +137,6 @@ export const Route = createRootRoute({
 function RootComponent() {
   // Register the app shell's worker once, on the client, in production builds.
   // It precaches the shell and never touches game state (see public/sw.js).
-  useEffect(() => {
-    // PAGE-ZOOM LOCK, the iOS leg (Nov 19 2026): Safari ignores the
-    // viewport's user-scalable=no, but it does fire cancelable
-    // gesturestart/gesturechange events for a page pinch — refusing
-    // them keeps the pinch for the game's own cameras. Pinches that
-    // land inside a surface are that surface's business only when the
-    // browser would otherwise zoom the PAGE; no surface in this game
-    // wants the page zoomed, so the refusal is global and plain.
-    const refusePageZoom = (e: Event) => e.preventDefault();
-    document.addEventListener("gesturestart", refusePageZoom);
-    document.addEventListener("gesturechange", refusePageZoom);
-    return () => {
-      document.removeEventListener("gesturestart", refusePageZoom);
-      document.removeEventListener("gesturechange", refusePageZoom);
-    };
-  }, []);
-
   useEffect(() => {
     void registerServiceWorker();
     // The player's window chrome (Hans 2026-10-02): paint the saved

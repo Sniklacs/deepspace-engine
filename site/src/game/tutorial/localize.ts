@@ -101,11 +101,6 @@ function localizeStep(
     body,
     chunks,
     doLabel: step.doLabel ? translate(lang, `${base}.do`, step.doLabel, params) : step.doLabel,
-    // Device variants (Nov 19 2026, the camera lesson): the mouse
-    // legs' speech, under the same key discipline — `${base}.mouse`
-    // for the body, `${base}.do.mouse` for the "your move" line.
-    bodyMouse: step.bodyMouse ? translate(lang, `${base}.mouse`, step.bodyMouse, params) : step.bodyMouse,
-    doLabelMouse: step.doLabelMouse ? translate(lang, `${base}.do.mouse`, step.doLabelMouse, params) : step.doLabelMouse,
   };
 }
 

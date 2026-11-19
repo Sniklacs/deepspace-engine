@@ -32,15 +32,6 @@ export interface TutDemoDriver {
   /** Issue a demonstration move through the scene's real judge door.
    *  Returns the judge's verdict: true = accepted and moving. */
   demoMove(squadId: string, dest: { x: number; y: number }): boolean;
-  /** Speak a line through the scene's real comms door (Nov 19 2026) —
-   *  the same dispatch a player's own typed line takes: comms router,
-   *  battle lane, the judge, receipts and all. With `asAdjutant`, the
-   *  line is first posted as the adjutant's own comms bubble — the
-   *  comms lesson's demonstration, where the tutor gives the order in
-   *  his voice and a squad answers in theirs. The player's tap
-   *  fallback in the same lesson uses the same door without the
-   *  bubble: the order is then the player's own, logged as such. */
-  voiceOrder(text: string, asAdjutant?: boolean): void;
 }
 
 let driver: TutDemoDriver | null = null;

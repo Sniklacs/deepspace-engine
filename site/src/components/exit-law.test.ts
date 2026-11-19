@@ -93,19 +93,14 @@ describe("Exit Law — battle end screens are never a trap (owner 2026-10-13, se
   const scene = read("BattleScene/BattleScene.tsx");
 
   test("the result sheet carries its own full-size EXIT (44px floor)", () => {
-    // Nov 19 2026: the sheet became a Window-Law window — the report
-    // (and its EXIT) now lives in the window body component; the pin
-    // follows it home. The law it guards is unchanged: the report
-    // carries its own full-size exit in every view.
-    const sheet = read("windows/BattleReportWindowBody.tsx");
-    expect(has(sheet, 'data-testid="battle-result-exit"')).toBe(true);
-    expect(has(sheet, "min-h-[44px] w-full items-center justify-center")).toBe(true);
-    expect(has(sheet, "🚪 Exit battle")).toBe(true);
+    expect(has(scene, 'data-testid="battle-result-exit"')).toBe(true);
+    expect(has(scene, "min-h-[44px] w-full items-center justify-center")).toBe(true);
+    expect(has(scene, "🚪 Exit battle")).toBe(true);
     // The exit sits OUTSIDE the actions/report/save view switch (it is
     // rendered after the save view closes), so it is present in every
     // sheet view — pin its position after the report view marker.
-    const exitAt = sheet.indexOf('data-testid="battle-result-exit"');
-    const reportAt = sheet.indexOf('data-testid="battle-report-view"');
+    const exitAt = scene.indexOf('data-testid="battle-result-exit"');
+    const reportAt = scene.indexOf('data-testid="battle-report-view"');
     expect(reportAt).toBeGreaterThan(-1);
     expect(exitAt).toBeGreaterThan(reportAt);
   });

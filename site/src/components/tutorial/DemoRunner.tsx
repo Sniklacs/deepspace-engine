@@ -166,21 +166,6 @@ export default function DemoRunner({ battleId }: { battleId: string }) {
         await pointAtEl(document.querySelector('[data-kind="commands"]'), 1400);
         closeWindowsOfKind("commands");
         await sleep(300);
-      } else if (act === "comms-order") {
-        // THE TUTOR USES COMMS FIRST (owner, Nov 19 2026): the
-        // adjutant gives a REAL order over the radio — his bubble in
-        // his voice, the dispatch through the scene's own comms door,
-        // the squad's receipt on the rail, and its boots moving. The
-        // player watches the whole circuit once before the lesson
-        // ever asks him to speak. Comms is left open: the lesson
-        // continues inside it.
-        await pointAtTestid("rail-tab-comms", 650, true);
-        setCommsStashed(false);
-        await sleep(600);
-        await pointAtTestid("voice-input", 900);
-        const driver = tutDemoDriver();
-        if (driver) driver.voiceOrder("Squad 1, advance 40 paces", true);
-        await sleep(1900);
       } else if (act === "comms") {
         await pointAtTestid("rail-tab-comms", 650, true);
         setCommsStashed(false);

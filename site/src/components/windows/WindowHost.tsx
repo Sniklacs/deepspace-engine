@@ -46,7 +46,6 @@ import { SatelliteResearchBody } from "./SatelliteResearchBody";
 import { BattlesWindowBody } from "./BattlesWindowBody";
 import { liveFights } from "../../game/nav-badges";
 import { BattleControlsBody } from "./BattleControlsBody";
-import { BattleReportWindowBody } from "./BattleReportWindowBody";
 import { BattleSquadsBody } from "./BattleSquadsBody";
 import { EnemyForcesBody } from "./EnemyForcesBody";
 import { VehicleFitWindowBody } from "./VehicleFitWindowBody";
@@ -103,12 +102,6 @@ function WindowContent({ win, ctx }: { win: WindowInstance; ctx: WindowCtx | nul
       return <BattleSquadsBody />;
     case "battle-enemy-forces":
       return <EnemyForcesBody />;
-    case "battle-report":
-      // THE AFTER-ACTION REPORT (Nov 19 2026): a window now, not the
-      // fixed sheet — its body reads the scene's report registry, so
-      // it renders with or without a shell ctx (the guided battle's
-      // door host included).
-      return <BattleReportWindowBody win={win} />;
     case "comms":
       if (!ctx) return null;
       return <CommsWindowBody state={ctx.state} token={ctx.token} onAction={ctx.onAction} />;
@@ -191,7 +184,7 @@ export function WindowHost({ ctx }: { ctx: WindowCtx | null }) {
   // The Commands window renders without a ctx too (device-local body) —
   // it is NOT a battle kind (it never parks or gets parked by the battle
   // windows), it simply stays readable in the pre-account guided battle.
-  const renderableSansCtx = (kind: WindowKind) => isBattleWindowKind(kind) || kind === "commands" || kind === "battles" || kind === "battle-report";
+  const renderableSansCtx = (kind: WindowKind) => isBattleWindowKind(kind) || kind === "commands" || kind === "battles";
   const visible = (ctx ? visibleWindows() : visibleWindows().filter((w) => renderableSansCtx(w.kind)))
     .filter((w) => w.kind !== "vehicle-panel" && w.kind !== "belt-stand");
   const minimized = ctx ? minimizedWindows() : minimizedWindows().filter((w) => renderableSansCtx(w.kind));
@@ -261,7 +254,7 @@ export function WindowHost({ ctx }: { ctx: WindowCtx | null }) {
               className={`win-tray-chip${foldedUrgent(win) ? " win-fold-flash" : ""}`}
               aria-label={t("windows.restore", "Restore {title}", { title: t(win.titleKey, win.titleFallback) })}
             >
-              <Icon name={win.kind === "satellite-research" ? "globe" : win.kind === "battle-controls" ? "gamepad" : win.kind === "battle-squads" ? "shield" : win.kind === "battle-enemy-forces" ? "sword" : win.kind === "battle-report" ? "scroll" : win.kind === "battles" ? "sword" : win.kind === "comms" ? "beacon" : win.kind === "vehicle-panel" ? "gear" : "chat"} size={13} aria-hidden="true" />
+              <Icon name={win.kind === "satellite-research" ? "globe" : win.kind === "battle-controls" ? "gamepad" : win.kind === "battle-squads" ? "shield" : win.kind === "battle-enemy-forces" ? "sword" : win.kind === "battles" ? "sword" : win.kind === "comms" ? "beacon" : win.kind === "vehicle-panel" ? "gear" : "chat"} size={13} aria-hidden="true" />
               <span className="max-w-28 truncate">{t(win.titleKey, win.titleFallback)}</span>
             </button>
           ))}

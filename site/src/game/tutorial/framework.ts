@@ -48,11 +48,6 @@ export interface TutEvent {
   vector?: string;
   /** for focus events: the focused unit is the enemy leader/hero. */
   leader?: boolean;
-  /** for order events: the order's logged destination label (e.g.
-   *  "CHARGE THE LINE") — lets a step wait for ONE specific order
-   *  among all orders of its kind (the comms lesson's spoken charge,
-   *  Nov 19 2026: a hold and a charge both log kind "order"). */
-  dest?: string;
 }
 
 /** A demonstration the instructor performs (owner ruling, Nov 11 2026:
@@ -69,12 +64,7 @@ export type DemoAction =
   /** Vaskar opens the Commands window — the full list — before the
    *  player configures his own voice (the Dialect Law gate, Nov 11
    *  2026). */
-  | "commands-config"
-  /** The tutor USES comms first (owner, Nov 19 2026): the adjutant
-   *  speaks a real order over the radio, a squad answers in its own
-   *  voice and moves — the player watches the whole circuit once
-   *  before the lesson asks him to speak. */
-  | "comms-order";
+  | "commands-config";
 
 export type StepDone =
   | {
@@ -85,9 +75,6 @@ export type StepDone =
       /** for focus events: must the focused unit be the enemy leader —
        *  the mastery act's trap-proof step requires leader: false. */
       leader?: boolean;
-      /** for order events: only this logged destination satisfies the
-       *  step (see TutEvent.dest). */
-      dest?: string;
     }
   | { kind: "read" }
   | { kind: "finish" }
@@ -125,20 +112,6 @@ export interface TutStep {
   /** For event steps: the "your move" instruction ("Tap your MAIN squad,
    *  then tap the ground ahead of it"). */
   doLabel?: string;
-  /** THE TEACHING ART (owner, Nov 19 2026 — Explain With Art applied
-   *  to the camera lesson): the name of the animated gesture diagram
-   *  the card shows while this step stands ("tilt" | "rotate" |
-   *  "zoom" | "move" — components/tutorial/GestureArt.tsx). The
-   *  picture carries the teaching; the speech only names the move.
-   *  The card draws the touch or mouse version by the player's
-   *  primary pointer. */
-  art?: string;
-  /** Device variants (Nov 19 2026): on a mouse-primary device the
-   *  card speaks THESE instead — the same step teaching the mouse
-   *  legs (wheel zoom, right-drag tilt/swing). Absent = the step
-   *  reads the same on every device. */
-  bodyMouse?: string;
-  doLabelMouse?: string;
   done: StepDone;
 }
 
@@ -228,7 +201,6 @@ export function stepMatchesEvent(step: TutStep, ev: TutEvent): boolean {
   if (d.kind !== "event" || d.event !== ev.name) return false;
   if (d.orderKind !== undefined && d.orderKind !== ev.orderKind) return false;
   if (d.leader !== undefined && d.leader !== ev.leader) return false;
-  if (d.dest !== undefined && d.dest !== ev.dest) return false;
   if (d.vector !== undefined) {
     const wanted = Array.isArray(d.vector) ? d.vector : [d.vector as string];
     if (!ev.vector || !wanted.includes(ev.vector)) return false;

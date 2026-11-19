@@ -451,15 +451,13 @@ export function BattleControlsBody() {
         />
         <p className="mt-1.5 text-[10px] leading-relaxed text-zinc-500">
           {ui.cameraMode === "command"
-            ? "POV: the command ship. Drag to scroll the field. Two fingers: drag up or down to tilt, drag sideways — or twist — to swing around the field, pinch to zoom. The camera moves only when your fingers do."
+            ? "POV: the command ship. Drag to scroll the field, pinch to zoom — the camera moves only when your fingers do."
             : ui.cameraMode === "ground"
               ? "Ground: down in the dirt with the advance — spot your targets, then pull back up."
               : "Map: the overhead view. Flip to POV for the command ship, or to ground to ride with the troops."}
         </p>
         <p className="mt-1.5 text-[10px] leading-relaxed text-zinc-500">
-          Touch: drag to pan · two-finger drag tilts and swings · twist two fingers to rotate · pinch to zoom · double-tap to recenter.
-          <br />
-          Mouse: drag to pan · right-drag tilts and swings · wheel to zoom · double-click to recenter.
+          Drag to pan · pinch or wheel to zoom · double-tap to recenter.
         </p>
       </section>
 
