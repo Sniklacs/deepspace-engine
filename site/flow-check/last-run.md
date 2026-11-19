@@ -1,13 +1,11 @@
-# Flow check run — 2026-11-19T13:01:16.460Z
+# Flow check run — 2026-11-19T12:42:43.018Z
 
-Build: git HEAD 117b327 (working tree — other crews' uncommitted fixes included) · Server: https://the-unbound-draconians.vercel.app (built bundle, harness serve-dist) · Surface: phone 390×844 (dpr 2), touch, fresh profile
+Build: git HEAD a123b94 (working tree — other crews' uncommitted fixes included) · Server: https://the-unbound-draconians.vercel.app (built bundle, harness serve-dist) · Surface: phone 390×844 (dpr 2), touch, fresh profile
 
-**PASS 24 · FAIL 3 · KNOWN 0 · MANUAL 9** · JS exceptions: 0
+**PASS 30 · FAIL 1 · KNOWN 0 · MANUAL 5** · JS exceptions: 0
 
 ## New finds (red, nobody owns these yet)
-- **2.8 tapping a site opens ITS sheet** — aimed at every live site marker on the globe; no site sheet with an Explore action opened
-- **3.1 Explore → the room shows THAT site** — no site sheet available to explore from
-- **6.3 store exit works (Exit Law)** — store exit is 136×36px — under the 44px law
+- **3.2 exploration exit returns to the globe** — pressed "‹ Back to the globe"; 6s later the trip brief still stands — the exit did not return to the globe
 
 ## Table
 | | # | Check | Evidence |
@@ -24,23 +22,23 @@ Build: git HEAD 117b327 (working tree — other crews' uncommitted fixes include
 | PASS | 2.2 | globe button inventory (every tappable, graded in report) | 59 tappables; 6 under 44px on a side |
 | PASS | 2.3 | layer/legend toggles respond to a press | 6/8 toggles visibly changed state; unresponsive: World sites29, T1 |
 | PASS | 2.4 | altitude switch changes the band (ALT menu) | ALT band switched: ORBIT → HIGH ALT (menu of 5 bands), restored to ORBIT |
-| PASS | 2.5 | zoom changes the globe's scale | view changed under the zoom buttons (marker spread unreadable this frame) |
+| PASS | 2.5 | zoom changes the globe's scale | marker spread 102px → 129px under the + button (zoomed back out) |
 | PASS | 2.6 | drag spins/pans the globe | globe pixels moved under the drag (marker field unreadable this frame) |
 | MANUAL | 2.7 | globe search finds a site | search input present; result-tap precision needs a named target per world — verify by typing a known site name and tapping its row |
-| FAIL | 2.8 | tapping a site opens ITS sheet | aimed at every live site marker on the globe; no site sheet with an Explore action opened |
+| PASS | 2.8 | tapping a site opens ITS sheet | sheet: "Outer Ruins" |
 | PASS | 2.9 | site sheet exit is ≥44px and closes the sheet | close 44×44px, sheet closed |
 | MANUAL | 2.10 | arena site → ENTER ARENA → Arena panel | arena marker not among the live markers at this zoom — tap the arena site on the globe, then ENTER ARENA, confirm the Arena panel opens |
-| FAIL | 3.1 | Explore → the room shows THAT site | no site sheet available to explore from |
-| MANUAL | 3.2 | exploration exit returns to the globe | exploration room not reached this run — verify by hand: from the room, the trip brief's '‹ Back to the globe' must return you to the globe |
-| MANUAL | 4.1 | site picker is skinned, not a bare native dropdown | exploration room not reached this run — check for native <select> by eye in the room's site picker |
-| MANUAL | 4.2 | exploration durations match the distance table (backyard 10–15m, cap ≤5h) | exploration room not reached this run — open an exploration launch/loadout panel and read every tier's time against zones.ts RUN_TIMER_BANDS |
+| PASS | 3.1 | Explore → the room shows THAT site | room shows "Outer Ruins" |
+| FAIL | 3.2 | exploration exit returns to the globe | pressed "‹ Back to the globe"; 6s later the trip brief still stands — the exit did not return to the globe |
+| PASS | 4.1 | site picker is skinned, not a bare native dropdown | no native <select> in the exploration view |
+| PASS | 4.2 | exploration durations match the distance table (backyard 10–15m, cap ≤5h) | durations in envelope: min 0m, max 60m (saw: 1h, 0m) |
 | PASS | 5.1 | guided battle: Arena → Guided first battle → the battle board opens | battle board open — the guided first battle (lesson card / scene standing) |
 | PASS | 5.2 | AUTO/MANUAL mode badge is visible in the battle view | mode named on screen |
 | MANUAL | 5.3 | deep gauntlet lines (flank drop, allegiance, tap-move, cover, pan, fallback) | owned by the battle gauntlet — run the runner in site/gauntlet/ when present and fold its table into this report; checklist Journey 5 lists the exact lines |
 | PASS | 5.6 | exit battle → its windows retire (pinned/dumped) | battle windows retired on exit |
-| MANUAL | 6.1 | a build/buy press answers with a receipt (Click Law) | "−" is disabled (likely insufficient resources on a fresh colony) — receipt check needs a stocked profile |
-| MANUAL | 6.2 | hammering never stacks duplicate execution | no live build/buy target this run — with a stocked profile: hammer one build button 6× in under a second; exactly one build may execute and one charge land |
-| FAIL | 6.3 | store exit works (Exit Law) | store exit is 136×36px — under the 44px law |
+| PASS | 6.1 | a build/buy press answers with a receipt (Click Law) | refusal after "Buy": "Checkout isn't wired yet — the till is still being connected." |
+| MANUAL | 6.2 | hammering never stacks duplicate execution | totals moved again under hammering (before 1/3/8/0/10,006/0/0/0/0/1/19/2026/2/6/0/0… after 1/3/8/0/10,006/0/0/0/0/1/19/2026/2/6/0/0…) — a human must confirm whether that was one queued execution or stacked duplicates |
+| PASS | 6.3 | store exit works (Exit Law) | store exit 44×44px, closed back to the Exploration hall |
 | PASS | 6.4 | store is reachable (in-world entrance or module door) | entered via "Enter the War Market" |
 | PASS | 7.1 | avatar upload control exists in Settings | avatar upload control present in Settings (labelled button + file input) |
 | PASS | 7.2 | uploading an avatar takes effect | upload took effect (2 data: face image(s) rendered, face labelled "Your photo") |
@@ -111,7 +109,8 @@ Build: git HEAD 117b327 (working tree — other crews' uncommitted fixes include
 - "Samitra Sanctuary" — 96×64px
 
 ## Exploration durations seen
-- none visible this run
+- 1h (60m)
+- 0m (0m)
 
 ## JS exceptions (first 10)
 

@@ -655,21 +655,9 @@ await step("2.3", "layer/legend toggles respond to a press", async () => {
   if (!cands.length) return fail("legend panel shows no layer toggles on the world map");
   let responded = 0;
   const dead = [];
-  // A row's centre is re-read fresh at tap time, never tapped from the
-  // snapshot above: the panel reflows as cards come and go, and the
-  // snapshot's coordinates go stale mid-loop.
-  const rowCentre = (label) => evaluate(page, `(() => { const els = [...document.querySelectorAll('button')]; const el = els.find(x => x.offsetParent && x.textContent.trim().slice(0, 30) === ${JSON.stringify(label)}); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`).catch(() => null);
   for (const c of cands.slice(0, 8)) {
     const before = await evaluate(page, `(() => { const els = [...document.querySelectorAll('button')]; const el = els.find(x => x.offsetParent && x.textContent.trim().slice(0, 30) === ${JSON.stringify(c.label)}); return el ? el.getAttribute('aria-pressed') + '|' + el.className : 'gone'; })()`);
-    // This loop's own flipping trips the adjutant's stuck-detector —
-    // his card rises mid-loop over the panel's lower rows and eats the
-    // taps aimed under it (the globe-toggles crew caught the card
-    // standing over the T1 row and graded both "dead" rows alive by
-    // hand). Answer him through his own controls before every tap,
-    // the same discipline the step boundaries already keep.
-    await dismissAdjutantCards(1500);
-    const pt = (await rowCentre(c.label)) || c;
-    await tap(page, pt.x, pt.y);
+    await tap(page, c.x, c.y);
     await sleep(700);
     const after = await evaluate(page, `(() => { const els = [...document.querySelectorAll('button')]; const el = els.find(x => x.offsetParent && x.textContent.trim().slice(0, 30) === ${JSON.stringify(c.label)}); return el ? el.getAttribute('aria-pressed') + '|' + el.className : 'gone'; })()`);
     if (before !== after) {
@@ -678,8 +666,7 @@ await step("2.3", "layer/legend toggles respond to a press", async () => {
       // map as it found it (7.4's flip-back principle). Leaving six
       // layers off starves later checks of their markers: the proof
       // run's 2.10 found no arena marker with the arena layer off.
-      await dismissAdjutantCards(1500);
-      const cur = await rowCentre(c.label);
+      const cur = await evaluate(page, `(() => { const els = [...document.querySelectorAll('button')]; const el = els.find(x => x.offsetParent && x.textContent.trim().slice(0, 30) === ${JSON.stringify(c.label)}); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`).catch(() => null);
       if (cur) { await tap(page, cur.x, cur.y); await sleep(500); }
     } else dead.push(c.label);
   }
