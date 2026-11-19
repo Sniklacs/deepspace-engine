@@ -3627,7 +3627,6 @@ export const fa: Catalogue = {
   "ground.door.gate": "در، تنها راه خروج است",
   "ground.fit.unbackedPack": "«{name}» نمی‌تواند شلیک کند — هیچ بستهٔ «{name}» روی قفسه نیست. سلاح اصلی او همچنان شلیک می‌کند.",
   "ground.door.step": "از در رد شو",
-  "ground.door.tooFar": "کنار در نیستی — در، {dist} متر از این طرف است",
   "ground.door.makeFor": "به سوی در برو",
   "ground.title": "روی زمین — {name}",
   "ground.hint": "اهرم شما را حرکت می‌دهد: دور فشار بده برای دویدن · به بالا بکش: جهش · به پایین بکش: رها کردن · هرجای دیگر بکشید: نگاه کردن",

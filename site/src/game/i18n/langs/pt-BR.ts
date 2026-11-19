@@ -3599,7 +3599,6 @@ export const ptBR: Catalogue = {
   "ground.door.gate": "A porta é a saída",
   "ground.fit.unbackedPack": "A {name} não pode disparar — nenhum pacote de {name} no suporte. A arma principal dela continua disparando.",
   "ground.door.step": "Atravesse a porta",
-  "ground.door.tooFar": "Você não está na porta — a porta está a {dist} m para lá",
   "ground.door.makeFor": "Vá até a porta",
   "ground.title": "No terreno — {name}",
   "ground.hint": "O manche move você: empurre longe para correr · deslize para cima: impulso · deslize para baixo: aliviar · arraste em qualquer outro lugar: olhar",

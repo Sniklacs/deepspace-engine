@@ -3825,7 +3825,6 @@ export const en: Catalogue = {
   "ground.door.gate": "The door is the way out",
   "ground.fit.unbackedPack": "The {name} can't fire — no {name} pack aboard the rack. Her main gun fires on.",
   "ground.door.step": "Step through the door",
-  "ground.door.tooFar": "Not at the door — the door is {dist} m this way",
   "ground.door.makeFor": "Make for the door",
   "ground.title": "On the ground — {name}",
   "ground.hint": "The stick moves you — push far to run · flick up: burst · flick down: ease off · drag anywhere else: look",

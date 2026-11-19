@@ -155,7 +155,6 @@ import {
   TEX_TURRET_WRECK_BY_KIND,
   BURST_MIN_MAG,
   atDoor,
-  doorTapVerdict,
   bakeRidgeLine,
   buildGroundScene,
   compassDeg,
@@ -4561,17 +4560,6 @@ export default function GroundView({
   //   gated — its eject rides exitRef raw, exactly as doctrine
   //   demands, and a hero who falls on the doorstep falls counted.
   const [doorGate, setDoorGate] = useState(false);
-  // The door's answer — BARE TEXT, the nav note's family (owner,
-  // Nov 9 2026: transient reports are words, no box): spoken when
-  // a tap on the step cannot complete, so the tap is never met
-  // with silence (door-fix, Nov 19 2026).
-  const [doorNote, setDoorNote] = useState<string | null>(null);
-  const doorNoteTimerRef = useRef<number | null>(null);
-  const speakDoorNote = (line: string) => {
-    setDoorNote(line);
-    if (doorNoteTimerRef.current) window.clearTimeout(doorNoteTimerRef.current);
-    doorNoteTimerRef.current = window.setTimeout(() => setDoorNote(null), 3000);
-  };
   const doorGuideRef = useRef(false); // guidance live — the loop reads it
   const doorArrowRef = useRef<HTMLDivElement | null>(null);
   const doorDistRef = useRef<HTMLSpanElement | null>(null);
@@ -4587,23 +4575,7 @@ export default function GroundView({
   doorGuideKeyRef.current = showDoorGuide;
   const stepThroughDoor = () => {
     const pose = poseRef.current;
-    if (!pose) return;
-    // THE TAP ALWAYS ANSWERS (door-fix, Nov 19 2026): the tap is
-    // judged by doorTapVerdict — a pace wider than the prompt's
-    // standing radius, so a boundary flicker can't refuse a man
-    // whose prompt is standing; and past the margin the tap is
-    // ANSWERED, never swallowed: the refusal blip, one plain line
-    // naming the distance, and the door guide lit. The fallen are
-    // offered nothing and answered nothing — the Fall's books are
-    // already written, and no side door opens here.
-    const verdict = doorTapVerdict(scene, pose.x, pose.z, fightRef.current?.phase === "fallen");
-    if (verdict.kind === "silent") return;
-    if (verdict.kind === "answer") {
-      sound.error();
-      speakDoorNote(t("ground.door.tooFar", "Not at the door — the door is {dist} m this way", { dist: verdict.distM }));
-      showDoorGuide();
-      return;
-    }
+    if (!pose || !atDoor(scene, pose.x, pose.z)) return;
     // HOLD ON ENTRY (ruled): entering the command center freezes the
     // covering squad exactly where it stands — it does not follow in.
     if (partyRef.current) heroEnteredCommand(partyRef.current);
@@ -11094,19 +11066,6 @@ export default function GroundView({
           className="pointer-events-none absolute bottom-[210px] left-1/2 z-30 -translate-x-1/2 whitespace-nowrap text-[13px] font-bold text-amber-200 [text-shadow:0_1px_4px_rgba(0,0,0,0.95),0_0_2px_rgba(0,0,0,0.9)]"
         >
           {navNote}
-        </div>
-      )}
-      {/* The door's answer — BARE TEXT, the nav note's sibling
-          (door-fix, Nov 19 2026): when a tap on the step cannot
-          complete, the door says why, with the distance, in the
-          door's own sky tone. Words on the scene, no box, fading.
-          Stands one line higher when the nav note is also up. */}
-      {doorNote && (
-        <div
-          data-testid="ground-door-note"
-          className={`pointer-events-none absolute ${navNote ? "bottom-[234px]" : "bottom-[210px]"} left-1/2 z-30 -translate-x-1/2 whitespace-nowrap text-[13px] font-bold text-sky-200 [text-shadow:0_1px_4px_rgba(0,0,0,0.95),0_0_2px_rgba(0,0,0,0.9)]`}
-        >
-          {doorNote}
         </div>
       )}
       {/* THE GLASS OFFER (owner, Nov 9 2026): a long-press on

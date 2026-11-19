@@ -3604,7 +3604,6 @@ export const es: Catalogue = {
   "ground.door.gate": "La puerta es la salida",
   "ground.fit.unbackedPack": "El {name} no puede disparar — no hay ningún paquete de {name} en el estante. Su arma principal sigue disparando.",
   "ground.door.step": "Cruza la puerta",
-  "ground.door.tooFar": "No estás en la puerta — la puerta está a {dist} m hacia allá",
   "ground.door.makeFor": "Ve hacia la puerta",
   "ground.title": "En el terreno — {name}",
   "ground.hint": "La palanca te mueve: empuja lejos para correr · desliza arriba: ráfaga · desliza abajo: afloja · arrastra en cualquier otro sitio: mirar",

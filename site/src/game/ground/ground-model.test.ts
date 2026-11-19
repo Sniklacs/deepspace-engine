@@ -8,8 +8,6 @@ import {
   BOOM_DIST,
   BURST_SPEED,
   COMMAND_DOOR_NORM,
-  DOOR_RANGE_M,
-  DOOR_STEP_MARGIN_M,
   DOOR_Z,
   EDGE_Z,
   EYE_HEIGHT,
@@ -22,8 +20,6 @@ import {
   TEX,
   WALK_SPEED,
   atDoor,
-  doorSegmentDistM,
-  doorTapVerdict,
   bakeGroundTile,
   bakeHeroFigure,
   bakeWallTextures,
@@ -616,46 +612,6 @@ describe("the command center and THE DOOR (owner's Ground Door Law)", () => {
     expect(atDoor(scene, 0, DOOR_Z - 3.2)).toBe(false); // just past range
     expect(atDoor(scene, 0, 0)).toBe(false); // mid-field
     expect(atDoor(scene, 0, -100)).toBe(false); // down at the shore
-  });
-
-  // THE DOOR TAP ALWAYS ANSWERS (door-fix, Nov 19 2026): the tap
-  // judge is a pace wider than the offer — a standing prompt can
-  // never be flickered out of its own step — and past the margin
-  // the tap is answered with the distance, never swallowed.
-  test("doorTapVerdict: in range steps — the offer's own radius, exactly", () => {
-    expect(doorTapVerdict(scene, 0, DOOR_Z - 2.9, false)).toEqual({ kind: "step" });
-    expect(doorTapVerdict(scene, 0, DOOR_Z - DOOR_RANGE_M, false)).toEqual({ kind: "step" });
-    expect(doorTapVerdict(scene, 4.5, DOOR_Z, false)).toEqual({ kind: "step" }); // beside the post
-  });
-
-  test("doorTapVerdict: the boundary margin steps — a standing prompt is honored", () => {
-    // Past atDoor's strict radius, inside DOOR_RANGE_M + margin:
-    // the offer has hidden, but a tap that left the player's hand
-    // while it stood still completes.
-    expect(atDoor(scene, 0, DOOR_Z - 3.1)).toBe(false);
-    expect(doorTapVerdict(scene, 0, DOOR_Z - 3.1, false)).toEqual({ kind: "step" });
-    expect(doorTapVerdict(scene, 0, DOOR_Z - 4.4, false)).toEqual({ kind: "step" });
-    expect(doorTapVerdict(scene, 0, DOOR_Z - (DOOR_RANGE_M + DOOR_STEP_MARGIN_M), false)).toEqual({ kind: "step" });
-  });
-
-  test("doorTapVerdict: out of range answers with the distance — and does NOT step", () => {
-    const v = doorTapVerdict(scene, 0, DOOR_Z - 6, false);
-    expect(v.kind).toBe("answer");
-    if (v.kind === "answer") expect(v.distM).toBe(6); // the guide arrow's own number
-    expect(doorTapVerdict(scene, 0, DOOR_Z - (DOOR_RANGE_M + DOOR_STEP_MARGIN_M + 0.1), false).kind).toBe("answer");
-    expect(doorTapVerdict(scene, 0, 0, false).kind).toBe("answer"); // mid-field
-  });
-
-  test("doorTapVerdict: the fallen are offered nothing and answered nothing", () => {
-    expect(doorTapVerdict(scene, 0, DOOR_Z - 2, true)).toEqual({ kind: "silent" }); // on the doorstep itself
-    expect(doorTapVerdict(scene, 0, DOOR_Z - 4, true)).toEqual({ kind: "silent" });
-    expect(doorTapVerdict(scene, 0, 0, true)).toEqual({ kind: "silent" });
-  });
-
-  test("doorSegmentDistM: atDoor's measure, unclamped", () => {
-    expect(doorSegmentDistM(scene, 0, DOOR_Z)).toBe(0); // on the face
-    expect(doorSegmentDistM(scene, 0, DOOR_Z - 3.2)).toBeCloseTo(3.2);
-    expect(doorSegmentDistM(scene, 4.5, DOOR_Z)).toBeCloseTo(2.9); // width counts
   });
 
   test("the door's apron stays clear — no rock inside 7 m of door or spawn", () => {

@@ -3599,7 +3599,6 @@ export const ru: Catalogue = {
   "ground.door.gate": "Дверь — это выход",
   "ground.fit.unbackedPack": "«{name}» не может стрелять — на стеллаже нет пакета «{name}». Её главное орудие продолжает огонь.",
   "ground.door.step": "Шагни в дверь",
-  "ground.door.tooFar": "Вы не у двери — дверь в {dist} м в эту сторону",
   "ground.door.makeFor": "Иди к двери",
   "ground.title": "На земле — {name}",
   "ground.hint": "Джойстик движет вами: дальше — бег · свайп вверх: рывок · свайп вниз: сброс · тяните в любом другом месте: осмотр",
