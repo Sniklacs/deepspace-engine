@@ -6357,18 +6357,7 @@ export default function GroundView({
             // nudges a pinned spot to the nearest drivable ground;
             // a clear spot is untouched.
             const savedB = vp.machines ? savedBuggyFor(vp.machines, vp.groundId) : null;
-            // THE DOOR PARK STANDS IN FRONT OF THE DOOR (dead-glass,
-            // Nov 19 2026): the old park (spawn + (6, 6)) sits INSIDE
-            // the command center's rect (home scene: x ±9.19, z
-            // 123.8–136.2), so the clear test's spiral threw her ~12 m
-            // from the entry pose — past the Machines window's own
-            // 9 m mount gate. The returning player at his own door
-            // got a Drive button that only refused ("walk to it")
-            // toward a machine he could not see. The park now stands
-            // on the open ground in front of the spawn (6.4 m out,
-            // clear of the rect); the clear test still runs, and the
-            // spiral remains the fallback where this spot is blocked.
-            const parkB = savedB ?? { x: scene.spawn.x + 5, z: scene.spawn.z - 4, heading: pose.yaw };
+            const parkB = savedB ?? { x: scene.spawn.x + 6, z: scene.spawn.z + 6, heading: pose.yaw };
             const clearB = clearBuggySpot(parkB.x, parkB.z, scene.boxes);
             veh.buggy = savedB
               ? buggyFromRecord({ ...savedB, x: clearB.x, z: clearB.z })
@@ -6395,19 +6384,7 @@ export default function GroundView({
             // read, and a hand-landed record can too; a pinned spot
             // nudges to the nearest ground she can honestly stand
             // on, a clear spot is untouched.
-            // THE SHIP'S DOOR PARK, same ruling (dead-glass, Nov 19
-            // 2026): the old park (spawn + (-9, +6)) also sits inside
-            // the command center's rect under her footprint read, and
-            // the spiral threw her ~16 m from the entry pose — past
-            // her 12 m take-up gate, so "Take her up" only refused.
-            // She now parks in front of the door on the other side,
-            // 6.7 m out and 8.2 m from the buggy's park — close
-            // enough that a man who just stepped out of the buggy
-            // (dismount stands him ~2.5 m off her) is still inside
-            // the take-up gate (~10.7 m), and clear of the rect
-            // under her 6 m crush radius (z-gap 13.4 > 6.2 + 6);
-            // the clear test still runs as the fallback.
-            const parkS = savedS ?? { x: scene.spawn.x - 3, z: scene.spawn.z - 6, heading: pose.yaw };
+            const parkS = savedS ?? { x: scene.spawn.x - 9, z: scene.spawn.z + 6, heading: pose.yaw };
             const clearSh = clearShipSpot(parkS.x, parkS.z, scene.boxes);
             veh.ship = createShip(
               clearSh.x,
