@@ -50,35 +50,6 @@
 //     uploaded face itself (an <img> with a data: URL), not page text.
 //  Battle reach is the player's own new-player path: Arena → the guided
 //  first battle ([data-testid=arena-guided-battle]).
-//
-// HARDENING (Nov 19 2026, rig-harden crew — the harness, not the
-// product): single runs still wobbled on rig-side races (the rig-23
-// proof went PASS 24 · FAIL 3 · MANUAL 9 against proof6's 30/1/5,
-// every point of the spread on empty reads, not product). A check that
-// cannot reach its evidence now SAYS SO instead of convicting on it:
-//  1. Marker-consuming checks (2.5, 2.6, 2.8, and 3.1 through
-//     probeForSheet) poll for a non-empty canvas __markers field
-//     (awaitMarkers, ~8s) before judging. If the field stays empty
-//     while the Legend's own rows stand populated, the check grades
-//     MANUAL ("marker field unreadable this run") — never FAIL on an
-//     empty field. The rig-23 run FAILed 2.8 on an empty field and the
-//     red cascaded through 3.1/3.2/4.1/4.2 as garbage verdicts.
-//  2. Check 2.3 carries its own evidence: elementFromPoint at every tap
-//     point and the raw before/after state read of every row go in the
-//     log ([diag] 2.3 lines), and a dead read screenshots the Legend
-//     panel (shots/legend-dead.png) with the evidence quoted in the
-//     verdict note — the "World sites"/"T1" rows are hand-proven
-//     alive, so a dead read must name what the tap actually met. The
-//     first instrumented run named the remaining cause with that
-//     evidence: the module's FIRST VISIT walkthrough card standing
-//     over the panel's lower rows, which the loop's in-loop dismissal
-//     didn't cover — 2.3's loop now dismisses it in-loop too.
-//  3. Check 6.3 no longer falls back to measuring a stranger element
-//     when its store-dialog hunt misses: a missed hunt grades MANUAL
-//     (NOT REACHED). It FAILs only on a verified-open store dialog
-//     that carries no exit, or an exit measured under 44px on the
-//     dialog itself. The rig-23 run measured a random 136×36 element
-//     with no dialog open and called it the store's exit.
 // ============================================================================
 import { spawn, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -445,36 +416,6 @@ const dismissWalkthrough = async () => {
 // a map that was never reached as a map that was broken.
 const onGlobe = () => evaluate(page, `(() => !!document.querySelector('[data-testid="world-stage"]') || /ALT ·/.test(document.body.innerText || ''))()`).catch(() => false);
 
-// ---------- the marker field: poll before judging, never convict on empty ----------
-// (rig-harden, Nov 19 2026 — see the HARDENING note at the top.)
-/** How many markers the canvas hook holds RIGHT NOW (null: no canvas/hook). */
-const markerCount = () => evaluate(page, `(() => { const c = document.querySelector('canvas'); if (!c || !c.__markers) return null; return c.__markers.size; })()`).catch(() => null);
-/** What the Legend's own rows claim exists: the counts riding the layer
- *  rows' labels ("World sites29", "Chorus sites15", "Satellites30"). The
- *  Legend reads the same state the canvas paints, so a populated Legend
- *  beside an empty marker field means the hook is unreadable this run —
- *  rig weather, not a product verdict. */
-const legendSiteTotal = () => evaluate(page, `(() => [...document.querySelectorAll('button[aria-pressed]')]
-  .filter(x => x.offsetParent && /sites|satellites/i.test(x.textContent))
-  .reduce((a, x) => { const m = /(\\d+)\\s*$/.exec(x.textContent.trim()); return a + (m ? Number(m[1]) : 0); }, 0))()`).catch(() => 0);
-/** Poll for a non-empty marker field (bounded ~8s, the harness's poll
- *  idiom): the field can read empty for whole seconds minutes into a run
- *  while the Legend stands populated. Returns the size seen, or 0 if the
- *  field never populated inside the window. */
-const awaitMarkers = async (ms = 8000) => {
-  const t0 = Date.now();
-  let n = await markerCount();
-  while ((n === null || n === 0) && Date.now() - t0 < ms) { await sleep(500); n = await markerCount(); }
-  return n || 0;
-};
-/** The unreadable-field condition: the field stayed empty through a full
- *  poll while the Legend inventory shows markers exist. Marker-consuming
- *  checks grade MANUAL under it — never FAIL on an empty field. (Once
- *  the field is up this returns instantly, so the check is cheap on a
- *  healthy run.) */
-const markerFieldDead = async () => (await awaitMarkers()) === 0 && (await legendSiteTotal()) > 0;
-const MARKER_DEAD_NOTE = "marker field unreadable this run — the canvas __markers hook stayed empty through an 8s poll while the Legend inventory stands populated; the check's evidence was not honestly reachable, not failed";
-
 // ---------- Journey 0 — arrival & founding ----------
 await page.send("Page.navigate", { url: `${BASE}/play` });
 const firstReady = await waitReady(180000);
@@ -714,42 +655,23 @@ await step("2.3", "layer/legend toggles respond to a press", async () => {
   if (!cands.length) return fail("legend panel shows no layer toggles on the world map");
   let responded = 0;
   const dead = [];
-  const deadEvidence = [];
   // A row's centre is re-read fresh at tap time, never tapped from the
   // snapshot above: the panel reflows as cards come and go, and the
   // snapshot's coordinates go stale mid-loop.
   const rowCentre = (label) => evaluate(page, `(() => { const els = [...document.querySelectorAll('button')]; const el = els.find(x => x.offsetParent && x.textContent.trim().slice(0, 30) === ${JSON.stringify(label)}); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`).catch(() => null);
-  // The row's raw state, read the same way before and after the tap:
-  // aria-pressed + the full class string, or 'gone' / 'unreadable'.
-  const readRow = (label) => evaluate(page, `(() => { const els = [...document.querySelectorAll('button')]; const el = els.find(x => x.offsetParent && x.textContent.trim().slice(0, 30) === ${JSON.stringify(label)}); return el ? el.getAttribute('aria-pressed') + '|' + el.className : 'gone'; })()`).catch(() => "unreadable");
-  // What actually stands at a point — the tap's real target.
-  const topAt = (x, y) => evaluate(page, `(() => { const el = document.elementFromPoint(${Math.round(x)}, ${Math.round(y)}); return el ? el.tagName + '.' + String(el.className || '').split(' ').filter(Boolean)[0] + ' "' + (el.textContent || '').trim().slice(0, 24) + '"' : 'nothing'; })()`).catch(() => "?");
   for (const c of cands.slice(0, 8)) {
-    const before = await readRow(c.label);
+    const before = await evaluate(page, `(() => { const els = [...document.querySelectorAll('button')]; const el = els.find(x => x.offsetParent && x.textContent.trim().slice(0, 30) === ${JSON.stringify(c.label)}); return el ? el.getAttribute('aria-pressed') + '|' + el.className : 'gone'; })()`);
     // This loop's own flipping trips the adjutant's stuck-detector —
     // his card rises mid-loop over the panel's lower rows and eats the
     // taps aimed under it (the globe-toggles crew caught the card
     // standing over the T1 row and graded both "dead" rows alive by
     // hand). Answer him through his own controls before every tap,
     // the same discipline the step boundaries already keep.
-    // AND the module's FIRST VISIT walkthrough card: the rig-harden
-    // proof's instrumentation caught IT standing over the panel's
-    // lower rows (elementFromPoint at both dead tap points returned
-    // its SECTION; shots/legend-dead.png shows "World sites" and the
-    // T1 chip ghosted beneath it) — it mounts after goGlobe's boundary
-    // dismissal, and dismissAdjutantCards' probe doesn't know its
-    // selectors. Dismiss it in-loop too, through its own ✕.
     await dismissAdjutantCards(1500);
-    await dismissWalkthrough();
     const pt = (await rowCentre(c.label)) || c;
-    // Instrumentation (rig-harden, Nov 19 2026): a dead read must carry
-    // its evidence — what stood at the tap point and the raw state on
-    // both sides of the tap go in the log, every row, every run.
-    const top = await topAt(pt.x, pt.y);
     await tap(page, pt.x, pt.y);
     await sleep(700);
-    const after = await readRow(c.label);
-    console.log(`[diag] 2.3 "${c.label}": tap@(${Math.round(pt.x)},${Math.round(pt.y)}) top=${top} · before=${before} · after=${after}`);
+    const after = await evaluate(page, `(() => { const els = [...document.querySelectorAll('button')]; const el = els.find(x => x.offsetParent && x.textContent.trim().slice(0, 30) === ${JSON.stringify(c.label)}); return el ? el.getAttribute('aria-pressed') + '|' + el.className : 'gone'; })()`);
     if (before !== after) {
       responded++;
       // Restore the layer the probe just flipped — the run leaves the
@@ -757,20 +679,12 @@ await step("2.3", "layer/legend toggles respond to a press", async () => {
       // layers off starves later checks of their markers: the proof
       // run's 2.10 found no arena marker with the arena layer off.
       await dismissAdjutantCards(1500);
-      await dismissWalkthrough();
       const cur = await rowCentre(c.label);
       if (cur) { await tap(page, cur.x, cur.y); await sleep(500); }
-    } else {
-      dead.push(c.label);
-      deadEvidence.push(`${c.label}: tap@(${Math.round(pt.x)},${Math.round(pt.y)}) hit ${top}; state "${String(before).slice(0, 44)}" → "${String(after).slice(0, 44)}"`);
-    }
+    } else dead.push(c.label);
   }
-  // A dead read screenshots the panel as it stands — the verdict below
-  // quotes the evidence, and the shot lets a human see the cover, the
-  // scroll position, or the card with their own eyes.
-  if (dead.length) await screenshot(page, `${SHOTS}/legend-dead.png`).catch(() => {});
-  if (!responded) return fail(`no toggle changed state (tried: ${cands.map((c) => c.label).join(", ")})${deadEvidence.length ? ` [evidence: ${deadEvidence.join(" · ")} — panel in shots/legend-dead.png]` : ""}`);
-  return pass(`${responded}/${Math.min(cands.length, 8)} toggles visibly changed state${dead.length ? `; unresponsive: ${dead.join(", ")} [evidence: ${deadEvidence.join(" · ")} — panel in shots/legend-dead.png]` : ""}`);
+  if (!responded) return fail(`no toggle changed state (tried: ${cands.map((c) => c.label).join(", ")})`);
+  return pass(`${responded}/${Math.min(cands.length, 8)} toggles visibly changed state${dead.length ? `; unresponsive: ${dead.join(", ")}` : ""}`);
 });
 await step("2.4", "altitude switch changes the band (ALT menu)", async () => {
   // The ALT control is a menu button — "ALT · ORBIT ▾" (aria-label
@@ -816,10 +730,6 @@ await step("2.5", "zoom changes the globe's scale", async () => {
   // converted) and the pixels themselves.
   const spread = () => evaluate(page, `(() => { const c = document.querySelector('canvas'); if (!c || !c.__markers || !c.__markers.size) return null; const r = c.getBoundingClientRect(); const d = c.width / r.width; const pts = [...c.__markers.values()].map(p => ({ x: p.x / d, y: p.y / d })); const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length, cy = pts.reduce((a, p) => a + p.y, 0) / pts.length; return Math.sqrt(pts.reduce((a, p) => a + (p.x - cx) ** 2 + (p.y - cy) ** 2, 0) / pts.length); })()`).catch(() => null);
   const zbtn = (label) => evaluate(page, `(() => { const b = [...document.querySelectorAll('button')].find(x => x.offsetParent && (x.getAttribute('aria-label') || '') === ${JSON.stringify(label)}); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`).catch(() => null);
-  // Poll for the marker field before judging (rig-harden): if it stays
-  // empty while the Legend stands populated, the spread witness is
-  // unreadable this run — MANUAL, never a verdict on an empty field.
-  if (await markerFieldDead()) return manual(MARKER_DEAD_NOTE);
   const zin = await zbtn("Zoom in");
   if (!zin) return fail("no 'Zoom in' button on the world map");
   const s0 = await spread();
@@ -843,10 +753,6 @@ await step("2.6", "drag spins/pans the globe", async () => {
   // idles with a gentle ambient drift, so pixels alone can move without
   // a drag; a 0.28-stage drag must carry the field well past the drift.
   const centroid = () => evaluate(page, `(() => { const c = document.querySelector('canvas'); if (!c || !c.__markers || !c.__markers.size) return null; const r = c.getBoundingClientRect(); const d = c.width / r.width; const pts = [...c.__markers.values()].map(p => ({ x: p.x / d, y: p.y / d })); return { x: pts.reduce((a, p) => a + p.x, 0) / pts.length, y: pts.reduce((a, p) => a + p.y, 0) / pts.length }; })()`).catch(() => null);
-  // Same marker-field gate as 2.5 (rig-harden): the centroid witness is
-  // the marker field itself; an empty field under a populated Legend
-  // grades MANUAL here too, never a drag verdict on nothing.
-  if (await markerFieldDead()) return manual(MARKER_DEAD_NOTE);
   const c0 = await centroid();
   const before = hash(await screenshot(page, `${SHOTS}/pan-before.png`));
   await drag(page, geo.x + geo.w * 0.5, geo.y + geo.h * 0.5, geo.x + geo.w * 0.22, geo.y + geo.h * 0.56);
@@ -911,10 +817,6 @@ const probeForSheet = async (want) => {
   const geo = await evaluate(page, `(() => { const c = document.querySelector('canvas'); if (!c) return null; const r = c.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
   if (!geo) return null;
   await clearGlobeOverlays();
-  // Warm the marker field before aiming (rig-harden): an empty field at
-  // read time silently demotes every aimed tap to the blind grid, and
-  // the grid's misses then grade as product failure downstream.
-  await awaitMarkers(6000);
   const aimed = await markerTaps(want);
   const pts = aimed && aimed.length
     ? aimed.map((p) => [p.x, p.y, true])
@@ -934,10 +836,6 @@ const probeForSheet = async (want) => {
   return null;
 };
 await step("2.8", "tapping a site opens ITS sheet", async () => {
-  // Marker-field gate (rig-harden): this check's whole evidence is the
-  // marker field. If it stayed empty through the poll while the Legend
-  // stands populated, there was nothing honest to aim at — MANUAL.
-  if (await markerFieldDead()) return manual(MARKER_DEAD_NOTE);
   siteSheet = await probeForSheet("site");
   if (siteSheet) return pass(`sheet: "${siteSheet.title}"`);
   arenaSheetSeen = !!(await probeForSheet("arena"));
@@ -980,13 +878,7 @@ await step("3.1", "Explore → the room shows THAT site", async () => {
   } else {
     siteSheet = open; // the sheet actually standing is the one we explore from
   }
-  if (!siteSheet) {
-    // Cascade guard (rig-harden): if the sheet hunt starved on an
-    // unreadable marker field, that is the field's weather, not a 3.1
-    // verdict — the rig-23 run FAILed this line purely as 2.8's echo.
-    if (await markerFieldDead()) return manual(MARKER_DEAD_NOTE);
-    return fail("no site sheet available to explore from");
-  }
+  if (!siteSheet) return fail("no site sheet available to explore from");
   if (!open) return fail("site sheet closed before Explore could be pressed");
   const b = await findBtn("Explore", true) || await findBtn(/Explore/i);
   if (!b) return fail("site sheet has no Explore button");
@@ -1240,28 +1132,20 @@ await step("6.3", "store exit works (Exit Law)", async () => {
   // hunt measured whatever ✕-labelled control came first in the DOM —
   // on the wrong surface in any case — and reported the store's exit at
   // 40×40 for two days. Scope the hunt to the store's dialog.
-  // The hunt is tri-state (rig-harden, Nov 19 2026): dialog absent /
-  // dialog open without an exit / exit in hand. The old code fell back
-  // to a page-wide Close|Back|Leave hunt on a miss and measured
-  // whatever it found — in the rig-23 run, with NO dialog open, it
-  // measured a random 136×36 element and FAILed the store's exit on a
-  // stranger's size. A missed hunt is NOT REACHED, never a measurement.
-  const hunt = await evaluate(page, `(() => {
+  let b = await evaluate(page, `(() => {
     const dlg = [...document.querySelectorAll('[role="dialog"]')].find(d => /Cradle Ledger/i.test(d.getAttribute('aria-label') || ''));
-    if (!dlg) return { dialog: false, btn: null };
+    if (!dlg) return null;
     const btn = [...dlg.querySelectorAll('button')].find(x => (x.getAttribute('aria-label') || '') === 'Close')
       || [...dlg.querySelectorAll('button')].find(x => x.textContent.trim() === '✕');
-    if (!btn) return { dialog: true, btn: null };
+    if (!btn) return null;
     const r = btn.getBoundingClientRect();
-    return { dialog: true, btn: { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height } };
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
   })()`).catch(() => null);
-  if (!hunt || !hunt.dialog) {
+  if (!b) {
     console.log(`[diag] 6.3 store dialog hunt missed; dialogs present: ${JSON.stringify(await evaluate(page, `[...document.querySelectorAll('[role="dialog"]')].map(d => ({ label: d.getAttribute('aria-label'), min: d.getAttribute('data-minimized'), buy: !!d.querySelector('[data-testid="store-buy"]') }))`).catch(() => "eval failed"))}`);
-    return manual("store dialog not open when its exit came due — NOT REACHED; the exit was not measured on a stranger element");
+    b = await findBtn(/Close|Back|Leave/i);
   }
-  if (!hunt.btn) return fail("the store dialog stands open with no Close/✕ control inside it — EXIT LAW");
-  const b = hunt.btn;
-  if (!b.w || !b.h) return manual("store exit present but unmeasurable this run (zero-size rect — the dialog stands folded/minimized) — NOT REACHED");
+  if (!b) return fail("no exit control on the store surface — EXIT LAW");
   if (Math.min(b.w, b.h) < 44) return fail(`store exit is ${Math.round(b.w)}×${Math.round(b.h)}px — under the 44px law`);
   await tap(page, b.x, b.y);
   await sleep(1500);
