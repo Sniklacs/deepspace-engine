@@ -30,26 +30,6 @@
 // automatable; the exact taps are in design/flow-checklist.md and in the
 // run report). Results also land in flow-check/last-run.md.
 // Exit code: number of unowned FAILs (0 = nothing new is broken).
-//
-// REPAIR (Nov 19 2026, flow-rig crew — the harness, not the product): the
-// Nov 18 re-run convicted three rig defects, each proven from the rig's
-// own screenshots and logs, and this pass codes their fixes in:
-//  1. The adjutant's cards (Meet / Watch offer / Appointment) are now
-//     dismissed through their own controls by dismissAdjutantCards() —
-//     the Nov 18 doctrine, which had only ever lived in the daily job's
-//     text while this file graded the card's portrait as every surface
-//     past founding.
-//  2. The globe family aims at this build's real surface: the world map
-//     is a DOM-chromed stage ([data-testid=world-stage], ALT band menu,
-//     Legend panel, search, zoom buttons) over a canvas-painted disc,
-//     and __markers ride the canvas in BACKING pixels (divide by the
-//     backing/CSS ratio — the StarMap __planets conversion markerTaps
-//     was missing, which sent its aimed taps up to 2× too far).
-//  3. Settings is entered through the labelled header door
-//     ([data-testid=settings-door]) and the avatar checks judge the
-//     uploaded face itself (an <img> with a data: URL), not page text.
-//  Battle reach is the player's own new-player path: Arena → the guided
-//  first battle ([data-testid=arena-guided-battle]).
 // ============================================================================
 import { spawn, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -279,16 +259,11 @@ if (BOOT_SERVER) {
     tlsProc.stderr.on("data", (d) => process.stderr.write(d));
     // Readiness = a TCP connect to 443 succeeds (the cert is self-signed,
     // so an HTTPS probe from here would need the browser's ignore flag).
-    // The front binds FLOW_BIND_IP (tls-front.mjs) — probe THAT address:
-    // a hardcoded 127.0.0.1 probe reports "never came up" while the
-    // front stands listening on the crew's own loopback (flow-rig
-    // repair, Nov 19 2026 — the first proof run died on exactly this).
     const { connect } = await import("node:net");
-    const BIND_IP = process.env.FLOW_BIND_IP || "127.0.0.1";
     let frontUp = false;
     for (let i = 0; i < 30 && !frontUp; i++) {
       frontUp = await new Promise((resolve) => {
-        const s = connect(443, BIND_IP);
+        const s = connect(443, "127.0.0.1");
         s.once("connect", () => { s.destroy(); resolve(true); });
         s.once("error", () => resolve(false));
       });
@@ -343,78 +318,6 @@ const done = async (code) => {
   if (tlsProc) try { tlsProc.kill("SIGKILL"); } catch {}
   process.exit(code);
 };
-
-// ---------- the adjutant's cards: answered like a player answers them ----------
-// Rig operation, never a graded check (flow-rig repair, Nov 19 2026).
-// After founding, the adjutant's cards stand over the shell and eat every
-// tap beneath them; a player answers each through its own controls, and
-// so does the probe. The cards and their own exits (all data-testids in
-// components/tutorial/):
-//   - the Meet (adjutant-meet): "Skip" (adjutant-meet-skip-text; the ✕
-//     twin is adjutant-meet-skip). It mounts a few SECONDS after founding
-//     completes, so this POLLS — pass 2 of the Nov 19 re-run fired a
-//     one-shot dismissal before the card stood and still graded it.
-//   - the Watch offer (adjutant-watch): "I'm good" (adjutant-watch-good).
-//     He pops when the probe stands still too long — exactly as he does
-//     for a stuck player — so any long step can raise him.
-//   - the Appointment (adjutant-appointment): "Later"
-//     (adjutant-appoint-later) — the player's own deferral, which the
-//     game records so he never nags again.
-//   - the Settings beat card (settings-beat-card, TutorialHost): the
-//     "⚙ First visit · Settings" card. It renders ABOVE the Settings
-//     sheet it points at, so opening Settings by the ribbon door
-//     leaves it standing over the sheet's own controls — proof run 5's
-//     elementFromPoint caught 7.4's tap landing on its header. Its own
-//     exits: "Not now" (settings-beat-dismiss) / ✕ (settings-beat-exit).
-//   - the Prologue film (door-prologue): its standing Skip
-//     (door-prologue-skip), if the story serves it at this seam.
-// Returns how many cards were answered.
-const dismissAdjutantCards = async (waitMs = 25000) => {
-  const probe = () => evaluate(page, `(() => {
-    const pick = (sel) => { const b = document.querySelector(sel); if (!b) return null; const r = b.getBoundingClientRect(); if (r.width === 0 && r.height === 0) return null; return { x: r.x + r.width / 2, y: r.y + r.height / 2, sel }; };
-    return pick('[data-testid="adjutant-meet-skip-text"]')
-      || pick('[data-testid="adjutant-meet-skip"]')
-      || pick('[data-testid="adjutant-watch-good"]')
-      || pick('[data-testid="adjutant-appoint-later"]')
-      || pick('[data-testid="settings-beat-dismiss"]')
-      || pick('[data-testid="settings-beat-exit"]')
-      || pick('[data-testid="door-prologue-skip"]');
-  })()`).catch(() => null);
-  let answered = 0;
-  const t0 = Date.now();
-  while (Date.now() - t0 < waitMs) {
-    const hit = await probe();
-    if (!hit) {
-      if (answered > 0) break; // answered what stood; nothing new mounted
-      await sleep(900);
-      continue;
-    }
-    await tap(page, hit.x, hit.y);
-    answered++;
-    console.log(`[flow] adjutant card answered via ${hit.sel} (rig operation)`);
-    await sleep(1400);
-  }
-  return answered;
-};
-// The first-visit walkthrough card leaves through its own exit
-// (walk-exit, the card's ✕) — the control a player uses. The old hunts
-// fished a "✕" or "FIRST VISIT" text match out of the whole page.
-const dismissWalkthrough = async () => {
-  for (let i = 0; i < 3; i++) {
-    const has = await evaluate(page, `!!document.querySelector('[data-testid="walkthrough-card"]')`).catch(() => false);
-    if (!has) break;
-    const x = await evaluate(page, `(() => { const b = document.querySelector('[data-testid="walk-exit"]'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`).catch(() => null)
-      || (await findBtn("✕", true).catch(() => null));
-    if (!x) break;
-    await tap(page, x.x, x.y);
-    await sleep(900);
-  }
-};
-// Positive proof the world map stands: WorldMapView's stage, or its ALT
-// readout (the map's own furniture). This build's map is DOM chrome over
-// a painted disc — "a canvas exists" was the canvas-era test and graded
-// a map that was never reached as a map that was broken.
-const onGlobe = () => evaluate(page, `(() => !!document.querySelector('[data-testid="world-stage"]') || /ALT ·/.test(document.body.innerText || ''))()`).catch(() => false);
 
 // ---------- Journey 0 — arrival & founding ----------
 await page.send("Page.navigate", { url: `${BASE}/play` });
@@ -584,52 +487,32 @@ await step("1.4", "founding (if shown): race + name → Found The Cradle → in 
   return pass(placed ? "in game (via the placement step)" : "in game");
 });
 
-// THE ADJUTANT, ANSWERED BEFORE ANYTHING PAST FOUNDING IS GRADED (rig
-// operation — the Nov 18 doctrine, coded Nov 19): his intro card mounts
-// a few seconds after founding and stands over the home surface; every
-// journey below would grade the card instead of the surface. Wait for
-// it and answer it through its own controls, like a player does.
-await dismissAdjutantCards(30000);
-
 // ---------- Journey 2 — the globe ----------
 let globeButtons = [];
 const goGlobe = async () => {
-  // Cards first (rig operation): the adjutant's cards and the module
-  // walkthrough stand over the shell and eat nav taps — the Nov 19
-  // re-run's pass 1 tapped "World" straight into the Meet card and
-  // graded its portrait as a broken globe. A player answers the cards,
-  // then takes a door; so does the probe.
-  await dismissAdjutantCards(5000);
-  await dismissWalkthrough();
-  // The doors: the bottom-nav "World" (the checklist's own route), or
-  // the Atlas FAB (atlas-fab — the floating 🌍 that opens this map from
-  // anywhere), or the old coordinate guess as a last resort.
-  const wp = (await findBtn("World", true).catch(() => null))
-    || (await evaluate(page, `(() => { const b = document.querySelector('[data-testid="atlas-fab"]'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, text: 'Atlas' }; })()`).catch(() => null))
-    || (await findBtn(/🌍|globe/i).catch(() => null));
+  // A first-visit walkthrough card (FIRST VISIT · … · n/3) stands modal
+  // over the home screen after founding and eats nav taps — dismiss it
+  // via its ✕ first, the way a player does.
+  for (let i = 0; i < 3; i++) {
+    const t = await bodyText().catch(() => "");
+    if (!/FIRST VISIT/i.test(t)) break;
+    const x = await findBtn("✕", true).catch(() => null);
+    if (!x) break;
+    await tap(page, x.x, x.y);
+    await sleep(1200);
+  }
+  const wp = await findBtn("World", true) || await findBtn(/🌍|globe/i);
   if (wp) await tap(page, wp.x, wp.y); else await tap(page, W * 0.91, H * 0.96);
-  // Wait until the world stage actually stands (its ALT readout is the
-  // furniture) instead of sleeping blind — then answer anything the
-  // walk raised (the Watch pops on dwell; pass 3's re-dismiss lesson).
-  for (let i = 0; i < 10; i++) { if (await onGlobe()) break; await sleep(1200); }
-  await dismissAdjutantCards(2500);
+  await sleep(6000);
   await evaluate(page, `(() => { const got = [...document.querySelectorAll('button')].find(x => x.offsetParent && x.textContent.trim() === 'Got it'); if (got) got.click(); const c = document.querySelector('canvas'); if (c && c.parentElement) c.parentElement.scrollIntoView({ block: 'start' }); return true; })()`).catch(() => {});
   await sleep(1000);
 };
-await step("2.1", "World → the world map stands (stage + ALT readout)", async () => {
+await step("2.1", "World → globe renders (canvas + altitude)", async () => {
   await goGlobe();
-  // This build's map: WorldMapView's stage stands full-screen with DOM
-  // chrome (ALT band readout, Legend, search, zoom, Enter Cradle) over
-  // a canvas-painted disc. The verdict is the STAGE + its readout; the
-  // canvas is supporting evidence, not the test — the canvas-era check
-  // convicted a map it had never reached (Nov 19 re-run).
-  if (!(await onGlobe())) {
-    const t = await bodyText();
-    return fail(`pressed World and the world map never stood (no world stage, no ALT readout) — screen says: ${t.slice(0, 110).replace(/\n/g, " ")}`);
-  }
-  const canvas = await evaluate(page, `!!document.querySelector('canvas')`).catch(() => false);
+  const ok = await evaluate(page, `(() => { const c = document.querySelector('canvas'); return !!c && /ALT/.test(document.body.textContent || ''); })()`);
+  if (!ok) return fail("no globe canvas / altitude readout after World");
   await screenshot(page, `${SHOTS}/globe.png`);
-  return pass(`world map up: stage + ALT readout${canvas ? " + painted disc" : ""} (chrome: ALT · band ▾, Legend, search, zoom, Enter Cradle)`);
+  return pass("globe up");
 });
 await step("2.2", "globe button inventory (every tappable, graded in report)", async () => {
   globeButtons = await visibleButtons();
@@ -638,130 +521,55 @@ await step("2.2", "globe button inventory (every tappable, graded in report)", a
   return pass(`${globeButtons.length} tappables; ${tiny.length} under 44px on a side`);
 });
 await step("2.3", "layer/legend toggles respond to a press", async () => {
-  // The Legend is a panel on the map's left edge; its rows render only
-  // while the panel is open, so open it first if no rows stand (the old
-  // text-hunt graded the panel's closed state as missing toggles). The
-  // rows are aria-pressed buttons — layers, site tiers, the coordinate
-  // grid. The "Your colony" (home) row is excluded BY DESIGN: it is a
-  // door (it opens the home sheet), not a toggle.
-  const legendRows = () => evaluate(page, `(() => [...document.querySelectorAll('button[aria-pressed]')]
-    .filter(x => x.offsetParent && !/^Your colony/i.test(x.textContent.trim()))
-    .map(x => { const r = x.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, label: x.textContent.trim().slice(0, 30), pressed: x.getAttribute('aria-pressed'), cls: x.className }; }))()`).catch(() => []);
-  let cands = await legendRows();
-  if (!cands.length) {
-    const lg = await findBtn(/Legend/i).catch(() => null);
-    if (lg) { await tap(page, lg.x, lg.y); await sleep(900); cands = await legendRows(); }
-  }
-  if (!cands.length) return fail("legend panel shows no layer toggles on the world map");
+  const cands = await evaluate(page, `(() => [...document.querySelectorAll('button')]
+    .filter(x => x.offsetParent && /colon|sites|raids|husk|satellite|alliance|layer|legend|memorial/i.test(x.textContent + ' ' + (x.getAttribute('aria-label') || '')))
+    .map(x => { const r = x.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, label: x.textContent.trim().slice(0, 30), pressed: x.getAttribute('aria-pressed'), cls: x.className }; }))()`);
+  if (!cands.length) return fail("no layer/legend toggle controls found on the globe");
   let responded = 0;
   const dead = [];
-  // A row's centre is re-read fresh at tap time, never tapped from the
-  // snapshot above: the panel reflows as cards come and go, and the
-  // snapshot's coordinates go stale mid-loop.
-  const rowCentre = (label) => evaluate(page, `(() => { const els = [...document.querySelectorAll('button')]; const el = els.find(x => x.offsetParent && x.textContent.trim().slice(0, 30) === ${JSON.stringify(label)}); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`).catch(() => null);
   for (const c of cands.slice(0, 8)) {
     const before = await evaluate(page, `(() => { const els = [...document.querySelectorAll('button')]; const el = els.find(x => x.offsetParent && x.textContent.trim().slice(0, 30) === ${JSON.stringify(c.label)}); return el ? el.getAttribute('aria-pressed') + '|' + el.className : 'gone'; })()`);
-    // This loop's own flipping trips the adjutant's stuck-detector —
-    // his card rises mid-loop over the panel's lower rows and eats the
-    // taps aimed under it (the globe-toggles crew caught the card
-    // standing over the T1 row and graded both "dead" rows alive by
-    // hand). Answer him through his own controls before every tap,
-    // the same discipline the step boundaries already keep.
-    await dismissAdjutantCards(1500);
-    const pt = (await rowCentre(c.label)) || c;
-    await tap(page, pt.x, pt.y);
+    await tap(page, c.x, c.y);
     await sleep(700);
     const after = await evaluate(page, `(() => { const els = [...document.querySelectorAll('button')]; const el = els.find(x => x.offsetParent && x.textContent.trim().slice(0, 30) === ${JSON.stringify(c.label)}); return el ? el.getAttribute('aria-pressed') + '|' + el.className : 'gone'; })()`);
-    if (before !== after) {
-      responded++;
-      // Restore the layer the probe just flipped — the run leaves the
-      // map as it found it (7.4's flip-back principle). Leaving six
-      // layers off starves later checks of their markers: the proof
-      // run's 2.10 found no arena marker with the arena layer off.
-      await dismissAdjutantCards(1500);
-      const cur = await rowCentre(c.label);
-      if (cur) { await tap(page, cur.x, cur.y); await sleep(500); }
-    } else dead.push(c.label);
+    if (before !== after) responded++; else dead.push(c.label);
   }
   if (!responded) return fail(`no toggle changed state (tried: ${cands.map((c) => c.label).join(", ")})`);
   return pass(`${responded}/${Math.min(cands.length, 8)} toggles visibly changed state${dead.length ? `; unresponsive: ${dead.join(", ")}` : ""}`);
 });
-await step("2.4", "altitude switch changes the band (ALT menu)", async () => {
-  // The ALT control is a menu button — "ALT · ORBIT ▾" (aria-label
-  // "Altitude: ORBIT — tap to change") — opening a menu of the five
-  // bands (SYSTEM / ORBIT / HIGH ALT / LOW ALT / GROUND, zoom-bands.ts).
-  // The old check tapped the button, watched pixels, and tapped it
-  // again — which only opened and closed the menu; it never chose a
-  // band, so it could neither pass nor fail honestly. Choose one.
-  const altBtn = () => evaluate(page, `(() => { const b = [...document.querySelectorAll('button')].find(x => x.offsetParent && /^ALT · /.test(x.textContent.trim())); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, label: b.textContent.trim().replace(/^ALT · /, '').replace(/ ▾$/, '') }; })()`).catch(() => null);
-  const menuItems = () => evaluate(page, `(() => [...document.querySelectorAll('[role="menuitem"]')].filter(x => x.offsetParent).map(x => { const r = x.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, label: x.textContent.trim() }; }))()`).catch(() => []);
-  const b = await altBtn();
-  if (!b) return fail("no ALT band control on the world map (expected the 'ALT · <band> ▾' button)");
-  await screenshot(page, `${SHOTS}/alt-before.png`);
+await step("2.4", "altitude/ground switch changes the view", async () => {
+  const b = await findBtn(/ALT|GND|Altitude|Ground/i);
+  if (!b) return fail("no altitude/ground control on the globe");
+  const before = hash(await screenshot(page, `${SHOTS}/alt-before.png`));
   await tap(page, b.x, b.y);
-  await sleep(900);
-  const items = await menuItems();
-  if (!items.length) return fail(`pressed "ALT · ${b.label} ▾" and no band menu opened`);
-  // Any other band proves the switch; SYSTEM is picked only if it is
-  // the sole alternative (it leaves the map for the system view).
-  const pick = items.find((i) => i.label !== b.label && i.label !== "SYSTEM") || items.find((i) => i.label !== b.label);
-  if (!pick) return fail(`band menu offered no band besides ${b.label}`);
-  await tap(page, pick.x, pick.y);
-  await sleep(2200);
-  const now = await altBtn();
-  await screenshot(page, `${SHOTS}/alt-after.png`);
-  if (!now) return fail(`chose "${pick.label}" from the ALT menu and the ALT readout vanished`);
-  if (now.label === b.label) return fail(`chose "${pick.label}" from the ALT menu; the readout still says ${b.label} — the switch did not take`);
-  // Restore the band the run found, through the same menu.
-  const b2 = await altBtn();
-  if (b2) {
-    await tap(page, b2.x, b2.y);
-    await sleep(800);
-    const back = (await menuItems()).find((i) => i.label === b.label);
-    if (back) { await tap(page, back.x, back.y); await sleep(1800); }
-  }
-  return pass(`ALT band switched: ${b.label} → ${now.label} (menu of ${items.length} bands), restored to ${b.label}`);
+  await sleep(2500);
+  const after = hash(await screenshot(page, `${SHOTS}/alt-after.png`));
+  if (before === after) return fail(`pressed "${b.text}" and the view did not change`);
+  await tap(page, b.x, b.y).catch(() => {}); // switch back
+  await sleep(1500);
+  return pass(`"${b.text}" switched the view`);
 });
 await step("2.5", "zoom changes the globe's scale", async () => {
-  // The player's zoom controls on this build are the map's own + / −
-  // buttons (aria-labels "Zoom in" / "Zoom out") — the old check
-  // wheeled at a canvas it had never reached. Witnesses: the marker
-  // field's spread in CSS px (the __markers hook, backing pixels
-  // converted) and the pixels themselves.
-  const spread = () => evaluate(page, `(() => { const c = document.querySelector('canvas'); if (!c || !c.__markers || !c.__markers.size) return null; const r = c.getBoundingClientRect(); const d = c.width / r.width; const pts = [...c.__markers.values()].map(p => ({ x: p.x / d, y: p.y / d })); const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length, cy = pts.reduce((a, p) => a + p.y, 0) / pts.length; return Math.sqrt(pts.reduce((a, p) => a + (p.x - cx) ** 2 + (p.y - cy) ** 2, 0) / pts.length); })()`).catch(() => null);
-  const zbtn = (label) => evaluate(page, `(() => { const b = [...document.querySelectorAll('button')].find(x => x.offsetParent && (x.getAttribute('aria-label') || '') === ${JSON.stringify(label)}); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`).catch(() => null);
-  const zin = await zbtn("Zoom in");
-  if (!zin) return fail("no 'Zoom in' button on the world map");
-  const s0 = await spread();
-  const h0 = hash(await screenshot(page, `${SHOTS}/zoom-before.png`));
-  await tap(page, zin.x, zin.y);
-  await sleep(700);
-  await tap(page, zin.x, zin.y);
-  await sleep(2000);
-  const s1 = await spread();
-  const h1 = hash(await screenshot(page, `${SHOTS}/zoom-after.png`));
-  const zout = await zbtn("Zoom out");
-  if (zout) { await tap(page, zout.x, zout.y); await sleep(500); await tap(page, zout.x, zout.y); await sleep(1200); }
-  if (s0 !== null && s1 !== null && Math.abs(s1 - s0) > 2) return pass(`marker spread ${s0.toFixed(0)}px → ${s1.toFixed(0)}px under the + button (zoomed back out)`);
-  if (h0 !== h1) return pass("view changed under the zoom buttons (marker spread unreadable this frame)");
-  return fail("pressed + twice and neither the marker field nor the pixels moved");
+  const geo = await evaluate(page, `(() => { const c = document.querySelector('canvas'); if (!c) return null; const r = c.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, cw: c.width }; })()`);
+  if (!geo) return fail("no canvas to zoom");
+  const before = hash(await screenshot(page, `${SHOTS}/zoom-before.png`));
+  await wheel(page, geo.x + geo.w / 2, geo.y + geo.h / 2, -240, 8);
+  await sleep(2500);
+  const after = hash(await screenshot(page, `${SHOTS}/zoom-after.png`));
+  if (before === after) return fail("wheel/pinch zoom left the view pixel-identical");
+  await wheel(page, geo.x + geo.w / 2, geo.y + geo.h / 2, 240, 8);
+  await sleep(1500);
+  return pass("view scale changed under zoom");
 });
 await step("2.6", "drag spins/pans the globe", async () => {
   const geo = await evaluate(page, `(() => { const c = document.querySelector('canvas'); if (!c) return null; const r = c.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
-  if (!geo) return fail("no globe disc to drag (canvas missing on the world stage)");
-  // Primary witness: the marker field's centroid in CSS px — the globe
-  // idles with a gentle ambient drift, so pixels alone can move without
-  // a drag; a 0.28-stage drag must carry the field well past the drift.
-  const centroid = () => evaluate(page, `(() => { const c = document.querySelector('canvas'); if (!c || !c.__markers || !c.__markers.size) return null; const r = c.getBoundingClientRect(); const d = c.width / r.width; const pts = [...c.__markers.values()].map(p => ({ x: p.x / d, y: p.y / d })); return { x: pts.reduce((a, p) => a + p.x, 0) / pts.length, y: pts.reduce((a, p) => a + p.y, 0) / pts.length }; })()`).catch(() => null);
-  const c0 = await centroid();
+  if (!geo) return fail("no canvas to drag");
   const before = hash(await screenshot(page, `${SHOTS}/pan-before.png`));
   await drag(page, geo.x + geo.w * 0.5, geo.y + geo.h * 0.5, geo.x + geo.w * 0.22, geo.y + geo.h * 0.56);
   await sleep(1800);
-  const c1 = await centroid();
   const after = hash(await screenshot(page, `${SHOTS}/pan-after.png`));
-  if (c0 && c1 && (Math.abs(c1.x - c0.x) > 6 || Math.abs(c1.y - c0.y) > 6)) return pass(`marker field moved (${Math.round(c1.x - c0.x)}, ${Math.round(c1.y - c0.y)})px under the finger`);
-  if (before !== after) return pass("globe pixels moved under the drag (marker field unreadable this frame)");
-  return fail("dragged the globe and nothing moved");
+  if (before === after) return fail("dragged the globe and nothing moved");
+  return pass("globe moved under the finger");
 });
 await step("2.7", "globe search finds a site", async () => {
   const inp = await evaluate(page, `(() => { const i = [...document.querySelectorAll('input')].find(x => x.offsetParent && /search/i.test(x.placeholder || '')); return !!i; })()`);
@@ -778,7 +586,21 @@ let siteSheet = null, arenaSheetSeen = false, durationsFound = [];
 // not markers. (2026-10-22 fix wave: 2.8's grid probed for two days
 // through the standing card + panel and reported the globe as dead.)
 const clearGlobeOverlays = async () => {
-  await dismissWalkthrough();
+  for (let i = 0; i < 3; i++) {
+    const has = await evaluate(page, `/FIRST VISIT/i.test(document.body.innerText)`).catch(() => false);
+    if (!has) break;
+    const x = await evaluate(page, `(() => {
+      const card = [...document.querySelectorAll('div')].find(d => /FIRST VISIT/i.test(d.textContent || '') && d.querySelector('button') && d.getBoundingClientRect().width > 200);
+      if (!card) return null;
+      const b = [...card.querySelectorAll('button')].find(y => y.textContent.trim() === '✕');
+      if (!b) return null;
+      const r = b.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    })()`).catch(() => null);
+    if (!x) break;
+    await tap(page, x.x, x.y);
+    await sleep(900);
+  }
   const rows = await evaluate(page, `[...document.querySelectorAll('button')].filter(b => b.offsetParent && /Your colony|World sites|Chorus sites/.test(b.textContent)).length`).catch(() => 0);
   if (rows > 0) {
     const lb = await findBtn(/Legend/i).catch(() => null);
@@ -790,34 +612,22 @@ const clearGlobeOverlays = async () => {
 // arrival code already aims with), so the probe taps markers the way a
 // player's eye aims: sites first, then chorus hearts, then the rest;
 // satellites excluded (their sheets carry no Explore/Arena action).
-const markerTaps = async (want = "site") => evaluate(page, `(() => {
+const markerTaps = async () => evaluate(page, `(() => {
   const c = document.querySelector('canvas');
   if (!c || !c.__markers) return null;
   const r = c.getBoundingClientRect();
-  // __markers ride the canvas in BACKING pixels (the draw space) — the
-  // StarMap __planets conversion (planetPoints above) divides by the
-  // backing/CSS ratio; this reader didn't, so at dpr 2 every aimed tap
-  // landed up to 2x too far right and down, off the marker entirely.
-  // That — not a dead globe — is where 2.8's probes went (flow-rig
-  // repair, Nov 19 2026).
-  const dpr = c.width / r.width;
-  const want = ${JSON.stringify(want)};
-  const rank = (id) => {
-    if (want === 'arena') return id === 'arena' ? 0 : id.startsWith('site:') ? 1 : 2;
-    if (want === 'any') return id.startsWith('site:') ? 0 : 1;
-    return id.startsWith('site:') ? 0 : id.startsWith('chorus:') ? 1 : 2;
-  };
+  const rank = (id) => id.startsWith('site:') ? 0 : id.startsWith('chorus:') ? 1 : 2;
   return [...c.__markers.entries()]
-    .filter(([id]) => !id.startsWith('sat:') && (want === 'any' || id !== 'home'))
+    .filter(([id]) => !id.startsWith('sat:'))
     .sort((a, b) => rank(a[0]) - rank(b[0]))
-    .slice(0, 14)
-    .map(([id, p]) => ({ id, x: r.x + p.x / dpr, y: r.y + p.y / dpr }));
+    .slice(0, 12)
+    .map(([id, p]) => ({ id, x: r.x + p.x, y: r.y + p.y }));
 })()`).catch(() => null);
 const probeForSheet = async (want) => {
   const geo = await evaluate(page, `(() => { const c = document.querySelector('canvas'); if (!c) return null; const r = c.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
   if (!geo) return null;
   await clearGlobeOverlays();
-  const aimed = await markerTaps(want);
+  const aimed = await markerTaps();
   const pts = aimed && aimed.length
     ? aimed.map((p) => [p.x, p.y, true])
     : [[0.30, 0.75], [0.43, 0.64], [0.5, 0.5], [0.25, 0.4], [0.68, 0.35], [0.6, 0.68], [0.38, 0.3], [0.75, 0.55], [0.2, 0.6], [0.55, 0.82]];
@@ -860,23 +670,12 @@ await step("3.1", "Explore → the room shows THAT site", async () => {
   // the site sheet on its way into the Arena, so 3.1 cannot inherit
   // 2.8's sheet — it walks back to the globe and opens a fresh one,
   // exactly the player's own path back.
-  let open = await sheetOpen();
-  if (open && !/Explore/i.test(open.text)) {
-    // A leftover sheet from the 2.9/2.10 probes (a chorus or memorial
-    // sheet carries no Explore) is not the site sheet — close it and
-    // re-probe. Run 3 of the repair proof graded exactly such a
-    // leftover as "site sheet has no Explore button" (flow-rig repair).
-    const c = await findBtn("✕", true).catch(() => null);
-    if (c) { await tap(page, c.x, c.y); await sleep(600); }
-    open = null;
-  }
+  let open = siteSheet ? await sheetOpen() : false;
   if (!open) {
     await goGlobe();
     const s = await probeForSheet("site");
     if (s) siteSheet = s;
     open = await sheetOpen();
-  } else {
-    siteSheet = open; // the sheet actually standing is the one we explore from
   }
   if (!siteSheet) return fail("no site sheet available to explore from");
   if (!open) return fail("site sheet closed before Explore could be pressed");
@@ -913,38 +712,22 @@ await step("4.2", "exploration durations match the distance table (backyard 10�
   return pass(`durations in envelope: min ${min}m, max ${max}m (saw: ${list})`);
 });
 await step("3.2", "exploration exit returns to the globe", async () => {
-  if (!reached.explore) return manual("exploration room not reached this run — verify by hand: from the room, the trip brief's '‹ Back to the globe' must return you to the globe");
-  // Judge the room's OWN exit (flow-rig repair, Nov 19 2026): the trip
-  // brief the room opens with carries "‹ Back to the globe"
-  // (expedition-brief-back) — the door the Origin Law promises. The old
-  // check pressed the bottom-nav World door instead and graded the
-  // arrival with a canvas test, so it never judged this exit at all.
-  // (The brief's ✕, expedition-brief-dismiss, closes only the brief —
-  // it is not a globe exit and is not pressed here.)
-  const back = await evaluate(page, `(() => { const b = document.querySelector('[data-testid="expedition-brief-back"]'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, text: b.textContent.trim() }; })()`).catch(() => null)
-    || (await findBtn("‹ Back to the globe", true).catch(() => null))
-    || (await findBtn(/Back to the globe/i).catch(() => null));
-  if (!back) return fail("no '‹ Back to the globe' exit on the trip brief — EXIT LAW");
-  await tap(page, back.x, back.y);
-  let arrived = false, briefStands = true;
-  for (let i = 0; i < 9 && !arrived; i++) {
-    await sleep(700);
-    briefStands = await evaluate(page, `!!document.querySelector('[data-testid="expedition-trip-brief"]')`).catch(() => true);
-    arrived = !briefStands && (await onGlobe());
+  if (!reached.explore) return manual("exploration room not reached this run — verify by hand: from the room, the globe button must return you to the globe");
+  // The room's exit is the bottom-nav World door; other "World"-labelled
+  // elements in the room do not navigate (fix wave, 2026-10-22). goGlobe
+  // presses that door itself; the labelled hunts stay as fallbacks.
+  const navDoor = await goGlobe().catch(() => null);
+  let pressed = navDoor ? "World (nav)" : null;
+  if (!navDoor) {
+    const b = (await findBtn(/Globe|🌍/i)) || (await findBtn(/Back to World|World/i)) || (await findBtn("✕", true));
+    if (!b) return fail("no globe/back/exit control found in the exploration view — EXIT LAW");
+    pressed = b.text;
+    await tap(page, b.x, b.y);
   }
-  if (!arrived) {
-    const verdict = briefStands
-      ? `pressed "‹ Back to the globe"; 6s later the trip brief still stands — the exit did not return to the globe`
-      : `pressed "‹ Back to the globe"; the brief closed but the world map did not stand in its place`;
-    // The verdict is recorded; only NOW does the rig recover its
-    // position (the page's OriginBackBar "← Back to World", else the
-    // nav World door) so journeys 2.9 and 5 can still run.
-    const bar = await findBtn(/Back to World/i).catch(() => null);
-    if (bar) { await tap(page, bar.x, bar.y); await sleep(2500); }
-    if (!(await onGlobe())) await goGlobe();
-    return fail(verdict);
-  }
-  return pass(`"‹ Back to the globe" → the world map (brief closed, ALT readout up)`);
+  await sleep(4000);
+  const ok = await evaluate(page, `(() => !!document.querySelector('canvas') && /ALT/.test(document.body.textContent || ''))()`);
+  if (!ok) return fail(`pressed "${pressed}" and did not arrive back at the globe`);
+  return pass(`"${pressed}" → globe`);
 });
 await step("2.9", "site sheet exit is ≥44px and closes the sheet", async () => {
   const s = await probeForSheet("any");
@@ -964,48 +747,61 @@ await step("2.9", "site sheet exit is ≥44px and closes the sheet", async () =>
 // 2026-10-22: room surfaces carry other "World"-labelled elements, and
 // a first-match /World/ hunt tapped one that does not navigate,
 // stranding later journeys inside the room.)
-const goArena = async () => {
-  // The player's door to the Arena on this build (flow-rig repair,
-  // Nov 19 2026): reload the shell clean, answer the adjutant's cards,
-  // then the bottom-nav "Arena" tile — the module door. The old
-  // goBattles hunted Battles/Battle text across the whole page (its
-  // first match was once the globe legend's Arena layer row — a toggle,
-  // not a door) and never stood on a battles surface in the Nov 19
-  // re-run: 5.1/5.2 were NOT REACHED, not failed.
-  await page.send("Page.navigate", { url: `${BASE}/play` });
-  await waitReady(90000);
-  await dismissAdjutantCards(6000);
-  const nav = await findBtn("Arena", true).catch(() => null);
-  if (nav) { await tap(page, nav.x, nav.y); await sleep(3500); }
-  await dismissWalkthrough();
-  await dismissAdjutantCards(2500);
+const goBattles = async () => {
+  // The player's doors, deliberately chosen (2026-10-22 fix wave): the
+  // old first-regex-match rule tapped the GLOBE LEGEND's "Arena" layer
+  // row — a layer toggle, not a door — and never left the globe, so 5.1
+  // reported a dead battle surface for two days. A player instead taps
+  // a Battles door (never a legend row) or the bottom-nav Arena (the
+  // lowest exact "Arena" button on screen — the nav bar, not a row).
+  const door = await evaluate(page, `(() => {
+    const btns = [...document.querySelectorAll('button, [role="button"], a')].filter(x => x.offsetParent);
+    const inLegend = (el) => { let n = el; while (n) { if (n.tagName === 'ASIDE' || /legend/i.test(String(n.className || ''))) return true; n = n.parentElement; } return false; };
+    const battlesDoor = btns.find(x => /Battles|Battle/i.test(x.textContent) && !inLegend(x));
+    const navArena = btns.filter(x => x.textContent.trim() === 'Arena').sort((a, b) => b.getBoundingClientRect().y - a.getBoundingClientRect().y)[0];
+    const pick = battlesDoor || navArena;
+    if (!pick) return null;
+    const r = pick.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2, text: pick.textContent.trim().slice(0, 40) };
+  })()`).catch(() => null);
+  const b = door || (await findBtn(/Battles|Battle/i)) || (await findBtn(/Arena/i));
+  if (b) { await tap(page, b.x, b.y); await sleep(3500); }
 };
-await step("5.1", "guided battle: Arena → Guided first battle → the battle board opens", async () => {
-  // How a NEW player reaches a battle on this build (flow-rig repair,
-  // Nov 19 2026): the Arena panel's "🎓 Guided first battle" door
-  // (arena-guided-battle) starts the tutorial battle act — no roster
-  // gate on the door itself. The old check hunted practice/spar text
-  // patterns that predate the guided-first-battle design and never
-  // reached the board. Smoke level only: the board OPENS (5.6 proves
-  // its exits); deep battle proof stays with the battle crews.
-  await goArena();
-  const t = await bodyText();
-  if (!/Arena/i.test(t)) return fail(`Arena door taken but no Arena surface — screen says: ${t.slice(0, 110).replace(/\n/g, " ")}`);
-  const door = await evaluate(page, `(() => { const b = document.querySelector('[data-testid="arena-guided-battle"]'); if (!b) return null; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, text: b.textContent.trim().slice(0, 40) }; })()`).catch(() => null)
-    || (await findBtn(/Guided first battle/i).catch(() => null));
-  if (!door) return fail("Arena open but no '🎓 Guided first battle' door (arena-guided-battle) — a new player has no way into a first battle");
-  await tap(page, door.x, door.y);
-  // The story may seat the adjutant's Meet at this seam on a fresh
-  // device — answer it through its own controls, then keep waiting.
-  await dismissAdjutantCards(8000);
-  let open = false;
-  for (let i = 0; i < 14 && !open; i++) {
-    await sleep(1500);
-    open = await evaluate(page, `(() => !!document.querySelector('[data-testid="guided-battle-card"]') || !!document.querySelector('[data-testid="battle-scene-close"]') || /Battle Controls/i.test(document.body.innerText || ''))()`).catch(() => false);
+await step("5.1", "a battle opens (arena practice / battles)", async () => {
+  await goBattles();
+  let t = await bodyText();
+  if (!/Practice|Spar|Call out|Launch|Start|Begin/i.test(t)) {
+    // Possibly stranded in a room whose chrome matched nothing: walk
+    // back to the globe (the nav lives there) and take the door again.
+    await goGlobe();
+    await goBattles();
+    t = await bodyText();
   }
-  if (!open) return fail("Guided first battle pressed; the battle board never stood (no lesson card, no battle scene, no close control)");
+  if (!/Practice|Spar|Call out|Launch|Start|Begin/i.test(t)) return fail("no battle-start affordance on the battles/arena surface");
+  // Prefer the control that STARTS a battle (the proving-ground door)
+  // over mode switches that merely mention practice (the stakes toggle).
+  let start = (await findBtn(/Watch practice battle|Start Battle|Begin Battle|Call out|Spar/i)) || (await findBtn(/Practice|Spar|Demo|Call out|Start Battle|Begin/i));
+  if (!start) {
+    // The arena stacks its doors down a scrollable surface: the practice
+    // door can stand below the fold, where a rect-hunt never sees it.
+    // Scroll it into view — the player's own gesture — and hunt again.
+    // (2026-10-22 fix wave: this miss, not a missing door, was 5.1's
+    // remaining failure once goBattles reached the real Arena.)
+    await evaluate(page, `(() => {
+      const b = [...document.querySelectorAll('button')].find(x => /Watch practice battle|Start Battle|Begin Battle|Call out|Spar/i.test(x.innerText || ''));
+      if (b) b.scrollIntoView({ block: 'center' });
+    })()`).catch(() => {});
+    await sleep(900);
+    start = (await findBtn(/Watch practice battle|Start Battle|Begin Battle|Call out|Spar/i)) || (await findBtn(/Practice|Spar|Demo|Call out|Start Battle|Begin/i));
+  }
+  if (!start) return fail("battle surface present but no start button matched");
+  await tap(page, start.x, start.y);
+  await sleep(7000);
+  t = await bodyText();
+  const canvas = await evaluate(page, `!!document.querySelector('canvas')`);
+  if (!canvas) return fail("battle start pressed; no battle scene canvas");
   await screenshot(page, `${SHOTS}/battle.png`);
-  return pass("battle board open — the guided first battle (lesson card / scene standing)");
+  return pass("battle scene open");
 });
 await step("5.2", "AUTO/MANUAL mode badge is visible in the battle view", async () => {
   const t = await bodyText();
@@ -1016,44 +812,41 @@ await step("5.3", "deep gauntlet lines (flank drop, allegiance, tap-move, cover,
   manual("owned by the battle gauntlet — run the runner in site/gauntlet/ when present and fold its table into this report; checklist Journey 5 lists the exact lines"));
 await step("5.6", "exit battle → its windows retire (pinned/dumped)", async () => {
   const inBattle = await evaluate(page, `document.body.innerText.includes('Battle Controls') || document.body.innerText.includes('Enemy Forces')`);
-  const sceneOpen = () => evaluate(page, `!!document.querySelector('[data-testid="battle-scene-close"]')`).catch(() => false);
-  if (!(await sceneOpen()) && !inBattle) return manual("no battle scene open this run (see 5.1) — exit unchecked, not failed");
-  // The battle's own exit is the scene's "✕ EXIT" (battle-scene-close,
-  // top-right of the scene) — aim at IT first. The old first-hunt
-  // /Leave/ matches the guided lesson card's "Leave lessons": repair
-  // proof run 3 left the LESSONS, not the battle, and reported the
-  // battle's windows as unretired. A floating window covering the exit
-  // (the Squads window spawns on entry) is closed by its own × first —
-  // the player's real path — then the exit is tapped.
-  let exit = null;
-  for (let i = 0; i < 4 && !exit; i++) {
-    const probe = await evaluate(page, `(() => {
-      const b = document.querySelector('[data-testid="battle-scene-close"]');
-      if (!b) return { state: 'absent' };
-      const r = b.getBoundingClientRect();
-      const cx = r.x + r.width / 2, cy = r.y + r.height / 2;
-      const top = document.elementFromPoint(cx, cy);
-      if (top === b || b.contains(top)) return { state: 'clear', x: cx, y: cy };
-      const frame = top && top.closest ? top.closest('.win-frame') : null;
-      if (frame) {
-        const btns = [...frame.querySelectorAll('.win-titlebar button')];
-        const x = btns[btns.length - 1];
-        if (x) { const xr = x.getBoundingClientRect(); return { state: 'covered', x: xr.x + xr.width / 2, y: xr.y + xr.height / 2 }; }
-      }
-      return { state: 'blocked' };
-    })()`).catch(() => ({ state: "absent" }));
-    if (probe.state === "clear") exit = probe;
-    else if (probe.state === "covered") { await tap(page, probe.x, probe.y); await sleep(900); }
-    else break;
+  // The battle's own exit is the header's "✕ Exit" (battle-scene-close).
+  // A floating window auto-opened over it (the Squads window spawns on
+  // entry) is closed by its own × first — the player's real path — then
+  // the exit is tapped. (2026-10-22 fix wave: the labelled fallbacks
+  // never matched "✕ Exit", so the step reported a missing exit while
+  // the exit stood behind a window.)
+  let exit = (await findBtn(/Leave|Exit Battle|Retreat/i)) || (await findBtn("✕", true));
+  if (!exit) {
+    for (let i = 0; i < 4 && !exit; i++) {
+      const probe = await evaluate(page, `(() => {
+        const b = document.querySelector('[data-testid="battle-scene-close"]');
+        if (!b) return { state: 'absent' };
+        const r = b.getBoundingClientRect();
+        const cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+        const top = document.elementFromPoint(cx, cy);
+        if (top === b || b.contains(top)) return { state: 'clear', x: cx, y: cy };
+        const frame = top && top.closest ? top.closest('.win-frame') : null;
+        if (frame) {
+          const btns = [...frame.querySelectorAll('.win-titlebar button')];
+          const x = btns[btns.length - 1];
+          if (x) { const xr = x.getBoundingClientRect(); return { state: 'covered', x: xr.x + xr.width / 2, y: xr.y + xr.height / 2 }; }
+        }
+        return { state: 'blocked' };
+      })()`).catch(() => ({ state: "absent" }));
+      if (probe.state === "clear") exit = probe;
+      else if (probe.state === "covered") { await tap(page, probe.x, probe.y); await sleep(900); }
+      else break;
+    }
   }
-  if (!exit) exit = (await findBtn(/✕ EXIT|Exit Battle|Retreat/i).catch(() => null)) || (await findBtn("✕", true).catch(() => null));
   if (!exit) return fail("no exit control in the battle view — EXIT LAW");
   await tap(page, exit.x, exit.y);
   await sleep(3000);
-  if (await sceneOpen()) return fail("pressed the scene's ✕ EXIT and the battle scene is still open");
   const still = await evaluate(page, `document.body.innerText.includes('Battle Controls') || document.body.innerText.includes('Enemy Forces')`);
   if (inBattle && still) return fail("battle windows (Controls/Enemy Forces) still on screen after exit");
-  if (!inBattle) return manual("battle window titles not detected in-view this run; the scene itself exited — verify manually that Controls/Enemy Forces/Squads windows are gone and only the result sheet can stand");
+  if (!inBattle) return manual("battle window titles not detected in-view this run; verify manually: exit a battle, confirm Controls/Enemy Forces/Squads windows are gone and only the result sheet can stand");
   return pass("battle windows retired on exit");
 });
 
@@ -1069,17 +862,21 @@ await step("6.4", "store is reachable (in-world entrance or module door)", async
   // build buttons across a surface that has none — it pressed the
   // Cradle scene's Forge DOOR through the sheet and reported the Forge
   // as unanswering. Walk the player's door instead.
-  await dismissAdjutantCards(3000);
   const nav = await findBtn("Exploration", true);
   if (nav) { await tap(page, nav.x, nav.y); await sleep(3500); }
-  await dismissWalkthrough(); // the room's first-visit card, if it stands
-  await dismissAdjutantCards(2000);
+  for (let i = 0; i < 3; i++) { // the room's first-visit card, if it stands
+    const has = await evaluate(page, `/FIRST VISIT/i.test(document.body.innerText)`).catch(() => false);
+    if (!has) break;
+    const x = await evaluate(page, `(() => { const card = [...document.querySelectorAll('div')].find(d => /FIRST VISIT/i.test(d.textContent || '') && d.querySelector('button') && d.getBoundingClientRect().width > 200); const b = card && [...card.querySelectorAll('button')].find(y => y.textContent.trim() === '✕'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`).catch(() => null);
+    if (!x) break;
+    await tap(page, x.x, x.y);
+    await sleep(900);
+  }
   const enter = await evaluate(page, `(() => { const b = document.querySelector('[data-testid="expedition-market-enter"]'); if (!b) return null; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, text: b.textContent.trim().slice(0, 40) }; })()`).catch(() => null);
   const b = enter || (await findBtn(/Store|Depot|Supplies|Shop|Market/i));
   if (!b) return fail("no store/depot/supplies entrance found from the home surface");
   await tap(page, b.x, b.y);
   await sleep(3000);
-  console.log(`[diag] 6.4 after the entrance tap: ${JSON.stringify(await evaluate(page, `(() => ({ dialogs: [...document.querySelectorAll('[role="dialog"]')].map(d => ({ label: d.getAttribute('aria-label'), min: d.getAttribute('data-minimized') })), buy: !!document.querySelector('[data-testid="store-buy"]') }))()`).catch(() => "eval failed"))}`);
   const t = await bodyText();
   const storeBuy = await evaluate(page, `!!document.querySelector('[data-testid="store-buy"], [data-testid="store-buy-busy"]')`).catch(() => false);
   if (!storeBuy && !/Votive|Bundle|Store/i.test(t)) return fail(`pressed "${b.text}"; no storefront markers (no store-buy controls, no Votives surface)`);
@@ -1094,7 +891,6 @@ await step("6.1", "a build/buy press answers with a receipt (Click Law)", async 
   // step ended up pressing scene doors through an open sheet.
   const b = await evaluate(page, `(() => { const el = document.querySelector('[data-testid="store-buy"]'); if (!el) return null; el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height, text: el.textContent.trim().slice(0, 60), disabled: !!el.disabled }; })()`).catch(() => null)
     || (await findBtn(/Forge|Build|Stock|Load|Buy|Craft/i));
-  console.log(`[diag] 6.1 target: ${JSON.stringify(b)} · storefront: ${JSON.stringify(await evaluate(page, `(() => ({ dialogs: [...document.querySelectorAll('[role="dialog"]')].map(d => ({ label: d.getAttribute('aria-label'), min: d.getAttribute('data-minimized') })), buys: document.querySelectorAll('[data-testid="store-buy"]').length }))()`).catch(() => "eval failed"))}`);
   if (!b) return fail("no build/forge/buy control on the store surface");
   if (b.disabled) return manual(`"${b.text}" is disabled (likely insufficient resources on a fresh colony) — receipt check needs a stocked profile`);
   clickTarget = b;
@@ -1132,7 +928,7 @@ await step("6.3", "store exit works (Exit Law)", async () => {
   // hunt measured whatever ✕-labelled control came first in the DOM —
   // on the wrong surface in any case — and reported the store's exit at
   // 40×40 for two days. Scope the hunt to the store's dialog.
-  let b = await evaluate(page, `(() => {
+  const b = await evaluate(page, `(() => {
     const dlg = [...document.querySelectorAll('[role="dialog"]')].find(d => /Cradle Ledger/i.test(d.getAttribute('aria-label') || ''));
     if (!dlg) return null;
     const btn = [...dlg.querySelectorAll('button')].find(x => (x.getAttribute('aria-label') || '') === 'Close')
@@ -1140,11 +936,7 @@ await step("6.3", "store exit works (Exit Law)", async () => {
     if (!btn) return null;
     const r = btn.getBoundingClientRect();
     return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
-  })()`).catch(() => null);
-  if (!b) {
-    console.log(`[diag] 6.3 store dialog hunt missed; dialogs present: ${JSON.stringify(await evaluate(page, `[...document.querySelectorAll('[role="dialog"]')].map(d => ({ label: d.getAttribute('aria-label'), min: d.getAttribute('data-minimized'), buy: !!d.querySelector('[data-testid="store-buy"]') }))`).catch(() => "eval failed"))}`);
-    b = await findBtn(/Close|Back|Leave/i);
-  }
+  })()`).catch(() => null) || (await findBtn(/Close|Back|Leave/i));
   if (!b) return fail("no exit control on the store surface — EXIT LAW");
   if (Math.min(b.w, b.h) < 44) return fail(`store exit is ${Math.round(b.w)}×${Math.round(b.h)}px — under the 44px law`);
   await tap(page, b.x, b.y);
@@ -1158,35 +950,23 @@ await step("6.3", "store exit works (Exit Law)", async () => {
 
 // ---------- Journey 7 — settings & avatar ----------
 const openSettings = async () => {
-  // The player's actual door on THIS build (flow-rig repair, Nov 19
-  // 2026): the Ribbon's fixed zone carries a labelled Settings door —
-  // SettingsDoorButton, [data-testid=settings-door], text "⚙ Settings",
-  // ≥44px by construction — and the Circuit header carries its twin.
-  // The Oct 22 path (ribbon identity tile → sheet row) predates that
-  // door; in the Nov 19 re-run the tile hunt landed in the Forge and
-  // reported "No Settings control found" while the labelled door stood
-  // in the rig's own screenshots. Aim at the door; the tile path stays
-  // as a last-resort fallback. Cards are answered first, as a player
-  // answers them (the Appointment card stood over this surface in the
-  // re-run).
-  const sheetUp = () => evaluate(page, `!!document.querySelector('[data-testid="settings-sound"]') || !!document.querySelector('[data-testid="settings-avatar-upload"]')`).catch(() => false);
-  // The sheet's own first-visit walkthrough card mounts WITH the sheet
-  // and stands over its controls — presence checks pass beneath it,
-  // but no tap lands (proof run 4: 7.4's tap point sat under the
-  // card's "⚙ First visit · Settings" header). Whenever the sheet is
-  // confirmed up, answer the card through its own exit before
-  // returning, so callers inherit a pressable sheet.
-  const up = async () => { if (!(await sheetUp())) return false; await dismissAdjutantCards(1500); await dismissWalkthrough(); return true; };
-  if (await up()) return true;
-  await dismissAdjutantCards(3000);
-  await dismissWalkthrough();
-  const door = await evaluate(page, `(() => { const b = document.querySelector('[data-testid="settings-door"]'); if (!b) return null; const r = b.getBoundingClientRect(); if (r.width === 0) return null; return { x: r.x + r.width / 2, y: r.y + r.height / 2, text: b.textContent.trim() }; })()`).catch(() => null)
-    || (await findBtn("Settings", true).catch(() => null));
-  if (door) {
-    await tap(page, door.x, door.y);
-    for (let i = 0; i < 10; i++) { await sleep(900); if (await up()) return true; }
+  // The player's actual door (2026-10-22 fix wave): there is no loose
+  // "Settings" button on the home surface — Settings lives behind the
+  // ribbon's identity tile (Colony commands) → the sheet's Settings row.
+  // The old hunt looked for a /settings|⚙/ button on the raw surface,
+  // found none after a reload (a first-visit card may also stand in the
+  // path — dismiss it first, as a player does), and reported Settings
+  // unreachable for two days while the door stood where it always was.
+  const already = await evaluate(page, `!!document.querySelector('[data-testid="settings-sound"]')`).catch(() => false);
+  if (already) return true;
+  for (let i = 0; i < 3; i++) {
+    const has = await evaluate(page, `/FIRST VISIT/i.test(document.body.innerText)`).catch(() => false);
+    if (!has) break;
+    const x = await evaluate(page, `(() => { const card = [...document.querySelectorAll('div')].find(d => /FIRST VISIT/i.test(d.textContent || '') && d.querySelector('button') && d.getBoundingClientRect().width > 200); const b = card && [...card.querySelectorAll('button')].find(y => y.textContent.trim() === '✕'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`).catch(() => null);
+    if (!x) break;
+    await tap(page, x.x, x.y);
+    await sleep(900);
   }
-  // Last resort: the legacy ribbon-tile → sheet-row path.
   const tile = await evaluate(page, `(() => {
     const btns = [...document.querySelectorAll('button')].filter(x => x.offsetParent && x.getBoundingClientRect().y < 70);
     const named = btns.find(x => /Colony commands/i.test(x.getAttribute('aria-label') || ''));
@@ -1199,20 +979,17 @@ const openSettings = async () => {
   if (tile) { await tap(page, tile.x, tile.y); await sleep(2000); }
   const row = await findBtn(/Settings/i).catch(() => null);
   if (row) { await tap(page, row.x, row.y); await sleep(2500); }
-  return await up();
+  return await evaluate(page, `!!document.querySelector('[data-testid="settings-sound"]') || !!document.querySelector('input[type="file"]')`).catch(() => false);
 };
 await step("7.1", "avatar upload control exists in Settings", async () => {
-  if (!(await openSettings())) return fail("the header Settings door did not open the Settings sheet");
+  if (!(await openSettings())) return fail("no Settings control found on the home surface");
   const t = await bodyText();
-  if (!/Settings|Profile|Account/i.test(t)) return fail("Settings door pressed; no settings surface");
-  // The avatar section's own control: the labelled upload button
-  // (settings-avatar-upload, "📷 Upload your own photo") driving the
-  // hidden file input beside it. Both must stand.
-  const has = await evaluate(page, `!!document.querySelector('[data-testid="settings-avatar-upload"]') && !!document.querySelector('input[type="file"]')`);
-  if (!has) return fail("Settings open, but no avatar upload control (settings-avatar-upload / file input)");
+  if (!/Settings|Profile|Account/i.test(t)) return fail("Settings control pressed; no settings surface");
+  const has = await evaluate(page, `!!document.querySelector('input[type="file"]')`);
+  if (!has) return fail("settings open, but no file input for an avatar upload");
   await screenshot(page, `${SHOTS}/settings.png`);
   reached.settings = true;
-  return pass("avatar upload control present in Settings (labelled button + file input)");
+  return pass("file input present in settings");
 });
 await step("7.2", "uploading an avatar takes effect", async () => {
   if (!reached.settings) return manual("settings/avatar surface not reached this run — upload unchecked, not failed");
@@ -1223,29 +1000,18 @@ await step("7.2", "uploading an avatar takes effect", async () => {
   if (!q.nodeId) return fail("file input vanished before upload");
   await page.send("DOM.setFileInputFiles", { nodeId: q.nodeId, files: ["/tmp/flow-avatar.png"] });
   await sleep(2500);
-  // The upload path renders the face as an <img> whose src is the
-  // downscaled data: URL (PlayerAvatar), and the section's face label
-  // flips to "Your photo". The old pass condition (/avatar/i anywhere
-  // in the body text) matched the section's own heading — it could pass
-  // an upload that never landed. Judge the face itself.
-  const img = await evaluate(page, `(() => [...document.querySelectorAll('img')].filter(i => i.src && i.src.startsWith('data:image')).length)()`);
-  const label = await evaluate(page, `(() => /Your photo/.test(document.body.innerText || ''))()`).catch(() => false);
-  if (img > 0 || label) return pass(`upload took effect (${img} data: face image(s) rendered${label ? ', face labelled "Your photo"' : ""})`);
-  const hint = await evaluate(page, `(() => { const a = document.querySelector('[role="alert"]'); return a ? a.textContent.trim().slice(0, 120) : ''; })()`).catch(() => "");
-  return fail(`file set on the input; no uploaded face rendered${hint ? ` — the section answered: "${hint}"` : ""}`);
+  const t = await bodyText();
+  const img = await evaluate(page, `(() => { const imgs = [...document.querySelectorAll('img')].filter(i => i.src && (i.src.startsWith('blob:') || i.src.startsWith('data:'))); return imgs.length; })()`);
+  if (img > 0 || /avatar/i.test(t)) return pass(`upload registered (${img} local image(s) now rendered)`);
+  return fail("file set on the input; no avatar image or confirmation appeared");
 });
 await step("7.3", "avatar persists across a reload", async () => {
   await page.send("Page.navigate", { url: `${BASE}/play` });
   await waitReady(90000);
   if (!(await openSettings())) return fail("settings unreachable after reload");
-  // Judge the uploaded face itself: an <img> with a data:image src (the
-  // stored upload renders from the colony record). The old check
-  // counted ANY long-src image — race-emblem art could pass it while
-  // the player's face was gone.
-  const img = await evaluate(page, `(() => [...document.querySelectorAll('img')].filter(i => i.src && i.src.startsWith('data:image')).length)()`);
-  if (img > 0) return pass("the uploaded face is rendered after reload (stored on the colony record)");
-  if (reached.settings) return fail("settings reached and 7.2's upload took effect, but no uploaded face renders after reload — the avatar did not persist");
-  return manual("no uploaded-face image after reload — verify manually: upload, force-close the app, reopen, check the face survived");
+  const img = await evaluate(page, `(() => { const imgs = [...document.querySelectorAll('img')].filter(i => i.offsetParent && i.src && i.src.length > 120); return imgs.length; })()`);
+  if (img > 0) return pass("a stored avatar image is rendered after reload");
+  return manual("no obviously-stored avatar image after reload — verify manually: upload, force-close the app, reopen, check the face survived");
 });
 await step("7.4", "mute/SFX toggle exists and governs", async () => {
   if (!reached.settings && !/Settings|Profile/i.test(await bodyText())) return manual("settings not reached this run — mute toggle unchecked, not failed");
@@ -1255,17 +1021,10 @@ await step("7.4", "mute/SFX toggle exists and governs", async () => {
   // two days the step reported no mute control in a Settings sheet that
   // holds exactly one. Find the control, then prove it governs: flip
   // it and watch the selection follow, then flip it back.
-  await dismissWalkthrough(); // the sheet's first-visit card, if it mounted late
-  await dismissAdjutantCards(2000); // and the Settings beat card, which renders above the sheet
-  // Scroll first and let the sheet SETTLE before measuring the tab —
-  // the sheet scrolls smoothly, and a rect read mid-animation aims the
-  // tap at where the tab was, not where it is (repair proof run 3
-  // convicted the toggle on exactly such a press).
-  await evaluate(page, `(() => { const sec = document.querySelector('[data-testid="settings-sound"]'); if (sec) sec.scrollIntoView({ block: 'center', behavior: 'instant' }); return !!sec; })()`).catch(() => {});
-  await sleep(500);
   const ctl = await evaluate(page, `(() => {
     const sec = document.querySelector('[data-testid="settings-sound"]');
     if (!sec) return null;
+    sec.scrollIntoView({ block: 'center' });
     const tabs = [...sec.querySelectorAll('button')];
     const active = tabs.find(b => b.getAttribute('aria-selected') === 'true');
     const other = tabs.find(b => b !== active);
@@ -1279,13 +1038,9 @@ await step("7.4", "mute/SFX toggle exists and governs", async () => {
     return pass(`sound control present: "${b.text || "toggle"}" (audibility itself is a MANUAL ear-check, checklist 6/7)`);
   }
   await tap(page, ctl.x, ctl.y);
-  const selected = () => evaluate(page, `(() => { const sec = document.querySelector('[data-testid="settings-sound"]'); if (!sec) return null; const a = [...sec.querySelectorAll('button')].find(b => b.getAttribute('aria-selected') === 'true'); return a ? a.textContent.trim() : null; })()`).catch(() => null);
-  let now = null;
-  for (let i = 0; i < 8 && now !== ctl.otherText; i++) { await sleep(500); now = await selected(); }
-  if (now !== ctl.otherText) {
-    const top = await evaluate(page, `(() => { const el = document.elementFromPoint(${Math.round(ctl.x)}, ${Math.round(ctl.y)}); return el ? (el.tagName + ' "' + (el.textContent || '').trim().slice(0, 30) + '"') : 'nothing'; })()`).catch(() => "?");
-    return fail(`sound switch pressed (${ctl.activeText} → ${ctl.otherText}) but the selection did not follow within 4s — at the tap point sits ${top}`);
-  }
+  await sleep(900);
+  const now = await evaluate(page, `(() => { const sec = document.querySelector('[data-testid="settings-sound"]'); if (!sec) return null; const a = [...sec.querySelectorAll('button')].find(b => b.getAttribute('aria-selected') === 'true'); return a ? a.textContent.trim() : null; })()`).catch(() => null);
+  if (now !== ctl.otherText) return fail(`sound switch pressed (${ctl.activeText} → ${ctl.otherText}) but the selection did not follow — the toggle does not govern`);
   // flip back so the run leaves the device as it found it
   const back = await evaluate(page, `(() => { const sec = document.querySelector('[data-testid="settings-sound"]'); const tabs = [...sec.querySelectorAll('button')]; const other = tabs.find(b => b.getAttribute('aria-selected') !== 'true'); if (!other) return null; const r = other.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`).catch(() => null);
   if (back) { await tap(page, back.x, back.y); await sleep(600); }

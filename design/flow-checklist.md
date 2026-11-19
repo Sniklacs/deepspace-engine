@@ -26,11 +26,6 @@ Run it after every battle/UI-touching deploy and on the daily sweep.
 didn't — a bug, always) · MANUAL (not automatable; do the listed taps) ·
 KNOWN (red tonight, owned by a named in-flight fix — the crew re-checks until
 it flips green; it never gets quietly dropped).
-**NOT REACHED is not FAIL:** if a run never stood on a journey's surface, its
-lines report MANUAL (not reached) — a harness that cannot reach a surface has
-found a *rig* defect, and grading the wrong surface as the product is how
-healthy builds get convicted. (Doctrine from the Nov 18 run, enforced by
-run.mjs's `reached` flags.)
 
 ---
 
@@ -50,22 +45,15 @@ run.mjs's `reached` flags.)
 ## Journey 1 — Home & navigation
 
 - [ ] Every nav/ribbon button press visibly changes the view (no press that lands nowhere).
-- [ ] Settings opens from its labelled header door (**⚙ Settings**, the Ribbon's
-      fixed-zone door); Settings closes (exit ≥44px) back to where you were.
+- [ ] Settings opens from its control; Settings closes (exit ≥44px) back to where you were.
 - [ ] No surface in this journey traps the player: every panel has an exit (Exit Law, below).
 
 ## Journey 2 — The Globe (the workstation; every tappable, graded)
 
-- [ ] World → the world map stands: the full-screen stage with its DOM chrome
-      (ALT band readout, Legend, search, Enter Cradle) over the painted disc.
+- [ ] World → the globe renders (canvas up, altitude readout present).
 - [ ] **Layer/legend toggles:** each one press → visible state change on the globe.
-      (The Legend panel's "Your colony" row is a door into the home sheet, not a
-      toggle, and is not graded as one.)
-- [ ] **Altitude switch:** the **ALT · ⟨band⟩ ▾** button opens its menu of bands
-      (SYSTEM / ORBIT / HIGH ALT / LOW ALT / GROUND) → choose another band → the
-      view changes level and the readout follows.
-- [ ] **Zoom:** the map's own **+ / −** buttons (or pinch/wheel) → the view scale
-      changes (and the frame stays responsive).
+- [ ] **Altitude/Ground switch:** press → the view actually changes level.
+- [ ] **Zoom:** pinch/wheel → the view scale changes (and the frame stays responsive).
 - [ ] **Globe spin/pan:** drag → the world moves under the finger.
 - [ ] **Search:** type a site name → a result appears; press it → that site's detail opens.
 - [ ] **Site tap:** tapping a site on the globe opens ITS sheet (name, strength, reverb).
@@ -78,9 +66,7 @@ run.mjs's `reached` flags.)
 - [ ] On a site sheet, **Explore** → the Exploration room opens showing **THAT site**
       (name matches the sheet you came from — never a default, never "the other ones").
 - [ ] The chosen site stays chosen across re-render, tab switch, and window reopen.
-- [ ] Exploration exit → back to the globe: the trip brief's own **‹ Back to the
-      globe** button returns you to the world map (brief closed, map standing —
-      Exit Law). The brief's ✕ closes only the brief and does not count as the exit.
+- [ ] Exploration exit → back to the globe (the globe button WORKS — Exit Law).
 - [ ] Full round trip: globe → site → Explore → room → exit → globe, unbroken.
 
 ## Journey 4 — Exploration itself
@@ -95,9 +81,7 @@ run.mjs's `reached` flags.)
 
 ## Journey 5 — Battle (the gauntlet lines; deep proof lives in `site/gauntlet/`)
 
-- [ ] A battle can be started and the scene opens. The harness walks the new
-      player's own path: Arena (nav door) → **🎓 Guided first battle** → the
-      battle board opens; live-front entry is graded by the battle crews.
+- [ ] A battle can be started (arena practice / live front) and the scene opens.
 - [ ] **Mode badge:** AUTO vs MANUAL is unmistakably visible at all times in the battle view.
 - [ ] **All five vectors enter by every door:** advance, flank, rear — and the rear
       FLANK order drops the squad **behind enemy lines** at the ordered point
@@ -176,23 +160,3 @@ run.mjs's `reached` flags.)
 and what happened instead — never just "broken." A red that matches an
 in-flight fix is marked KNOWN with its owner; a red nobody owns is a NEW FIND
 and goes to the top of the report.*
-
-*Rig operation — the adjutant's cards (coded into run.mjs, Nov 19 2026):
-after founding, the adjutant's cards stand over the shell and eat every tap
-beneath them — the Meet (which mounts a few seconds AFTER founding), the
-Watch offer ("I'm good"), the Appointment ("Later"), and the Settings beat
-card ("Not now" — it renders above the very Settings sheet it points at).
-The harness answers
-each through its own controls before grading anything past founding
-(`dismissAdjutantCards()`). This is rig operation, never a graded check.
-Nov 18–19 lesson, learned twice: while the dismissal lived only in a job's
-instructions and not in the code, the harness graded the adjutant's portrait
-as every surface past founding and reported a healthy build as 13 failures.*
-
-*Alignment note (Nov 19 2026, flow-rig repair): this file was reported
-missing from the vault; on the wave line it survives (recovered in the
-Nov 12 2026 snapshot, commit d314953), so it was NOT rewritten — the lines
-above were amended only where the repaired harness now judges differently
-(the world map's DOM surface, the ALT band menu, the trip brief's own exit,
-the guided-battle door, the labelled Settings door, the NOT REACHED
-doctrine). If another checkout lacks this file, restore it from here.*
