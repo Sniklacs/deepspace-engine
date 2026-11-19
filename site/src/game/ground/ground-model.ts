@@ -304,59 +304,13 @@ export const COMMAND_DIMS = { w: 16, d: 10, h: 4.6 } as const;
  *  radar marker (BeachheadView) reads the same truth the ground does. */
 export const COMMAND_DOOR_NORM = { x: 0.5, y: DOOR_Z / FIELD_D + 0.5 };
 
-/** Distance from a body to the door face segment — atDoor's own
- *  measure, unclamped (the door's width counts: the segment, not
- *  the point). 0 is the face itself. */
-export function doorSegmentDistM(scene: GroundScene, x: number, z: number): number {
-  const dx = Math.max(0, Math.abs(x - scene.door.x) - DOOR_HALF_W);
-  const dz = Math.abs(z - scene.door.z);
-  return Math.hypot(dx, dz);
-}
-
 /** Is a body within exit range of the door face? Distance to the
  *  face segment (the door's width counts — standing beside the door
  *  post is standing AT the door). */
 export function atDoor(scene: GroundScene, x: number, z: number): boolean {
-  return doorSegmentDistM(scene, x, z) <= DOOR_RANGE_M;
-}
-
-/** THE STEP'S WELCOME MAT (door-fix, Nov 19 2026): the completing
- *  tap is judged a pace WIDER than the prompt's standing radius.
- *  The loop offers the step on atDoor's strict radius; a man whose
- *  prompt is standing must not be flickered out of his own door by
- *  a boundary read between the frame that showed the prompt and
- *  the frame that takes the tap. The margin widens the TAP only —
- *  the offer still stands exactly at the door, and standing in the
- *  margin is still not being THROUGH it: the fight judges the walk
- *  on every frame until the tap lands. */
-export const DOOR_STEP_MARGIN_M = 1.5;
-
-/** Distance to the door point itself — the number the door guide's
- *  edge arrow reads, so the spoken answer and the arrow never
- *  disagree about how far the door is. */
-export function doorDistM(scene: GroundScene, x: number, z: number): number {
-  return Math.hypot(scene.door.x - x, scene.door.z - z);
-}
-
-export type DoorTapVerdict =
-  | { kind: "step" }
-  | { kind: "answer"; distM: number }
-  | { kind: "silent" };
-
-/** THE DOOR TAP ALWAYS ANSWERS (Click Law / Button Law — door-fix,
- *  Nov 19 2026, after Hans's standing prompt answered ten seconds
- *  of taps with silence). Judge ONE tap on the door's step:
- *   · step   — at the door, or within the step margin of it: the
- *              step completes.
- *   · answer — too far: NO step — but never silence. The tap is
- *              answered with the door's distance and the guide.
- *   · silent — the fallen: offered nothing, answered nothing. The
- *              Fall has already written his books; the door is not
- *              his road, and this judge opens no side door. */
-export function doorTapVerdict(scene: GroundScene, x: number, z: number, fallen: boolean): DoorTapVerdict {
-  if (fallen) return { kind: "silent" };
-  if (doorSegmentDistM(scene, x, z) <= DOOR_RANGE_M + DOOR_STEP_MARGIN_M) return { kind: "step" };
-  return { kind: "answer", distM: Math.round(doorDistM(scene, x, z)) };
+  const dx = Math.max(0, Math.abs(x - scene.door.x) - DOOR_HALF_W);
+  const dz = Math.abs(z - scene.door.z);
+  return Math.hypot(dx, dz) <= DOOR_RANGE_M;
 }
 
 const TEX_BY_HOLDER: Record<HolderKind, number> = {

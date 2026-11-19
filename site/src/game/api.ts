@@ -2260,21 +2260,13 @@ const musterSubColonyTroopsFn = createServerFn({ method: "POST" }).validator(
 });
 
 const studyFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    kind: z.enum(["ember", "chipset"]),
-    // LAB BATCH BURN (owner Nov 19 2026): the player's chosen batch for an
-    // Ember study. The engine is the authority (base … 100, never more
-    // than held); this bound is just the wire's outer fence. Chipset
-    // studies ignore it.
-    burn: z.number().int().min(1).max(100).optional(),
-  })
+  z.object({ token: z.string(), kind: z.enum(["ember", "chipset"]) })
 ).handler(async ({ data }): Promise<GameResult> => {
   const accountId = await accountForToken(data.token);
   if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
   const st = await loadActiveState(accountId);
   if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const res = engine.beginStudy(st, data.kind, Date.now(), data.kind === "ember" ? data.burn : undefined);
+  const res = engine.beginStudy(st, data.kind, Date.now());
   if (res.ok && res.state) {
     const saved = await saveActiveState(accountId, res.state);
     if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
