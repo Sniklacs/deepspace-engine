@@ -3341,21 +3341,11 @@ function ExpeditionTab({ state, now, zoneId, arrivalZoneId, onDismissArrival, on
   const firstEntryPopupDue =
     !explEscortId && !fieldAssignmentDeferred(state, "exploration") && idleHeroes.length > 0;
   useEffect(() => {
-    // THE ARRIVAL OWNS ITS LANDING (Exit Law — flow red 3.2, 2026-11-19):
-    // while a trip brief stands, the pop-up must not auto-open. Its
-    // Sheet backdrop is fixed over the whole page, brief included, so
-    // the brief's exits ("‹ Back to the globe", the ✕, "← Back to
-    // World") are tap-dead — the first press lands on the backdrop and
-    // is silently spent dismissing this sheet instead of leaving. A
-    // vetoed opening is NOT consumed (autoOpenedRef untouched, the
-    // first-visit walkthrough's veto doctrine): dismiss the brief and
-    // the first-entry ask can still rise in the room.
-    if (arrivalZoneId) return;
     if (firstEntryPopupDue && !autoOpenedRef.current) {
       autoOpenedRef.current = true;
       setAssignSheetOpen(true);
     }
-  }, [firstEntryPopupDue, arrivalZoneId]);
+  }, [firstEntryPopupDue]);
   const deferAssignment = () => {
     setAssignSheetOpen(false);
     onDeferFieldAssignment("exploration");
