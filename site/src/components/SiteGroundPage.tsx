@@ -46,8 +46,6 @@ import {
   presenceStandFn,
   waypointsSyncFn,
   recoveryVerbFn,
-  awardPilotXpFn,
-  vehicleMachinesSyncFn,
   turretPackDismantleFn,
   turretPackStockFn,
   supplyTurretDryFn,
@@ -56,9 +54,6 @@ import {
   stagingPostStrikeFn,
 } from "../game/api";
 import { stagingPostStateOf, stagingPostsOnGround } from "../game/staging-post";
-import { pilotLevelOf } from "../game/pilot-skills";
-import { shipArtUrl, shipName } from "../game/worldmap";
-import { groundShipArt } from "../game/ground/buggy-skins";
 import { equippedCosmeticArt } from "../game/cosmetic-art";
 import { registerSiteGroundZone, siteBeachheadRecord, siteGroundDeposits, siteGroundId } from "../game/site-ground";
 import { homeWaypointRead } from "../game/solo-flight";
@@ -806,62 +801,6 @@ export default function SiteGroundPage({
               // fire and forget, like every ground heartbeat.
               if (!token) return;
               presenceStandFn({ data: { token, stand } }).catch(() => {});
-            }}
-            enableVehicles
-            vehicleFits={state}
-            vehicleMachines={state.vehicleMachines ?? null}
-            onVehicleMachines={(machines) => {
-              // THE MACHINE HEARTBEAT, same discipline as every
-              // ground: fire and forget. (FREE-TRAVEL LAW, Nov 20
-              // 2026: his machines stand on site grounds too, where
-              // they were left — the record is per-ground.)
-              if (!token) return;
-              vehicleMachinesSyncFn({ data: { token, machines } }).catch(() => {});
-            }}
-            onPilotXp={(heroId, awards, downs) => {
-              // THE PILOT-XP HEARTBEAT (mirrors the beachhead's
-              // Nov 9 wiring): without this channel, flight deeds
-              // judged on a site ground die inside the view.
-              if (!token) return;
-              awardPilotXpFn({ data: { token, heroId, awards, ...(downs && downs.length ? { downs } : {}) } }).catch(() => {});
-            }}
-            pilotLevel={pilotLevelOf(state, "")}
-            hasShip={(state.worldMap?.shipyard?.ships.length ?? 0) > 0}
-            shipArt={(() => {
-              const s = state.worldMap?.shipyard?.ships[0];
-              const race = state.race;
-              if (!s || !race) return null;
-              return groundShipArt(s.class) ?? shipArtUrl(race, s.class);
-            })()}
-            shipLabel={(() => {
-              const s = state.worldMap?.shipyard?.ships[0];
-              const race = state.race;
-              return s && race ? shipName(race, s.class) : undefined;
-            })()}
-            shipClass={state.worldMap?.shipyard?.ships[0]?.class}
-            buggyAboardShip={state.recovery?.buggyAboardShip != null}
-            onRecoveryVerb={async (verb) => {
-              if (!token) return null;
-              try {
-                const r = await recoveryVerbFn({ data: { token, verb } });
-                return { ok: !!r?.ok, error: r?.error };
-              } catch {
-                return null;
-              }
-            }}
-            onVehicleDeployPack={(kind, x, z) => {
-              // The buggy drops the pack where it stands; on a site
-              // the stands are the deposits — the nearest one takes
-              // it, through the site's own deploy verb.
-              if (!token) return;
-              let best: number | null = null;
-              let bestD = Infinity;
-              for (const d of deposits) {
-                const dd = Math.hypot(d.x - x, d.z - z);
-                if (dd < bestD) { bestD = dd; best = d.idx; }
-              }
-              if (best === null) return;
-              runVerb(siteDeployTurretFn({ data: { token, zoneId: zone.id, depositIdx: best, kind } }));
             }}
             waypoints={state.waypoints?.[siteBeachheadRecord(zone).id] ?? null}
             homeWaypoint={homeWaypointRead(state, siteBeachheadRecord(zone).id)}

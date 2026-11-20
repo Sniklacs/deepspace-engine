@@ -292,13 +292,8 @@ export function doorTexFor(bunkerTex: number): number {
 
 /** The door threshold plane (meters): the command center's shore face. */
 export const DOOR_Z = 125;
-/** How close to the door face an exit completes (meters). Raised
- *  3 → 7 by the owner's ruling (Nov 20 2026): "make the door's
- *  trigger radius BIGGER — so I don't have to be right on top of
- *  it." The step's tap margin rides on top of this (the verdict
- *  judges RANGE + MARGIN), and entering this radius is also what
- *  rings the door dinger (GroundView's loop). */
-export const DOOR_RANGE_M = 7;
+/** How close to the door face an exit completes (meters). */
+export const DOOR_RANGE_M = 3;
 /** Half the door's width — the exit range is measured from the face segment. */
 export const DOOR_HALF_W = 1.6;
 /** The command center's footprint: 16 m wide, door face at DOOR_Z,

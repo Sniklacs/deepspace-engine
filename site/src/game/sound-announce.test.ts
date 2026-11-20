@@ -29,27 +29,3 @@ describe("sound.ding / sound.tick", () => {
     }
   });
 });
-
-describe("sound.doorDing — the exit-in-range doorbell (owner, Nov 20 2026)", () => {
-  test("it keeps its OWN counters — a ring is never a ding, a muted ring drops on its own book", () => {
-    const wasMuted = sound.muted;
-    const dBefore = { ...sound.doorStats };
-    const aBefore = { ...sound.announceStats };
-    try {
-      sound.muted = false;
-      sound.doorDing();
-      expect(sound.doorStats.rung).toBe(dBefore.rung + 1);
-      expect(sound.doorStats.mutedDrops).toBe(dBefore.mutedDrops);
-      // The arrival books never hear it: the doorbell is not a ding.
-      expect(sound.announceStats.dinged).toBe(aBefore.dinged);
-      expect(sound.announceStats.ticked).toBe(aBefore.ticked);
-
-      sound.muted = true;
-      sound.doorDing();
-      expect(sound.doorStats.rung).toBe(dBefore.rung + 1);
-      expect(sound.doorStats.mutedDrops).toBe(dBefore.mutedDrops + 1);
-    } finally {
-      sound.muted = wasMuted;
-    }
-  });
-});

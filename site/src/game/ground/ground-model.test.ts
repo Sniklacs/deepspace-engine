@@ -613,12 +613,7 @@ describe("the command center and THE DOOR (owner's Ground Door Law)", () => {
   test("atDoor: the face segment counts; mid-field is nowhere near", () => {
     expect(atDoor(scene, 0, DOOR_Z - 2)).toBe(true); // in front of the doors
     expect(atDoor(scene, 4.5, DOOR_Z)).toBe(true); // beside the door post
-    // THE WIDE RANGE (owner ruling, Nov 20 2026 — 3 m → 7 m: "so I
-    // don't have to be right on top of it"): a stand that was out
-    // of range yesterday is AT the door today.
-    expect(atDoor(scene, 0, DOOR_Z - 3.2)).toBe(true); // past the OLD range, inside the new
-    expect(atDoor(scene, 0, DOOR_Z - 6.9)).toBe(true); // just inside the new range
-    expect(atDoor(scene, 0, DOOR_Z - 7.2)).toBe(false); // just past the new range
+    expect(atDoor(scene, 0, DOOR_Z - 3.2)).toBe(false); // just past range
     expect(atDoor(scene, 0, 0)).toBe(false); // mid-field
     expect(atDoor(scene, 0, -100)).toBe(false); // down at the shore
   });
@@ -637,16 +632,16 @@ describe("the command center and THE DOOR (owner's Ground Door Law)", () => {
     // Past atDoor's strict radius, inside DOOR_RANGE_M + margin:
     // the offer has hidden, but a tap that left the player's hand
     // while it stood still completes.
-    expect(atDoor(scene, 0, DOOR_Z - 7.1)).toBe(false);
-    expect(doorTapVerdict(scene, 0, DOOR_Z - 7.1, false)).toEqual({ kind: "step" });
-    expect(doorTapVerdict(scene, 0, DOOR_Z - 8.4, false)).toEqual({ kind: "step" });
+    expect(atDoor(scene, 0, DOOR_Z - 3.1)).toBe(false);
+    expect(doorTapVerdict(scene, 0, DOOR_Z - 3.1, false)).toEqual({ kind: "step" });
+    expect(doorTapVerdict(scene, 0, DOOR_Z - 4.4, false)).toEqual({ kind: "step" });
     expect(doorTapVerdict(scene, 0, DOOR_Z - (DOOR_RANGE_M + DOOR_STEP_MARGIN_M), false)).toEqual({ kind: "step" });
   });
 
   test("doorTapVerdict: out of range answers with the distance — and does NOT step", () => {
-    const v = doorTapVerdict(scene, 0, DOOR_Z - 10, false);
+    const v = doorTapVerdict(scene, 0, DOOR_Z - 6, false);
     expect(v.kind).toBe("answer");
-    if (v.kind === "answer") expect(v.distM).toBe(10); // the guide arrow's own number
+    if (v.kind === "answer") expect(v.distM).toBe(6); // the guide arrow's own number
     expect(doorTapVerdict(scene, 0, DOOR_Z - (DOOR_RANGE_M + DOOR_STEP_MARGIN_M + 0.1), false).kind).toBe("answer");
     expect(doorTapVerdict(scene, 0, 0, false).kind).toBe("answer"); // mid-field
   });

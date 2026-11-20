@@ -221,7 +221,6 @@ import {
 import { deviceSnapshot, setDeviceBoomZoom, setDeviceNavMode, setDeviceRailHome, setDeviceStickHome, subscribeDevice } from "../game/i18n/device";
 import { createGpuGround, type GpuAssets, type GpuGround } from "../game/ground/gpu-ground";
 import { GPU_FPS_FLOOR, GPU_SLOW_SUSTAIN_MS, GPU_START_GRACE_MS, gpuAutoCapNext } from "../game/ground/gpu-cap";
-import { createHeroPack, debitPack, loadPack, type HeroPack } from "../game/ground/hero-pack";
 import {
   boomZoomAfterPinch,
   boomZoomAfterWheel,
@@ -446,7 +445,6 @@ import {
   type BuggyState,
   type GroundFigure,
 } from "../game/ground/vehicles";
-import { buggyAutopilotDrive, shipAutopilotDrive } from "../game/ground/autopilot";
 import {
   abortLanding,
   beginLanding,
@@ -1453,9 +1451,6 @@ function GroundCommandPanel({
   beachhead,
   viewerColonyId,
   homeSupplies,
-  packStores,
-  packCount,
-  onLoadPack,
   onBaseShip,
   onStockBunker,
   onClose,
@@ -1465,9 +1460,6 @@ function GroundCommandPanel({
   beachhead: Beachhead;
   viewerColonyId: string;
   homeSupplies?: number;
-  packStores?: number;
-  packCount?: number;
-  onLoadPack?: (amount: number) => void;
   onBaseShip?: (siteId: string, data: Record<string, unknown>, label: string) => void;
   onStockBunker?: (bunkerId: string, amount: number) => void;
   onClose: () => void;
@@ -1488,35 +1480,6 @@ function GroundCommandPanel({
       <p className="text-[13px] text-white/85">
         {t("ground.command.homeLine", "Home stores: {n} supplies", { n: Math.floor(homeSupplies ?? 0) })}
       </p>
-      {/* THE HERO'S PACK (owner, Nov 20 2026): the personal gun
-          eats from the pack — this is its load door, drawing on
-          the same home stores as every other load on this panel,
-          in the same chip amounts the supply ships use. */}
-      <div className="mt-3 rounded-lg border border-white/15 bg-white/5 p-2.5" data-testid="ground-cmd-pack">
-        <p className="text-sm font-bold text-amber-100">{t("ground.pack.title", "Your pack — your gun's feed")}</p>
-        <p className="mt-1 text-[13px] leading-snug text-white/85">
-          {t("ground.pack.line", "Pack: {n} supplies · stores at hand: {m}. Your gun eats one supply a round from the pack — an empty pack means no shot.", { n: Math.floor(packCount ?? 0), m: Math.floor(packStores ?? 0) })}
-        </p>
-        <div className="mt-1.5 flex flex-wrap gap-1.5">
-          {[50, 100, 200].map((amt) => (
-            <button key={amt} type="button" data-testid={`ground-cmd-pack-load-${amt}`}
-              disabled={!onLoadPack || (packStores ?? 0) <= 0}
-              onClick={() => { sound.click(); onLoadPack?.(amt); }}
-              className="flex min-h-[44px] items-center rounded-lg border border-white/20 px-3 text-[13px] font-semibold text-white/85 disabled:opacity-50">
-              {amt}
-            </button>
-          ))}
-          <button type="button" data-testid="ground-cmd-pack-load-all"
-            disabled={!onLoadPack || (packStores ?? 0) <= 0}
-            onClick={() => { sound.click(); onLoadPack?.(Number.POSITIVE_INFINITY); }}
-            className="flex min-h-[44px] items-center rounded-lg border border-amber-300/60 bg-amber-400/25 px-3 text-[13px] font-semibold text-amber-100 disabled:opacity-50">
-            {t("ground.pack.loadAll", "All")}
-          </button>
-        </div>
-        {(packStores ?? 0) <= 0 && (packCount ?? 0) <= 0 && (
-          <p className="mt-1 text-[13px] font-medium text-red-300">{t("ground.pack.noneAnywhere", "No supplies anywhere — the stores are empty and so is your pack.")}</p>
-        )}
-      </div>
       {forwardBases.length === 0 && heldBunkers.length === 0 && (
         <p className="mt-2 text-[13px] text-white/60">
           {t("ground.command.nothingHeld", "No forward base stands on this beachhead and no bunker here is yours — there is nothing on this ground to feed yet.")}
@@ -2939,16 +2902,6 @@ export default function GroundView({
       lastCut: number;
     } | null;
   }>({ buggy: null, ship: null, mode: "foot", skins: { back: null, backside: null, side: null, frontside: null, front: null }, shipSkin: null, shipSkins: { back: null, backside: null, side: null, frontside: null, front: null }, shipAngleSet: false, exitNudge: false, touchdownDue: false, sync: 0, fitSig: "", machineSig: "", machineSyncS: 0, machineDue: false, pilotLedger: createPilotDeedLedger(), downQueue: [], wasSeated: false, throttleLatch: false, joyWasActive: false, lastFwd: 0, belt: null });
-  // AUTOPILOT (FREE-TRAVEL LAW phase 2, Nov 20 2026): the engagement
-  // lives in a ref (the frame loop feeds the judges from it) with a
-  // React mirror for the seat toggle's face. tx/tz snapshot the
-  // current target point — refreshed from the book's active mark
-  // every frame it stands, kept when the seat clears on the final
-  // arrival so the buggy rolls the last metres to the mark itself.
-  const apRef = useRef<{ on: boolean; tx: number; tz: number; targetName: string; blockedS: number }>({
-    on: false, tx: 0, tz: 0, targetName: "", blockedS: 0,
-  });
-  const [apOn, setApOn] = useState(false);
   const [vehMode, setVehMode] = useState<VehMode>("foot");
   const [vehHud, setVehHud] = useState<{ speed: number; altitude: number; carried: string | null; landingT: number; shipMode: string; dist: number; shipDist: number; latched: boolean; throttlePct: number }>({
     speed: 0, altitude: 0, carried: null, landingT: 0, shipMode: "parked", dist: 0, shipDist: 0, latched: false, throttlePct: 0,
@@ -3297,11 +3250,6 @@ export default function GroundView({
     );
     sound.click();
   };
-  // The landing door into the frame loop (the wpArrivalKeyRef
-  // pattern): autopilot's arrival finish lands the ship through the
-  // ONE landing verb, park honesty and all.
-  const vehLandKeyRef = useRef<() => void>(() => {});
-  vehLandKeyRef.current = () => vehShipLand();
   // The horizon triangle's per-frame furniture (minimal nav mode):
   // the frame loop leans it toward the active mark, door-arrow
   // fashion, and writes its distance on it.
@@ -3372,10 +3320,6 @@ export default function GroundView({
   const vehPromptRef = useRef<HTMLDivElement | null>(null);
   const [vehNearName, setVehNearName] = useState<string | null>(null);
   const vehNearNameRef = useRef<string | null>(null);
-  // Which machine he stands at (the prompt's BOARD door names its
-  // verb by kind — Drive for the buggy, Take up for the ship).
-  const [vehNearKind, setVehNearKind] = useState<VehicleId | null>(null);
-  const vehNearKindRef = useRef<VehicleId | null>(null);
   // BUGGY LOAD (Nov 14 2026): the standing LOAD / UNLOAD door at the
   // machines themselves — driven by the same loop contract as the
   // prompts above. The offer names the verb the ground can honestly
@@ -4274,81 +4218,10 @@ export default function GroundView({
     autoFireRef.current = false;
     setAutoFireUi(false);
   };
-  // THE HERO'S PACK (owner, Nov 20 2026): "I need to be carrying
-  // supplies in my backpack in order to shoot my gun — that's
-  // just all there is to it." The ledger (game/ground/hero-pack)
-  // holds the ground session's mirror of the colony stores the
-  // host hands this ground, plus what the hero has loaded onto
-  // his back at the Command panel. The gun debits the pack per
-  // round in the frame loop; the pad's count chip and the
-  // Command panel read the same truth through packUi.
-  const packRef = useRef<HeroPack | null>(null);
-  const packPropSeenRef = useRef<number | null>(null);
-  const [packUi, setPackUi] = useState<{ stores: number; pack: number }>({ stores: 0, pack: 0 });
-  const syncPackUi = () => {
-    const p = packRef.current;
-    if (p) setPackUi({ stores: p.stores, pack: p.pack });
-  };
-  // The stores mirror follows the host's count: the first
-  // sighting seeds it; a later change moves the mirror by the
-  // same delta, so local loads and debits are never silently
-  // overwritten by a refresh.
-  useEffect(() => {
-    if (homeSupplies == null) return;
-    const incoming = Math.max(0, Math.floor(homeSupplies));
-    if (!packRef.current) {
-      packRef.current = createHeroPack(incoming);
-      packPropSeenRef.current = incoming;
-    } else if (packPropSeenRef.current !== incoming) {
-      const delta = incoming - (packPropSeenRef.current ?? incoming);
-      packRef.current.stores = Math.max(0, packRef.current.stores + delta);
-      packPropSeenRef.current = incoming;
-    }
-    syncPackUi();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [homeSupplies]);
-  // The pad's spoken line (Button Law): a gate is SPOKEN in one
-  // plain line beside the pad, with the door to its fix — never
-  // a silent dead control. One dry receipt per dry event: the
-  // flag re-arms when supplies move into the pack.
-  const [padNote, setPadNote] = useState<string | null>(null);
-  const [padNoteGo, setPadNoteGo] = useState(false);
-  const padNoteTimer = useRef<number | null>(null);
-  const packDryRef = useRef(false);
-  const showPadNote = (text: string, go: boolean) => {
-    setPadNote(text);
-    setPadNoteGo(go);
-    if (padNoteTimer.current) window.clearTimeout(padNoteTimer.current);
-    padNoteTimer.current = window.setTimeout(() => {
-      // The line clears; the pack-dry guard re-arms with it,
-      // so the NEXT distinct press speaks the gate again (a
-      // held trigger still speaks once — the guard resets
-      // only once the line is gone).
-      packDryRef.current = false;
-      setPadNote(null);
-    }, 6000);
-  };
-  const speakPackGate = () => {
-    showPadNote(t("ground.pack.empty", "No supplies in your pack — your gun can't shoot."), true);
-    sound.error();
-  };
-  const loadPackAmount = (amount: number) => {
-    const p = packRef.current;
-    if (!p) return;
-    if (loadPack(p, amount) > 0) {
-      packDryRef.current = false;
-      setPadNote(null);
-    }
-    syncPackUi();
-  };
   // THE FIRING THUMB STEERS (Slice 3): the fire pad registers its own
   // pointer here on press; the loop's move handler reads the same ref
   // and steers the look at the fine-aim rate while the pad is held.
   const steerRef = useRef<{ id: number; lx: number; ly: number }>({ id: -1, lx: 0, ly: 0 });
-  // DOUBLE-TAP AUTO FIRE (owner, Nov 20 2026): the pad reads
-  // two presses in quick succession as the auto-fire toggle —
-  // this ref is the first press's timestamp (0 = none live).
-  const padTapRef = useRef(0);
   const shotsFiredRef = useRef(0);
   const fightIndexRef = useRef(session?.fightIndex ?? 0);
   const poseRef = useRef<Pose | null>(null);
@@ -4702,17 +4575,6 @@ export default function GroundView({
     doorNoteTimerRef.current = window.setTimeout(() => setDoorNote(null), 3000);
   };
   const doorGuideRef = useRef(false); // guidance live — the loop reads it
-  // THE DOOR DINGER's edge state (owner ruling, Nov 20 2026): the
-  // loop rings doorDing() on the outside→inside crossing of the
-  // door's range and re-arms only on leaving. doorArmInit seeds the
-  // edge from the first frame's truth — a player SPAWNS at the door
-  // (the entry pose stands inside the range), and arriving somewhere
-  // is not crossing into it: no ring for the ground he just entered,
-  // a ring for every door he walks back to. The flare timestamp is
-  // the visual channel's clock (the door lights as the dinger rings).
-  const doorInRangeRef = useRef(false);
-  const doorArmInitRef = useRef(false);
-  const doorFlareUntilRef = useRef(0);
   const doorArrowRef = useRef<HTMLDivElement | null>(null);
   const doorDistRef = useRef<HTMLSpanElement | null>(null);
   const doorPromptRef = useRef<HTMLDivElement | null>(null);
@@ -5625,13 +5487,13 @@ export default function GroundView({
     // runs its classic code against the classic depth[] — the wall
     // ray still runs as scaffolding to keep depth[] and the wall
     // spans truthful for those gates and for groundPointAt picking.
-    const GPU_CAP_PX = 500_000; // Hans's working cap for the new engine (1.4M in the morning, cut to 0.5M by his word Nov 20 2026)
+    const GPU_CAP_PX = 1_400_000; // Hans's working cap for the new engine
     let gpu: GpuGround | null = null;
     let gpuState: "off" | "pending" | "on" | "latched" = "off";
     let gpuCapOverride: number | null = null; // the probe's ladder rung
     // THE FREEZE GUARD (engine-freeze crew, Nov 20 2026): the GPU
     // scene's frame cost is raster-bound and scales with pixels; on
-    // a weak phone GPU at the full cap the delivered rate can
+    // a weak phone GPU at the full 1.4M cap the delivered rate can
     // collapse until the 50 ms dt clamp starves the simulation
     // itself — the hero stops moving while the game lives (the
     // owner's moto report). While the GPU runs, a delivered rate
@@ -5639,8 +5501,8 @@ export default function GroundView({
     // ladder in game/ground/gpu-cap.ts — session-local, one rung
     // per sustained window, never an override of the player's or
     // the probe's word (a set probe rung suspends the guard), and
-    // never a change to Hans's ceiling (0.5M since his Nov 20
-    // 2026 cut): hardware that holds the rate keeps every pixel.
+    // never a change to Hans's 1.4M ceiling: hardware that holds
+    // the rate keeps every pixel.
     let gpuAutoCap: number | null = null;
     let gpuSlowSince = 0; // frame ts the current slow window began
     let gpuOnSince = 0; // frame ts the GPU scene was first seen on
@@ -5754,13 +5616,6 @@ export default function GroundView({
             return;
           }
           gpu = g;
-          // CONTEXT LOSS (cap-vanish, Nov 20 2026): if the
-          // driver drops this canvas's WebGL context
-          // mid-session, latch to Classic at once — the world
-          // keeps a painter instead of submitting frames into
-          // a 0×0 void under a live overlay (the owner's 0.5M
-          // walk: black ground, nameplates, no recovery).
-          g.onContextLost(() => latchGpu());
           gpuState = "on";
           g.canvas.style.position = "absolute";
           g.canvas.style.inset = "0";
@@ -5789,7 +5644,7 @@ export default function GroundView({
       let h: number;
       if (gpuState === "on") {
         // THE NEW ENGINE'S CAP (Hans, Nov 20 2026): the GPU ground
-        // works at up to 0.5M px — the pixel budget below governs
+        // works at up to 1.4M px — the pixel budget below governs
         // Classic surfaces only. Buffer, overlay and display share
         // this size so every coordinate in the frame agrees.
         const gs = gpuBufSize(cssW, cssH);
@@ -5903,12 +5758,6 @@ export default function GroundView({
       setGpuCapPx: (pxCap: number | null) => {
         gpuCapOverride = pxCap && pxCap > 0 ? Math.round(pxCap) : null;
       },
-      // The hero's pack (owner, Nov 20 2026): the gun-rule
-      // ledger — drives prove the supplies rule (empty gate,
-      // load, burn, dry stop) off the true counts, and read
-      // the auto-fire latch without guessing from pixels.
-      pack: () => (packRef.current ? { stores: packRef.current.stores, pack: packRef.current.pack } : null),
-      autoFire: () => autoFireRef.current,
       // Every trigger pull (aimed or not) — heroShots inside fight()
       // counts only shots the judge was asked to resolve.
       shotsFired: () => shotsFiredRef.current,
@@ -6874,98 +6723,6 @@ export default function GroundView({
           }
           const steerKeys = (keys.has("ArrowRight") ? 1 : 0) - (keys.has("ArrowLeft") ? 1 : 0);
           const steerIn = Math.max(-1, Math.min(1, strafe + steerKeys));
-          // ---------- AUTOPILOT — she flies the route herself
-          // (FREE-TRAVEL LAW phase 2, Nov 20 2026): while it stands,
-          // the inputs the machine steps below consume come from
-          // game/ground/autopilot.ts, aimed at the waypoint book's
-          // active mark. ANY hand on the stick — drive stick,
-          // throttle keys, climb holds — takes her back THIS frame
-          // (the Click Law: the cancel answers instantly, in words
-          // and in fact). The route is the book's own: the arrival
-          // judge advances the seat as she reaches each mark; the
-          // final arrival stops the buggy at the mark and lands the
-          // ship on it, and the pilot stands down either way.
-          let apSteer: number | null = null;
-          let apShipPitch: number | null = null;
-          let apShipRoll: number | null = null;
-          const ap = apRef.current;
-          if (ap.on) {
-            if (veh.mode === "foot") {
-              ap.on = false; setApOn(false); // he stepped out — the seat is empty
-            } else if (
-              Math.abs(fwd) > 0.15 || Math.abs(strafe) > 0.15 ||
-              keys.has("KeyR") || keys.has("KeyF") || vehClimbRef.current !== 0
-            ) {
-              ap.on = false; setApOn(false);
-              setVehNote(t("veh.apOff", "Autopilot off — she's yours."));
-              sound.click();
-            } else {
-              const awNow = activeWaypoint(wpBookRef.current);
-              if (awNow) { ap.tx = awNow.x; ap.tz = awNow.z; ap.targetName = awNow.name; }
-              const apTarget = { x: ap.tx, z: ap.tz };
-              if (veh.mode === "buggy" && veh.buggy) {
-                const b = veh.buggy;
-                if (b.power && !machineCanMove(b.power)) {
-                  ap.on = false; setApOn(false);
-                  setVehNote(t("ground.power.dead", MACHINE_DEAD_LINE));
-                } else {
-                  const inp = buggyAutopilotDrive(b, apTarget);
-                  if (inp.arrived && !awNow) {
-                    ap.on = false; setApOn(false);
-                    buggyThrottle = 0;
-                    setVehNote(t("veh.apArrived", "⚑ {name} — she's here. Autopilot off.", { name: ap.targetName }));
-                    sound.click();
-                  } else {
-                    buggyThrottle = inp.throttle;
-                    apSteer = inp.steer;
-                    // THE BLOCKED JUDGE: full intent and no pace for
-                    // three seconds is a wall, not a road — she
-                    // stops trying and hands herself back.
-                    if (inp.throttle > 0.25 && Math.abs(b.speed) < 0.3) {
-                      ap.blockedS += dt;
-                      if (ap.blockedS > 3) {
-                        ap.on = false; setApOn(false);
-                        buggyThrottle = 0; apSteer = null;
-                        setVehNote(t("veh.apBlocked", "Autopilot stopped — something's in her way. She's yours."));
-                        sound.click();
-                      }
-                    } else ap.blockedS = 0;
-                  }
-                }
-              } else if (veh.mode === "ship" && veh.ship) {
-                const sh = veh.ship;
-                if (sh.mode === "down") {
-                  ap.on = false; setApOn(false);
-                } else if (sh.mode === "flying" && sh.power && !machineCanMove(sh.power)) {
-                  ap.on = false; setApOn(false);
-                  setVehNote(t("ground.power.dead", MACHINE_DEAD_LINE));
-                } else if (sh.mode === "parked") {
-                  const r = takeOff(sh);
-                  if (!r.ok) {
-                    ap.on = false; setApOn(false);
-                    setVehNote(r.error ?? "");
-                  } else {
-                    veh.machineDue = true;
-                    setVehNote(t("veh.apTakeoff", "Autopilot — taking her up, making for {name}.", { name: ap.targetName }));
-                  }
-                } else if (sh.mode === "flying") {
-                  const inp = shipAutopilotDrive(sh, apTarget);
-                  if (inp.phase === "arrived") {
-                    ap.on = false; setApOn(false);
-                    shipThrottleRef.current = 0;
-                    vehLandKeyRef.current(); // the standing landing verb, park honesty and all
-                  } else {
-                    shipThrottleRef.current = inp.throttle;
-                    apShipPitch = inp.pitch;
-                    apShipRoll = inp.roll;
-                  }
-                }
-                // mode "landing": the descent is committed and the
-                // stick is dead by the flight model's own law —
-                // autopilot has nothing to feed her.
-              }
-            }
-          }
           // THE COCKPIT'S WHEEL (cockpit build): publish the REAL
           // input — this exact value is what stepBuggy/stepShip
           // consume below, so the wheel in the dash turns on the
@@ -6988,7 +6745,7 @@ export default function GroundView({
             // written before the step that reads it, every frame,
             // so a driver change lands the moment it is recorded.
             if (buggyBends) veh.buggy.seatSpeedMul = buggyBends.speedMul;
-            stepBuggy(veh.buggy, { throttle: bDry ? 0 : buggyThrottle, steer: apSteer ?? steerIn }, dt, scene.boxes, heightAtFn);
+            stepBuggy(veh.buggy, { throttle: bDry ? 0 : buggyThrottle, steer: steerIn }, dt, scene.boxes, heightAtFn);
             if (bp) {
               const dist = Math.hypot(veh.buggy.x - bPrev.x, veh.buggy.z - bPrev.z);
               if (dist > 0) {
@@ -7029,14 +6786,8 @@ export default function GroundView({
             if (keys.has("KeyR")) shipThrottleRef.current = Math.min(1, shipThrottleRef.current + dt * 1.4);
             if (keys.has("KeyF")) shipThrottleRef.current = Math.max(0, shipThrottleRef.current - dt * 1.4);
             const stickPitchRaw = fwd * (deviceSnapshot().invertY ? 1 : -1) + vehClimbRef.current;
-            let shipPitchIn = Math.max(-1, Math.min(1, stickPitchRaw));
-            let shipRollIn = steerIn;
-            // AUTOPILOT: her nose and bank are the pilot's this
-            // frame (the throttle setting was written above).
-            if (apShipPitch !== null && apShipRoll !== null) {
-              shipPitchIn = apShipPitch;
-              shipRollIn = apShipRoll;
-            }
+            const shipPitchIn = Math.max(-1, Math.min(1, stickPitchRaw));
+            const shipRollIn = steerIn;
             // SCENE JOINERY + ONE SEAT READ: when the fit seats a
             // pilot, HIS skills fly her AND shoot her guns — the one
             // helper (shipSeatMultipliers) is the only read, here
@@ -8095,65 +7846,49 @@ export default function GroundView({
           }
         } else if (wantFire && shotAcc >= HERO_SHOT_INTERVAL_S) {
           shotAcc = 0;
-          // THE PACK GATE (owner, Nov 20 2026): the hero's gun
-          // eats from his pack — one round, one supply. An empty
-          // pack means the gun does not shoot: held fire simply
-          // stops, AUTO FIRE dies on the spot, and the stop
-          // SPEAKS (the pad's line + the refusal sound) once per
-          // dry event — each channel complete alone (Click Law).
-          const packLedger = packRef.current;
-          if (!packLedger || !debitPack(packLedger)) {
-            if (autoFireRef.current) killAutoFire();
-            if (!packDryRef.current) {
-              packDryRef.current = true;
-              speakPackGate();
+          muzzleAt = fight.t;
+          recoil = 1;
+          shotsFiredRef.current += 1;
+          const he = groundEventXY(pose.x, pose.z);
+          // THE HERO'S GUN (owner, Nov 2 2026): the synth pew-pew is
+          // OUT — "that was a gun, that pew-pew noise" — deleted from
+          // the engine, not muted. Interim voice, from his own picked
+          // takes: the Vulcan recording (his Bulwark seat, chaingun-a)
+          // at his own ears, until the hero-arsenal board gives the
+          // hero's weapons their own picked sounds.
+          battleSfx.shot("bulwark", he.x, he.y);
+          const fx0 = pose.x + Math.sin(pose.yaw) * 0.4;
+          const fz0 = pose.z + Math.cos(pose.yaw) * 0.4;
+          // A breath of dust off the muzzle, every round.
+          spawnPuff(fx0 + Math.sin(pose.yaw) * 0.5, fz0 + Math.cos(pose.yaw) * 0.5, 1.25, 0.3, 0.75, false, 0.32);
+          if (frameAim) {
+            const dealt = heroShoot(fight, pose, frameAim.m, scene.boxes);
+            tracers.push({
+              x1: fx0, z1: fz0, h1: 1.3,
+              x2: frameAim.m.x, z2: frameAim.m.z, h2: 1.05,
+              ttl: 0.06, max: 0.06, color: "251,191,36",
+            });
+            if (dealt > 0) {
+              const ie = groundEventXY(frameAim.m.x, frameAim.m.z);
+              battleSfx.impact(ie.x, ie.y, true);
+              // The round ARRIVES — a spark bloom on the hull and a
+              // kick of dust at its feet.
+              bursts.push({ x: frameAim.m.x, z: frameAim.m.z, h: 1.05, ttl: 0.13, max: 0.13, size: 1.5 });
+              spawnPuff(frameAim.m.x, frameAim.m.z, 0.3, 0.55, 0.9, false, 0.4);
             }
           } else {
-            syncPackUi();
-            muzzleAt = fight.t;
-            recoil = 1;
-            shotsFiredRef.current += 1;
-            const he = groundEventXY(pose.x, pose.z);
-            // THE HERO'S GUN (owner, Nov 2 2026): the synth pew-pew is
-            // OUT — "that was a gun, that pew-pew noise" — deleted from
-            // the engine, not muted. Interim voice, from his own picked
-            // takes: the Vulcan recording (his Bulwark seat, chaingun-a)
-            // at his own ears, until the hero-arsenal board gives the
-            // hero's weapons their own picked sounds.
-            battleSfx.shot("bulwark", he.x, he.y);
-            const fx0 = pose.x + Math.sin(pose.yaw) * 0.4;
-            const fz0 = pose.z + Math.cos(pose.yaw) * 0.4;
-            // A breath of dust off the muzzle, every round.
-            spawnPuff(fx0 + Math.sin(pose.yaw) * 0.5, fz0 + Math.cos(pose.yaw) * 0.5, 1.25, 0.3, 0.75, false, 0.32);
-            if (frameAim) {
-              const dealt = heroShoot(fight, pose, frameAim.m, scene.boxes);
-              tracers.push({
-                x1: fx0, z1: fz0, h1: 1.3,
-                x2: frameAim.m.x, z2: frameAim.m.z, h2: 1.05,
-                ttl: 0.06, max: 0.06, color: "251,191,36",
-              });
-              if (dealt > 0) {
-                const ie = groundEventXY(frameAim.m.x, frameAim.m.z);
-                battleSfx.impact(ie.x, ie.y, true);
-                // The round ARRIVES — a spark bloom on the hull and a
-                // kick of dust at its feet.
-                bursts.push({ x: frameAim.m.x, z: frameAim.m.z, h: 1.05, ttl: 0.13, max: 0.13, size: 1.5 });
-                spawnPuff(frameAim.m.x, frameAim.m.z, 0.3, 0.55, 0.9, false, 0.4);
-              }
-            } else {
-              // A miss flies to whatever the center column reads — one
-              // frame stale, which a dust burst forgives.
-              const cc = Math.max(0, Math.min(W - 1, Math.floor(W / 2)));
-              const d = depth.length > cc && Number.isFinite(depth[cc]) && depth[cc] < FAR ? depth[cc] : 70;
-              const mx2 = cam.x + sinY * d;
-              const mz2 = cam.z + cosY * d;
-              tracers.push({
-                x1: fx0, z1: fz0, h1: 1.3,
-                x2: mx2, z2: mz2, h2: 0.7,
-                ttl: 0.06, max: 0.06, color: "251,191,36",
-              });
-              spawnPuff(mx2, mz2, 0.25, 0.5, 0.85, false, 0.42);
-            }
+            // A miss flies to whatever the center column reads — one
+            // frame stale, which a dust burst forgives.
+            const cc = Math.max(0, Math.min(W - 1, Math.floor(W / 2)));
+            const d = depth.length > cc && Number.isFinite(depth[cc]) && depth[cc] < FAR ? depth[cc] : 70;
+            const mx2 = cam.x + sinY * d;
+            const mz2 = cam.z + cosY * d;
+            tracers.push({
+              x1: fx0, z1: fz0, h1: 1.3,
+              x2: mx2, z2: mz2, h2: 0.7,
+              ttl: 0.06, max: 0.06, color: "251,191,36",
+            });
+            spawnPuff(mx2, mz2, 0.25, 0.5, 0.85, false, 0.42);
           }
         }
         // ---------- THE OPTICS, stepped (owner, Nov 2 2026) ----------
@@ -10661,58 +10396,6 @@ export default function GroundView({
         doorArrowRef.current.style.opacity = "0";
       }
 
-      // ---------- THE DOOR DINGER (owner ruling, Nov 20 2026) -----
-      // Crossing INTO the door's range rings the doorbell ONCE and
-      // flares the door at the same moment — sound AND visual, each
-      // complete alone: under heavy fire a man is not watching for
-      // the door, and a deaf man cannot hear the bell; between the
-      // two, nobody inside the radius can miss that the exit is in
-      // reach. Leaving re-arms it; standing in range never re-rings
-      // (no loop, no nagging). The first frame only ARMS the edge —
-      // he spawns at the door, and arriving is not crossing.
-      {
-        const inRangeNow = atDoor(scene, pose.x, pose.z);
-        if (!doorArmInitRef.current) {
-          doorArmInitRef.current = true;
-          doorInRangeRef.current = inRangeNow;
-        } else if (inRangeNow && !doorInRangeRef.current) {
-          doorInRangeRef.current = true;
-          doorFlareUntilRef.current = ts + 1600;
-          sound.doorDing();
-        } else if (!inRangeNow) {
-          doorInRangeRef.current = false;
-        }
-        // THE FLARE: the door lights as the bell rings — a bright
-        // pillar flash + an expanding ring at her feet, drawn on
-        // the same pass as the guidance pillar, fading over ~1.6 s.
-        if (ts < doorFlareUntilRef.current) {
-          const g4 = bufCtx;
-          const fBase = projectPt(scene.door.x, scene.door.z, 0);
-          const fTop = projectPt(scene.door.x, scene.door.z, 15);
-          if (g4 && fBase && fTop && fTop.y < fBase.y) {
-            const k = 1 - (doorFlareUntilRef.current - ts) / 1600; // 0 → 1
-            const fade = 1 - k;
-            const bw4 = Math.max(3.5, Math.min(22, 200 / fBase.dp)) * uiScale;
-            const grad4 = g4.createLinearGradient(0, fTop.y, 0, fBase.y);
-            grad4.addColorStop(0, "rgba(255,240,190,0)");
-            grad4.addColorStop(0.7, `rgba(255,240,190,${(0.55 * fade).toFixed(3)})`);
-            grad4.addColorStop(1, `rgba(255,250,220,${(0.9 * fade).toFixed(3)})`);
-            g4.save();
-            g4.globalCompositeOperation = "lighter";
-            g4.fillStyle = grad4;
-            g4.fillRect(fBase.x - bw4 / 2, fTop.y, bw4, fBase.y - fTop.y);
-            // The ring: her threshold blooms outward as it fades.
-            const rr = (2 + k * 9) * Math.max(0.6, Math.min(3, 60 / fBase.dp)) * uiScale;
-            g4.beginPath();
-            g4.ellipse(fBase.x, fBase.y, rr, rr * 0.38, 0, 0, Math.PI * 2);
-            g4.strokeStyle = `rgba(255,244,200,${(0.85 * fade).toFixed(3)})`;
-            g4.lineWidth = Math.max(1.5, 3 * fade);
-            g4.stroke();
-            g4.restore();
-          }
-        }
-      }
-
       // THE DOOR'S OWN OFFER (NO DEATH-DODGE): the step-through
       // stands exactly while the hero stands AT the door — and not
       // for the fallen: a hero down on the doorstep has already had
@@ -10815,10 +10498,6 @@ export default function GroundView({
           if (sh && sh.mode === "parked" && Math.hypot(pose.x - sh.x, pose.z - sh.z) <= 6) nearVeh = "ship";
         }
         vehNearRef.current = nearVeh;
-        if (nearVeh !== vehNearKindRef.current) {
-          vehNearKindRef.current = nearVeh;
-          setVehNearKind(nearVeh);
-        }
         const el = vehPromptRef.current;
         if (el) el.style.display = nearVeh ? "flex" : "none";
         const nearVehName = nearVeh === "buggy"
@@ -11382,15 +11061,8 @@ export default function GroundView({
       setVehNote(t("veh.buggyWrecked", "She's wrecked — a hulk where she died. The tow is not built yet."));
       return;
     }
-    // THE FREE-TRAVEL LAW (Nov 20 2026): mounting happens AT the
-    // machine — the gate is the standing-at-her radius the walk-up
-    // prompt itself stands on (4 m), read live off the pose. The
-    // Machines panel's old 9 m remote reach is retired: there is
-    // no boarding from anywhere but her side.
-    const poseNow = poseRef.current;
-    const distNow = poseNow ? Math.hypot(poseNow.x - b.x, poseNow.z - b.z) : vehHud.dist;
-    if (distNow > 4) {
-      setVehNote(t("veh.tooFar", "The buggy is {m} m away — walk to it.", { m: Math.round(distNow) }));
+    if (vehHud.dist > 9) {
+      setVehNote(t("veh.tooFar", "The buggy is {m} m away — walk to it.", { m: Math.round(vehHud.dist) }));
       return;
     }
     setVehNote(null);
@@ -11426,12 +11098,8 @@ export default function GroundView({
       setVehNote(t("ground.power.dead", MACHINE_DEAD_LINE));
       return;
     }
-    // AT HER SIDE, same law as the buggy: the standing-at-her
-    // radius (6 m — a hull you stand beside), read live.
-    const poseNowS = poseRef.current;
-    const shipDistNow = poseNowS ? Math.hypot(poseNowS.x - sh.x, poseNowS.z - sh.z) : vehHud.shipDist;
-    if (shipDistNow > 6) {
-      setVehNote(t("veh.shipTooFar", "She's {m} m away — walk to her.", { m: Math.round(shipDistNow) }));
+    if (vehHud.shipDist > 12) {
+      setVehNote(t("veh.shipTooFar", "She's {m} m away — walk to her.", { m: Math.round(vehHud.shipDist) }));
       return;
     }
     takeOff(sh);
@@ -11499,49 +11167,6 @@ export default function GroundView({
     const r = abortLanding(sh);
     setVehNote(r.ok ? null : (r.error ?? ""));
     if (r.ok) { sound.click(); vehRef.current.machineDue = true; }
-  };
-  // AUTOPILOT (FREE-TRAVEL LAW phase 2, Nov 20 2026): the seat's
-  // toggle. Engaging reads the waypoint book's active mark — no
-  // mark, the answer names the way (Button Law) and opens the
-  // Navigation window on the spot, the GO door. On foot, the answer
-  // is the seat law itself: board her where she stands first. The
-  // frame loop flies her from apRef; any hand on the stick, the
-  // throttle keys, the climb holds, or either throttle lever takes
-  // her back the same frame (the loop judges it; the levers call
-  // apCancelByHand here).
-  const apDisengage = () => {
-    apRef.current.on = false;
-    apRef.current.blockedS = 0;
-    setApOn(false);
-  };
-  const apCancelByHand = () => {
-    if (!apRef.current.on) return;
-    apDisengage();
-    setVehNote(t("veh.apOff", "Autopilot off — she's yours."));
-    sound.click();
-  };
-  const vehAutopilotToggle = () => {
-    if (apRef.current.on) {
-      apCancelByHand();
-      return;
-    }
-    if (vehRef.current.mode === "foot") {
-      setVehNote(t("veh.apNeedsSeat", "Autopilot flies from the seat — board her where she stands first."));
-      sound.click();
-      return;
-    }
-    const aw = activeWaypoint(wpBookRef.current);
-    if (!aw) {
-      setVehNote(t("veh.apNoWaypoint", "No waypoint stands on this ground — set one in Navigation, and she'll fly the route."));
-      setNavOpen(true);
-      sound.click();
-      return;
-    }
-    apRef.current = { on: true, tx: aw.x, tz: aw.z, targetName: aw.name, blockedS: 0 };
-    setApOn(true);
-    vehRef.current.throttleLatch = false; // her pace is the pilot's now, not the latch's
-    setVehNote(t("veh.apOn", "Autopilot — making for {name}. Touch the stick and she's yours.", { name: aw.name }));
-    sound.click();
   };
 
   return (
@@ -12250,58 +11875,30 @@ export default function GroundView({
           🛠️ {t("ground.turret.work", "Work the {name}", { name: turretNearName ?? "" })}
         </button>
       </div>
-      {/* STANDING AT A MACHINE — the in-person doors (scene joinery,
-          Nov 6 2026; the BOARD door added by the FREE-TRAVEL LAW,
-          Nov 20 2026): offered by the loop while the hero stands at
-          his parked buggy or his landed ship (buggy ≤ 4 m, ship
-          ≤ 6 m). THE BOARD DOOR IS THE MOUNTING — no window, no
-          remote gate: walk up, tap, you're in the seat. The WORK
-          door keeps the machine's radial wheel where she stands
-          (Wizard law — the fit is reachable where the machine is).
-          Stands one line above the turret prompt so the doors never
-          stack. ≥48px, the Button Law. */}
+      {/* STANDING AT A MACHINE — the in-person door (scene joinery,
+          Nov 6 2026): offered by the loop while the hero stands at
+          his parked buggy or his landed ship; the tap opens the
+          machine's radial wheel where she stands (Wizard law — the
+          fit is reachable where the machine is). Stands one line
+          above the turret prompt so the two doors never stack.
+          ≥48px, the Button Law. */}
       <div
         ref={vehPromptRef}
         data-hud-chrome=""
         style={{ display: "none" }}
-        className="absolute bottom-56 left-1/2 z-30 -translate-x-1/2 flex-col items-center"
+        className="absolute bottom-56 left-1/2 z-30 -translate-x-1/2"
       >
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            data-testid="ground-vehicle-board"
-            className="flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-lg border border-amber-300/60 bg-black/80 px-4 text-sm font-bold text-amber-100 shadow-xl"
-            onClick={() => {
-              const v = vehNearRef.current;
-              if (v === "buggy") vehMountBuggy();
-              else if (v === "ship") vehTakeShip();
-            }}
-          >
-            {vehNearKind === "ship"
-              ? `🚀 ${t("veh.takeShip", "Take {name} up", { name: vehNearName ?? "" })}`
-              : `🛻 ${t("veh.driveNamed", "Drive the {name}", { name: vehNearName ?? "" })}`}
-          </button>
-          <button
-            type="button"
-            data-testid="ground-vehicle-prompt"
-            className="flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-lg border border-sky-300/50 bg-black/75 px-4 text-sm font-semibold text-sky-100 shadow-xl"
-            onClick={() => {
-              const v = vehNearRef.current;
-              if (v) openVehWheel(v);
-            }}
-          >
-            🛠️ {t("ground.turret.work", "Work the {name}", { name: vehNearName ?? "" })}
-          </button>
-        </div>
-        {/* The board door's answer line (Click Law): a refusal at
-            the machine — she's wrecked, she's not ready — speaks
-            HERE, at the machine, not only inside a window the
-            player may never open. */}
-        {vehNote && (
-          <div data-testid="veh-prompt-note" className="mt-2 max-w-[320px] rounded-md border border-amber-200/40 bg-black/85 px-3 py-1.5 text-center text-[12px] font-semibold text-amber-100">
-            {vehNote}
-          </div>
-        )}
+        <button
+          type="button"
+          data-testid="ground-vehicle-prompt"
+          className="flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-lg border border-sky-300/50 bg-black/75 px-4 text-sm font-semibold text-sky-100 shadow-xl"
+          onClick={() => {
+            const v = vehNearRef.current;
+            if (v) openVehWheel(v);
+          }}
+        >
+          🛠️ {t("ground.turret.work", "Work the {name}", { name: vehNearName ?? "" })}
+        </button>
       </div>
       {/* BUGGY LOAD — the door where he stands (Nov 14 2026): beside
           his buggy with his ship landed, LOAD stands; beside his
@@ -12466,36 +12063,36 @@ export default function GroundView({
                 >
           {vehMode === "foot" && (
             <>
-              {/* THE FREE-TRAVEL LAW (Nov 20 2026): there is NO
-                  mount button in this window anymore — machines are
-                  boarded where they stand, at the walk-up prompt by
-                  the machine herself. What the window says on foot is
-                  the standing truth: where each machine stands on
-                  this ground, and the one line that teaches the law.
-                  The window keeps its non-mount work (loadout, seat
-                  reads, racks) — that was never the door's to lose. */}
-              <div
-                data-testid="veh-standing-read"
-                className="rounded-md border border-white/15 bg-white/5 px-3 py-2"
+              <button
+                type="button"
+                data-testid="veh-mount-buggy"
+                className="min-h-[44px] rounded-md border border-amber-300/50 bg-amber-400/10 px-3 text-left font-semibold text-amber-100"
+                onClick={vehMountBuggy}
               >
-                <div className="font-semibold text-sky-100">{t("veh.standingHere", "Standing on this ground")}</div>
-                <div>🛻 {t("vehicle.buggy", "Doom Buggy")}{vehHud.dist > 1.5 ? ` — ${Math.round(vehHud.dist)} m` : ` — ${t("veh.atYourSide", "at your side")}`}</div>
-                {hasShip && (
-                  <div>🚀 {shipLabel ?? t("vehicle.ship", "Ship")}{vehHud.shipDist > 1.5 ? ` — ${Math.round(vehHud.shipDist)} m` : ` — ${t("veh.atYourSide", "at your side")}`}</div>
-                )}
-                <div className="mt-1 text-sky-200/80">{t("veh.boardWhere", "Machines are boarded where they stand — walk up to her, and her door stands with her.")}</div>
-              </div>
+                🛻 {t("veh.drive", "Drive the Doom Buggy")}
+                {vehHud.dist > 1.5 ? ` — ${Math.round(vehHud.dist)} m` : ""}
+              </button>
+              {hasShip && (
+                <button
+                  type="button"
+                  data-testid="veh-take-ship"
+                  className="min-h-[44px] rounded-md border border-sky-300/50 bg-sky-400/10 px-3 text-left font-semibold text-sky-100"
+                  onClick={vehTakeShip}
+                >
+                  🚀 {t("veh.takeShip", "Take {name} up", { name: shipLabel ?? t("veh.theShip", "the ship") })}
+                  {vehHud.shipDist > 1.5 ? ` — ${Math.round(vehHud.shipDist)} m` : ""}
+                </button>
+              )}
               {/* SCENE JOINERY: the panel's own door to the wheel —
-                  same honesty as the board door: too far away, the
+                  same honesty as the mount button: too far away, the
                   tap says so instead of dressing a machine across
-                  the field. The radius is the standing-at-her one
-                  (buggy 4 m, ship 6 m), the prompt's own. */}
+                  the field. */}
               <button
                 type="button"
                 data-testid="veh-fit-open-buggy"
                 className="min-h-[44px] rounded-md border border-white/25 px-3 text-left"
                 onClick={() => {
-                  if (vehHud.dist > 4) {
+                  if (vehHud.dist > 9) {
                     setVehNote(t("veh.tooFar", "The buggy is {m} m away — walk to it.", { m: Math.round(vehHud.dist) }));
                     return;
                   }
@@ -12515,7 +12112,7 @@ export default function GroundView({
                       setVehNote(t("veh.landFirst", "Set her down first — land, then step out."));
                       return;
                     }
-                    if (vehHud.shipDist > 6) {
+                    if (vehHud.shipDist > 12) {
                       setVehNote(t("veh.shipTooFar", "She's {m} m away — walk to her.", { m: Math.round(vehHud.shipDist) }));
                       return;
                     }
@@ -12629,7 +12226,7 @@ export default function GroundView({
                   value={Math.round(vehHud.throttlePct * 100)}
                   data-testid="veh-throttle-full"
                   className="min-h-[44px] w-full"
-                  onChange={(e) => { apCancelByHand(); shipThrottleRef.current = Number(e.target.value) / 100; }}
+                  onChange={(e) => { shipThrottleRef.current = Number(e.target.value) / 100; }}
                 />
               </label>
               {vehHud.altitude >= 400 && vehHud.shipMode === "flying" && (
@@ -13304,9 +12901,6 @@ export default function GroundView({
           beachhead={beachhead}
           viewerColonyId={viewerColonyId}
           homeSupplies={homeSupplies}
-          packStores={packUi.stores}
-          packCount={packUi.pack}
-          onLoadPack={loadPackAmount}
           onBaseShip={onBaseShip}
           onStockBunker={onStockBunker}
           onClose={() => setPanel(null)}
@@ -13597,7 +13191,7 @@ export default function GroundView({
                 value={Math.round(vehHud.throttlePct * 100)}
                 data-testid="veh-throttle"
                 className="pointer-events-auto min-h-[44px] w-[104px]"
-                onChange={(e) => { apCancelByHand(); shipThrottleRef.current = Number(e.target.value) / 100; }}
+                onChange={(e) => { shipThrottleRef.current = Number(e.target.value) / 100; }}
               />
             </label>
           )}
@@ -13622,19 +13216,6 @@ export default function GroundView({
                 ⚡ {t("veh.autoTag", "AUTO")}
               </span>
             )}
-            {/* AUTOPILOT — the seat's own toggle (FREE-TRAVEL LAW
-                phase 2): one tap and she makes for the waypoint
-                book's active mark; while she flies it the face says
-                so, and one more tap — or any hand on the stick —
-                hands her back. */}
-            <button
-              type="button"
-              data-testid="veh-autopilot"
-              onClick={vehAutopilotToggle}
-              className={`pointer-events-auto flex min-h-[48px] items-center justify-center rounded-lg border px-4 text-sm font-black tracking-wider shadow-xl ${apOn ? "border-emerald-200/60 bg-emerald-950/85 text-emerald-50" : "border-white/40 bg-black/75 text-sky-50"}`}
-            >
-              🧭 {apOn ? t("veh.apOnTag", "AUTOPILOT ON") : t("veh.autopilot", "Autopilot")}
-            </button>
             <button
               type="button"
               data-testid="veh-jump-out"
@@ -13649,45 +13230,14 @@ export default function GroundView({
           </div>
         </div>
       )}
-      {/* THE PAD'S SPOKEN LINE (owner, Nov 20 2026): when a gate
-          closes on the gun — the empty pack above all — the line
-          stands beside the pad in plain words, with the GO door
-          to the fix riding beside it. It clears itself; loading
-          the pack clears it at once. */}
-      {padNote && (
-        <div
-          data-testid="ground-pack-gate"
-          className="absolute bottom-[168px] right-3 z-30 flex max-w-[250px] items-center gap-2 rounded-lg border border-amber-200/50 bg-black/85 px-3 py-2 shadow-xl"
-        >
-          <span className="text-[12px] font-semibold leading-snug text-amber-100">{padNote}</span>
-          {padNoteGo && (
-            <button
-              type="button"
-              data-testid="ground-pack-gate-go"
-              onClick={() => { sound.click(); setPadNote(null); setPanel("command"); }}
-              className="flex min-h-[44px] shrink-0 items-center justify-center rounded-lg border border-amber-300/60 bg-amber-900/80 px-3 text-[12px] font-black tracking-wide text-amber-50"
-            >
-              {t("ground.pack.goLoad", "Load pack")}
-            </button>
-          )}
-        </div>
-      )}
       {/* THE KEPT SET IS THE KEPT SET (Leg D, ground-art-fix Nov 8
           2026): under the hot switch the trigger stands in EVERY
           phase — the switch promises the fire button, and a hidden
           HUD at peace used to keep no trigger at all (convicted:
           fire=null while hidden + idle). In idle its press is the
           fight's own door in — the same startFight the First-fight
-          button runs, which the switch hides as chrome.
-          THE OWNER'S CORRECTION (Nov 20 2026): the phase/vehicle
-          render gate that grew around that promise is GONE — it
-          kept the pad off the plainest state in the game (idle,
-          on foot, HUD up: the owner's own screenshot, no fire
-          button anywhere). The trigger now stands in EVERY state
-          the ground HUD stands in. What gates the gun is the
-          PACK (his supplies rule, same night): an empty pack
-          means no shot — and the press SPEAKS that gate beside
-          the pad instead of the button vanishing (Button Law). */}
+          button runs, which the switch hides as chrome. */}
+      {(phase === "fighting" || phase === "fallen" || hudOff || (enableVehicles && vehMode !== "foot")) && (
         <button
           type="button"
           data-testid="ground-fire"
@@ -13717,46 +13267,11 @@ export default function GroundView({
               /* capture is a nicety; the hold itself is the contract */
             }
             firingRef.current = true;
-            // DOUBLE-TAP AUTO FIRE (owner, Nov 20 2026): two
-            // presses in quick succession flip the auto latch —
-            // on, the gun keeps firing (and eating the pack)
-            // while the player's aim stays free on the camera;
-            // the next double-tap stops it. A single press is a
-            // plain hold and flips nothing — the Nov 2 single-
-            // press flip is superseded on this pad. The latch's
-            // other laws stand: the Settings toggle arms it, and
-            // it dies with the fight or the pack (frame loop).
-            // The gap is measured between the TAPS (the
-            // event's own timestamp), not between handler
-            // runs: on a struggling phone the main thread can
-            // run a handler hundreds of ms after the tap
-            // landed, and the player's two taps were still
-            // two taps. 500 ms window: the platform-standard
-            // double-tap threshold (350 ms starved the
-            // gesture on loaded devices — proof rounds 2–4,
-            // Nov 20–21 2026).
-            const nowMs = e.timeStamp;
-            if (nowMs - padTapRef.current <= 500) {
-              padTapRef.current = 0;
-              if (deviceSnapshot().autoFire) {
-                flipAutoFire();
-                sound.click();
-              } else {
-                showPadNote(t("ground.pack.autoOff", "Auto Fire is off — its switch lives in Controls."), false);
-                sound.error();
-              }
-            } else {
-              padTapRef.current = nowMs;
-            }
-            // THE GATE SPEAKS ON THE PRESS (Button Law): in a
-            // fight, on foot, with an empty pack, the press
-            // itself says why the gun will not shoot — the same
-            // line the loop's dry stop speaks, one receipt for
-            // the one dry event.
-            if (phase === "fighting" && vehMode === "foot" && (packRef.current?.pack ?? 0) < 1) {
-              packDryRef.current = true;
-              speakPackGate();
-            }
+            // AUTO FIRE (owner's ruling, Nov 2 2026): with the
+            // toggle on, this press FLIPS the latch — the gun keeps
+            // firing after the thumb lifts, until the next press.
+            // With it off, the press is the hold it always was.
+            flipAutoFire();
             // THE FIRING THUMB STEERS (Slice 3): register this
             // pointer as the steering pointer — the loop's move
             // handler steers the look at the fine-aim rate for as
@@ -13828,14 +13343,8 @@ export default function GroundView({
               {t("ground.fight.autoTag", "Auto")}
             </span>
           )}
-          {/* THE PACK COUNT (owner, Nov 20 2026): what the gun
-              has left to eat, riding on the pad itself — the
-              player reads his feed at a glance, never hunts a
-              menu for it mid-fight. */}
-          <span data-testid="ground-fire-pack" aria-hidden="true" className="pointer-events-none absolute -left-1 -top-1 rounded-full border border-amber-200/50 bg-black/85 px-1.5 py-0.5 text-[9px] font-bold leading-none text-amber-100">
-            🎒 {packUi.pack}
-          </span>
         </button>
+      )}
       {/* THE FALL's screen answer — the world goes red-dark as he drops */}
       {phase === "fallen" && (
         <div

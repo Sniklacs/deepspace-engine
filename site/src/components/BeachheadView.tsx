@@ -24,10 +24,7 @@ import type { GameState } from "../game/types";
 import { renderScale } from "../game/graphics-quality";
 import { useRegisterControlSurface } from "../game/windows/float-yield";
 import type { GameResult } from "../game/api";
-import { awardPilotXpFn, beachheadOrderFn, forwardBaseLaunchFn, forwardBaseShipFn, presenceStandFn, recoveryVerbFn, supplyTurretDryFn, turretPackClearWreckFn, turretPackDeployAtFn, turretPackDeployFn, turretPackDismantleFn, turretPackStockFn, turretPackWreckFn, vehicleMachinesSyncFn, waypointsSyncFn } from "../game/api";
-import { pilotLevelOf } from "../game/pilot-skills";
-import { shipArtUrl, shipName } from "../game/worldmap";
-import { groundShipArt } from "../game/ground/buggy-skins";
+import { awardPilotXpFn, beachheadOrderFn, forwardBaseLaunchFn, forwardBaseShipFn, presenceStandFn, recoveryVerbFn, supplyTurretDryFn, turretPackClearWreckFn, turretPackDeployAtFn, turretPackDeployFn, turretPackDismantleFn, turretPackStockFn, turretPackWreckFn, waypointsSyncFn } from "../game/api";
 import { pactRefusalLine, relationToward } from "../game/diplomacy";
 import { consumeReturnRequest, returnRequestSnapshot, subscribeReturnRequests } from "../game/presence-return";
 import { resolvePresence } from "../game/presence";
@@ -4865,49 +4862,6 @@ export default function BeachheadView({
               // fire and forget, like the stand beside it.
               if (!token) return;
               waypointsSyncFn({ data: { token, groundId: bh.id, book } }).catch(() => {});
-            }}
-            enableVehicles
-            vehicleFits={state}
-            vehicleMachines={state.vehicleMachines ?? null}
-            onVehicleMachines={(machines) => {
-              // THE MACHINE HEARTBEAT, same discipline as home and
-              // the arrival ground: fire and forget; the view's
-              // next beat retries a dropped one. (FREE-TRAVEL LAW,
-              // Nov 20 2026: his machines stand on this ground too,
-              // where they were left — the record is per-ground.)
-              if (!token) return;
-              vehicleMachinesSyncFn({ data: { token, machines } }).catch(() => {});
-            }}
-            pilotLevel={pilotLevelOf(state, state.escortAssignments?.beachhead ?? "")}
-            hasShip={(state.worldMap?.shipyard?.ships.length ?? 0) > 0}
-            shipArt={(() => {
-              const s = state.worldMap?.shipyard?.ships[0];
-              const race = state.race;
-              if (!s || !race) return null;
-              return groundShipArt(s.class) ?? shipArtUrl(race, s.class);
-            })()}
-            shipLabel={(() => {
-              const s = state.worldMap?.shipyard?.ships[0];
-              const race = state.race;
-              return s && race ? shipName(race, s.class) : undefined;
-            })()}
-            shipClass={state.worldMap?.shipyard?.ships[0]?.class}
-            buggyAboardShip={state.recovery?.buggyAboardShip != null}
-            onRecoveryVerb={async (verb) => {
-              if (!token) return null;
-              try {
-                const r = await recoveryVerbFn({ data: { token, verb } });
-                return { ok: !!r?.ok, error: r?.error };
-              } catch {
-                return null;
-              }
-            }}
-            onVehicleDeployPack={(kind, x, z) => {
-              if (!token || !onAction) return;
-              onAction(
-                () => turretPackDeployAtFn({ data: { token, kind, beachheadId: bh.id, x, z, chair: "ground" } }),
-                t("ground.build.deployFree", "Plant the pack on this ground"),
-              );
             }}
             resumePose={
               state.presence?.stand && state.presence.stand.groundId === bh.id

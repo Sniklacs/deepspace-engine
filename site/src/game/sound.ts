@@ -353,33 +353,6 @@ class SoundManager {
     this.tone(1567.98, { type: "triangle", dur: 0.08, gain: 0.08 });
   }
 
-  // --- THE DOOR DINGER (owner ruling, Nov 20 2026) ------------------
-  // "When the player comes WITHIN the exit radius, a DINGER sounds —
-  // under heavy fire he is not watching for the door; the sound has
-  // to tell him the exit is in reach." Its own voice, deliberately
-  // unlike every other signal in the game: NOT the arrival ding
-  // (E6→A6 sines, high and warm), NOT the chat chime, NOT a comms
-  // blip — a DOORBELL's falling major third (E5 → C5) on a triangle
-  // body, low enough to read as a place, not an event. The caller
-  // (GroundView's frame loop) owns the edge law: it rings ONCE on
-  // the crossing into the door's range and re-arms only after the
-  // player leaves it — no loop, no nagging. Muted players get the
-  // door's flare instead (the loop fires both together; each
-  // channel is complete alone). The counters are the layer's
-  // observable record, like announceStats: the driven harness reads
-  // them (and the tone spy hears the pair) to prove a ring fired.
-  doorStats = { rung: 0, mutedDrops: 0, lastAt: 0 };
-
-  /** The exit-in-range doorbell: E5 → C5, triangle, a door's voice. */
-  doorDing(): void {
-    if (this.muted) { this.doorStats.mutedDrops++; return; }
-    this.doorStats.rung++;
-    this.doorStats.lastAt = Date.now();
-    this.start();
-    this.tone(659.25, { type: "triangle", dur: 0.22, gain: 0.16 });
-    this.tone(523.25, { type: "triangle", dur: 0.36, gain: 0.14, delay: 0.13 });
-  }
-
   /** RAID KLAXON (owner 2026-10-03): a wailing siren — sawtooth carrier swept
    *  by a slow LFO, looping until sirenStop(). No audio files; pure WebAudio.
    *  Silent when muted (never starts). Safe to call repeatedly. */
