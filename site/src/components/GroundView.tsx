@@ -220,7 +220,6 @@ import {
 } from "../game/ground/burst-feedback";
 import { deviceSnapshot, setDeviceBoomZoom, setDeviceNavMode, setDeviceRailHome, setDeviceStickHome, subscribeDevice } from "../game/i18n/device";
 import { createGpuGround, type GpuAssets, type GpuGround } from "../game/ground/gpu-ground";
-import { GPU_FPS_FLOOR, GPU_SLOW_SUSTAIN_MS, GPU_START_GRACE_MS, gpuAutoCapNext } from "../game/ground/gpu-cap";
 import {
   boomZoomAfterPinch,
   boomZoomAfterWheel,
@@ -5491,21 +5490,6 @@ export default function GroundView({
     let gpu: GpuGround | null = null;
     let gpuState: "off" | "pending" | "on" | "latched" = "off";
     let gpuCapOverride: number | null = null; // the probe's ladder rung
-    // THE FREEZE GUARD (engine-freeze crew, Nov 20 2026): the GPU
-    // scene's frame cost is raster-bound and scales with pixels; on
-    // a weak phone GPU at the full 1.4M cap the delivered rate can
-    // collapse until the 50 ms dt clamp starves the simulation
-    // itself — the hero stops moving while the game lives (the
-    // owner's moto report). While the GPU runs, a delivered rate
-    // sustained under GPU_FPS_FLOOR steps the WORKING cap down the
-    // ladder in game/ground/gpu-cap.ts — session-local, one rung
-    // per sustained window, never an override of the player's or
-    // the probe's word (a set probe rung suspends the guard), and
-    // never a change to Hans's 1.4M ceiling: hardware that holds
-    // the rate keeps every pixel.
-    let gpuAutoCap: number | null = null;
-    let gpuSlowSince = 0; // frame ts the current slow window began
-    let gpuOnSince = 0; // frame ts the GPU scene was first seen on
     let gpuSubmitMs = 0;
     let gpuDisposed = false;
     const gpuIsHome = showcaseRef.current.home === true;
@@ -5519,7 +5503,7 @@ export default function GroundView({
       // DPR stands 1440×3280, which the 2560 bound would crop).
       let w = Math.min(4096, Math.round(cssW * dpr));
       let h = Math.min(4096, Math.round(cssH * dpr));
-      const cap = gpuCapOverride ?? gpuAutoCap ?? GPU_CAP_PX;
+      const cap = gpuCapOverride ?? GPU_CAP_PX;
       if (w * h > cap) {
         const k = Math.sqrt(cap / (w * h));
         w = Math.max(200, Math.floor(w * k));
@@ -5585,11 +5569,6 @@ export default function GroundView({
       if (bufCanvas && bufCanvas.parentElement === container) bufCanvas.remove();
       canvas.style.position = "";
       gpuState = latch ? "latched" : "off";
-      // The freeze guard starts cold on the next GPU scene: the
-      // hardware re-proves itself against the full ruling cap.
-      gpuAutoCap = null;
-      gpuSlowSince = 0;
-      gpuOnSince = 0;
       sizeDisplay();
     };
     const latchGpu = () => stopGpu(true);
@@ -5752,8 +5731,7 @@ export default function GroundView({
         on: gpuState === "on",
         submitMs: Math.round(gpuSubmitMs * 100) / 100,
         depthBits: gpu ? gpu.depthBits : -1,
-        cap: gpuCapOverride ?? gpuAutoCap ?? GPU_CAP_PX,
-        autoCap: gpuAutoCap,
+        cap: gpuCapOverride ?? GPU_CAP_PX,
       }),
       setGpuCapPx: (pxCap: number | null) => {
         gpuCapOverride = pxCap && pxCap > 0 ? Math.round(pxCap) : null;
@@ -6351,30 +6329,6 @@ export default function GroundView({
         fps = Math.round((frames * 1000) / (ts - fpsT));
         frames = 0;
         fpsT = ts;
-      }
-      // THE FREEZE GUARD (engine-freeze crew, Nov 20 2026 — the
-      // GPU section header carries the story): while the new
-      // engine runs, a delivered rate sustained under the floor
-      // steps the working cap down one rung of the ladder in
-      // game/ground/gpu-cap.ts. The buffer follows through
-      // ensureBuffer on this very frame; the display canvas is
-      // resized to match here. A probe-set rung suspends the
-      // guard (the ladder drives own the cap while they measure).
-      if (gpuState === "on" && gpuCapOverride === null) {
-        if (gpuOnSince === 0) gpuOnSince = ts;
-        if (fps >= GPU_FPS_FLOOR) {
-          gpuSlowSince = 0;
-        } else if (fps > 0 && ts - gpuOnSince > GPU_START_GRACE_MS) {
-          if (gpuSlowSince === 0) gpuSlowSince = ts;
-          else if (ts - gpuSlowSince >= GPU_SLOW_SUSTAIN_MS) {
-            const next = gpuAutoCapNext(gpuAutoCap ?? GPU_CAP_PX);
-            if (next !== null) {
-              gpuAutoCap = next;
-              sizeDisplay();
-            }
-            gpuSlowSince = 0;
-          }
-        }
       }
       if (!ensureBuffer() || !bufCtx || !bufCanvas || !img || !px) return;
       const W = bufW;
