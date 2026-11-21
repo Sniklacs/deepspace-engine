@@ -19,7 +19,6 @@
 // selection model the battle radar uses, grown to the wide screen.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { liveFights } from "../game/nav-badges";
-import { rallyBeingCalled, standingRallyCount } from "../game/rallies-window";
 import { musterCheckInFor } from "../game/war/rally-muster";
 import type { GameState } from "../game/types";
 import { renderScale } from "../game/graphics-quality";
@@ -4719,8 +4718,6 @@ export default function BeachheadView({
         <div className="absolute inset-0 z-50">
           <GroundView
             battlesLive={liveFights(state)}
-            ralliesLive={standingRallyCount(state)}
-            rallyCalling={rallyBeingCalled(state, Date.now())}
             beltToken={token}
             rallyCheckIn={musterCheckInFor(state, bh.id, Date.now())}
             beachhead={bh}

@@ -32,7 +32,7 @@
 // This store owns chrome state ONLY (open/minimized/z-order/size). Window
 // CONTENT data (chat messages, research state) stays in its own store.
 
-export type WindowKind = "chat" | "satellite-research" | "battle-controls" | "battle-squads" | "battle-enemy-forces" | "battle-report" | "comms" | "commands" | "vehicle-fit" | "vehicle-panel" | "belt-stand" | "sector-scan" | "battles" | "rally" | "rallies";
+export type WindowKind = "chat" | "satellite-research" | "battle-controls" | "battle-squads" | "battle-enemy-forces" | "battle-report" | "comms" | "commands" | "vehicle-fit" | "vehicle-panel" | "belt-stand" | "sector-scan" | "battles" | "rally";
 
 export interface WindowProps {
   /** satellite-research: the covered node id, e.g. "rim-3" */
@@ -348,15 +348,6 @@ function defaultTitle(kind: WindowKind): { titleKey: string; titleFallback: stri
       // member's forces, the clock while it runs, and NO timer at all
       // once the rally stands in the field.
       return { titleKey: "rally.title", titleFallback: "Rally" };
-    case "rallies":
-      // THE RALLIES WINDOW (owner 2026-11-20): the hub over EVERY
-      // rally standing — being called, crossing, or in the field,
-      // muster and war rallies on one list — the floating Rallies
-      // button's window, the Battles hub's sibling. Like "battles" it
-      // is a hub, not a scoped window: it outlives any one rally and
-      // is never dumped by a rally's end; its rows open the per-rally
-      // detail window (kind "rally") or the rally board.
-      return { titleKey: "ralliesWin.title", titleFallback: "Rallies" };
   }
 }
 

@@ -15,7 +15,6 @@
 // through it, or falls and is reported.
 import { useEffect, useState } from "react";
 import { liveFights } from "../game/nav-badges";
-import { rallyBeingCalled, standingRallyCount } from "../game/rallies-window";
 import type { GameState, Zone } from "../game/types";
 import {
   presenceStandFn,
@@ -319,8 +318,6 @@ export default function ArrivalPage({
           <GroundView
             key={groundNonce}
             battlesLive={liveFights(state)}
-            ralliesLive={standingRallyCount(state)}
-            rallyCalling={rallyBeingCalled(state, Date.now())}
             beachhead={record}
             viewerColonyId={state.gameId ?? ""}
             heroId={helmId}

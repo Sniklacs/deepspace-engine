@@ -688,21 +688,34 @@ await step("F4", "Scan tab — the planet-frame sector read stands in flight", a
 });
 
 // ---------- F5 — the belt transit: the scan reads the field ahead ----------
+// (scan-flight, Nov 21 2026: the stand's jump list is RETIRED —
+// the crossing now starts from the scan itself: tap the belt's
+// rim contact in the orbit read, then its FLY THERE. This leg
+// rides the new door; the scan-flight drive grades it fully.)
 let beltContacts = [];
-await step("F5", "jump to belt 0 — on approach the scan stands with the field's anomalies", async () => {
-  if (!(await testIdPresent("belt-stand"))) {
-    await tapTestId("ground-belts-open");
-    if (!(await waitTestId("belt-stand", 20000))) return fail("the belt stand never stood in orbit");
-  }
-  const jump = await hitScrolled("belt-jump-0");
-  if (!jump) return fail("belt-jump-0 does not stand in the belt stand");
-  // The scan window (F4) may stand over the stand's rows — a
-  // covered button takes its own DOM click (the house fallback),
-  // never a tap through the glass.
-  if (jump.covered) {
-    await evaluate(page, `document.querySelector('[data-testid="belt-jump-0"]')?.click()`);
+await step("F5", "jump to belt 0 via the scan — on approach the scan stands with the field's anomalies", async () => {
+  const sc0 = await scanProbe();
+  if (!sc0) return fail("the scan probe went silent before the jump");
+  const field = sc0.contacts.find((c) => c.id.startsWith("belt-"));
+  if (!field) return fail("no belt contact stands in the orbit read — the scan is the jump door now");
+  const contactBtn = await hitScrolled(`scan-contact-${field.id}`);
+  if (!contactBtn) return fail(`the belt contact ${field.id} does not stand on the plot`);
+  if (contactBtn.covered) {
+    await evaluate(page, `document.querySelector('[data-testid="scan-contact-${field.id}"]')?.click()`);
   } else {
-    await tap(page, jump.x, jump.y);
+    await tap(page, contactBtn.x, contactBtn.y);
+  }
+  const read = await waitFor(async () => {
+    const a = await auditEl("scan-read");
+    return a.present ? a : null;
+  }, 15000, "belt contact read");
+  if (!read) return fail("the belt contact's read never stood");
+  const fly = await hitScrolled("scan-fly-there");
+  if (!fly) return fail("the belt read carries no FLY THERE");
+  if (fly.covered) {
+    await evaluate(page, `document.querySelector('[data-testid="scan-fly-there"]')?.click()`);
+  } else {
+    await tap(page, fly.x, fly.y);
   }
   const sc = await waitFor(async () => {
     const v = await scanProbe();

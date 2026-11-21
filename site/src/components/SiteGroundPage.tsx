@@ -28,7 +28,6 @@
 // site itself as a sheet — never an empty black page.
 import { useEffect, useRef, useState } from "react";
 import { liveFights } from "../game/nav-badges";
-import { rallyBeingCalled, standingRallyCount } from "../game/rallies-window";
 import type { GameState, Zone } from "../game/types";
 import type { GameResult } from "../game/api";
 import {
@@ -744,8 +743,6 @@ export default function SiteGroundPage({
         {enterPhase === "in" && onGround ? (
           <GroundView
             battlesLive={liveFights(state)}
-            ralliesLive={standingRallyCount(state)}
-            rallyCalling={rallyBeingCalled(state, Date.now())}
             beachhead={siteBeachheadRecord(zone)}
             viewerColonyId={state.gameId ?? ""}
             heroId={null}

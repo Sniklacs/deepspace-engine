@@ -24,7 +24,6 @@
 // ============================================================================
 import { useEffect, useRef, useState } from "react";
 import { liveFights } from "../game/nav-badges";
-import { rallyBeingCalled, standingRallyCount } from "../game/rallies-window";
 import type { GameState } from "../game/types";
 import type { GameResult } from "../game/api";
 import { awardPilotXpFn, beltLedgerFn, groundColoniesFn, presenceStandFn, recoveryVerbFn, stagingPostPlantFn, stagingPostStockFn, stagingPostStrikeFn, supplyTurretDryFn, turretPackDeployFn, turretPackDismantleFn, turretPackStockFn, vehicleMachinesSyncFn, waypointsSyncFn } from "../game/api";
@@ -176,8 +175,6 @@ export default function HomeGroundPage({
           <div className="absolute inset-0">
             <GroundView
               battlesLive={liveFights(state)}
-              ralliesLive={standingRallyCount(state)}
-              rallyCalling={rallyBeingCalled(state, Date.now())}
               beachhead={hg}
               viewerColonyId={viewerColonyId}
               holderRelationOf={(owner) => {

@@ -175,7 +175,6 @@ export function BattleSideRail({
   const controlsOpen = isWindowOpen("battle-controls");
   const enemyForcesOpen = isWindowOpen("battle-enemy-forces");
   const battlesOpen = isWindowOpen("battles");
-  const ralliesOpen = isWindowOpen("rallies");
 
   // The squads tab points until the player has opened the window himself
   // once (device-learned, owner 2026-11-05) — then it never nags again.
@@ -285,30 +284,6 @@ export function BattleSideRail({
           else openWindow("battles");
         }}
       />
-      {/* THE RALLIES TAB (owner 2026-11-20): the board's door to the
-          Rallies window — rallies being called and rallies going on,
-          one tap from the fight, because a rally call is exactly what
-          a commander mid-battle must not miss. The window is
-          shell-hosted (it reads the account's rally store), so the
-          tab stands only while a shell host stands — the Settings
-          tab's gate — and can never stand as a dead button in the
-          pre-account door, where no account and no rallies exist. */}
-      {settingsHost ? (
-        <RailTab
-          testid="rail-tab-rallies"
-          icon="📯"
-          label={t("ralliesWin.fabLabel", "Rallies")}
-          open={ralliesOpen}
-          boxStyle={tabBox}
-          iconStyle={tabIcon}
-          labelStyle={tabLabel}
-          onTap={() => {
-            battleSfx.uiClick();
-            if (isWindowOpen("rallies")) minimizeWindowByKind("rallies");
-            else openWindow("rallies");
-          }}
-        />
-      ) : null}
       {/* THE SETTINGS TAB (owner, Nov 8 2026 ~22:55 EST: "Can I get
           settings on the board so I can readjust sizes of shit like we
           talked about — I talked about a settings icon"). The Settings

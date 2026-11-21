@@ -33,7 +33,6 @@ import {
   subscribeChat,
 } from "../../game/chat/chat-store";
 import { battleGoing } from "../../game/battles-window";
-import { rallyBeingCalled, standingRallyCount } from "../../game/rallies-window";
 import { liveFights } from "../../game/nav-badges";
 import { resolvePresence } from "../../game/presence";
 import {
@@ -143,15 +142,6 @@ export default function AppShell({
   const tut = useTutorial();
   const liveBattles = liveFights(state);
   const battlesGoing = battleGoing(state, tut.battleOpen);
-  // THE FLOATING RALLIES BUTTON (owner 2026-11-20): the 📯 rides the
-  // same stack one band above Battles, and its flash + count derive
-  // from the SAME rows the Rallies window lists
-  // (game/rallies-window.ts) — it flashes while a rally is being
-  // called that the player has not joined (the comms-flash
-  // discipline: a real signal, dying by its own acknowledgement),
-  // and the badge counts every rally standing.
-  const ralliesStanding = standingRallyCount(state);
-  const rallyCalling = rallyBeingCalled(state, Date.now());
   // THE COMMS BUTTON'S FLASH (owner 2026-11-11, AUDIO PRIORITY LAW):
   // the 📻 flashes on a real incoming signal — unseen pokes (presence
   // truth), unread chat (the chat store's counts), or a reinforcement
@@ -348,55 +338,6 @@ export default function AppShell({
               className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-ember px-1 text-[11px] font-bold tabular-nums text-black"
             >
               {liveBattles}
-            </span>
-          ) : null}
-        </button>
-      )}
-      {/* RALLIES (owner 2026-11-20 — "rallies being called, rallies
-          going on, things like that"): the 📯 rides the same
-          right-column stack one band above the Battles button
-          (52 + 3 × (the FAB size + 12 gap)), and like Battles it does
-          NOT stand down on the world tab — a rally call reaches a
-          commander anywhere, the map included, so it takes the same
-          +264px lift over the globe's zoom stack there. In ground
-          mode the shell stack stands down as always; the ground
-          carries its own Rallies door (GroundView). Quiet while no
-          rally is being called at him; while one is, it wears the
-          calling skin and FLASHES, with the standing count on it —
-          the same derivation the Rallies window lists, so the two
-          can never disagree. */}
-      {!groundMode && (
-        <button
-          type="button"
-          onClick={() => {
-            sound.click();
-            openWindow("rallies");
-          }}
-          aria-label={
-            rallyCalling
-              ? t("ralliesWin.fabCalling", "Rallies — one is being called")
-              : ralliesStanding > 0
-                ? t("ralliesWin.fabLive", "Rallies — {n} standing", { n: ralliesStanding })
-                : t("ralliesWin.fabLabel", "Rallies")
-          }
-          title={t("ralliesWin.fabLabel", "Rallies")}
-          data-testid="rallies-fab"
-          data-calling={rallyCalling ? "yes" : "no"}
-          data-standing={ralliesStanding}
-          style={{ bottom: `calc(var(--spacing-nav) + var(--dock-h, 0px) + env(safe-area-inset-bottom, 0px) + 88px + (var(--fab-size, 2.75rem) * 3)${tab === "world" ? " + 264px" : ""})` }}
-          className={`fab-dial fixed right-4 z-40 flex items-center justify-center rounded-full border text-2xl shadow-lg backdrop-blur-sm active:scale-95 ${
-            rallyCalling
-              ? "report-blink border-amber-300/80 bg-[#1c1504]/95"
-              : "border-white/25 bg-[#101018]/90"
-          }`}
-        >
-          <span aria-hidden>📯</span>
-          {ralliesStanding > 0 ? (
-            <span
-              aria-hidden="true"
-              className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-400 px-1 text-[11px] font-bold tabular-nums text-black"
-            >
-              {ralliesStanding}
             </span>
           ) : null}
         </button>

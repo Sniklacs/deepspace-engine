@@ -68,15 +68,12 @@ describe("the ReturnToAvatar floater", () => {
 });
 
 describe("the shell FAB cluster rides the dial", () => {
-  test("all four FABs are .fab-dial and the stack is priced from --fab-size", () => {
+  test("all three FABs are .fab-dial and the stack is priced from --fab-size", () => {
     const count = (s: string, sub: string) => s.split(sub).length - 1;
-    // Four since the Rallies 📯 joined the stack (owner 2026-11-20),
-    // riding the same standard on the next band up.
-    expect(count(shell, "fab-dial fixed right-4")).toBe(4);
+    expect(count(shell, "fab-dial fixed right-4")).toBe(3);
     expect(shell.includes("h-14 w-14")).toBe(false);
     expect(shell.includes("64px + var(--fab-size, 2.75rem)")).toBe(true);
     expect(shell.includes("76px + (var(--fab-size, 2.75rem) * 2)")).toBe(true);
-    expect(shell.includes("88px + (var(--fab-size, 2.75rem) * 3)")).toBe(true);
   });
 });
 

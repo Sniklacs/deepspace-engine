@@ -29,7 +29,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { liveFights } from "../game/nav-badges";
-import { rallyBeingCalled, standingRallyCount } from "../game/rallies-window";
 import type { GameState } from "../game/types";
 import {
   beltsOfWorld,
@@ -385,8 +384,6 @@ export default function RockGroundPage({
         {onGround && (
         <GroundView
           battlesLive={liveFights(state)}
-          ralliesLive={standingRallyCount(state)}
-          rallyCalling={rallyBeingCalled(state, Date.now())}
           beachhead={ground}
           viewerColonyId={colonyId}
           heroId={null}

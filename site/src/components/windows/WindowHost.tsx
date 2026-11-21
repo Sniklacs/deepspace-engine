@@ -45,14 +45,12 @@ import type { Act } from "../comms-host";
 import { SatelliteResearchBody } from "./SatelliteResearchBody";
 import { BattlesWindowBody } from "./BattlesWindowBody";
 import { liveFights } from "../../game/nav-badges";
-import { rallyBeingCalled } from "../../game/rallies-window";
 import { BattleControlsBody } from "./BattleControlsBody";
 import { BattleReportWindowBody } from "./BattleReportWindowBody";
 import { BattleSquadsBody } from "./BattleSquadsBody";
 import { EnemyForcesBody } from "./EnemyForcesBody";
 import { VehicleFitWindowBody } from "./VehicleFitWindowBody";
 import { RallyWindowBody } from "./RallyWindowBody";
-import { RalliesWindowBody } from "./RalliesWindowBody";
 import { CommandsWindowBody } from "./CommandsWindowBody";
 import type { GameState } from "../../game/types";
 import type { FitContext, VehicleFitChange, VehicleId } from "../../game/vehicle-loadouts";
@@ -169,14 +167,6 @@ function WindowContent({ win, ctx }: { win: WindowInstance; ctx: WindowCtx | nul
           onAction={ctx.onAction}
         />
       );
-    case "rallies":
-      // THE RALLIES WINDOW (owner 2026-11-20): the hub over every
-      // rally standing — shell-only like the per-rally window (it
-      // reads the account's rally store through ctx). In the door's
-      // ctx-less host it stays unrendered: no account stands there,
-      // and no rallies exist to list.
-      if (!ctx) return null;
-      return <RalliesWindowBody windowId={win.id} ctx={ctx} />;
   }
 }
 
@@ -226,7 +216,6 @@ export function WindowHost({ ctx }: { ctx: WindowCtx | null }) {
   const foldedUrgent = (win: WindowInstance): boolean => {
     if (!ctx) return false;
     if (win.kind === "battles") return liveFights(ctx.state) > 0;
-    if (win.kind === "rallies") return rallyBeingCalled(ctx.state, Date.now());
     if (isBattleWindowKind(win.kind) && win.props.battleId) {
       return (ctx.state.battles ?? []).some((b) => b.id === win.props.battleId && b.status === "active");
     }
@@ -277,7 +266,7 @@ export function WindowHost({ ctx }: { ctx: WindowCtx | null }) {
               className={`win-tray-chip${foldedUrgent(win) ? " win-fold-flash" : ""}`}
               aria-label={t("windows.restore", "Restore {title}", { title: t(win.titleKey, win.titleFallback) })}
             >
-              <Icon name={win.kind === "satellite-research" ? "globe" : win.kind === "battle-controls" ? "gamepad" : win.kind === "battle-squads" ? "shield" : win.kind === "battle-enemy-forces" ? "sword" : win.kind === "battle-report" ? "scroll" : win.kind === "battles" ? "sword" : win.kind === "rallies" ? "march" : win.kind === "comms" ? "beacon" : win.kind === "vehicle-panel" ? "gear" : "chat"} size={13} aria-hidden="true" />
+              <Icon name={win.kind === "satellite-research" ? "globe" : win.kind === "battle-controls" ? "gamepad" : win.kind === "battle-squads" ? "shield" : win.kind === "battle-enemy-forces" ? "sword" : win.kind === "battle-report" ? "scroll" : win.kind === "battles" ? "sword" : win.kind === "comms" ? "beacon" : win.kind === "vehicle-panel" ? "gear" : "chat"} size={13} aria-hidden="true" />
               <span className="max-w-28 truncate">{t(win.titleKey, win.titleFallback)}</span>
             </button>
           ))}

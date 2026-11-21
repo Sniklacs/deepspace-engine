@@ -7,10 +7,13 @@ import {
   AP_BUGGY_STOP_M,
   AP_CRUISE_ALT_M,
   apDelta,
+  BELT_ARRIVAL_M,
+  beltApproachDrive,
   buggyAutopilotDrive,
   shipAutopilotDrive,
   wrapPi,
 } from "./autopilot";
+import { forwardVec } from "./ground-model";
 import { createBuggy, stepBuggy } from "./vehicles";
 import { createShip, stepShip, takeOff } from "./ship-flight";
 
@@ -99,5 +102,61 @@ describe("shipAutopilotDrive", () => {
     expect(Math.hypot(s.x - target.x, s.z - target.z)).toBeLessThan(25.6);
     expect(s.altitudeM).toBeGreaterThan(0); // she arrives airborne, the landing is the view's verb
     expect(AP_CRUISE_ALT_M).toBe(60);
+  });
+});
+
+describe("beltApproachDrive (scan-flight)", () => {
+  test("the arrival band is the autopilot's own 25 m", () => {
+    expect(BELT_ARRIVAL_M).toBe(25);
+    const r = beltApproachDrive({ x: 0, z: 0, heading: 0 }, { x: 10, z: 10 });
+    expect(r.arrived).toBe(true);
+    expect(r.throttle).toBe(0);
+  });
+  test("far out: full throttle, roll toward the rock", () => {
+    const r = beltApproachDrive({ x: 0, z: 0, heading: 0 }, { x: 900, z: 0 });
+    expect(r.throttle).toBe(1);
+    expect(r.roll).toBeGreaterThan(0.7);
+    expect(r.arrived).toBe(false);
+  });
+  test("inside the work range she creeps (throttle priced down)", () => {
+    const near = beltApproachDrive({ x: 0, z: 0, heading: 0 }, { x: 0, z: 100 });
+    expect(near.throttle).toBe(0.18);
+    const closer = beltApproachDrive({ x: 0, z: 0, heading: 0 }, { x: 0, z: 40 });
+    expect(closer.throttle).toBe(0.1);
+  });
+  test("a flown ship under the belt approach arrives at the rock and settles inside work range", () => {
+    // The view's own integration, mirrored: stepShip flies the
+    // model, the belt position rides heading × speed, pitch is
+    // the view's altitude hold at the engagement altitude.
+    const s = createShip(0, 0, 0, "pilot");
+    expect(takeOff(s).ok).toBe(true);
+    s.altitudeM = 420;
+    const belt = { x: 0, z: 0 };
+    const target = { x: 1500, z: -900 };
+    const dt = 1 / 30;
+    let arrived = false;
+    let minDist = Infinity;
+    for (let i = 0; i < 60 * 240 && !arrived; i++) {
+      const inp = beltApproachDrive({ x: belt.x, z: belt.z, heading: s.heading }, target);
+      minDist = Math.min(minDist, inp.distM);
+      if (inp.arrived) { arrived = true; break; }
+      const pitch = Math.max(-0.35, Math.min(0.85, (420 - s.altitudeM) * 0.03));
+      stepShip(s, { throttle: inp.throttle, pitch, roll: inp.roll }, dt, { level: 1, handling: 1, gunnery: 1, speed: 1 });
+      const bf = forwardVec(s.heading);
+      belt.x += bf.x * s.speed * dt;
+      belt.z += bf.z * s.speed * dt;
+    }
+    expect(arrived).toBe(true);
+    expect(minDist <= BELT_ARRIVAL_M + 1).toBe(true);
+    // The coast: throttle cut at the band, the drag settles her —
+    // where she rests must stand inside the rock's work range.
+    for (let i = 0; i < 60 * 20; i++) {
+      stepShip(s, { throttle: 0, pitch: 0, roll: 0 }, dt, { level: 1, handling: 1, gunnery: 1, speed: 1 });
+      const bf = forwardVec(s.heading);
+      belt.x += bf.x * s.speed * dt;
+      belt.z += bf.z * s.speed * dt;
+    }
+    const rest = Math.hypot(belt.x - target.x, belt.z - target.z);
+    expect(rest).toBeLessThan(120); // MINING_RANGE_M — at work on arrival
   });
 });
