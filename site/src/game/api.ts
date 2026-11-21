@@ -354,6 +354,7 @@ import {
   transactWorldSites,
   loadWorldBelts,
   transactWorldBelts,
+  transactWorldWormhole,
   loadMarket,
   transactMarket,
   upsertPoolShare,
@@ -405,9 +406,11 @@ import { siteHazardRead } from "./site-hazard";
 import { claimSectionSeat, releaseSectionSeat, sectionSeatUntil, sectionSetupUntil } from "./site-sections";
 import { beginSiteVisit, endSiteVisit, haulSitePool, siteVisitSetupUntil, stockSitePool, type SiteVisitWhere } from "./site-works";
 import { planetDefById } from "./system-view";
-import { beltsOfWorld, troopLift, unloadHold, type MiningHold } from "./space-belts";
+import { beltsOfWorld, holdCapacity, troopLift, unloadHold, type MiningHold } from "./space-belts";
 import type { ShipClass } from "./worldmap";
 import { applyClaimFight, beltReadFor, claimOf, mergeRockLives, releaseClaim } from "./belt-ledger";
+import { sanitizePocketShip, shipMassOf } from "./wormhole";
+import { judgePass, mergePocketLives, settleWormhole, wormholeReadFor } from "./wormhole-ledger";
 import { judgeVictorFight, type VictorFightOutcome } from "./victor-fight";
 import {
   settleShipArrivals,
@@ -1610,6 +1613,111 @@ const beltLivesSyncFn = createServerFn({ method: "POST" }).validator(
     return { ok: true, value: { merged } };
   })
 );
+
+// ---- the wormhole (Nov 21 2026) --------------------------------------
+// One wormhole per world (game/wormhole-ledger.ts, persisted via
+// store's world_wormhole singleton): her cycle, her budget, her
+// pocket. The verbs are the colony-facing doors: the read (her
+// class + her spots — the scan's allowed facts; her remaining
+// budget and her clock NEVER ride it, the owner's no-numbers
+// law), the pass (judged server-side: the mass is computed from
+// the colony's REAL records, and any remainder passes — she
+// closes behind the ship that spends her last pound), and the
+// pocket record sync (his ship's stand inside, the machines
+// pattern: a record, not an action).
+
+/** THE WORMHOLE READ: settle her clock, then read what the
+ *  gravimetric scan may know — open or gone, her class, her
+ *  spots, the pocket's shared wear — plus the caller's own
+ *  pocket record off his save (his ship inside, if she stands
+ *  there). */
+const wormholeReadFn = createServerFn({ method: "POST" }).validator(
+  z.object({ token: z.string() })
+).handler(async ({ data }): Promise<GameResult> =>
+  withColony(data.token, async (st, ctx) => {
+    const read = await transactWorldWormhole((file) => {
+      settleWormhole(file, WORLD_CONFIG.worldId, ctx.now);
+      return wormholeReadFor(file);
+    });
+    return { ok: true, value: { ...read, pocketShip: sanitizePocketShip(st.wormholePocketShip) } };
+  })
+);
+
+/** THE PASS: one ship through the wormhole, either direction.
+ *  Her mass is computed HERE from real records — her class off
+ *  the colony's shipyard (the same hull the ground flies), her
+ *  fit off the loadout record, her cargo the reported hold
+ *  clamped to her class's hold capacity (the beltUnloadFn trust
+ *  seam, named: the space scene is client-flown; the clamp is
+ *  the bound). The judge is the owner's rule: any remainder
+ *  passes; the full mass debits; she closes behind the ship
+ *  that spends her last pound. The answer carries no number of
+ *  hers — passed, and whether she closed behind him. */
+const wormholePassFn = createServerFn({ method: "POST" }).validator(
+  z.object({
+    token: z.string(),
+    direction: z.enum(["in", "out"]),
+    holdUnits: z.number().min(0).max(1_000_000),
+    buggyAboard: z.boolean(),
+  })
+).handler(async ({ data }): Promise<GameResult> =>
+  withColony(data.token, async (st, ctx) => {
+    const wm = ensureWorldMap(st);
+    const cls = (wm.shipyard?.ships?.[0]?.class ?? "scout") as ShipClass;
+    const fit = st.vehicleFits?.ship;
+    const holdUnits = Math.min(Math.max(0, data.holdUnits), holdCapacity(cls, 4));
+    const mass = shipMassOf({
+      cls,
+      gunFitted: !!fit?.gunKind,
+      platingTier: fit?.tier ?? 0,
+      holdUnits,
+      buggyAboard: data.buggyAboard,
+    });
+    const verdict = await transactWorldWormhole((file) => judgePass(file, WORLD_CONFIG.worldId, mass, ctx.now));
+    if (!verdict.passed) {
+      return { ok: false, error: "She's gone — the wormhole isn't there to pass." };
+    }
+    return { ok: true, value: { closedBehind: verdict.closedBehind } };
+  })
+);
+
+/** THE POCKET RECORD: his ship's stand inside the pocket — a
+ *  record, not an action (the vehicleMachines discipline):
+ *  wormhole.ts sanitizes it before anything is stored, and a
+ *  null record is the pass out's word. The session's worked
+ *  pocket lives ride along and merge into the world file,
+ *  monotonic like the belts'. */
+const wormholePocketSyncFn = createServerFn({ method: "POST" }).validator(
+  z.object({
+    token: z.string(),
+    record: z.object({
+      shipClass: z.string().max(32),
+      x: z.number(),
+      z: z.number(),
+      hold: z.object({
+        units: z.number().min(0).max(1_000_000),
+        embers: z.number().min(0).max(1_000_000),
+        alloys: z.number().min(0).max(1_000_000),
+      }),
+      enteredAt: z.number(),
+      cycleIndex: z.number().min(0).max(1_000_000),
+    }).nullable(),
+    lives: z.record(z.string(), z.number().min(0).max(1_000_000_000)).optional(),
+  })
+).handler(async ({ data }): Promise<GameResult> => {
+  const accountId = await accountForToken(data.token);
+  if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
+  const st = await loadActiveState(accountId);
+  if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
+  st.wormholePocketShip = data.record ? sanitizePocketShip(data.record) : null;
+  const saved = await saveActiveState(accountId, st);
+  if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
+  if (data.lives && Object.keys(data.lives).length > 0) {
+    const lives = data.lives;
+    await transactWorldWormhole((file) => mergePocketLives(file, lives));
+  }
+  return { ok: true };
+});
 
 /** THE LANDING FIGHT: commit a party from your home roster (capped
  *  by the landed hull's troop lift) against the rock's standing
@@ -8177,6 +8285,9 @@ export {
   siteHaulPoolFn,
   beltUnloadFn,
   beltLedgerFn,
+  wormholeReadFn,
+  wormholePassFn,
+  wormholePocketSyncFn,
   groundColoniesFn,
   beltLivesSyncFn,
   victorSettleFn,

@@ -12,7 +12,7 @@
 import { useState } from "react";
 import { SHIP_BUILD_MS, SHIP_CLASSES, shipName, type ShipClass } from "../game/worldmap";
 import { SHIP_COST } from "../game/shipyard";
-import { SHIP_FIREPOWER, SHIP_HULL, SHIP_LOOT_CAP, SHIP_TROOP_CAP } from "../game/raids";
+import { SHIP_FIREPOWER, SHIP_HULL, SHIP_LOOT_CAP, SHIP_MASS, SHIP_TROOP_CAP } from "../game/raids";
 import { classTurret } from "../game/turrets";
 import { ShipArt } from "./StackedShips";
 import { TurretThumb } from "./TurretThumb";
@@ -219,6 +219,7 @@ export function ShipGuide({ raceId }: { raceId: string }) {
         <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-text-2">
           <span>⚔ {SHIP_FIREPOWER[sel]}</span>
           <span>🛡 {SHIP_HULL[sel]}</span>
+          <span>{t("shipGuide.mass", "⚖ {n} mass", { n: SHIP_MASS[sel].toLocaleString() })}</span>
           <span>{t("shipGuide.troops", "{n} troops", { n: SHIP_TROOP_CAP[sel].toLocaleString() })}</span>
           <span>{t("shipGuide.loot", "{n} loot", { n: SHIP_LOOT_CAP[sel].toLocaleString() })}</span>
           <span>{t("shipGuide.build", "Build: {cost} · ~{time}", { cost: costLine(sel), time: fmtBuild(SHIP_BUILD_MS[sel]) })}</span>

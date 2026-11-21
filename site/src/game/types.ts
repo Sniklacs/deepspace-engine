@@ -431,6 +431,16 @@ export interface GameState {
    *  they always did. Ships whole in publicState (the player's own
    *  machines, the vehicleFits precedent). */
   vehicleMachines?: import("./vehicle-persistence").VehicleMachinesState;
+  /** THE WORMHOLE'S POCKET (Nov 21 2026; game/wormhole.ts): the
+   *  player's ship standing INSIDE the wormhole's pocket — her
+   *  class, her stand in the pocket frame, and the hold she
+   *  carries — written on the pass in through wormholePocketSyncFn
+   *  (sanitized at the verb and at every read), cleared on the
+   *  pass out. While it stands, the ship is in the pocket:
+   *  working while the wormhole is open, MAROONED when she is
+   *  dark. Absent = no ship of his is inside. The player's own
+   *  record, the vehicleFits precedent. */
+  wormholePocketShip?: import("./wormhole").PocketShipRecord | null;
   /** PRESENCE (owner Nov 8 2026, built Nov 9 2026; game/presence.ts):
    *  where the colony's AVATAR stands in the field — the stand (ground
    *  + pose), the server-stamped liveness/leave times the 1-minute

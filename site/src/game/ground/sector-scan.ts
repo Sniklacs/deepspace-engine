@@ -48,7 +48,7 @@ export interface ScanLine {
 export interface SectorContact {
   /** Stable id within the frame (rock id / ship id). */
   id: string;
-  cls: "anomaly" | "ship";
+  cls: "anomaly" | "ship" | "wormhole";
   /** Display name (the rock's designation / the hull's name). */
   name: string;
   /** The class line: mass class for an anomaly, ship class for a hull. */
@@ -137,12 +137,57 @@ export function berthedShipContacts(
   }));
 }
 
+/** THE WORMHOLE (owner, Nov 21 2026): the one contact that is
+ *  NOT a mass — she is the negative anomaly, the signature that
+ *  pushes instead of pulling, and the gravimetric scan is the
+ *  ONLY instrument that ever shows her (never radar, never the
+ *  star map). Her read obeys the owner's no-numbers law: her
+ *  class (a spawn-scale hint) and the tell — never how much of
+ *  her is left, never how long she has. The view places this
+ *  contact in whichever frame her mouth stands in (her belt,
+ *  the planet frame, or the pocket from inside). */
+export function wormholeContact(cls: "Light" | "Heavy" | "Great", x: number, z: number): SectorContact {
+  return {
+    id: "wormhole",
+    cls: "wormhole",
+    name: "Wormhole",
+    classLine: `${cls} wormhole`,
+    x,
+    z,
+    standing: "system",
+    lines: [{ label: "Signature", value: "Negative mass — she pushes" }],
+  };
+}
+
 /** The planet-frame sector read's plot radius: the ship's section
  *  plus its ring of neighbours — 3 sections across, the stitch's
  *  own stream ring. */
 export const PLANET_SCAN_RANGE_M = SECTION_M * 1.5;
+
 /** The belt sector read's plot radius: the field's working radius. */
 export const BELT_SCAN_RANGE_M = BELT_RADIUS_M;
+
+/** THE GRAVIMETRIC REACH TABLE (owner, Nov 21 2026): the sector
+ *  scan is a TRAINED instrument — Gravimetric Training
+ *  (research.ts) opens it at level 1 and every level buys a
+ *  little more distance. This table is the single source: the
+ *  scan's mirror and the Lab's NOW → NEXT read it, nobody else
+ *  keeps a copy. Indexed by level 0..5 (0 = no scan at all; the
+ *  row stands so the Lab can read "now" at level 0 honestly).
+ *  The top rung is the reach the scan shipped with — the whole
+ *  belt, a section and a half — so mastery loses nothing.
+ *  PENCIL increments — the owner's pen settles them. */
+export const SCAN_RANGE_TABLE: { belt: readonly number[]; planet: readonly number[] } = {
+  belt: [0, 900, 1_400, 1_900, 2_300, BELT_SCAN_RANGE_M],
+  planet: [0, 800, 1_200, 1_600, 2_000, PLANET_SCAN_RANGE_M],
+};
+
+/** The scan's reach in a frame at a Gravimetric level. */
+export function scanRangeFor(frame: "belt" | "planet", level: number): number {
+  const table = SCAN_RANGE_TABLE[frame];
+  const lv = Math.max(0, Math.min(table.length - 1, Math.floor(level) || 0));
+  return table[lv];
+}
 
 /** Distance from the reader to a contact, metres. */
 export function contactDistance(cx: number, cz: number, c: SectorContact): number {

@@ -24,7 +24,7 @@ import {
 } from "../game/shipyard";
 import { startAllianceTierFn } from "../game/api";
 import { AllianceTierCard } from "./BuildingTierCard";
-import { SHIP_FIREPOWER, SHIP_HULL } from "../game/raids";
+import { SHIP_FIREPOWER, SHIP_HULL, SHIP_MASS } from "../game/raids";
 import { openMaterialSheet } from "../game/material-sheet";
 import { classTurret } from "../game/turrets";
 import { TurretThumb } from "./TurretThumb";
@@ -75,12 +75,14 @@ function ArmamentStrip({ cls, t }: { cls: ShipClass; t: T }) {
   );
 }
 
-/** Combat stat line for a ship class (owner 2026-10-03): ⚔ firepower · 🛡 hull. */
+/** Combat stat line for a ship class (owner 2026-10-03): ⚔ firepower · 🛡 hull.
+ *  Mass joined the specs Nov 21 2026 (the wormhole's law: a ship's mass is
+ *  part of her specs — hull here; fit and cargo stack on it as she stands). */
 function combatLine(t: T, cls: ShipClass): string {
   return t(
     "shipyard.combatStats",
-    "⚔ {fp} · 🛡 {hull}",
-    { fp: SHIP_FIREPOWER[cls], hull: SHIP_HULL[cls] },
+    "⚔ {fp} · 🛡 {hull} · ⚖ {mass} mass",
+    { fp: SHIP_FIREPOWER[cls], hull: SHIP_HULL[cls], mass: SHIP_MASS[cls] },
   );
 }
 

@@ -46,7 +46,8 @@ import { musterCheckInFor } from "../game/war/rally-muster";
 import { defenseSystemsLevelOf, turretPackStateOf } from "../game/turret-packs";
 import { pilotLevelOf } from "../game/pilot-skills";
 import { shipArtUrl, shipName } from "../game/worldmap";
-import { orbitalLevel } from "../game/research";
+import { gravimetricLevel, orbitalLevel } from "../game/research";
+import { mechLevelOf } from "../game/mech-skills";
 import { normToMeters } from "../game/ground/ground-model";
 import { groundShipArt } from "../game/ground/buggy-skins";
 import { sound } from "../game/sound";
@@ -337,6 +338,8 @@ export default function HomeGroundPage({
               })()}
               shipClass={state.worldMap?.shipyard?.ships[0]?.class}
               orbitalLvl={orbitalLevel(state.techsResearched ?? [])}
+              gravimetricLvl={gravimetricLevel(state.techsResearched ?? [])}
+              scanEngineerLvl={mechLevelOf(state, state.vehicleFits?.ship?.engineerId ?? "")}
               beltToken={token}
               rallyCheckIn={musterCheckInFor(state, hg.id, Date.now())}
               beltLedger={beltRead}

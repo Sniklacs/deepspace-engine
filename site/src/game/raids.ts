@@ -87,6 +87,24 @@ export const SHIP_HULL: Record<ShipClass, number> = {
   herald: 120,
 };
 
+/** Ship MASS (owner, Nov 21 2026: "we have to give our ships
+ *  Mass and that's just part of the specs") — the hull's own
+ *  mass in mass units, part of her specs wherever specs read.
+ *  A ship's mass AS SHE STANDS adds her fit and her cargo
+ *  (game/wormhole.ts shipMassOf); this table is the hull she
+ *  starts from. The order is the roster's size story: the
+ *  fatcat is the heavy hauler, the bulwark the wall, the scout
+ *  the eyes. PENCIL — the owner's table when he rules space
+ *  numbers. */
+export const SHIP_MASS: Record<ShipClass, number> = {
+  scout: 40, // the eyes — lightest hull that flies
+  frigate: 120,
+  bulwark: 260, // the wall masses like one
+  vanguard: 180,
+  fatcat: 320, // the hauler — heaviest bare hull
+  herald: 90,
+};
+
 // ---------------------------------------------------------------------------
 // Turret-fed ship stats (owner 2026-10-04, Hans: turret modifiers are REAL —
 // damage, shield, and armor numbers that feed combat resolution, not just

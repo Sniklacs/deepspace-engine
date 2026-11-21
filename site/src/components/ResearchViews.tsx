@@ -22,7 +22,8 @@ import { sound } from "../game/sound";
 import { Tooltip } from "./Tooltip";
 import { tipT, LAB_TIPS } from "../game/tooltips";
 import type { GameState, Leader } from "../game/types";
-import { TECH_TREE, SPECIALTY_LABEL, SPECIALTY_DOMAIN, DOMAIN_SPECIALTY, REVELATION_TREE, DEFENSE_SYSTEMS_TREE, defenseSystemsLevel, defenseKindsUnlockedAt, EXTRACTION_TREE, EXTRACTION_MAX_LEVEL, extractionLevel, SPY_TREE, HACKING_MAX_LEVEL, hackingLevel, SPACE_TRAINING_TREE, SPACE_TRAINING_WAKES_SEASON, spaceTrainingLevel, techText, specialtyLabel, leaderName, ORBITAL_TREE, ORBITAL_MAX_LEVEL, orbitalLevel } from "../game/research";
+import { TECH_TREE, SPECIALTY_LABEL, SPECIALTY_DOMAIN, DOMAIN_SPECIALTY, REVELATION_TREE, DEFENSE_SYSTEMS_TREE, defenseSystemsLevel, defenseKindsUnlockedAt, EXTRACTION_TREE, EXTRACTION_MAX_LEVEL, extractionLevel, SPY_TREE, HACKING_MAX_LEVEL, hackingLevel, SPACE_TRAINING_TREE, SPACE_TRAINING_WAKES_SEASON, spaceTrainingLevel, techText, specialtyLabel, leaderName, ORBITAL_TREE, ORBITAL_MAX_LEVEL, orbitalLevel, GRAVIMETRIC_TREE, GRAVIMETRIC_MAX_LEVEL, GRAVIMETRIC_WORMHOLE_LEVEL, gravimetricLevel } from "../game/research";
+import { SCAN_RANGE_TABLE } from "../game/ground/sector-scan";
 import { hackingGainsAt } from "../game/hacking";
 import { EXTRACTION_GAINS, extractorHopperUnits } from "../game/site-extractors";
 import { ORBITAL_GAINS } from "../game/space-belts";
@@ -287,6 +288,12 @@ export function ResearchTreeView({ state, now, onBeginResearch, onBuildProbe, on
             space-belts' one gains table — the same table the cutting
             judge obeys in the belt. */}
         <OrbitalSection state={state} now={now} freeLeaders={freeLeaders} onBeginResearch={onBeginResearch} />
+        {/* GRAVIMETRICS (Wormhole build, owner Nov 21 2026) — the
+            scan's training line: level 1 opens the sector scan,
+            every level buys reach off sector-scan's one table, and
+            level 3 teaches the negative read — wormholes, with a
+            level 3 engineer riding. */}
+        <GravimetricSection state={state} now={now} freeLeaders={freeLeaders} onBeginResearch={onBeginResearch} />
         {/* ORBITAL WATCH (design/satellites.md) — the restoration line. Satellites
             wake ONE BY ONE through the same research-job shape as the tree, but
             the climbs are NEVER accelerable and never count toward research
@@ -483,6 +490,81 @@ function ExtractionSection({ state, now, freeLeaders, onBeginResearch }: {
         </div>
       ) : (
         <p className="mt-2 text-[11px] font-medium text-orange-100">{t("extr.maxed", "Extraction stands at its highest level — tuned cells, deep bores, and hoppers built like holds.")}</p>
+      )}
+    </div>
+  );
+}
+
+/* ============================================================================
+   GRAVIMETRICS — the Lab's scan line (owner, Nov 21 2026). The sector
+   scan is a trained instrument: Level 1 opens it, every level buys
+   reach (read off sector-scan's ONE table — the same table the scan
+   obeys), and Level 3 teaches the negative read: wormholes, with a
+   level 3 engineer riding the scanning ship. The numbers a player
+   may know are all here — the wormhole's own numbers are never
+   among them.
+   ============================================================================ */
+function GravimetricSection({ state, now, freeLeaders, onBeginResearch }: {
+  state: GameState; now: number; freeLeaders: Leader[]; onBeginResearch: (techId: string, leaderId: string) => void;
+}) {
+  const t = useT();
+  const [hint, setHint] = useState<"codices" | "leaders" | null>(null);
+  const level = gravimetricLevel(state.techsResearched ?? []);
+  const nextNode = GRAVIMETRIC_TREE.find((n) => n.unlocksLevel === level + 1) ?? null;
+  const job = nextNode ? state.researchJobs.find((j) => j.techId === nextNode.id && j.status === "researching") ?? null : null;
+  const leaderOnIt = job ? state.leaders.find((l) => l.id === job.leaderId) ?? null : null;
+  const rows: NowNextRow[] = [
+    { labelKey: "grav.attr.scan", label: "Sector scan", format: "bool", tone: "up", now: level >= 1, next: nextNode ? true : null },
+    { labelKey: "grav.attr.beltReach", label: "Scan reach — the belts (m)", format: "count", tone: "up", now: SCAN_RANGE_TABLE.belt[level], next: nextNode ? SCAN_RANGE_TABLE.belt[level + 1] : null },
+    { labelKey: "grav.attr.planetReach", label: "Scan reach — the planet (m)", format: "count", tone: "up", now: Math.round(SCAN_RANGE_TABLE.planet[level]), next: nextNode ? Math.round(SCAN_RANGE_TABLE.planet[level + 1]) : null },
+    { labelKey: "grav.attr.wormholes", label: "Reads wormholes (with a level 3 engineer riding)", format: "bool", tone: "up", now: level >= GRAVIMETRIC_WORMHOLE_LEVEL, next: nextNode ? level + 1 >= GRAVIMETRIC_WORMHOLE_LEVEL : null },
+  ];
+  return (
+    <div id="lab-gravimetric-research" className="mt-4 rounded-xl border border-violet-400/20 bg-violet-400/5 p-3" data-testid="gravimetric-section">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-sm font-semibold text-violet-200">{t("grav.title", "🌀 Gravimetrics")} <span className="text-xs font-normal text-gray-400">{t("grav.sub", "— the scan's training")}</span></h4>
+        <span className="text-[11px] font-semibold text-violet-100" data-testid="gravimetric-level">{t("grav.level", "Level {n} of {max}", { n: level, max: GRAVIMETRIC_MAX_LEVEL })}</span>
+      </div>
+      <p className="mt-1 text-[11px] leading-relaxed text-gray-400">{t("grav.intro", "The sector scan reads mass and gravity — and it is a trained instrument. Level 1 opens it. Every level reaches further. Level 3 teaches the negative read: the things that push instead of pull. Researched like any Lab line: Codices + a Leader's time.")}</p>
+      <NowNextTable rows={rows} maxed={!nextNode} testId="nownext-gravimetric" />
+      {job ? (
+        <div className="mt-2">
+          <ResearchProgress job={job} now={now} leaderLabel={leaderOnIt ? <>🫂 {leaderName(t, leaderOnIt)}</> : undefined} />
+        </div>
+      ) : nextNode ? (
+        <div className="mt-2">
+          <CodicesLedgerLine held={state.codices} cost={nextNode.codicesCost} />
+          <button
+            type="button"
+            data-testid="gravimetric-appoint"
+            onClick={() => {
+              sound.click();
+              if (state.codices < nextNode.codicesCost) {
+                setHint("codices");
+              } else if (freeLeaders.length === 0) {
+                setHint("leaders");
+              } else {
+                setHint(null);
+                onBeginResearch(nextNode.id, freeLeaders[0].id);
+              }
+            }}
+            className={`${BTN_SECONDARY} w-full border-violet-300/60 bg-violet-400/20 text-violet-100 hover:bg-violet-400/30`}
+          >
+            {t("grav.appoint", "Appoint {name} — research Level {n} ({cost} 📜)", { name: freeLeaders[0]?.name ?? t("rviews.satALeader", "a Leader"), n: level + 1, cost: nextNode.codicesCost })}
+          </button>
+          {hint === "codices" && (
+            <p className="mt-1 text-[11px] text-amber-200">
+              {t("rviews.hintCodices", "Out of Codices — you need {cost} 📜 but have {have}. Earn more through clean recoveries and deeds.", { cost: nextNode.codicesCost, have: state.codices })}
+            </p>
+          )}
+          {hint === "leaders" && (
+            <p className="mt-1 text-[11px] text-amber-200">
+              {t("rviews.hintLeaders", "No free Leader right now — free one up in the Lab, then appoint them here.")}
+            </p>
+          )}
+        </div>
+      ) : (
+        <p className="mt-2 text-[11px] font-medium text-violet-100">{t("grav.maxed", "Gravimetrics stands at its highest level — the whole field on one read.")}</p>
       )}
     </div>
   );
