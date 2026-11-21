@@ -221,8 +221,8 @@ class SoundManager {
 
   private tone(
     freq: number,
-    { type = "sine", dur = 0.09, gain = 0.12, delay = 0, ramp = "exp", dest }:
-      { type?: OscillatorType; dur?: number; gain?: number; delay?: number; ramp?: "exp" | "lin"; dest?: AudioNode }
+    { type = "sine", dur = 0.09, gain = 0.12, delay = 0, ramp = "exp" }:
+      { type?: OscillatorType; dur?: number; gain?: number; delay?: number; ramp?: "exp" | "lin" }
   ): void {
     if (!this.ctx || !this.master || this.muted) return;
     const t = this.ctx.currentTime + delay;
@@ -235,7 +235,7 @@ class SoundManager {
     else g.gain.linearRampToValueAtTime(gain, t + 0.008);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     osc.connect(g);
-    g.connect(dest ?? this.master);
+    g.connect(this.master);
     osc.start(t);
     osc.stop(t + dur + 0.02);
   }
@@ -353,102 +353,31 @@ class SoundManager {
     this.tone(1567.98, { type: "triangle", dur: 0.08, gain: 0.08 });
   }
 
-  // --- THE DOOR BEACON (owner ruling, Nov 20 2026; corrected the
-  // same night) ------------------------------------------------------
+  // --- THE DOOR DINGER (owner ruling, Nov 20 2026) ------------------
   // "When the player comes WITHIN the exit radius, a DINGER sounds —
   // under heavy fire he is not watching for the door; the sound has
-  // to tell him the exit is in reach." The first shape rang ONCE on
-  // the crossing, and the owner graded it a failure in his own
-  // words — "that little ding dong didn't do shit": too short, too
-  // easy to miss. The corrected law: the doorbell REPEATS as a
-  // steady beacon the whole time the player stands inside the
-  // door's reach, and STOPS the moment he steps out — no tail, no
-  // extra final ding. Its own voice, deliberately unlike every
-  // other signal in the game: NOT the arrival ding (E6→A6 sines,
-  // high and warm), NOT the chat chime, NOT a comms blip — a
-  // DOORBELL's falling major third (E5 → C5) on a triangle body,
-  // low enough to read as a place, not an event. The caller
-  // (GroundView's frame loop) owns the positional law: it asserts
-  // doorBeaconStart() every frame in range and doorBeaconStop()
-  // every frame out of it, so unmuting mid-stand resumes the beacon
-  // and leaving silences it, each within a frame. Muted players get
-  // the door's flare and guidance pillar instead (each channel is
-  // complete alone). The counters are the layer's observable
-  // record, like announceStats: the driven harness reads them to
-  // prove the beacon rang, repeated, and stopped.
+  // to tell him the exit is in reach." Its own voice, deliberately
+  // unlike every other signal in the game: NOT the arrival ding
+  // (E6→A6 sines, high and warm), NOT the chat chime, NOT a comms
+  // blip — a DOORBELL's falling major third (E5 → C5) on a triangle
+  // body, low enough to read as a place, not an event. The caller
+  // (GroundView's frame loop) owns the edge law: it rings ONCE on
+  // the crossing into the door's range and re-arms only after the
+  // player leaves it — no loop, no nagging. Muted players get the
+  // door's flare instead (the loop fires both together; each
+  // channel is complete alone). The counters are the layer's
+  // observable record, like announceStats: the driven harness reads
+  // them (and the tone spy hears the pair) to prove a ring fired.
   doorStats = { rung: 0, mutedDrops: 0, lastAt: 0 };
 
-  /** The doorbell pair itself: E5 → C5, triangle, a door's voice.
-   *  `dest` routes the pair through a bus instead of the master —
-   *  the beacon hangs its pair off its own gain so a stop can cut
-   *  a ring mid-pair (no tail). */
-  private doorPair(dest?: AudioNode): void {
-    this.tone(659.25, { type: "triangle", dur: 0.22, gain: 0.16, dest });
-    this.tone(523.25, { type: "triangle", dur: 0.36, gain: 0.14, delay: 0.13, dest });
-  }
-
-  /** The single doorbell ring (kept as the beacon's one voice and
-   *  the counters' unit: one ring = one rung). */
+  /** The exit-in-range doorbell: E5 → C5, triangle, a door's voice. */
   doorDing(): void {
     if (this.muted) { this.doorStats.mutedDrops++; return; }
     this.doorStats.rung++;
     this.doorStats.lastAt = Date.now();
     this.start();
-    this.doorPair();
-  }
-
-  // The beacon's sounding state: its own gain bus (the stop cut)
-  // and the cycle timer. Null = silent.
-  private doorBeacon: { gain: GainNode; timer: ReturnType<typeof setInterval> } | null = null;
-
-  /** Start the door beacon: the doorbell pair, rung at once and
-   *  then on a steady 1.4 s cycle (the pair itself runs ≈0.5 s —
-   *  ring, a breath, ring: a place announcing itself, not an
-   *  alarm). Idempotent — calling it every frame is the intended
-   *  drive, and a second beacon can never stack on the first.
-   *  Silent when muted (toggleMute also kills a sounding beacon,
-   *  like the klaxon); the caller's next frame restarts it after
-   *  an unmute. */
-  doorBeaconStart(): void {
-    if (this.doorBeacon) return; // already sounding — never stack
-    this.start();
-    if (!this.ctx || !this.master || this.muted) return;
-    const gain = this.ctx.createGain();
-    gain.gain.value = 1;
-    gain.connect(this.master);
-    const ring = () => {
-      if (this.muted) { this.doorStats.mutedDrops++; return; }
-      this.doorStats.rung++;
-      this.doorStats.lastAt = Date.now();
-      this.doorPair(gain);
-    };
-    ring(); // entering range speaks at once — no waiting a cycle
-    const timer = setInterval(ring, 1400);
-    this.doorBeacon = { gain, timer };
-  }
-
-  /** Stop the door beacon: the cycle ends and a pair caught
-   *  mid-ring is cut where it stands — no tail, no final ding.
-   *  Safe to call when already silent (the frame loop does, every
-   *  frame out of range). */
-  doorBeaconStop(): void {
-    const b = this.doorBeacon;
-    this.doorBeacon = null;
-    if (!b) return;
-    clearInterval(b.timer);
-    if (!this.ctx) return;
-    try {
-      const t = this.ctx.currentTime;
-      b.gain.gain.setTargetAtTime(0.0001, t, 0.03);
-      setTimeout(() => { try { b.gain.disconnect(); } catch { /* already gone */ } }, 250);
-    } catch {
-      /* context already torn down */
-    }
-  }
-
-  /** True while the door beacon is sounding. */
-  get doorBeaconOn(): boolean {
-    return this.doorBeacon !== null;
+    this.tone(659.25, { type: "triangle", dur: 0.22, gain: 0.16 });
+    this.tone(523.25, { type: "triangle", dur: 0.36, gain: 0.14, delay: 0.13 });
   }
 
   /** RAID KLAXON (owner 2026-10-03): a wailing siren — sawtooth carrier swept
@@ -646,10 +575,6 @@ class SoundManager {
     }
     // Muting kills the klaxon immediately — the alarm stays visible, silent.
     if (this.muted) this.sirenStop();
-    // Muting kills the door beacon on the same law — and the frame
-    // loop's standing doorBeaconStart() restarts it on unmute if
-    // the player is still standing in the door's reach.
-    if (this.muted) this.doorBeaconStop();
     for (const fn of this.muteListeners) {
       try { fn(this.muted); } catch { /* listener error must not break the toggle */ }
     }

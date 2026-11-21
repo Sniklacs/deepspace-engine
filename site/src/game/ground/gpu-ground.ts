@@ -153,16 +153,6 @@ export interface GpuGround {
   /** Renders; returns the CPU submission cost in ms. */
   endFrame(): number;
   dispose(): void;
-  /** Register the context-loss handler. Mobile drivers drop
-   *  WebGL contexts under memory pressure — classically while
-   *  the drawing buffer is being reallocated on a resize — and
-   *  GL calls on a lost context silently no-op while its
-   *  drawing buffer reads 0×0: without this call the session
-   *  submits into the void forever and the canvas paints
-   *  nothing, with the 2D overlay alive over the void (the
-   *  owner's 0.5M walk, Nov 20 2026). The handler fires once,
-   *  or immediately if the context is already lost. */
-  onContextLost(handler: () => void): void;
 }
 
 // ---------------------------------------------------------------------
@@ -701,24 +691,10 @@ class GpuGroundImpl implements GpuGround {
   private h = 0;
   private cam: GpuCamFrame | null = null;
 
-  private contextLost = false;
-  private contextLostHandler: (() => void) | null = null;
-  private handleContextLost = (e: Event) => {
-    // preventDefault keeps the browser's own restore door open;
-    // the session still latches to Classic through the handler —
-    // a restored context's GL objects are invalid regardless,
-    // and the latch doctrine never trusts this canvas again.
-    e.preventDefault();
-    if (this.contextLost) return;
-    this.contextLost = true;
-    this.contextLostHandler?.();
-  };
-
   constructor(app: Application, assets: GpuAssets) {
     this.app = app;
     this.assets = assets;
     this.canvas = app.canvas as HTMLCanvasElement;
-    this.canvas.addEventListener("webglcontextlost", this.handleContextLost);
     this.whiteCanvas = makeWhiteCanvas();
     const progs = getPrograms();
     const stage = app.stage;
@@ -903,7 +879,6 @@ class GpuGroundImpl implements GpuGround {
   }
 
   beginFrame(w: number, h: number, cam: GpuCamFrame): void {
-    if (this.contextLost) return; // a dead context: submit nothing
     if (w !== this.w || h !== this.h) {
       this.w = w;
       this.h = h;
@@ -1125,7 +1100,6 @@ class GpuGroundImpl implements GpuGround {
   }
 
   endFrame(): number {
-    if (this.contextLost) return 0;
     this.figPool.end();
     this.quadPool.end();
     const t0 = performance.now();
@@ -1133,13 +1107,7 @@ class GpuGroundImpl implements GpuGround {
     return performance.now() - t0;
   }
 
-  onContextLost(handler: () => void): void {
-    this.contextLostHandler = handler;
-    if (this.contextLost) handler();
-  }
-
   dispose(): void {
-    this.canvas.removeEventListener("webglcontextlost", this.handleContextLost);
     try {
       this.app.destroy(false, { children: true });
     } catch {
