@@ -19,7 +19,6 @@ import StorageNote from "./StorageNote";
 import TranslatorNote from "./TranslatorNote";
 import WindowLookNote from "./WindowLookNote";
 import { BUILD_SHA } from "../../game/build-info";
-import { KEYMAP_READ } from "../../game/keyboard";
 import {
   HUD_SCALE_MAX,
   HUD_SCALE_MIN,
@@ -399,34 +398,6 @@ export default function SettingsSheet({
             </p>
           </div>
           <p className="text-[11px] leading-snug text-text-3">{t("settings.deviceNote")}</p>
-        </section>
-
-        {/* 3.6 · Keys — THE KEYBOARD MAP (Hans, Nov 21 2026): the map
-               readable in the game's own house, for the laptop and
-               desktop players now arriving. One line per key, plain
-               words; the key names are key names in every language —
-               only the words beside them translate. KEYMAP_READ
-               (game/keyboard.ts) is the single source. */}
-        <section aria-labelledby="settings-keys" className="space-y-1.5">
-          <h3 id="settings-keys" className="eyebrow">
-            {t("settings.keys", "Keys")}
-          </h3>
-          <p className="text-[11px] leading-snug text-text-3">
-            {t(
-              "settings.keysSub",
-              "On a laptop or desktop, the whole game answers the keyboard. Every key does what its button does.",
-            )}
-          </p>
-          <ul data-testid="settings-keys-list" className="divide-y divide-white/5">
-            {KEYMAP_READ.map((row) => (
-              <li key={row.labelKey} className="flex items-baseline gap-3 py-1">
-                <span className="min-w-[92px] shrink-0 rounded border border-white/20 bg-white/5 px-1.5 py-0.5 text-center font-mono text-[11px] font-bold text-zinc-100">
-                  {row.keys}
-                </span>
-                <span className="text-[12px] leading-snug text-zinc-300">{t(row.labelKey, row.fallback)}</span>
-              </li>
-            ))}
-          </ul>
         </section>
 
         {/* 3.5 · Sound — the mute itself (owner sound doctrine: one switch

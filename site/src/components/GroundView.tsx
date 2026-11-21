@@ -492,13 +492,6 @@ import {
   type ShipState,
 } from "../game/ground/ship-flight";
 import {
-  createDoubleTapTracker,
-  isTypingTarget,
-  overlayDialogStands,
-  pressStandingPrompt,
-  pressTestId,
-} from "../game/keyboard";
-import {
   acquireLock,
   lockHitFactor,
   stepVehicleLock,
@@ -5385,12 +5378,6 @@ export default function GroundView({
     // existed resumes with a full one.
     if (body.stamina === undefined) body.stamina = 1;
     const keys = new Set<string>();
-    // THE KEYBOARD MAP's ground state (Nov 21 2026): the double-tap
-    // tracker Space's auto-fire edge runs on (the fire pad's own
-    // 500 ms rule, game/keyboard.ts), and whether the V key's talk is
-    // the one this handler started (only that talk may V's release end).
-    const kbTap = createDoubleTapTracker();
-    const kbTalk: { which: string | null } = { which: null };
     // THE VISIBLE STICK's hand: ox/oy is the stick's FIXED center
     // (its home — the floating origin is retired by the owner's
     // ruling), r is the travel radius at the player's stick size,
@@ -6635,65 +6622,9 @@ export default function GroundView({
     document.addEventListener("mouseup", onLockUp);
     document.addEventListener("pointerlockchange", onLockChange);
 
-    // THE DESIGNATION, BY KEY (keyboard map, Nov 21 2026): T names the
-    // body under the crosshair; Tab walks the living enemy. Both write
-    // the SAME RadarDesignation the radar/spoke tap writes (its own
-    // construction — see the spoke handler), and the lock judge seeds
-    // off it exactly as it does for a tap. Seated + fighting only: on
-    // foot there is no lock (the Nov 12 design — troops are ordered,
-    // not driven), so off the seat the keys stand ready and do nothing.
-    const designateMember = (m: FightState["members"][number]) => {
-      const f = fightRef.current;
-      if (!f) return;
-      const o = opticsRef.current;
-      setRadarDesignation({
-        entityKind: "contact",
-        entityId: m.id,
-        memberId: m.id,
-        presenceId: null,
-        x: m.x,
-        z: m.z,
-        weapons: o ? bearingWeapons(o, f) : [],
-      });
-      sound.click();
-    };
-    const lockKeyContext = (): FightState | null => {
-      const f = fightRef.current;
-      const veh = vehRef.current;
-      if (!f || f.phase !== "fighting") return null;
-      if (veh.mode !== "buggy" && veh.mode !== "ship") return null;
-      return f;
-    };
-    const kbLockTarget = (): boolean => {
-      const f = lockKeyContext();
-      if (!f) return false;
-      const mid = aimIdRef.current;
-      const m = mid ? f.members.find((mm) => mm.id === mid && mm.state !== "dead") : undefined;
-      if (!m) return false;
-      designateMember(m);
-      return true;
-    };
-    const kbCycleTarget = (back: boolean): boolean => {
-      const f = lockKeyContext();
-      if (!f) return false;
-      const veh = vehRef.current;
-      const vx = veh.mode === "buggy" && veh.buggy ? veh.buggy.x : (poseRef.current?.x ?? 0);
-      const vz = veh.mode === "buggy" && veh.buggy ? veh.buggy.z : (poseRef.current?.z ?? 0);
-      const alive = f.members
-        .filter((m) => m.state !== "dead")
-        .sort((a, b) => Math.hypot(a.x - vx, a.z - vz) - Math.hypot(b.x - vx, b.z - vz));
-      if (alive.length === 0) return false;
-      const cur = radarDesignationRef.current?.memberId ?? null;
-      const idx = alive.findIndex((m) => m.id === cur);
-      const next = alive[(idx + (back ? -1 : 1) + alive.length) % alive.length];
-      designateMember(next);
-      return true;
-    };
-
     const onKey = (down: boolean) => (e: KeyboardEvent) => {
-      // THE FOCUS GUARD (keyboard map): while the player types in any
-      // text field, keys are letters — the shared guard, game/keyboard.ts.
-      if (isTypingTarget(e.target)) return;
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest("input, textarea, select")) return;
       if (e.code === "Escape" && down) {
         // NO DEATH-DODGE (Nov 6 2026): Escape no longer exits — not
         // even at the door. It ANSWERS with the way home (the same
@@ -6707,12 +6638,15 @@ export default function GroundView({
         toggleCamRef.current();
         return;
       }
-      // H USED TO flip the ground HUD here (Nov 6 2026 hot switch).
-      // The approved keyboard map (Nov 21 2026) gives H to the Rallies
-      // window — the shell keys own it now, and this binding is retired
-      // so the two can never answer one press together. The HUD switch
-      // keeps its touch doors: the rail's Hide HUD tab and the mini
-      // radar itself.
+      // THE HOT SWITCH on the desktop map: H flips the ground HUD
+      // (owner, Nov 6 2026 — "that should be a togglable switch —
+      // a hot key"). The touch doors are the rail's Hide HUD tab
+      // and the mini radar itself.
+      if (e.code === "KeyH" && down && !e.repeat) {
+        if (!hudOffRef.current && discModeRef.current === "off") setDiscMode("chip");
+        setHudOff((v) => !v);
+        return;
+      }
       // Shift is the desktop swipe (owner's amendment): a TAP
       // toggles burst — on, off — never a hold. (Held Shift used to
       // mean "run"; the keys run at full magnitude now, and the tap
@@ -6720,14 +6654,11 @@ export default function GroundView({
       if ((e.code === "ShiftLeft" || e.code === "ShiftRight") && down && !e.repeat) {
         burstIntent.on = !burstIntent.on;
       }
-      // AUTO FIRE's desktop edge (keyboard map, Nov 21 2026): Space
-      // mirrors the fire PAD's own rule — a press fires (the held term
-      // in the loop is the trigger), and a DOUBLE-TAP (two presses
-      // inside the pad's 500 ms, repeats ignored) flips the latch.
-      // Before the map, a single tap flipped it; the pad's rule is
-      // the one rule now, on pad and key alike.
+      // AUTO FIRE's desktop edge: a Space TAP flips the latch (the
+      // held term in the loop still serves the toggle-off contract:
+      // hold Space, it fires; the latch is the toggle's own road).
       if (e.code === "Space" && down && !e.repeat) {
-        if (kbTap.press("Space", e.timeStamp)) flipAutoFire();
+        flipAutoFire();
       }
       // Posture keys (desktop; the touch cluster is the primary
       // door): X kneel, Z prone, J jump, Q/E lean. Edges only — a
@@ -6737,63 +6668,7 @@ export default function GroundView({
         else if (e.code === "KeyZ") postureCtlRef.current.prone = true;
         else if (e.code === "KeyJ") postureCtlRef.current.jump = true;
         else if (e.code === "KeyQ") postureCtlRef.current.lean = postureCtlRef.current.lean === -1 ? 0 : -1;
-        // KeyE leaned right once; the approved map (Nov 21 2026) makes
-        // E the USE key (below), so lean-right's key is retired — the
-        // touch lean arrows remain its door.
-      }
-      // THE KEYBOARD MAP's ground keys (Nov 21 2026; game/keyboard.ts):
-      // E uses what stands, T/Tab work the lock, V holds the talk.
-      // A standing dialog owns its keys — these stand down under one.
-      if (!down && e.code === "KeyV" && kbTalk.which) {
-        const which = kbTalk.which;
-        kbTalk.which = null;
-        pressTestId(which);
-      }
-      if (down && !e.repeat && !overlayDialogStands()) {
-        if (e.code === "KeyE") {
-          // USE: press the standing prompt a TAP would hit — several
-          // prompts can stand at once (the exit door in reach behind
-          // the board prompt), and the tap's answer is the uncovered
-          // one (pressStandingPrompt). The stack order breaks ties:
-          // the seat's own step-out first while seated, then the
-          // board door, the exit door, and the work doors. Every press
-          // is the button's own onClick, so a key can never do what a
-          // tap would not.
-          pressStandingPrompt([
-            "veh-stepout-ship",
-            "veh-jump-out",
-            "veh-dismount",
-            "ground-vehicle-board",
-            "ground-door-step",
-            "ground-site-plant",
-            "ground-turret-prompt",
-            "ground-fb-door",
-            "belt-land",
-            "belt-cut",
-          ]);
-          return;
-        }
-        if (e.code === "KeyV") {
-          // The talk path, in the order the surfaces stand: the
-          // ground panel's own mic, the comms window's mic, or raise
-          // the comms window and key its mic (the shell Enter's own
-          // door). Keyup ends only the talk this key started.
-          if (pressTestId("ground-comms-mic")) { kbTalk.which = "ground-comms-mic"; return; }
-          if (pressTestId("comms-window-mic")) { kbTalk.which = "comms-window-mic"; return; }
-          openWindow("comms");
-          requestAnimationFrame(() => {
-            if (pressTestId("comms-window-mic")) kbTalk.which = "comms-window-mic";
-          });
-          return;
-        }
-        if (e.code === "KeyT") {
-          kbLockTarget();
-          return;
-        }
-        if (e.code === "Tab") {
-          if (kbCycleTarget(e.shiftKey)) e.preventDefault();
-          return;
-        }
+        else if (e.code === "KeyE") postureCtlRef.current.lean = postureCtlRef.current.lean === 1 ? 0 : 1;
       }
       keys.add(e.code);
       if (!down) keys.delete(e.code);
