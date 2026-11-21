@@ -79,36 +79,6 @@
 //     that carries no exit, or an exit measured under 44px on the
 //     dialog itself. The rig-23 run measured a random 136×36 element
 //     with no dialog open and called it the store's exit.
-//
-// CORRECTION (Nov 21 2026, flow-probe-fix crew — the harness, not the
-// product): the Nov 21 daily run's three reds (2.8, 2.10, 3.1) were all
-// probe defects, hand-proven against live TEST (verdict:
-// ~/workspace/flow-red-verdict-2026-11-21.md). The Nov 19 REPAIR note's
-// item 2 above is WRONG in its premise: canvas __markers ride in CSS
-// pixels — WorldGlobe's hitTest compares CSS-px tap points against
-// them directly — and the backing/CSS ratio the harness divided by is
-// set by the graphics pixel budget (1.064 at 390×844, 0.532 at
-// 720×1640 on Nov 21), not by any coordinate space. (StarMap's
-// __planets is a different hook in a different space: planetPoints
-// keeps its division — removing it flipped 1.2 red in this pass's
-// first proof run, Nov 21 2026; see the note at planetPoints.)
-// This pass codes the verdict's fix list:
-//  1. Every reader of __markers (2.5's spread, 2.6's centroid,
-//     markerTaps) aims at rect-origin + the RAW value.
-//  2. probeForSheet re-reads the marker field before EVERY tap (its own
-//     selections fly the camera and move every other marker) and
-//     verifies elementFromPoint is the globe canvas before tapping —
-//     a covered point is cleared and re-verified, never tapped blind;
-//     clearGlobeOverlays now verifies the Legend panel actually closed.
-//  3. Step 2.10 establishes the arena sheet's state itself instead of
-//     trusting 2.8's arenaSheetSeen flag (2.8 closes the sheet it found;
-//     the flag described a sheet that no longer stood).
-//  4. Zombie-Chrome guards: lib.launchChrome refuses a CDP port that
-//     already answers before spawn and asserts the launched Chrome is
-//     still alive after attach (a dead process means the endpoint
-//     belongs to an orphan); one killRig() registered on every exit
-//     path (exit / SIGINT / SIGTERM / uncaught / unhandled) kills the
-//     run's own Chrome, server and TLS front by PID.
 // ============================================================================
 import { spawn, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -260,12 +230,6 @@ const planetPoints = () => evaluate(page, `(() => {
   const c = document.querySelector('canvas');
   if (!c || !c.__planets) return null;
   const r = c.getBoundingClientRect();
-  // __planets rides in the StarMap canvas's BACKING space — this
-  // division IS a real conversion here, unlike __markers (WorldGlobe
-  // CSS px, see markerTaps). The two hooks genuinely differ; proven
-  // empirically Nov 21 2026: 1.2 is green with the division (Nov 21
-  // daily) and went red the one run it was removed (flow-probe-fix
-  // first proof run — reverted same day).
   const dpr = c.width / r.width;
   return [...c.__planets.entries()].map(([id, p]) => ({ id, x: r.x + p.x / dpr, y: r.y + p.y / dpr, r: p.r / dpr }));
 })()`);
@@ -367,31 +331,10 @@ if (BOOT_SERVER) {
 }
 
 const { proc, wsUrl } = await launchChrome(PROFILE, EMULATE_WORLD ? { worldHost: WORLD_HOST } : {});
-/** One cleanup for EVERY exit path (flow-probe-fix, Nov 21 2026): the
- *  run's own Chrome, dist server and TLS front, each killed by its own
- *  PID. A run that dies without this leaves its Chrome holding the CDP
- *  port and profile; the next run then silently steers the orphan —
- *  the zombie cascade the Nov 21 verdict crew field-logged. Signal
- *  deaths never reach the old lone "exit" registration, and uncaught
- *  errors took the same unguarded road, so every path lands here. */
-const killRig = () => {
+process.on("exit", () => {
   try { proc.kill("SIGKILL"); } catch {}
   if (serverProc) try { serverProc.kill("SIGKILL"); } catch {}
   if (tlsProc) try { tlsProc.kill("SIGKILL"); } catch {}
-};
-process.on("exit", killRig);
-for (const sig of ["SIGINT", "SIGTERM"]) {
-  process.on(sig, () => { killRig(); process.exit(sig === "SIGINT" ? 130 : 143); });
-}
-process.on("uncaughtException", (err) => {
-  console.error(`[flow] UNCAUGHT ${err?.stack || err} — killing the rig's own processes before exit`);
-  killRig();
-  process.exit(1);
-});
-process.on("unhandledRejection", (err) => {
-  console.error(`[flow] UNHANDLED REJECTION ${err?.stack || err} — killing the rig's own processes before exit`);
-  killRig();
-  process.exit(1);
 });
 const browser = await CDP.connect(wsUrl);
 const page = await attachPage(browser, "about:blank");
@@ -424,7 +367,9 @@ const watchdog = setInterval(async () => {
   }
 }, 30000);
 const done = async (code) => {
-  killRig();
+  try { proc.kill("SIGKILL"); } catch {}
+  if (serverProc) try { serverProc.kill("SIGKILL"); } catch {}
+  if (tlsProc) try { tlsProc.kill("SIGKILL"); } catch {}
   process.exit(code);
 };
 
@@ -867,10 +812,9 @@ await step("2.5", "zoom changes the globe's scale", async () => {
   // The player's zoom controls on this build are the map's own + / −
   // buttons (aria-labels "Zoom in" / "Zoom out") — the old check
   // wheeled at a canvas it had never reached. Witnesses: the marker
-  // field's spread in CSS px (the __markers hook rides in CSS px —
-  // no conversion; flow-probe-fix, Nov 21 2026) and the pixels
-  // themselves.
-  const spread = () => evaluate(page, `(() => { const c = document.querySelector('canvas'); if (!c || !c.__markers || !c.__markers.size) return null; const pts = [...c.__markers.values()].map(p => ({ x: p.x, y: p.y })); const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length, cy = pts.reduce((a, p) => a + p.y, 0) / pts.length; return Math.sqrt(pts.reduce((a, p) => a + (p.x - cx) ** 2 + (p.y - cy) ** 2, 0) / pts.length); })()`).catch(() => null);
+  // field's spread in CSS px (the __markers hook, backing pixels
+  // converted) and the pixels themselves.
+  const spread = () => evaluate(page, `(() => { const c = document.querySelector('canvas'); if (!c || !c.__markers || !c.__markers.size) return null; const r = c.getBoundingClientRect(); const d = c.width / r.width; const pts = [...c.__markers.values()].map(p => ({ x: p.x / d, y: p.y / d })); const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length, cy = pts.reduce((a, p) => a + p.y, 0) / pts.length; return Math.sqrt(pts.reduce((a, p) => a + (p.x - cx) ** 2 + (p.y - cy) ** 2, 0) / pts.length); })()`).catch(() => null);
   const zbtn = (label) => evaluate(page, `(() => { const b = [...document.querySelectorAll('button')].find(x => x.offsetParent && (x.getAttribute('aria-label') || '') === ${JSON.stringify(label)}); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`).catch(() => null);
   // Poll for the marker field before judging (rig-harden): if it stays
   // empty while the Legend stands populated, the spread witness is
@@ -898,7 +842,7 @@ await step("2.6", "drag spins/pans the globe", async () => {
   // Primary witness: the marker field's centroid in CSS px — the globe
   // idles with a gentle ambient drift, so pixels alone can move without
   // a drag; a 0.28-stage drag must carry the field well past the drift.
-  const centroid = () => evaluate(page, `(() => { const c = document.querySelector('canvas'); if (!c || !c.__markers || !c.__markers.size) return null; const pts = [...c.__markers.values()].map(p => ({ x: p.x, y: p.y })); return { x: pts.reduce((a, p) => a + p.x, 0) / pts.length, y: pts.reduce((a, p) => a + p.y, 0) / pts.length }; })()`).catch(() => null);
+  const centroid = () => evaluate(page, `(() => { const c = document.querySelector('canvas'); if (!c || !c.__markers || !c.__markers.size) return null; const r = c.getBoundingClientRect(); const d = c.width / r.width; const pts = [...c.__markers.values()].map(p => ({ x: p.x / d, y: p.y / d })); return { x: pts.reduce((a, p) => a + p.x, 0) / pts.length, y: pts.reduce((a, p) => a + p.y, 0) / pts.length }; })()`).catch(() => null);
   // Same marker-field gate as 2.5 (rig-harden): the centroid witness is
   // the marker field itself; an empty field under a populated Legend
   // grades MANUAL here too, never a drag verdict on nothing.
@@ -929,23 +873,11 @@ let siteSheet = null, arenaSheetSeen = false, durationsFound = [];
 // through the standing card + panel and reported the globe as dead.)
 const clearGlobeOverlays = async () => {
   await dismissWalkthrough();
-  const legendRows = () => evaluate(page, `[...document.querySelectorAll('button')].filter(b => b.offsetParent && /Your colony|World sites|Chorus sites/.test(b.textContent)).length`).catch(() => 0);
-  if ((await legendRows()) === 0) return;
-  // Close it, then VERIFY it closed (flow-probe-fix, Nov 21 2026): the
-  // old code tapped the toggle and trusted the tap — the verdict's
-  // replication found the panel still standing at both geometries, its
-  // rows eating the marker taps aimed beneath it. Poll the row count
-  // to zero, one fresh retry, and if it still stands, say so in the
-  // log: probeForSheet's tap verification will skip covered points
-  // rather than tap through and grade the panel as the globe.
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const rows = await evaluate(page, `[...document.querySelectorAll('button')].filter(b => b.offsetParent && /Your colony|World sites|Chorus sites/.test(b.textContent)).length`).catch(() => 0);
+  if (rows > 0) {
     const lb = await findBtn(/Legend/i).catch(() => null);
-    if (!lb) break;
-    await tap(page, lb.x, lb.y);
-    for (let i = 0; i < 6 && (await legendRows()) > 0; i++) await sleep(300);
-    if ((await legendRows()) === 0) return;
+    if (lb) { await tap(page, lb.x, lb.y); await sleep(700); }
   }
-  console.log("[diag] clearGlobeOverlays: Legend panel still standing after two close attempts — covered tap points will be skipped, not tapped blind");
 };
 // Aimed taps: the globe exposes its live marker hit positions on the
 // canvas (WorldGlobe __markers — the StarMap __planets precedent the
@@ -956,14 +888,13 @@ const markerTaps = async (want = "site") => evaluate(page, `(() => {
   const c = document.querySelector('canvas');
   if (!c || !c.__markers) return null;
   const r = c.getBoundingClientRect();
-  // __markers ride the canvas in CSS pixels: WorldGlobe draws with
-  // ctx.setTransform(dpr,…) and its own hitTest compares CSS-px tap
-  // points against these values directly — aim at rect-origin + the
-  // raw value. The Nov 19 "repair" divided by the backing/CSS ratio;
-  // that ratio is set by the graphics pixel budget (1.064 at 390×844,
-  // 0.532 at 720×1640 on Nov 21), so the divided aim wandered off the
-  // markers as the budget ladder moved — the Nov 21 verdict proved the
-  // globe was never dead (flow-probe-fix, Nov 21 2026).
+  // __markers ride the canvas in BACKING pixels (the draw space) — the
+  // StarMap __planets conversion (planetPoints above) divides by the
+  // backing/CSS ratio; this reader didn't, so at dpr 2 every aimed tap
+  // landed up to 2x too far right and down, off the marker entirely.
+  // That — not a dead globe — is where 2.8's probes went (flow-rig
+  // repair, Nov 19 2026).
+  const dpr = c.width / r.width;
   const want = ${JSON.stringify(want)};
   const rank = (id) => {
     if (want === 'arena') return id === 'arena' ? 0 : id.startsWith('site:') ? 1 : 2;
@@ -974,20 +905,8 @@ const markerTaps = async (want = "site") => evaluate(page, `(() => {
     .filter(([id]) => !id.startsWith('sat:') && (want === 'any' || id !== 'home'))
     .sort((a, b) => rank(a[0]) - rank(b[0]))
     .slice(0, 14)
-    .map(([id, p]) => ({ id, x: r.x + p.x, y: r.y + p.y }));
+    .map(([id, p]) => ({ id, x: r.x + p.x / dpr, y: r.y + p.y / dpr }));
 })()`).catch(() => null);
-/** What actually stands at a viewport point — the tap's real target.
- *  A marker tap is honest only if the globe canvas itself is on top
- *  there; anything else (Legend rows, cards, DOM chrome) eats the tap
- *  and the miss would grade as the globe's failure. Same evidence
- *  style as 2.3's [diag] reads. */
-const topAtPoint = (x, y) => evaluate(page, `(() => {
-  const c = document.querySelector('canvas');
-  const el = document.elementFromPoint(${JSON.stringify(Math.round(x))}, ${JSON.stringify(Math.round(y))});
-  if (!el) return 'nothing';
-  if (el === c) return 'canvas';
-  return el.tagName + '.' + String(el.className || '').split(' ').filter(Boolean)[0] + ' "' + (el.textContent || '').trim().slice(0, 24) + '"';
-})()`).catch(() => "?");
 const probeForSheet = async (want) => {
   const geo = await evaluate(page, `(() => { const c = document.querySelector('canvas'); if (!c) return null; const r = c.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
   if (!geo) return null;
@@ -996,69 +915,21 @@ const probeForSheet = async (want) => {
   // read time silently demotes every aimed tap to the blind grid, and
   // the grid's misses then grade as product failure downstream.
   await awaitMarkers(6000);
-  // Grade a standing sheet against the want; a sheet that doesn't match
-  // is closed through its own ✕ before the hunt continues (unchanged
-  // semantics — the fixes are in HOW points are chosen and verified).
-  const sheetIfMatch = async () => {
-    const s = await sheetOpen();
-    if (!s) return null;
-    if (want === "arena" && /ENTER ARENA/i.test(s.text)) return s;
-    if (want === "site" && /Explore/i.test(s.text) && !/ENTER ARENA/i.test(s.text)) return s;
-    if (want === "any") return s;
-    const close = await findBtn("✕", true);
-    if (close) { await tap(page, close.x, close.y); await sleep(500); }
-    return null;
-  };
-  // Verify before tapping (flow-probe-fix, Nov 21 2026): if something
-  // covers the point, clear overlays once and re-verify; still covered
-  // → skip the point and say what covered it. Never tap blind.
-  const verifiedTap = async (x, y, label) => {
-    let top = await topAtPoint(x, y);
-    if (top !== "canvas") {
-      await clearGlobeOverlays();
-      top = await topAtPoint(x, y);
-    }
-    if (top !== "canvas") {
-      console.log(`[diag] probeForSheet(${want}): ${label} covered by ${top} — skipped, not tapped blind`);
-      return false;
-    }
-    await tap(page, x, y);
+  const aimed = await markerTaps(want);
+  const pts = aimed && aimed.length
+    ? aimed.map((p) => [p.x, p.y, true])
+    : [[0.30, 0.75], [0.43, 0.64], [0.5, 0.5], [0.25, 0.4], [0.68, 0.35], [0.6, 0.68], [0.38, 0.3], [0.75, 0.55], [0.2, 0.6], [0.55, 0.82]];
+  for (const [fx, fy, absolute] of pts) {
+    await tap(page, absolute ? fx : geo.x + geo.w * fx, absolute ? fy : geo.y + geo.h * fy);
     await sleep(700);
-    return true;
-  };
-  // Aimed points, re-read before EVERY tap (flow-probe-fix, Nov 21
-  // 2026): the old loop read the field once, then tapped up to 14
-  // points from the snapshot — but every successful selection flies
-  // the camera to that marker, moving every other marker on the disc,
-  // so after the first hit the snapshot aimed at where markers used
-  // to be. Each attempt now takes the highest-ranked marker not yet
-  // attempted, from a FRESH read.
-  const tried = new Set();
-  let nullReads = 0;
-  for (let attempt = 0; attempt < 14; attempt++) {
-    const aimed = await markerTaps(want);
-    if (!aimed || !aimed.length) {
-      if (++nullReads >= 2) break;
-      await sleep(500);
-      continue;
+    const s = await sheetOpen();
+    if (s) {
+      if (want === "arena" && /ENTER ARENA/i.test(s.text)) return s;
+      if (want === "site" && /Explore/i.test(s.text) && !/ENTER ARENA/i.test(s.text)) return s;
+      if (want === "any") return s;
+      const close = await findBtn("✕", true);
+      if (close) { await tap(page, close.x, close.y); await sleep(500); }
     }
-    nullReads = 0;
-    const p = aimed.find((q) => !tried.has(q.id));
-    if (!p) break;
-    tried.add(p.id);
-    if (!(await verifiedTap(p.x, p.y, p.id))) continue;
-    const s = await sheetIfMatch();
-    if (s) return s;
-  }
-  if (tried.size) return null;
-  // Blind-grid fallback — only when the marker field never read at all
-  // (the shape the harness has always fallen back to), under the same
-  // verify-before-tap discipline.
-  const grid = [[0.30, 0.75], [0.43, 0.64], [0.5, 0.5], [0.25, 0.4], [0.68, 0.35], [0.6, 0.68], [0.38, 0.3], [0.75, 0.55], [0.2, 0.6], [0.55, 0.82]];
-  for (const [fx, fy] of grid) {
-    if (!(await verifiedTap(geo.x + geo.w * fx, geo.y + geo.h * fy, `grid ${fx},${fy}`))) continue;
-    const s = await sheetIfMatch();
-    if (s) return s;
   }
   return null;
 };
@@ -1069,31 +940,13 @@ await step("2.8", "tapping a site opens ITS sheet", async () => {
   if (await markerFieldDead()) return manual(MARKER_DEAD_NOTE);
   siteSheet = await probeForSheet("site");
   if (siteSheet) return pass(`sheet: "${siteSheet.title}"`);
-  // Side-probe only: did an arena sheet exist at all? NOTE — this probe
-  // CLOSES the sheet it finds before returning, so arenaSheetSeen says
-  // nothing about what stands afterwards. 2.10 once trusted this flag,
-  // skipped its re-probe, and searched a bare globe for ENTER ARENA —
-  // the Nov 21 2.10 red. 2.10 now establishes state itself (below);
-  // this flag is kept only as a log of the side-probe's result.
   arenaSheetSeen = !!(await probeForSheet("arena"));
   if (arenaSheetSeen) { const c = await findBtn("✕", true); if (c) { await tap(page, c.x, c.y); await sleep(500); } }
   return fail("aimed at every live site marker on the globe; no site sheet with an Explore action opened");
 });
 await step("2.10", "arena site → ENTER ARENA → Arena panel", async () => {
-  // State is established HERE, never inherited (flow-probe-fix, Nov 21
-  // 2026 — verdict item 4): a standing sheet that carries ENTER ARENA
-  // is used as-is; any other standing sheet is closed through its own
-  // ✕ and the arena is re-probed fresh. arenaSheetSeen is deliberately
-  // NOT consulted — after 2.8 it describes a sheet 2.8 itself closed.
-  let sheet = await sheetOpen();
-  if (sheet && !/ENTER ARENA/i.test(sheet.text)) {
-    const c = await findBtn("✕", true).catch(() => null);
-    if (c) { await tap(page, c.x, c.y); await sleep(500); }
-    sheet = null;
-  }
-  if (!sheet) sheet = await probeForSheet("arena");
-  if (!sheet) return manual("arena marker not among the live markers at this zoom — tap the arena site on the globe, then ENTER ARENA, confirm the Arena panel opens");
-  arenaSheetSeen = true;
+  if (!arenaSheetSeen) arenaSheetSeen = !!(await probeForSheet("arena"));
+  if (!arenaSheetSeen) return manual("arena marker not among the live markers at this zoom — tap the arena site on the globe, then ENTER ARENA, confirm the Arena panel opens");
   const b = await findBtn(/ENTER ARENA/i);
   if (!b) return fail("arena sheet open but no ENTER ARENA button");
   await tap(page, b.x, b.y);

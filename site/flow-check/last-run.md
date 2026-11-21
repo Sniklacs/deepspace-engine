@@ -1,8 +1,8 @@
-# Flow check run — 2026-11-21T13:28:27.683Z
+# Flow check run — 2026-11-19T13:16:44.763Z
 
-Build: git HEAD ca89598 (working tree — other crews' uncommitted fixes included) · Server: https://the-unbound-draconians.vercel.app (built bundle, harness serve-dist) · Surface: phone 390×844 (dpr 2), touch, fresh profile
+Build: git HEAD 9817a65 (working tree — other crews' uncommitted fixes included) · Server: https://the-unbound-draconians.vercel.app (built bundle, harness serve-dist) · Surface: phone 390×844 (dpr 2), touch, fresh profile
 
-**PASS 30 · FAIL 0 · KNOWN 0 · MANUAL 6** · JS exceptions: 0
+**PASS 29 · FAIL 0 · KNOWN 0 · MANUAL 7** · JS exceptions: 0
 
 ## New finds (red, nobody owns these yet)
 - none
@@ -22,12 +22,12 @@ Build: git HEAD ca89598 (working tree — other crews' uncommitted fixes include
 | PASS | 2.2 | globe button inventory (every tappable, graded in report) | 59 tappables; 6 under 44px on a side |
 | PASS | 2.3 | layer/legend toggles respond to a press | 8/8 toggles visibly changed state |
 | PASS | 2.4 | altitude switch changes the band (ALT menu) | ALT band switched: ORBIT → HIGH ALT (menu of 5 bands), restored to ORBIT |
-| PASS | 2.5 | zoom changes the globe's scale | marker spread 117px → 145px under the + button (zoomed back out) |
+| PASS | 2.5 | zoom changes the globe's scale | marker spread 110px → 136px under the + button (zoomed back out) |
 | PASS | 2.6 | drag spins/pans the globe | globe pixels moved under the drag (marker field unreadable this frame) |
 | MANUAL | 2.7 | globe search finds a site | search input present; result-tap precision needs a named target per world — verify by typing a known site name and tapping its row |
 | PASS | 2.8 | tapping a site opens ITS sheet | sheet: "Outer Ruins" |
 | PASS | 2.9 | site sheet exit is ≥44px and closes the sheet | close 44×44px, sheet closed |
-| PASS | 2.10 | arena site → ENTER ARENA → Arena panel | arena panel open |
+| MANUAL | 2.10 | arena site → ENTER ARENA → Arena panel | arena marker not among the live markers at this zoom — tap the arena site on the globe, then ENTER ARENA, confirm the Arena panel opens |
 | PASS | 3.1 | Explore → the room shows THAT site | room shows "Outer Ruins" |
 | PASS | 3.2 | exploration exit returns to the globe | "‹ Back to the globe" → the world map (brief closed, ALT readout up) |
 | PASS | 4.1 | site picker is skinned, not a bare native dropdown | no native <select> in the exploration view |
@@ -55,7 +55,7 @@ Build: git HEAD ca89598 (working tree — other crews' uncommitted fixes include
 - "Skip to the Cradle" — 1×1px ⚠️ under 44px
 - "FlowCrew Cradle — The Draconians · The A" — 44×44px
 - "Settings" — 105×36px ⚠️ under 44px
-- "13Embers" — 54×44px
+- "8Embers" — 47×44px
 - "0Chipsets" — 47×44px
 - "10,000Supplies" — 83×44px
 - "0Codices" — 47×44px
