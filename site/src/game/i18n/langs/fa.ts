@@ -3857,7 +3857,6 @@ export const fa: Catalogue = {
   "veh.land": "فرود بیا",
   "veh.driveNamed": "راندن {name}",
   "veh.standingHere": "ایستاده در این زمین",
-  "stitch.section": "بخش {id}",
   "veh.atYourSide": "در کنار شما",
   "veh.boardWhere": "سوار ماشین‌ها همان‌جایی می‌شوید که ایستاده‌اند — تا او بروید و درش همراهش خواهد بود.",
   "veh.autopilot": "خلبان خودکار",

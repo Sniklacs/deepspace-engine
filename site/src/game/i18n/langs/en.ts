@@ -4055,7 +4055,6 @@ export const en: Catalogue = {
   "veh.land": "Bring her down",
   "veh.driveNamed": "Drive the {name}",
   "veh.standingHere": "Standing on this ground",
-  "stitch.section": "Section {id}",
   "veh.atYourSide": "at your side",
   "veh.boardWhere": "Machines are boarded where they stand — walk up to her, and her door stands with her.",
   "veh.autopilot": "Autopilot",

@@ -119,13 +119,7 @@ import {
   tryPoke,
   type PresenceView,
 } from "./presence";
-import {
-  FIELD_WAYPOINT_SPAN,
-  WORLD_WAYPOINT_SPAN,
-  sanitizeWaypointBook,
-  sanitizeWaypointState,
-} from "./waypoints";
-import { HOME_GROUND_ID } from "./home-ground";
+import { sanitizeWaypointBook, sanitizeWaypointState } from "./waypoints";
 import { ensureVehicleMachines, storeVehicleMachines } from "./vehicle-persistence";
 import {
   BUGGY_TANK,
@@ -2790,13 +2784,8 @@ const waypointsSyncFn = createServerFn({ method: "POST" }).validator(
   if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
   const st = await loadActiveState(accountId);
   if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
-  // THE STITCH SPAN (Nov 20 2026): the home ground's book ranges
-  // the world — a planet mark must round-trip through this verb
-  // exactly where the player set it; every other ground's book
-  // keeps the field span its ground honestly spans.
-  const spanForGround = (g: string) => (g === HOME_GROUND_ID ? WORLD_WAYPOINT_SPAN : FIELD_WAYPOINT_SPAN);
-  const state = sanitizeWaypointState(st.waypoints, spanForGround);
-  const clean = sanitizeWaypointBook(data.book, spanForGround(data.groundId));
+  const state = sanitizeWaypointState(st.waypoints);
+  const clean = sanitizeWaypointBook(data.book);
   if (clean.list.length === 0) delete state[data.groundId];
   else state[data.groundId] = clean;
   st.waypoints = state;
@@ -6931,43 +6920,6 @@ async function censusPlacedColonies(st: GameState): Promise<PlacedColony[]> {
   }));
 }
 
-/** THE GROUND'S WORLD (planet stitch, Nov 20 2026): the own world's
- *  colonies as the HOME GROUND reads them to stand them in the world
- *  (game/ground/planet-stitch.ts) — the censusPlacedColonies pattern,
- *  carrying the public defense counts the representative grounds are
- *  dressed with. Satellite honesty throughout: names, sections and
- *  public defenses cross; no stores, no troops, no headcounts. A
- *  read, never a write — the ground fetches it on entry and a failed
- *  fetch leaves the ground exactly as it was before the stitch. */
-const groundColoniesFn = createServerFn({ method: "POST" }).validator(
-  z.object({ token: z.string() })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st) => {
-    const { buildWorldCensus, ownWorldId } = await import("./census");
-    const { homeSectionOf } = await import("./hive-relocation");
-    const census = buildWorldCensus(await loadAllSaves(), ownWorldId(), Date.now());
-    const me = st.gameId ?? "";
-    const myAlliance = allianceOf(st, me);
-    const memberNames = new Set((myAlliance?.members ?? []).map((m) => m.colonyName));
-    const colonies: import("./ground/planet-stitch").GroundColonyRead[] = census.colonies.map((c) => ({
-      id: c.gameId,
-      ownerName: c.colonyName,
-      // The reader's OWN colony stands at its stamped section when it
-      // has one (homeSectionOf — the founding stamp wins, exactly as
-      // the placement judge reads it); every other colony stands
-      // where its census position falls.
-      section: c.gameId === me ? homeSectionOf(st) : sectionOfPosition(c.position, DEFAULT_WORLD_SIZE),
-      own: c.gameId === me,
-      allied: c.gameId !== me && memberNames.has(c.colonyName),
-      bunkersHeld: c.defenses?.bunkersHeld ?? 0,
-      bunkerKit: c.defenses?.bunkerKit ?? [],
-      fieldedTurrets: c.defenses?.turrets ?? [],
-      defenseLevel: c.defenseLevel ?? null,
-    }));
-    return { ok: true, value: { colonies } };
-  })
-);
-
 /** HIVE RELOCATION (owner 2026-10-04, Globe Wave 2 WS-E): move the home
  *  colony to a player-picked point on the globe. Validated server action:
  *  7-day cooldown, blocked while under attack or with a raid party away,
@@ -8177,7 +8129,6 @@ export {
   siteHaulPoolFn,
   beltUnloadFn,
   beltLedgerFn,
-  groundColoniesFn,
   beltLivesSyncFn,
   victorSettleFn,
   victorRecallFn,

@@ -3834,7 +3834,6 @@ export const es: Catalogue = {
   "veh.land": "Bajarla",
   "veh.driveNamed": "Conduce el {name}",
   "veh.standingHere": "En este terreno",
-  "stitch.section": "Sección {id}",
   "veh.atYourSide": "a tu lado",
   "veh.boardWhere": "Las máquinas se abordan donde están — acércate a ella y su puerta estará con ella.",
   "veh.autopilot": "Piloto automático",

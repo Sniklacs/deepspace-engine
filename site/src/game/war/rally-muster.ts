@@ -79,7 +79,7 @@ import {
 import { formationTroopCount, type Formation } from "../formations";
 import { EXTRACTOR_PACK_KIND, turretPackStateOf } from "../turret-packs";
 import { assignedEscortId, escortCandidates } from "../escort";
-import { FIELD_WAYPOINT_SPAN, WORLD_WAYPOINT_SPAN, waypointBookFor, WAYPOINT_ARRIVAL_M } from "../waypoints";
+import { waypointBookFor, WAYPOINT_ARRIVAL_M } from "../waypoints";
 import { HOME_GROUND_ID } from "../home-ground";
 import { SECTION_M } from "../ground/ground-radar-disc";
 import { ensurePresence, recordStand, resolvePresence } from "../presence";
@@ -163,7 +163,7 @@ export function musterPlaceOptions(state: GameState, colonyName: string): Muster
   });
   const books = state.waypoints ?? {};
   for (const groundId of Object.keys(books)) {
-    const book = waypointBookFor(state.waypoints, groundId, groundId === HOME_GROUND_ID ? WORLD_WAYPOINT_SPAN : FIELD_WAYPOINT_SPAN);
+    const book = waypointBookFor(state.waypoints, groundId);
     for (const wp of book.list) {
       out.push({
         optionId: `wp:${groundId}:${wp.id}`,

@@ -51,17 +51,6 @@ export const WAYPOINT_ARRIVAL_M = 25;
 /** A renamed mark's name, at most this many characters (PENCIL). */
 export const WAYPOINT_NAME_MAX = 24;
 
-/** How far a ground's marks may range, in scene meters. A beachhead
- *  or site book spans its FIELD; the HOME ground's book spans the
- *  WORLD — the home ground IS the planet surface (the stitch,
- *  Nov 20 2026): a mark set by typed planet coords at a neighbour's
- *  section must survive sanitize, persist and judge exactly where
- *  it was set, or the autopilot's planet has a hole at ±260 m. The
- *  bound stays a bound either way — corrupt records still clamp. */
-export interface WaypointSpan { x: number; z: number }
-export const FIELD_WAYPOINT_SPAN: WaypointSpan = { x: FIELD_W, z: FIELD_D };
-export const WORLD_WAYPOINT_SPAN: WaypointSpan = { x: SCENE_PERIOD_M, z: SCENE_PERIOD_M };
-
 export interface Waypoint {
   id: string;
   name: string;
@@ -104,7 +93,7 @@ function cleanCoord(raw: unknown, halfSpan: number): number | null {
  *  dropped, names and coords are clamped, the active seat must
  *  name a standing mark, and the cap is enforced — a record can
  *  never load back fatter than the law allows. */
-export function sanitizeWaypointBook(raw: unknown, span: WaypointSpan = FIELD_WAYPOINT_SPAN): WaypointBook {
+export function sanitizeWaypointBook(raw: unknown): WaypointBook {
   if (!raw || typeof raw !== "object") return emptyWaypointBook();
   const rec = raw as { list?: unknown; activeId?: unknown; next?: unknown };
   const list: Waypoint[] = [];
@@ -115,8 +104,8 @@ export function sanitizeWaypointBook(raw: unknown, span: WaypointSpan = FIELD_WA
       if (!item || typeof item !== "object") continue;
       const w = item as { id?: unknown; name?: unknown; x?: unknown; z?: unknown };
       if (typeof w.id !== "string" || w.id.length === 0 || seen.has(w.id)) continue;
-      const x = cleanCoord(w.x, span.x / 2);
-      const z = cleanCoord(w.z, span.z / 2);
+      const x = cleanCoord(w.x, FIELD_W / 2);
+      const z = cleanCoord(w.z, FIELD_D / 2);
       if (x === null || z === null) continue;
       seen.add(w.id);
       list.push({ id: w.id, name: cleanName(w.name, w.id.toUpperCase()), x, z });
@@ -137,26 +126,19 @@ export function sanitizeWaypointBook(raw: unknown, span: WaypointSpan = FIELD_WA
 }
 
 /** Resolve the whole per-ground record (absent = no marks yet). */
-export function sanitizeWaypointState(
-  raw: unknown,
-  spanForGround?: (groundId: string) => WaypointSpan,
-): WaypointState {
+export function sanitizeWaypointState(raw: unknown): WaypointState {
   if (!raw || typeof raw !== "object") return {};
   const out: WaypointState = {};
   for (const [groundId, book] of Object.entries(raw as Record<string, unknown>)) {
-    const clean = sanitizeWaypointBook(book, spanForGround?.(groundId) ?? FIELD_WAYPOINT_SPAN);
+    const clean = sanitizeWaypointBook(book);
     if (clean.list.length > 0 || clean.activeId) out[groundId] = clean;
   }
   return out;
 }
 
 /** The book for one ground, resolved clean (never null). */
-export function waypointBookFor(
-  state: WaypointState | undefined,
-  groundId: string,
-  span: WaypointSpan = FIELD_WAYPOINT_SPAN,
-): WaypointBook {
-  return sanitizeWaypointBook(state?.[groundId], span);
+export function waypointBookFor(state: WaypointState | undefined, groundId: string): WaypointBook {
+  return sanitizeWaypointBook(state?.[groundId]);
 }
 
 export type AddWaypointResult =
@@ -169,16 +151,15 @@ export function addWaypoint(
   book: WaypointBook,
   at: { x: number; z: number },
   name?: string,
-  span: WaypointSpan = FIELD_WAYPOINT_SPAN,
 ): AddWaypointResult {
-  const clean = sanitizeWaypointBook(book, span);
+  const clean = sanitizeWaypointBook(book);
   if (clean.list.length >= WAYPOINT_CAP) return { ok: false, reason: "cap", book: clean };
   const n = clean.next;
   const wp: Waypoint = {
     id: `wp-${n}`,
     name: cleanName(name, `WP-${n}`),
-    x: Math.max(-span.x, Math.min(span.x, at.x)),
-    z: Math.max(-span.z, Math.min(span.z, at.z)),
+    x: Math.max(-FIELD_W, Math.min(FIELD_W, at.x)),
+    z: Math.max(-FIELD_D, Math.min(FIELD_D, at.z)),
   };
   return {
     ok: true,
@@ -187,8 +168,8 @@ export function addWaypoint(
   };
 }
 
-export function removeWaypoint(book: WaypointBook, id: string, span: WaypointSpan = FIELD_WAYPOINT_SPAN): WaypointBook {
-  const clean = sanitizeWaypointBook(book, span);
+export function removeWaypoint(book: WaypointBook, id: string): WaypointBook {
+  const clean = sanitizeWaypointBook(book);
   const list = clean.list.filter((w) => w.id !== id);
   return {
     list,
@@ -197,13 +178,13 @@ export function removeWaypoint(book: WaypointBook, id: string, span: WaypointSpa
   };
 }
 
-export function clearWaypoints(book: WaypointBook, span: WaypointSpan = FIELD_WAYPOINT_SPAN): WaypointBook {
-  const clean = sanitizeWaypointBook(book, span);
+export function clearWaypoints(book: WaypointBook): WaypointBook {
+  const clean = sanitizeWaypointBook(book);
   return { list: [], activeId: null, next: clean.next };
 }
 
-export function renameWaypoint(book: WaypointBook, id: string, name: string, span: WaypointSpan = FIELD_WAYPOINT_SPAN): WaypointBook {
-  const clean = sanitizeWaypointBook(book, span);
+export function renameWaypoint(book: WaypointBook, id: string, name: string): WaypointBook {
+  const clean = sanitizeWaypointBook(book);
   return {
     ...clean,
     list: clean.list.map((w) => (w.id === id ? { ...w, name: cleanName(name, w.name) } : w)),
@@ -213,8 +194,8 @@ export function renameWaypoint(book: WaypointBook, id: string, name: string, spa
 /** Seat (or unseat, with null) the active mark. An id that does
  *  not stand is refused silently to null — the seat never names a
  *  ghost. */
-export function setActiveWaypoint(book: WaypointBook, id: string | null, span: WaypointSpan = FIELD_WAYPOINT_SPAN): WaypointBook {
-  const clean = sanitizeWaypointBook(book, span);
+export function setActiveWaypoint(book: WaypointBook, id: string | null): WaypointBook {
+  const clean = sanitizeWaypointBook(book);
   return { ...clean, activeId: id && clean.list.some((w) => w.id === id) ? id : null };
 }
 
@@ -248,9 +229,8 @@ export function waypointNav(
 export function judgeWaypointArrival(
   book: WaypointBook,
   hero: { x: number; z: number },
-  span: WaypointSpan = FIELD_WAYPOINT_SPAN,
 ): { book: WaypointBook; arrived: Waypoint | null; next: Waypoint | null } {
-  const clean = sanitizeWaypointBook(book, span);
+  const clean = sanitizeWaypointBook(book);
   const active = activeWaypoint(clean);
   if (!active) return { book: clean, arrived: null, next: null };
   if (Math.hypot(sceneDelta(hero.x, active.x), sceneDelta(hero.z, active.z)) > WAYPOINT_ARRIVAL_M) {

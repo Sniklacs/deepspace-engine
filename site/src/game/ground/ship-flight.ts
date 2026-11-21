@@ -99,11 +99,8 @@ export function orbitSkyBlend(altitudeM: number): number {
 /** Climb / descent rates, m/s, before the pilot's handling. */
 export const SHIP_CLIMB_MS = 11;
 export const SHIP_DESCENT_MS = 9;
-/** Top pace, m/s, before the pilot's speed multiplier — the BASE
- *  the bonuses stack on: 300 mph, owner LAW (Nov 20 2026, the
- *  speed ruling: "vehicle base speeds are law — the command ship
- *  flies 300 mph base, bonuses/upgrades stack on top"). */
-export const SHIP_TOP_SPEED_MS = 134.112;
+/** Top pace, m/s, before the pilot's speed multiplier (PENCIL). */
+export const SHIP_TOP_SPEED_MS = 42;
 export const SHIP_TURN_RATE = 1.1;
 
 // ---- THE JET STICK (owner, Nov 10 2026) -------------------------------------

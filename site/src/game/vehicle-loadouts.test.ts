@@ -27,7 +27,6 @@ import {
 import { awardMechXp, hasMechanicalSkill, mechLevelOf } from "./mech-skills";
 import {
   BUGGY_GUN_DMG,
-  BUGGY_TOP_SPEED_MS,
   GUN_FEED_FACTORY,
   GUN_FEED_PER_SHOT,
   buggyFeedSupplies,
@@ -40,7 +39,6 @@ import {
   type GroundFigure,
 } from "./ground/vehicles";
 import {
-  SHIP_TOP_SPEED_MS,
   createShip,
   shipFireAtFigure,
   shipGunProfile,
@@ -159,10 +157,10 @@ describe("the judges read the fit", () => {
     expect(h.resources.armorkit).toBe(4);
     const b = createBuggy(0, 0, 0);
     applyBuggyFit(b, h);
-    expect(buggyTopSpeedMs(b)).toBeCloseTo(BUGGY_TOP_SPEED_MS * 0.84, 5);
+    expect(buggyTopSpeedMs(b)).toBeCloseTo(16 * 0.84, 5);
     for (let i = 0; i < 400; i++) stepBuggy(b, { throttle: 1, steer: 0 }, 1 / 20, []);
-    expect(b.speed).toBeGreaterThan(BUGGY_TOP_SPEED_MS * 0.84 * 0.96);
-    expect(b.speed).toBeLessThan(BUGGY_TOP_SPEED_MS * 0.84 * 1.04);
+    expect(b.speed).toBeGreaterThan(13);
+    expect(b.speed).toBeLessThan(13.9);
     expect(applyVehicleFit(h, "buggy", { type: "fit-plating", tier: 0 }, BASE).ok).toBe(true);
     expect(h.resources.armorkit).toBe(6); // kits came home
   });
@@ -181,8 +179,8 @@ describe("the judges read the fit", () => {
     expect(s.hull01).toBeCloseTo(0.5, 5);
     const pilot = pilotMultipliersOf(h, "hero-1");
     for (let i = 0; i < 400; i++) stepShip(s, { throttle: 1, pitch: 0, roll: 0 }, 1 / 20, pilot);
-    expect(s.speed).toBeGreaterThan(SHIP_TOP_SPEED_MS * 0.88 * 0.94);
-    expect(s.speed).toBeLessThan(SHIP_TOP_SPEED_MS * 0.88 * 1.02); // the base × 0.88, not the bare base
+    expect(s.speed).toBeGreaterThan(35);
+    expect(s.speed).toBeLessThan(37.5); // 42 × 0.88, not 42
   });
 
   test("the Scout refuses a heavy gun (Nov 12 2026) — a trebuchet profile still prices in the judge, and the no-execution cap still binds", () => {

@@ -27,15 +27,13 @@ import {
   waypointNav,
   type WaypointBook,
 } from "../game/waypoints";
-import { courseDirect, courseToScenePoint } from "../game/ground/cockpit-dash";
-import { planetCoordsOf, scenePointFromPlanetCoords } from "../game/ground/planet-frame";
+import { courseToScenePoint } from "../game/ground/cockpit-dash";
 
 export default function WaypointNav({
   book,
   homeWaypoint,
   onFlyHome,
   heroPose,
-  planetFrame,
   sectorCount,
   navMode,
   designatedLabel,
@@ -62,12 +60,6 @@ export default function WaypointNav({
   /** The hero's live pose (the disc tick's 4 Hz feed while the
    *  panel stands); null until the first tick lands. */
   heroPose: { x: number; z: number; yaw: number } | null;
-  /** THE STITCH (Nov 20 2026): on the stitched home ground the
-   *  panel speaks PLANET metres — coords are metres east/north of
-   *  the home section's centre, typed coords land anywhere on the
-   *  torus, and courses read in plain scene metres. Absent/false =
-   *  the beachhead scale fiction every other ground speaks. */
-  planetFrame?: boolean;
   sectorCount: number;
   navMode: "full" | "minimal";
   /** The standing designation's label when it carries a real
@@ -94,8 +86,8 @@ export default function WaypointNav({
     active && heroPose
       ? {
           nav: waypointNav(heroPose, active),
-          course: planetFrame ? courseDirect(heroPose, active) : courseToScenePoint(heroPose, active, sectorCount),
-          coords: planetFrame ? planetCoordsOf(active) : sceneToTrueCoords(active, sectorCount),
+          course: courseToScenePoint(heroPose, active, sectorCount),
+          coords: sceneToTrueCoords(active, sectorCount),
         }
       : null;
 
@@ -190,9 +182,7 @@ export default function WaypointNav({
             type="button"
             data-testid="ground-nav-mark-coords"
             onClick={() => {
-              const at = planetFrame
-                ? scenePointFromPlanetCoords(Number(east), Number(north))
-                : trueCoordsToScene(Number(east), Number(north), sectorCount);
+              const at = trueCoordsToScene(Number(east), Number(north), sectorCount);
               if (!at || east.trim() === "" || north.trim() === "") {
                 setCoordMsg(t("nav.coordBad", "Those coordinates don't land on this ground."));
                 return;
@@ -252,8 +242,8 @@ export default function WaypointNav({
       <div className="flex max-h-56 flex-col gap-1 overflow-y-auto">
         {book.list.map((w, i) => {
           const nav = heroPose ? waypointNav(heroPose, w) : null;
-          const course = heroPose ? (planetFrame ? courseDirect(heroPose, w) : courseToScenePoint(heroPose, w, sectorCount)) : null;
-          const coords = planetFrame ? planetCoordsOf(w) : sceneToTrueCoords(w, sectorCount);
+          const course = heroPose ? courseToScenePoint(heroPose, w, sectorCount) : null;
+          const coords = sceneToTrueCoords(w, sectorCount);
           const isActive = w.id === book.activeId;
           return (
             <div

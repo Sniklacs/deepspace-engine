@@ -3829,7 +3829,6 @@ export const ptBR: Catalogue = {
   "veh.land": "Pousar",
   "veh.driveNamed": "Dirigir o {name}",
   "veh.standingHere": "Neste terreno",
-  "stitch.section": "Seção {id}",
   "veh.atYourSide": "ao seu lado",
   "veh.boardWhere": "As máquinas são embarcadas onde estão — aproxime-se dela e a porta dela estará com ela.",
   "veh.autopilot": "Piloto automático",

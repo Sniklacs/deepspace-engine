@@ -26,11 +26,7 @@ import { useEffect, useRef, useState } from "react";
 import { liveFights } from "../game/nav-badges";
 import type { GameState } from "../game/types";
 import type { GameResult } from "../game/api";
-import { awardPilotXpFn, beltLedgerFn, groundColoniesFn, presenceStandFn, recoveryVerbFn, stagingPostPlantFn, stagingPostStockFn, stagingPostStrikeFn, supplyTurretDryFn, turretPackDeployFn, turretPackDismantleFn, turretPackStockFn, vehicleMachinesSyncFn, waypointsSyncFn } from "../game/api";
-import { homeSectionOf } from "../game/hive-relocation";
-import { relationToward } from "../game/diplomacy";
-import { WORLD_CONFIG_PUBLIC } from "../game/world-config";
-import type { GroundColonyRead } from "../game/ground/planet-stitch";
+import { awardPilotXpFn, beltLedgerFn, presenceStandFn, recoveryVerbFn, stagingPostPlantFn, stagingPostStockFn, stagingPostStrikeFn, supplyTurretDryFn, turretPackDeployFn, turretPackDismantleFn, turretPackStockFn, vehicleMachinesSyncFn, waypointsSyncFn } from "../game/api";
 import { stagingPostStateOf, stagingPostsOnGround } from "../game/staging-post";
 import { equippedCosmeticArt } from "../game/cosmetic-art";
 import type { BeltLedgerRead } from "../game/belt-ledger";
@@ -97,25 +93,6 @@ export default function HomeGroundPage({
       .catch(() => {});
   };
   useEffect(fetchBeltRead, [token]); // eslint-disable-line react-hooks/exhaustive-deps
-  // THE PLANET STITCH (Nov 20 2026): the world's colonies, read on
-  // entry so the home ground can stand them on their sections
-  // (game/ground/planet-stitch.ts). Fire-and-forget like the belt
-  // read above: a failed fetch leaves the ground exactly as it was
-  // before the stitch — the stitch is an addition, never a gate.
-  const [groundColonies, setGroundColonies] = useState<GroundColonyRead[] | null>(null);
-  useEffect(() => {
-    if (!token) return;
-    let live = true;
-    void groundColoniesFn({ data: { token } })
-      .then((res) => {
-        const r = res as { ok?: boolean; value?: { colonies?: GroundColonyRead[] } };
-        if (live && r.ok && r.value?.colonies) setGroundColonies(r.value.colonies);
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [token]);
   // VEHICLE PERSISTENCE: the freshest machine record the ground view
   // has reported this page-lifetime. The colony state prop only
   // catches up on the next server action, so an exit → drop-back-in
@@ -177,18 +154,6 @@ export default function HomeGroundPage({
               battlesLive={liveFights(state)}
               beachhead={hg}
               viewerColonyId={viewerColonyId}
-              holderRelationOf={(owner) => {
-                // DIPLOMACY (Nov 9 2026): the stance book paints foreign
-                // holders on the ground + the radar disc (THE COLOR LAW)
-                // — the home ground reads it like the beachhead does.
-                const rel = relationToward(state, WORLD_CONFIG_PUBLIC.worldId, owner.colonyId);
-                return rel === "mine" ? undefined : rel;
-              }}
-              planetStitch={
-                groundColonies
-                  ? { anchorSection: homeSectionOf(state), colonies: groundColonies, worldId: hg.worldId }
-                  : undefined
-              }
               session={sessionRef.current?.session}
               heroId={assignedEscortId(state, "helm")}
               homeSupplies={state.resources.supplies}

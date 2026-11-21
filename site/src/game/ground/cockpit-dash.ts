@@ -39,7 +39,6 @@ import {
   type PowerSourceId,
 } from "../vehicle-power";
 import { sceneToNorm, normToTrueM } from "./ground-radar-disc";
-import { DEFAULT_WORLD_SIZE, worldPeriodM, wrappedDeltaM } from "../world-grid";
 
 export type CockpitSeat = "buggy" | "ship";
 
@@ -217,19 +216,6 @@ export function courseToScenePoint(
   const t = normToTrueM(tN.nx, tN.ny, sectorCount);
   const dx = t.x - v.x;
   const dz = t.z - v.z;
-  return { distM: Math.hypot(dx, dz), absDeg: bearingDegOf(dx, dz) };
-}
-
-/** A target's bearing + distance in PLAIN scene metres, the delta
- *  taken the short way around the torus — the stitched planet's
- *  course read (Nov 20 2026), where scene metres ARE true metres
- *  and the beachhead scale fiction would misread both numbers. */
-export function courseDirect(
-  viewer: { x: number; z: number },
-  target: { x: number; z: number },
-): { distM: number; absDeg: number } {
-  const dx = wrappedDeltaM(viewer.x, target.x, worldPeriodM(DEFAULT_WORLD_SIZE));
-  const dz = wrappedDeltaM(viewer.z, target.z, worldPeriodM(DEFAULT_WORLD_SIZE));
   return { distM: Math.hypot(dx, dz), absDeg: bearingDegOf(dx, dz) };
 }
 

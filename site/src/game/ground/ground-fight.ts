@@ -176,9 +176,18 @@ export const FIGURE_METRICS: Record<string, { height: number; width: number }> =
  *  views route bulwark/reaver/longeye fire to the owner's picked file
  *  takes first (battleSfx.shot). The old kinetic → synth-chaingun
  *  mapping is DELETED with the pew itself (owner, Nov 2 2026: the
- *  hero's gun "pew-pew" comes out) — no caller can fall back into it. */
+ *  hero's gun "pew-pew" comes out) — no caller can fall back into it.
+ *  WEAPON-SOUND CREW (Nov 20 2026): the map's truth today — "crack" IS
+ *  still a synth laser (sawtooth sweep in battle-sfx.tracer), and the
+ *  only kind that should reach it is the WARDEN, an energy emitter by
+ *  fiction, still unseated (no picked take exists). The THUNDER is a
+ *  siege piece: it takes the siege synth voice ("snipe", the railgun
+ *  crack BattleScene already gives it) on this surface too, never the
+ *  laser. The longeye branch stands for callers that reach this map
+ *  before the seat check. */
 export function tracerVoiceFor(kind: TroopType): "crack" | "snipe" {
   if (kind === "longeye") return "snipe";
+  if (kind === "thunder") return "snipe";
   return "crack";
 }
 

@@ -64,12 +64,10 @@ describe("the drive", () => {
   test("the roam's old edge WRAPS: she drives off one side and in the other (the wrap, Nov 10 2026)", () => {
     // Was: "the roam still has a named edge: the stated rim, no
     // further". The rim is dead — stated bounds are a wrap box now:
-    // start 30 m shy of the north line, drive 5 s north at the
-    // 80 mph base (Nov 20 2026 speed law — the drive seconds were
-    // paced for the old 16 m/s base): she crosses maxZ and comes
-    // in from minZ, still driving.
+    // start 30 m shy of the north line, drive 10 s north: she crosses
+    // maxZ and comes in from minZ, still driving.
     const rim: WorldRimBounds = { minX: -340, maxX: 340, minZ: -240, maxZ: FIELD_D / 2 + BUGGY_ROAM_MARGIN_M };
-    const b = drive(createBuggy(0, rim.maxZ - 30, 0), 5, FLAT, rim);
+    const b = drive(createBuggy(0, rim.maxZ - 30, 0), 10, FLAT, rim);
     expect(b.z).toBeGreaterThan(rim.minZ); // inside the same world…
     expect(b.z).toBeLessThan(rim.minZ + 200); // …standing in the far south, wrapped
     expect(b.speed).toBeGreaterThan(10); // never stopped by any wall

@@ -174,15 +174,6 @@ import {
   type GroundScene,
   type Pose,
 } from "../game/ground/ground-model";
-import { sectionAtPoint } from "../game/ground/planet-frame";
-import {
-  coloniesToStream,
-  groundColonyAtSection,
-  isStitchBoxId,
-  stitchedBoxesFor,
-  type GroundColonyRead,
-} from "../game/ground/planet-stitch";
-import type { SectionRef } from "../game/world-grid";
 import { BurstFlickTracker } from "../game/ground/burst-gesture";
 import { FLAG_STRIPES, flagStripeOffset, flagStripeSrc } from "../game/ground/flag-wave";
 import { trimPalette } from "../game/cosmetic-art";
@@ -426,9 +417,7 @@ import {
   renameWaypoint,
   sanitizeWaypointBook,
   setActiveWaypoint,
-  FIELD_WAYPOINT_SPAN,
   WAYPOINT_CAP,
-  WORLD_WAYPOINT_SPAN,
   type WaypointBook,
 } from "../game/waypoints";
 import WaypointNav from "./WaypointNav";
@@ -501,7 +490,6 @@ import {
 import { engineMoving, engineVoice } from "../game/audio/engine-voice";
 import { stepVoice } from "../game/audio/step-voice";
 import {
-  courseDirect,
   courseToNormPoint,
   courseToScenePoint,
   emptyCockpitFrame,
@@ -2097,7 +2085,6 @@ export default function GroundView({
   beachhead,
   viewerColonyId,
   holderRelationOf,
-  planetStitch,
   session,
   forwardBases,
   onForwardBaseDoor,
@@ -2170,19 +2157,6 @@ export default function GroundView({
    *  and on the radar disc alike (THE COLOR LAW). Optional: grounds
    *  whose holders are never foreign commanders pass nothing. */
   holderRelationOf?: (owner: ControllerRef) => "aligned" | "enemy" | "neutral" | undefined;
-  /** THE PLANET STITCH (Nov 20 2026 — Hans: "start stitching the
-   *  whole planet together"): the world's colonies + this ground's
-   *  anchor section. When present (the home ground only), the ground
-   *  stands every colony within a section's ring ON ITS OWN SECTION
-   *  as the hero travels — board at home, fly sections away, arrive
-   *  at a neighbour's standing ground, no page change
-   *  (game/ground/planet-stitch.ts). Optional: every other ground
-   *  behaves exactly as it always did. */
-  planetStitch?: {
-    anchorSection: SectionRef;
-    colonies: GroundColonyRead[];
-    worldId: string;
-  };
   /** FORWARD BASES standing on this beachhead (Hans, Oct 26 2026):
    *  each becomes a real box on the ground — it blocks movement and
    *  sight, its staged troops stand at its shore face, and its door
@@ -3023,29 +2997,6 @@ export default function GroundView({
     aboard: !!buggyAboardShip,
     onRecoveryVerb: onRecoveryVerb ?? null,
   };
-  // THE PLANET STITCH (Nov 20 2026): the loop reads the stitch
-  // through this ref (the vehPropsRef pattern — the colonies arrive
-  // by fetch after mount, and the frame loop must never close over a
-  // stale list). The reconcile itself lives in the loop beside the
-  // frame; the streamed set + the readout it last published ride
-  // these refs so the probe and the HUD chip read the same truth.
-  const stitchPropsRef = useRef<{
-    anchorSection: SectionRef;
-    colonies: GroundColonyRead[];
-    worldId: string;
-    relationOf: ((owner: ControllerRef) => "aligned" | "enemy" | "neutral" | undefined) | null;
-  } | null>(null);
-  stitchPropsRef.current = planetStitch
-    ? {
-        anchorSection: planetStitch.anchorSection,
-        colonies: planetStitch.colonies,
-        worldId: planetStitch.worldId,
-        relationOf: holderRelationOf ?? null,
-      }
-    : null;
-  const stitchStreamRef = useRef<{ key: string; colonyIds: string[] }>({ key: "", colonyIds: [] });
-  const stitchUiKeyRef = useRef("");
-  const [stitchUi, setStitchUi] = useState<{ section: SectionRef; holder: string | null } | null>(null);
   /** THE SEATED GUN'S PRESS-TIME TRUTHS (camera build — owner
    *  correction, Nov 9 2026): what the FIRE pad says in the seat.
    *  The main gun ALWAYS stands (there is no "no gun fitted"
@@ -3260,13 +3211,7 @@ export default function GroundView({
   // The host's copy flows back in as the prop — the effect below
   // reseeds only when the prop's content actually changes, so a
   // local edit is never stomped by its own echo.
-  // THE STITCH SPAN: on a stitched home ground the book ranges
-  // the WORLD (planet marks at a neighbour's section must survive
-  // every sanitize on the way through); everywhere else the field.
-  const wpSpan = planetStitch ? WORLD_WAYPOINT_SPAN : FIELD_WAYPOINT_SPAN;
-  const wpSpanRef = useRef(wpSpan);
-  wpSpanRef.current = wpSpan;
-  const [wpBook, setWpBook] = useState<WaypointBook>(() => sanitizeWaypointBook(waypoints ?? null, wpSpan));
+  const [wpBook, setWpBook] = useState<WaypointBook>(() => sanitizeWaypointBook(waypoints ?? null));
   const wpBookRef = useRef<WaypointBook>(wpBook);
   wpBookRef.current = wpBook;
   const wpPropKeyRef = useRef<string>(JSON.stringify(waypoints ?? null));
@@ -3274,7 +3219,7 @@ export default function GroundView({
     const key = JSON.stringify(waypoints ?? null);
     if (key === wpPropKeyRef.current) return;
     wpPropKeyRef.current = key;
-    setWpBook(sanitizeWaypointBook(waypoints ?? null, wpSpanRef.current));
+    setWpBook(sanitizeWaypointBook(waypoints ?? null));
   }, [waypoints]);
   const applyWpBook = (next: WaypointBook) => {
     wpPropKeyRef.current = JSON.stringify(next);
@@ -3306,7 +3251,7 @@ export default function GroundView({
   wpArrivalKeyRef.current = () => {
     const pose = poseRef.current;
     if (!pose) return;
-    const arr = judgeWaypointArrival(wpBookRef.current, pose, wpSpanRef.current);
+    const arr = judgeWaypointArrival(wpBookRef.current, pose);
     if (!arr.arrived) return;
     applyWpBook(arr.book);
     speakNavNote(
@@ -3340,7 +3285,7 @@ export default function GroundView({
    *  cap refuses in the open, in bare words, with the way through
    *  named (the panel's delete path). */
   const addWaypointAt = (at: { x: number; z: number }) => {
-    const r = addWaypoint(wpBookRef.current, at, undefined, wpSpan);
+    const r = addWaypoint(wpBookRef.current, at);
     if (!r.ok) {
       speakNavNote(t("nav.cap", "{cap} marks stand — delete one below to set another.", { cap: WAYPOINT_CAP }));
       setNavOpen(true);
@@ -4183,7 +4128,7 @@ export default function GroundView({
           if (b) course = { kind: "point", markKind: "base", ...courseToNormPoint(pose, { nx: b.x, ny: b.y }, sectors) };
         } else if (d.entityKind === "waypoint") {
           const w = wpBookRef.current.list.find((x) => x.id === d.entityId);
-          if (w) course = { kind: "point", markKind: "waypoint", ...(stitchPropsRef.current ? courseDirect(pose, w) : courseToScenePoint(pose, w, sectors)) };
+          if (w) course = { kind: "point", markKind: "waypoint", ...courseToScenePoint(pose, w, sectors) };
         }
       }
       // THE NAV COURSE (owner, Nov 9 2026): when NO designation
@@ -4197,7 +4142,7 @@ export default function GroundView({
           course = {
             kind: "point",
             markKind: "waypoint",
-            ...(stitchPropsRef.current ? courseDirect(pose, aw) : courseToScenePoint(pose, aw, beachhead.sectors?.length ?? 1)),
+            ...courseToScenePoint(pose, aw, beachhead.sectors?.length ?? 1),
           };
         }
       }
@@ -4212,14 +4157,11 @@ export default function GroundView({
         const sectors = beachhead.sectors?.length ?? 1;
         const spanX = Math.max(1, sectors) * SECTION_M;
         const a = (course.absDeg * Math.PI) / 180;
-        // A stitched waypoint's course is TRUE metres (courseDirect)
-        // — it inverts 1:1, not through the beachhead scale fiction.
-        const direct = !!stitchPropsRef.current && d.entityKind === "waypoint";
         designationPointRef.current = {
           kind: d.entityKind,
           id: d.entityId,
-          x: pose.x + (Math.sin(a) * course.distM) / (direct ? 1 : spanX / FIELD_W),
-          z: pose.z + (Math.cos(a) * course.distM) / (direct ? 1 : SECTION_M / FIELD_D),
+          x: pose.x + (Math.sin(a) * course.distM) / (spanX / FIELD_W),
+          z: pose.z + (Math.cos(a) * course.distM) / (SECTION_M / FIELD_D),
         };
       } else {
         designationPointRef.current = null;
@@ -4752,7 +4694,7 @@ export default function GroundView({
       // means to go; the course takes it from either read.
       const w = wpBookRef.current.list.find((x) => x.id === mark.id);
       if (!w) return;
-      if (wpBookRef.current.activeId !== w.id) applyWpBook(setActiveWaypoint(wpBookRef.current, w.id, wpSpanRef.current));
+      if (wpBookRef.current.activeId !== w.id) applyWpBook(setActiveWaypoint(wpBookRef.current, w.id));
       setRadarDesignation({ entityKind: "waypoint", entityId: w.id, memberId: null, presenceId: null, x: w.x, z: w.z, weapons: [] });
       sound.click();
       return;
@@ -5576,13 +5518,13 @@ export default function GroundView({
     // runs its classic code against the classic depth[] — the wall
     // ray still runs as scaffolding to keep depth[] and the wall
     // spans truthful for those gates and for groundPointAt picking.
-    const GPU_CAP_PX = 1_400_000; // Hans's working cap for the new engine
+    const GPU_CAP_PX = 800_000; // Hans's working cap for the new engine (1.4M in the morning, 0.5M at his first evening word, 0.8M at his second — Nov 20 2026)
     let gpu: GpuGround | null = null;
     let gpuState: "off" | "pending" | "on" | "latched" = "off";
     let gpuCapOverride: number | null = null; // the probe's ladder rung
     // THE FREEZE GUARD (engine-freeze crew, Nov 20 2026): the GPU
     // scene's frame cost is raster-bound and scales with pixels; on
-    // a weak phone GPU at the full 1.4M cap the delivered rate can
+    // a weak phone GPU at the full cap the delivered rate can
     // collapse until the 50 ms dt clamp starves the simulation
     // itself — the hero stops moving while the game lives (the
     // owner's moto report). While the GPU runs, a delivered rate
@@ -5590,8 +5532,8 @@ export default function GroundView({
     // ladder in game/ground/gpu-cap.ts — session-local, one rung
     // per sustained window, never an override of the player's or
     // the probe's word (a set probe rung suspends the guard), and
-    // never a change to Hans's 1.4M ceiling: hardware that holds
-    // the rate keeps every pixel.
+    // never a change to Hans's ceiling (0.8M since his Nov 20
+    // 2026 correction): hardware that holds the rate keeps every pixel.
     let gpuAutoCap: number | null = null;
     let gpuSlowSince = 0; // frame ts the current slow window began
     let gpuOnSince = 0; // frame ts the GPU scene was first seen on
@@ -5733,7 +5675,7 @@ export default function GroundView({
       let h: number;
       if (gpuState === "on") {
         // THE NEW ENGINE'S CAP (Hans, Nov 20 2026): the GPU ground
-        // works at up to 1.4M px — the pixel budget below governs
+        // works at up to 0.8M px — the pixel budget below governs
         // Classic surfaces only. Buffer, overlay and display share
         // this size so every coordinate in the frame agrees.
         const gs = gpuBufSize(cssW, cssH);
@@ -5944,26 +5886,6 @@ export default function GroundView({
           buggy: v.buggy ? { x: r2(v.buggy.x), z: r2(v.buggy.z), heading: r2(v.buggy.heading), speed: r2(v.buggy.speed) } : null,
           ship: v.ship ? { x: r2(v.ship.x), z: r2(v.ship.z), heading: r2(v.ship.heading), mode: v.ship.mode, altitudeM: r2(v.ship.altitudeM), pitch: r2(v.ship.pitch ?? 0), bank: r2(v.ship.bank ?? 0), speed: r2(v.ship.speed) } : null,
           latched: v.throttleLatch,
-        };
-      },
-      // The planet stitch's read (planet-stitch drives, Nov 20 2026):
-      // where the hero stands on the WORLD — his section, the colony
-      // holding it, and whose grounds stand built around him. Null
-      // on grounds the stitch does not ride.
-      planet: () => {
-        const sp = stitchPropsRef.current;
-        if (!sp) return null;
-        const sec = sectionAtPoint(sp.anchorSection, pose.x, pose.z);
-        const holder = groundColonyAtSection(sp.colonies, sec);
-        let stitchBoxes = 0;
-        for (const b of scene.boxes) if (isStitchBoxId(b.id)) stitchBoxes++;
-        return {
-          anchor: { col: sp.anchorSection.col, row: sp.anchorSection.row },
-          section: { col: sec.col, row: sec.row },
-          holder: holder ? holder.ownerName : null,
-          holderId: holder ? holder.id : null,
-          streamed: [...stitchStreamRef.current.colonyIds],
-          stitchBoxes,
         };
       },
       // The engine voice's live truth (jet-stick sound drive): which
@@ -6445,44 +6367,6 @@ export default function GroundView({
     window.addEventListener("keydown", kd);
     window.addEventListener("keyup", ku);
 
-    // ---------- THE PLANET STITCH (Nov 20 2026) ----------
-    // The ground is the planet: the hero's section is resolved from
-    // his pose every frame (two floor divisions — nothing when no
-    // stitch rides this ground), and when it CHANGES the streamed
-    // colonies reconcile: the old ring's stitched boxes come out of
-    // scene.boxes, the new ring's go in. Every consumer of the box
-    // list (movement, the fight, both renderers) reads it fresh per
-    // frame, so a colony's ground simply STANDS there the moment
-    // its section streams — mid-flight, mid-drive, no seam, no
-    // freeze (a build is a few dozen boxes of pure math). The
-    // readout (section + holder) mirrors to React only on change,
-    // the fbDoorName discipline.
-    const stitchReconcile = () => {
-      const sp = stitchPropsRef.current;
-      if (!sp) return;
-      const sec = sectionAtPoint(sp.anchorSection, pose.x, pose.z);
-      const key = `${sec.col}x${sec.row}`;
-      const holder = groundColonyAtSection(sp.colonies, sec);
-      const holderName = holder ? holder.ownerName : null;
-      const uiKey = `${key}|${holderName ?? ""}`;
-      if (stitchUiKeyRef.current !== uiKey) {
-        stitchUiKeyRef.current = uiKey;
-        setStitchUi({ section: sec, holder: holderName });
-      }
-      if (stitchStreamRef.current.key === key) return;
-      stitchStreamRef.current.key = key;
-      for (let i = scene.boxes.length - 1; i >= 0; i--) {
-        if (isStitchBoxId(scene.boxes[i].id)) scene.boxes.splice(i, 1);
-      }
-      const stream = coloniesToStream(sp.colonies, sec);
-      for (const c of stream) {
-        for (const b of stitchedBoxesFor(c, sp.anchorSection, viewerColonyId, sp.worldId, sp.relationOf ?? undefined)) {
-          scene.boxes.push(b);
-        }
-      }
-      stitchStreamRef.current.colonyIds = stream.map((c) => c.id);
-    };
-
     // ---------- the loop ----------
     let raf = 0;
     let lastTs = performance.now();
@@ -6494,7 +6378,6 @@ export default function GroundView({
       const dt = Math.max(0, Math.min(0.05, (ts - lastTs) / 1000));
       lastTs = ts;
       frames++;
-      stitchReconcile();
       if (ts - fpsT >= 500) {
         fps = Math.round((frames * 1000) / (ts - fpsT));
         frames = 0;
@@ -7117,7 +7000,7 @@ export default function GroundView({
                   m.sinceDeath = 0;
                   bursts.push({ x: m.x, z: m.z, h: 1.0, ttl: 0.22, max: 0.22, size: 2.6 });
                   const e = groundEventXY(m.x, m.z);
-                  battleSfx.explosion(e.x, e.y, false);
+                  battleSfx.explosion(e.x, e.y, m.kind === "thunder");
                   // DOWN ACCRUAL: the crush is the ship's kill — the
                   // seated pilot is the killer the judge names, the
                   // same man the touchdown deed above pays.
@@ -7618,7 +7501,14 @@ export default function GroundView({
             });
           } else if (ev.type === "enemy-down" && ev.x !== undefined && ev.z !== undefined) {
             const e = groundEventXY(ev.x, ev.z);
-            battleSfx.explosion(e.x, e.y, false); // a machine cooks off
+            // WEAPON-SOUND CREW (Nov 20 2026): a body falls here (a
+            // machine has its own vehicle-down below). The siege kind
+            // dies BIG, the helm's standing rule (BattleScene: big =
+            // kind === "thunder"); the ground used to boom every
+            // death small, so nothing on this surface ever spoke with
+            // the big family.
+            const downKind = ev.memberId ? fight.members.find((mm) => mm.id === ev.memberId)?.kind : undefined;
+            battleSfx.explosion(e.x, e.y, downKind === "thunder");
             // DOWN ACCRUAL: the fight judged this fall — the hero's
             // own fire and his squads' fire both land here (the
             // downing blow is the fight's, the commander on the scene
@@ -7652,7 +7542,7 @@ export default function GroundView({
             }
             if (ev.x !== undefined && ev.z !== undefined) {
               const e = groundEventXY(ev.x, ev.z);
-              battleSfx.explosion(e.x, e.y, false); // the gun cooks off
+              battleSfx.explosion(e.x, e.y, true); // the gun cooks off — a turret dies BIG (weapon-sound crew, Nov 20 2026)
               bursts.push({ x: ev.x, z: ev.z, h: 1.0, ttl: 0.22, max: 0.22, size: 2.6 });
               spawnPuff(ev.x, ev.z, 0.9, 1.05, 2.8, true, 0.55);
             }
@@ -7693,7 +7583,7 @@ export default function GroundView({
               veh0.machineDue = true;
               if (ev.x !== undefined && ev.z !== undefined) {
                 const e = groundEventXY(ev.x, ev.z);
-                battleSfx.explosion(e.x, e.y, false); // the parked machine cooks off
+                battleSfx.explosion(e.x, e.y, true); // the parked machine cooks off — BIG (weapon-sound crew, Nov 20 2026)
                 bursts.push({ x: ev.x, z: ev.z, h: 1.0, ttl: 0.22, max: 0.22, size: 2.6 });
                 spawnPuff(ev.x, ev.z, 0.9, 1.05, 2.8, true, 0.55);
               }
@@ -7719,7 +7609,7 @@ export default function GroundView({
                 : t("veh.shipDownInFight", "She's down — you're on foot at the wreck. Her recovery is a salvage crew's work."),
             );
             const e = groundEventXY(pose.x, pose.z);
-            battleSfx.explosion(e.x, e.y, false); // the machine cooks off
+            battleSfx.explosion(e.x, e.y, true); // the machine cooks off — BIG (weapon-sound crew, Nov 20 2026)
           } else if (ev.type === "hero-hit") {
             const e = groundEventXY(pose.x, pose.z);
             battleSfx.impact(e.x, e.y, false); // fire lands ON the hero
@@ -7745,7 +7635,7 @@ export default function GroundView({
             m.sinceDeath = 0;
             bursts.push({ x: m.x, z: m.z, h: 1.0, ttl: 0.22, max: 0.22, size: 2.6 });
             const e = groundEventXY(m.x, m.z);
-            battleSfx.explosion(e.x, e.y, false);
+            battleSfx.explosion(e.x, e.y, m.kind === "thunder");
             // DOWN ACCRUAL: the wheels judged this fall — the hero
             // driving is the killer (a Warmonger is never downed by
             // wheels; the sweep shoves him, by the standing ruling).
@@ -7972,7 +7862,7 @@ export default function GroundView({
             m.sinceDeath = 0;
             bursts.push({ x: m.x, z: m.z, h: 1.0, ttl: 0.22, max: 0.22, size: 2.6 });
             const e = groundEventXY(m.x, m.z);
-            battleSfx.explosion(e.x, e.y, false);
+            battleSfx.explosion(e.x, e.y, m.kind === "thunder");
           };
           if (veh.mode === "buggy" && veh.buggy) {
             const figs: GroundFigure[] = fight.members.map((m) => ({
@@ -8184,7 +8074,7 @@ export default function GroundView({
                 // accepted plasma build family until his ear rules
                 // the Eye's own sound.
                 battleSfx.shot("plasma", e.x, e.y);
-                battleSfx.explosion(e.x, e.y, false);
+                battleSfx.explosion(e.x, e.y, true); // a column of light from the sky lands BIG (weapon-sound crew, Nov 20 2026)
                 bursts.push({ x: ev.x, z: ev.z, h: 0.9, ttl: 0.3, max: 0.3, size: 4.6 });
                 spawnPuff(ev.x, ev.z, 0.6, 1.3, 3.2, true, 0.5);
               } else if (ev.type === "silent") {
@@ -8207,7 +8097,10 @@ export default function GroundView({
             shells.splice(i, 1);
             if (sh.streakId !== null) battleSfx.streakStop(sh.streakId);
             const e = groundEventXY(sh.x2, sh.z2);
-            battleSfx.explosion(e.x, e.y, false);
+            // Ordnance shells (the streak riders — trebuchet/thunder)
+            // land BIG; rocket-bank shells (streakId null) stay small.
+            // (Weapon-sound crew, Nov 20 2026.)
+            battleSfx.explosion(e.x, e.y, sh.streakId !== null);
             bursts.push({ x: sh.x2, z: sh.z2, h: 0.7, ttl: 0.26, max: 0.26, size: 3.4 });
             spawnPuff(sh.x2, sh.z2, 0.5, 1.15, 3.0, true, 0.5);
           }
@@ -8236,6 +8129,27 @@ export default function GroundView({
                   tracers.push({
                     x1: ev.x1, z1: ev.z1, h1: 2.3,
                     x2: ev.x2, z2: ev.z2, h2: 1.05,
+                    ttl: 0.09, max: 0.09, color: "253,224,171",
+                  });
+                  if (ev.dmg > 0) {
+                    const ie = groundEventXY(ev.x2, ev.z2);
+                    battleSfx.impact(ie.x, ie.y, true);
+                    bursts.push({ x: ev.x2, z: ev.z2, h: 1.05, ttl: 0.12, max: 0.12, size: 1.2 });
+                  }
+                } else if (ev.kind === "flak-turret") {
+                  // WEAPON-SOUND CREW (Nov 20 2026): a flak burst is
+                  // direct AA fire at an aloft ship. It used to fall
+                  // through to the ordnance branch below — speaking
+                  // with the TREBUCHET's take, whistling a falling-
+                  // shell streak, and landing a lobbed shell under
+                  // the ship. Flak is unseated (no picked take
+                  // exists); it takes the helm's unseated-gun answer
+                  // — the synth turret thump — on a straight tracer:
+                  // no arc, no whistle, no shell.
+                  battleSfx.tracer("turret", g.x, g.y);
+                  tracers.push({
+                    x1: ev.x1, z1: ev.z1, h1: 2.3,
+                    x2: ev.x2, z2: ev.z2, h2: 6,
                     ttl: 0.09, max: 0.09, color: "253,224,171",
                   });
                   if (ev.dmg > 0) {
@@ -11997,22 +11911,6 @@ export default function GroundView({
           one tap posts the real arrival. Action chrome: it stands
           down under the hot switch. A refusal answers in the chip
           itself, bare text, and the chip stays honest. */}
-      {/* THE SECTION CHIP (planet stitch, Nov 20 2026): where on the
-          WORLD the hero stands — his section's address, and the name
-          of the colony holding it when one stands there. Wayfinding
-          under the Findability Law: a man crossing three sections of
-          open country should be able to SEE the ground change hands.
-          Rides only on grounds the stitch rides (the home ground);
-          the loop publishes it on change, never per frame. */}
-      {stitchUi && !hudOff && (
-        <div
-          className="pointer-events-none absolute right-2 top-[5rem] z-30 rounded-lg border border-white/20 bg-black/60 px-2 py-1 text-[11px] font-semibold text-white/90"
-          data-testid="ground-section-chip"
-        >
-          🧭 {t("stitch.section", "Section {id}", { id: `${stitchUi.section.col}×${stitchUi.section.row}` })}
-          {stitchUi.holder ? <span className="text-amber-200/95"> · {stitchUi.holder}</span> : null}
-        </div>
-      )}
       {rallyCheckIn && !hudOff && (() => {
         const rallyChipDone = rallyChipDoneFor === rallyCheckIn.rallyId;
         return (
@@ -13063,7 +12961,6 @@ export default function GroundView({
             homeWaypoint={homeWaypoint ?? null}
             onFlyHome={onFlyHome ?? undefined}
             heroPose={navPose}
-            planetFrame={!!planetStitch}
             sectorCount={beachhead.sectors?.length ?? 1}
             navMode={device.navMode}
             designatedLabel={
@@ -13088,10 +12985,10 @@ export default function GroundView({
               addWaypointAt({ x: p.x, z: p.z });
             }}
             onAddAt={(at) => addWaypointAt(at)}
-            onActivate={(id) => { sound.click(); applyWpBook(setActiveWaypoint(wpBookRef.current, id, wpSpan)); }}
-            onRename={(id, name) => applyWpBook(renameWaypoint(wpBookRef.current, id, name, wpSpan))}
-            onRemove={(id) => { sound.click(); applyWpBook(removeWaypoint(wpBookRef.current, id, wpSpan)); }}
-            onClear={() => { sound.click(); applyWpBook(clearWaypoints(wpBookRef.current, wpSpan)); }}
+            onActivate={(id) => { sound.click(); applyWpBook(setActiveWaypoint(wpBookRef.current, id)); }}
+            onRename={(id, name) => applyWpBook(renameWaypoint(wpBookRef.current, id, name))}
+            onRemove={(id) => { sound.click(); applyWpBook(removeWaypoint(wpBookRef.current, id)); }}
+            onClear={() => { sound.click(); applyWpBook(clearWaypoints(wpBookRef.current)); }}
           />
         </GroundPanel>
       )}

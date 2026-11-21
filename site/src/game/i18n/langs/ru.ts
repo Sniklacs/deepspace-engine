@@ -3829,7 +3829,6 @@ export const ru: Catalogue = {
   "veh.land": "Посадить",
   "veh.driveNamed": "Вести {name}",
   "veh.standingHere": "Стоит на этой земле",
-  "stitch.section": "Сектор {id}",
   "veh.atYourSide": "рядом с вами",
   "veh.boardWhere": "В машины садятся там, где они стоят — подойдите к ней, и её дверь будет при ней.",
   "veh.autopilot": "Автопилот",

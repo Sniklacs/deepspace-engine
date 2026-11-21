@@ -81,10 +81,9 @@ export const BUGGY_LENGTH_M = 4.4;
 export const BUGGY_WIDTH_M = 2.2;
 /** Contact radius for run-over and box collision, from the center. */
 export const BUGGY_RADIUS_M = 1.7;
-/** Top pace on the flat — the BASE the bonuses stack on: 80 mph,
- *  owner LAW (Nov 20 2026, the speed ruling: "the buggy drives
- *  80 mph base, bonuses/upgrades stack on top of those bases"). */
-export const BUGGY_TOP_SPEED_MS = 35.7632;
+/** Top pace on the flat: ~58 km/h — a chase machine next to a hero's
+ *  7 m/s run and 10 m/s burst. */
+export const BUGGY_TOP_SPEED_MS = 16;
 export const BUGGY_REVERSE_SPEED_MS = 6;
 /** Velocity approach rates: weighty off the line, firm on the brake. */
 export const BUGGY_ACCEL_LAMBDA = 2.0;
