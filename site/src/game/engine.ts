@@ -21,9 +21,6 @@ import {
   EXTRACTION_TREE,
   getExtractionTech,
   isExtractionTech,
-  GRAVIMETRIC_TREE,
-  getGravimetricTech,
-  isGravimetricTech,
 
   SPY_TREE,
   getSpyTech,
@@ -77,7 +74,6 @@ import {
   sweepSectionTurrets,
 } from "./site-sections";
 import { reconcileSiteVisit, sitePoolDebit } from "./site-works";
-import { CHORUS_SITE_MODIFIER_TABLE, modifierDef, prospectorFitted, rollModifierDrop } from "./modifiers";
 import {
   advanceForwardBaseSite,
   assignShip as assignForwardBaseShip,
@@ -3162,10 +3158,6 @@ function resolveResearch(state: GameState, j: ResearchJob, now: number) {
     resolveExtractionTech(state, j, now);
     return;
   }
-  if (isGravimetricTech(j.techId)) {
-    resolveGravimetricTech(state, j, now);
-    return;
-  }
 
   if (isSpyTech(j.techId)) {
     resolveSpyTech(state, j, now);
@@ -3479,23 +3471,6 @@ export function resolveExpedition(state: GameState, e: (typeof state.expeditions
   if (gotChipset) {
     state.resources.chipsets += 1;
     state.totalChipsetsLooted += 1;
-  }
-
-  // MODIFIER SALVAGE (Nov 21 2026, modifiers.ts): Chorus-site salvage
-  // sometimes turns up a modifier PART — thin in the wide game by
-  // Hans's shape (a player should be glad, not flooded). A lost team
-  // brings none of it home. The part lands loose in cargo: lootable
-  // until the day it is fitted, equipped and safe from then on.
-  if (wc !== "lost") {
-    const part = rollModifierDrop(state, CHORUS_SITE_MODIFIER_TABLE, Math.random, {
-      prospector: prospectorFitted(state),
-    });
-    if (part) {
-      const names = part.lines
-        .map((id) => modifierDef(id)?.name ?? id)
-        .join(" + ");
-      log(state, `🧩 Salvage turned up a modifier part: ${names}. It rides in cargo until you fit it — the Modifier Bench in the Armory keeps your parts.`);
-    }
   }
 
   // V6 deep-raid plasma salvage (weapons-system §2): high-risk deep ruin sites
@@ -4088,7 +4063,6 @@ export function beginResearch(state: GameState, techId: string, leaderId: string
   if (isMusterTech(techId)) return beginMusterResearch(state, techId, leaderId, now);
   if (isDefenseTech(techId)) return beginDefenseResearch(state, techId, leaderId, now);
   if (isExtractionTech(techId)) return beginExtractionResearch(state, techId, leaderId, now);
-  if (isGravimetricTech(techId)) return beginGravimetricResearch(state, techId, leaderId, now);
   if (isSpyTech(techId)) return beginSpyResearch(state, techId, leaderId, now);
   if (isSpaceTech(techId)) return beginSpaceResearch(state, techId, leaderId, now);
   if (isOrbitalTech(techId)) return beginOrbitalResearch(state, techId, leaderId, now);
@@ -4507,84 +4481,6 @@ function resolveExtractionTech(state: GameState, j: ResearchJob, now: number) {
   if (leader) {
     leader.assignment = null;
     leader.history.push(`Researched ${node.name} (extraction)`);
-  }
-  if (!state.techsResearched.includes(j.techId)) state.techsResearched.push(j.techId);
-  log(state, `📜 ${leader ? leader.name : "A leader"} researched ${node.icon} ${node.name}. ${node.effect}.`);
-  if (leader) researchXp(state, leader, false, now);
-  noteDailyEvent(state, "research_complete", now);
-}
-
-// ---- the Gravimetric line (Wormhole build, Hans Nov 21 2026) — the
-// Extraction shape, word for word in structure: sequential availability,
-// Muster-form duration, completions land in techsResearched via
-// resolveGravimetricTech. The levels' reach lives in
-// ground/sector-scan.ts (SCAN_RANGE_TABLE); the wormhole read's two
-// legs are gravimetricLevel (research.ts) and the engineer's mech
-// level (mech-skills.ts), read where the scan runs.
-
-/** Is a Gravimetric tech currently being researched by any Leader? */
-export function gravimetricTechInProgress(state: GameState, techId: string): boolean {
-  return state.researchJobs.some((j) => j.techId === techId && j.status === "researching");
-}
-
-/** A Gravimetric level is researchable when its predecessor is done:
- *  gravimetric_1 is always open; gravimetric_N needs gravimetric_(N−1). */
-export function gravimetricTechAvailable(state: GameState, techId: string): boolean {
-  if (!isGravimetricTech(techId)) return false;
-  if (state.techsResearched.includes(techId)) return false;
-  const idx = GRAVIMETRIC_TREE.findIndex((t) => t.id === techId);
-  if (idx <= 0) return true;
-  const prev = GRAVIMETRIC_TREE[idx - 1];
-  return state.techsResearched.includes(prev.id) && !gravimetricTechInProgress(state, prev.id);
-}
-
-/** Research duration for a Gravimetric tech given the appointed Leader
- *  (Muster shape: only the research attribute shortens it). */
-export function gravimetricResearchDurationMs(state: GameState, techId: string, leader: Leader): number {
-  const base = getGravimetricTech(techId).durationMs;
-  const skill = 1 - leader.attributes.research * 0.04;
-  return timerFloor(base, base * skill * studySpeedMult(state));
-}
-
-/** Appoint a Leader to research a Gravimetric level. Costs Codices;
- *  flows through the same job shape as the tree, resolving into
- *  techsResearched via resolveGravimetricTech. */
-export function beginGravimetricResearch(state: GameState, techId: string, leaderId: string, now = Date.now()): { ok: boolean; error?: string; state: GameState } {
-  const node = getGravimetricTech(techId);
-  if (!node) return fail("Unknown research project.");
-  if (state.techsResearched.includes(techId)) return fail(`${node.name} is already researched.`);
-  if (gravimetricTechInProgress(state, techId)) return fail(`${node.name} is already being researched.`);
-  if (!gravimetricTechAvailable(state, techId)) {
-    const idx = GRAVIMETRIC_TREE.findIndex((t) => t.id === techId);
-    const prev = idx > 0 ? getGravimetricTech(GRAVIMETRIC_TREE[idx - 1].id).name : null;
-    return fail(prev ? `Research ${prev} first — the levels unlock in order.` : `${node.name} is not available yet.`);
-  }
-  if (state.codices < node.codicesCost) return fail(`${node.name} needs ${node.codicesCost} 📜 Codices. You have ${state.codices} — earn more through clean recoveries and deeds.`);
-  const leader = state.leaders.find((l) => l.id === leaderId);
-  if (!leader) return fail("That Leader isn't in your Council.");
-  if (leader.status !== "active") return fail(leader.status === "lost" ? `${leader.name} is lost.` : `${leader.name} is recovering and cannot oversee gravimetric works.`);
-  if (leader.assignment) return fail(`${leader.name} is already overseeing ${getTechSafe(leader.assignment)}.`);
-  const durationMs = gravimetricResearchDurationMs(state, techId, leader);
-  state.codices -= node.codicesCost;
-  const id = "rs-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
-  state.researchJobs.push({ id, techId, leaderId, startedAt: now, durationMs, status: "researching" });
-  leader.assignment = techId;
-  leader.history.push(`Appointed to research ${node.name}`);
-  log(state, `📜 ${leader.name} appointed to research ${node.icon} ${node.name} (${node.codicesCost} 📜).`);
-  pruneCompleted(state);
-  return { ok: true, state };
-}
-
-/** Resolve a completed Gravimetric research job: unlock the tech
- *  (raising the colony's Gravimetric level), free the Leader, award
- *  the standard research XP. No breakthrough roll — no specialty
- *  aligns. */
-function resolveGravimetricTech(state: GameState, j: ResearchJob, now: number) {
-  const node = getGravimetricTech(j.techId);
-  const leader = state.leaders.find((l) => l.id === j.leaderId)!;
-  if (leader) {
-    leader.assignment = null;
-    leader.history.push(`Researched ${node.name} (gravimetrics)`);
   }
   if (!state.techsResearched.includes(j.techId)) state.techsResearched.push(j.techId);
   log(state, `📜 ${leader ? leader.name : "A leader"} researched ${node.icon} ${node.name}. ${node.effect}.`);

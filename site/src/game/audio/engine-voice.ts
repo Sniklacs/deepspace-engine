@@ -393,13 +393,6 @@ export interface EngineVoiceCommand {
   gain: number;
 }
 
-/** MOTOR VOLUME (owner, Nov 21 2026): every motor/engine voice
- *  sits at HALF — the motors were too loud and overran the mix.
- *  One multiplier at the command seam, so every seat (buggy and
- *  ship, every race pair) halves together; the voices themselves
- *  and their per-pair staging gains are untouched. */
-export const MOTOR_VOLUME = 0.5;
-
 /** The pure brain: frame truth → what should be sounding. Silent when
  *  the machine isn't running, when the seat is blank, or when the
  *  listener is out of earshot. The state is the movement read and
@@ -413,7 +406,7 @@ export function engineVoiceCommand(input: EngineVoiceInput): EngineVoiceCommand 
   const pair = enginePairFor(input.race, input.source, input.machine ?? "buggy");
   if (!pair) return silent;
   const state: EngineState = input.moving ? "full" : "idle";
-  return { pair, state, file: engineFileFor(pair, state), gain: pair.gain * ear * MOTOR_VOLUME };
+  return { pair, state, file: engineFileFor(pair, state), gain: pair.gain * ear };
 }
 
 // ---- the player (thin WebAudio shell over the brain) ---------------------

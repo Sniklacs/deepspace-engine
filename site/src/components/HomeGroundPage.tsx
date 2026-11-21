@@ -46,8 +46,7 @@ import { musterCheckInFor } from "../game/war/rally-muster";
 import { defenseSystemsLevelOf, turretPackStateOf } from "../game/turret-packs";
 import { pilotLevelOf } from "../game/pilot-skills";
 import { shipArtUrl, shipName } from "../game/worldmap";
-import { gravimetricLevel, orbitalLevel } from "../game/research";
-import { mechLevelOf } from "../game/mech-skills";
+import { orbitalLevel } from "../game/research";
 import { normToMeters } from "../game/ground/ground-model";
 import { groundShipArt } from "../game/ground/buggy-skins";
 import { sound } from "../game/sound";
@@ -271,7 +270,6 @@ export default function HomeGroundPage({
               }
               enableVehicles
               vehicleFits={state}
-            modifierParts={state.modifiers?.parts}
               vehicleMachines={(() => {
                 // THE MERGE (buggy-load, Nov 14 2026): the view's own
                 // last word wins for any machine it HOLDS (freshest
@@ -339,8 +337,6 @@ export default function HomeGroundPage({
               })()}
               shipClass={state.worldMap?.shipyard?.ships[0]?.class}
               orbitalLvl={orbitalLevel(state.techsResearched ?? [])}
-              gravimetricLvl={gravimetricLevel(state.techsResearched ?? [])}
-              scanEngineerLvl={mechLevelOf(state, state.vehicleFits?.ship?.engineerId ?? "")}
               beltToken={token}
               rallyCheckIn={musterCheckInFor(state, hg.id, Date.now())}
               beltLedger={beltRead}

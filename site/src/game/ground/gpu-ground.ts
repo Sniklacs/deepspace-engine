@@ -581,105 +581,42 @@ interface HeightWindow {
   cx: number;
   cz: number;
   heights: Float32Array;
+  canvas: HTMLCanvasElement;
 }
 
-/**
- * A height-window bake in flight (engine-hardening, Nov 21 2026).
- *
- * The old bake ran all 37,249 groundHeightAt calls plus the packing
- * loop in ONE frame, every time the camera strayed 40 m — a rhythmic
- * hitch while driving (measured in-page: 18 ms of height calls alone
- * on a throttled CPU, packing and upload on top). It also returned a
- * FRESH canvas per bake while the height texture stayed bound to the
- * first bake's canvas, so after the first 40 m of travel the floor
- * shader sampled window #1's heights against the live window origin
- * forever — the land light lied and never healed.
- *
- * Now: the bake is a two-phase row machine (heights, then packing —
- * packing reads neighbours, so it starts only once heights are
- * whole), advanced a few milliseconds per frame from beginFrame,
- * and it commits into ONE persistent canvas the texture is bound to,
- * so the source's update() re-uploads the pixels the bake just drew.
- * The standing window keeps serving until the new one commits whole.
- */
-interface HeightBake {
-  cx: number;
-  cz: number;
-  heights: Float32Array;
-  img: ImageData;
-  row: number;
-  phase: "heights" | "pack";
-}
-
-/** Per-frame budget for bake work (ms) — a slice, never a stall. */
-const HEIGHT_BAKE_BUDGET_MS = 3;
-
-function startHeightBake(
-  scratch: CanvasRenderingContext2D,
-  cx: number,
-  cz: number,
-): HeightBake {
-  return {
-    cx,
-    cz,
-    heights: new Float32Array(HN * HN),
-    img: scratch.createImageData(HN, HN),
-    row: 0,
-    phase: "heights",
-  };
-}
-
-/** Advance the bake by whole rows until the frame budget is spent
- *  (checked every few rows; at least one row always lands so the
- *  bake progresses even on a starved device). Returns true when the
- *  bake is complete and ready to commit. */
-function advanceHeightBake(worldId: string, bake: HeightBake): boolean {
-  const t0 = performance.now();
-  const minX = bake.cx - HEXTENT / 2;
-  const minZ = bake.cz - HEXTENT / 2;
-  let rows = 0;
-  while (bake.row < HN) {
-    const j = bake.row;
-    if (bake.phase === "heights") {
-      for (let i = 0; i < HN; i++) {
-        bake.heights[j * HN + i] = groundHeightAt(worldId, minX + i * HCELL, minZ + j * HCELL);
-      }
-    } else {
-      const at = (i: number, jj: number): number => {
-        const ci = Math.max(0, Math.min(HN - 1, i));
-        const cj = Math.max(0, Math.min(HN - 1, jj));
-        return bake.heights[cj * HN + ci];
-      };
-      const data = bake.img.data;
-      for (let i = 0; i < HN; i++) {
-        const h = bake.heights[j * HN + i];
-        const o = (j * HN + i) * 4;
-        const t = Math.max(0, Math.min(1, (h + 32) / 128));
-        const packed = Math.round(t * 65535);
-        data[o] = packed >> 8;
-        data[o + 1] = packed & 255;
-        // The roam sampler's shade, verbatim (ground-height.ts):
-        // central differences over one cell, light (0.62, 0.62) * 0.55.
-        const gx = (at(i + 1, j) - at(i - 1, j)) / (2 * HCELL);
-        const gz = (at(i, j + 1) - at(i, j - 1)) / (2 * HCELL);
-        const s = Math.max(-0.18, Math.min(0.18, (gx * 0.62 + gz * 0.62) * 0.55));
-        data[o + 2] = Math.round(((s + 0.18) / 0.36) * 255);
-        data[o + 3] = 255;
-      }
+function bakeHeightWindow(worldId: string, cx: number, cz: number): HeightWindow {
+  const heights = new Float32Array(HN * HN);
+  const minX = cx - HEXTENT / 2;
+  const minZ = cz - HEXTENT / 2;
+  for (let j = 0; j < HN; j++) {
+    for (let i = 0; i < HN; i++) {
+      heights[j * HN + i] = groundHeightAt(worldId, minX + i * HCELL, minZ + j * HCELL);
     }
-    bake.row++;
-    rows++;
-    if (bake.row >= HN) {
-      if (bake.phase === "heights") {
-        bake.phase = "pack";
-        bake.row = 0;
-      } else {
-        return true;
-      }
-    }
-    if (rows >= 4 && performance.now() - t0 >= HEIGHT_BAKE_BUDGET_MS) return false;
   }
-  return true;
+  const data = new Uint8ClampedArray(HN * HN * 4);
+  const at = (i: number, j: number): number => {
+    const ci = Math.max(0, Math.min(HN - 1, i));
+    const cj = Math.max(0, Math.min(HN - 1, j));
+    return heights[cj * HN + ci];
+  };
+  for (let j = 0; j < HN; j++) {
+    for (let i = 0; i < HN; i++) {
+      const h = heights[j * HN + i];
+      const o = (j * HN + i) * 4;
+      const t = Math.max(0, Math.min(1, (h + 32) / 128));
+      const packed = Math.round(t * 65535);
+      data[o] = packed >> 8;
+      data[o + 1] = packed & 255;
+      // The roam sampler's shade, verbatim (ground-height.ts):
+      // central differences over one cell, light (0.62, 0.62) * 0.55.
+      const gx = (at(i + 1, j) - at(i - 1, j)) / (2 * HCELL);
+      const gz = (at(i, j + 1) - at(i, j - 1)) / (2 * HCELL);
+      const s = Math.max(-0.18, Math.min(0.18, (gx * 0.62 + gz * 0.62) * 0.55));
+      data[o + 2] = Math.round(((s + 0.18) / 0.36) * 255);
+      data[o + 3] = 255;
+    }
+  }
+  return { cx, cz, heights, canvas: pixelsToCanvas(HN, HN, data) };
 }
 
 // ---------------------------------------------------------------------
@@ -752,10 +689,6 @@ class GpuGroundImpl implements GpuGround {
   private floorPositions: Float32Array;
   private heightWin: HeightWindow | null = null;
   private heightTex: Texture | null = null;
-  private heightBake: HeightBake | null = null;
-  private heightCanvas: HTMLCanvasElement | null = null;
-  private heightCtx: CanvasRenderingContext2D | null = null;
-  private heightScratch: CanvasRenderingContext2D | null = null;
 
   private wallLayer = new Container();
   private boxSignature = "";
@@ -963,18 +896,10 @@ class GpuGroundImpl implements GpuGround {
   }
 
   private applyView(u: UniformsObj, cam: GpuCamFrame, w: number, h: number): void {
-    // Mutate the standing arrays in place (engine-hardening, Nov 21
-    // 2026): Pixi's uniform sync reads the record's current values
-    // per draw, so a replaced array and a mutated one land the same
-    // numbers in GL — but the replaced one cost four fresh arrays per
-    // group per frame, and the groups grow with every pooled mesh.
-    const c = u.uCam as number[];
-    c[0] = cam.camX; c[1] = cam.camZ; c[2] = cam.sinYaw; c[3] = cam.cosYaw;
+    u.uCam = [cam.camX, cam.camZ, cam.sinYaw, cam.cosYaw];
     u.uCamH = cam.camH;
-    const v = u.uView as number[];
-    v[0] = cam.proj; v[1] = cam.cx; v[2] = cam.hy;
-    const r = u.uRes as number[];
-    r[0] = Math.max(1, w); r[1] = Math.max(1, h);
+    u.uView = [cam.proj, cam.cx, cam.hy];
+    u.uRes = [Math.max(1, w), Math.max(1, h)];
   }
 
   beginFrame(w: number, h: number, cam: GpuCamFrame): void {
@@ -992,82 +917,34 @@ class GpuGroundImpl implements GpuGround {
     setU(this.floorShader, "floorU", "uSpaceMix", cam.spaceMix);
     setU(this.floorShader, "floorU", "uTs", cam.tsMs / 1000);
     // Height window follow (the roam sampler's dead-zone spirit: only
-    // rebake once the camera strays 40 m from the window center). The
-    // FIRST window bakes whole on the spot — the floor needs its
-    // heights this frame; follows are sliced across frames by
-    // advanceHeightBake while the standing window keeps serving, and
-    // commit swaps heights, geometry, origin and texture together.
-    if (!this.heightWin) {
+    // rebake once the camera strays 40 m from the window center).
+    if (
+      !this.heightWin ||
+      Math.abs(cam.camX - this.heightWin.cx) > 40 ||
+      Math.abs(cam.camZ - this.heightWin.cz) > 40
+    ) {
       const cx = Math.round(cam.camX / HCELL) * HCELL;
       const cz = Math.round(cam.camZ / HCELL) * HCELL;
-      const bake = startHeightBake(this.heightScratchCtx(), cx, cz);
-      while (!advanceHeightBake(this.assets.worldId, bake)) {
-        // First bake: finish now, however many slices it takes.
-      }
-      this.commitHeightBake(bake);
-    } else {
-      if (
-        !this.heightBake &&
-        (Math.abs(cam.camX - this.heightWin.cx) > 40 ||
-          Math.abs(cam.camZ - this.heightWin.cz) > 40)
-      ) {
-        const cx = Math.round(cam.camX / HCELL) * HCELL;
-        const cz = Math.round(cam.camZ / HCELL) * HCELL;
-        this.heightBake = startHeightBake(this.heightScratchCtx(), cx, cz);
-      }
-      if (this.heightBake && advanceHeightBake(this.assets.worldId, this.heightBake)) {
-        this.commitHeightBake(this.heightBake);
-        this.heightBake = null;
+      this.heightWin = bakeHeightWindow(this.assets.worldId, cx, cz);
+      this.fillFloorPositions();
+      this.floorMesh.geometry.positions = this.floorPositions;
+      setU(this.floorShader, "floorU", "uHWin", [
+        cx - HEXTENT / 2,
+        cz - HEXTENT / 2,
+        HEXTENT,
+      ]);
+      if (!this.heightTex) {
+        this.heightTex = this.texCache.get(this.heightWin.canvas, "height", nearest);
+        (this.floorShader.resources as Record<string, unknown>).uHeight =
+          this.heightTex.source;
+      } else {
+        // Same canvas object, new pixels: flag the source for re-upload.
+        const src = this.heightTex.source as TextureSource & { update?: () => void };
+        if (src.update) src.update();
       }
     }
     this.figPool.begin();
     this.quadPool.begin();
-  }
-
-  private heightScratchCtx(): CanvasRenderingContext2D {
-    if (!this.heightScratch) {
-      const c = document.createElement("canvas");
-      c.width = HN;
-      c.height = HN;
-      this.heightScratch = c.getContext("2d")!;
-    }
-    return this.heightScratch;
-  }
-
-  private commitHeightBake(bake: HeightBake): void {
-    if (!this.heightCanvas || !this.heightCtx) {
-      this.heightCanvas = document.createElement("canvas");
-      this.heightCanvas.width = HN;
-      this.heightCanvas.height = HN;
-      this.heightCtx = this.heightCanvas.getContext("2d")!;
-    }
-    this.heightCtx.putImageData(bake.img, 0, 0);
-    this.heightWin = { cx: bake.cx, cz: bake.cz, heights: bake.heights };
-    this.fillFloorPositions();
-    this.floorMesh.geometry.positions = this.floorPositions;
-    const hw = uniformsOf(this.floorShader, "floorU")?.uHWin as number[] | undefined;
-    if (hw) {
-      hw[0] = bake.cx - HEXTENT / 2;
-      hw[1] = bake.cz - HEXTENT / 2;
-      hw[2] = HEXTENT;
-    } else {
-      setU(this.floorShader, "floorU", "uHWin", [
-        bake.cx - HEXTENT / 2,
-        bake.cz - HEXTENT / 2,
-        HEXTENT,
-      ]);
-    }
-    if (!this.heightTex) {
-      this.heightTex = this.texCache.get(this.heightCanvas, "height", nearest);
-      (this.floorShader.resources as Record<string, unknown>).uHeight =
-        this.heightTex.source;
-    } else {
-      // The persistent canvas holds the new pixels: flag the source
-      // for re-upload — it is bound to this very canvas, so the
-      // upload carries the bake that just landed.
-      const src = this.heightTex.source as TextureSource & { update?: () => void };
-      if (src.update) src.update();
-    }
   }
 
   private fillFloorPositions(): void {
@@ -1223,42 +1100,28 @@ class GpuGroundImpl implements GpuGround {
     const mesh = this.figPool.obtain(job.tex);
     mesh.zIndex = -job.dp;
     const shader = mesh.shader as Shader;
-    // In-place uniform writes (see applyView): the arrays are the
-    // shader's own, created once in the pool's make() — zero
-    // per-frame allocation on the hot path.
-    const u = uniformsOf(shader, "figU");
-    if (!u) return;
-    const base = u.uBase as number[];
-    base[0] = job.wx; base[1] = job.baseH; base[2] = job.wz;
-    const right = u.uRight as number[];
-    right[0] = job.rightX; right[1] = job.rightZ;
-    const fig = u.uFig as number[];
-    fig[0] = job.widthM; fig[1] = job.botM; fig[2] = job.topM;
-    const uv = u.uUvR as number[];
-    uv[0] = job.u0; uv[1] = 1 - job.v1; uv[2] = job.u1; uv[3] = 1 - job.v0;
-    u.uAlpha = job.alpha;
+    setU(shader, "figU", "uBase", [job.wx, job.baseH, job.wz]);
+    setU(shader, "figU", "uRight", [job.rightX, job.rightZ]);
+    setU(shader, "figU", "uFig", [job.widthM, job.botM, job.topM]);
+    setU(shader, "figU", "uUvR", [job.u0, 1 - job.v1, job.u1, 1 - job.v0]);
+    setU(shader, "figU", "uAlpha", job.alpha);
   }
 
   quad(job: GpuQuadJob): void {
     const mesh = this.quadPool.obtain(job.tex);
     mesh.zIndex = -job.dp + 0.5;
     const shader = mesh.shader as Shader;
-    const u = uniformsOf(shader, "quadU");
-    if (!u) return;
     const p = job.pts;
-    const ca = u.uCA as number[];
-    ca[0] = p[0]; ca[1] = p[1]; ca[2] = p[2]; ca[3] = p[3];
-    const cb = u.uCB as number[];
-    cb[0] = p[4]; cb[1] = p[5]; cb[2] = p[6]; cb[3] = p[7];
-    const du = u.uDU as number[];
-    du[0] = job.dp; du[1] = 0;
-    const uv = u.uUvR as number[];
-    uv[0] = job.u0; uv[1] = 1 - job.v1; uv[2] = job.u1; uv[3] = 1 - job.v0;
-    u.uAlpha = job.alpha;
-    const tint = u.uTint as number[];
-    tint[0] = ((job.tint >> 16) & 255) / 255;
-    tint[1] = ((job.tint >> 8) & 255) / 255;
-    tint[2] = (job.tint & 255) / 255;
+    setU(shader, "quadU", "uCA", [p[0], p[1], p[2], p[3]]);
+    setU(shader, "quadU", "uCB", [p[4], p[5], p[6], p[7]]);
+    setU(shader, "quadU", "uDU", [job.dp, 0]);
+    setU(shader, "quadU", "uUvR", [job.u0, 1 - job.v1, job.u1, 1 - job.v0]);
+    setU(shader, "quadU", "uAlpha", job.alpha);
+    setU(shader, "quadU", "uTint", [
+      ((job.tint >> 16) & 255) / 255,
+      ((job.tint >> 8) & 255) / 255,
+      (job.tint & 255) / 255,
+    ]);
   }
 
   endFrame(): number {
@@ -1302,11 +1165,7 @@ export async function createGpuGround(assets: GpuAssets): Promise<GpuGround | nu
       width: 390,
       height: 844,
       resolution: 1,
-      // MSAA off (engine-hardening, Nov 21 2026): the buffer already
-      // runs ~1.9× the CSS size under the 0.8M cap — supersampled —
-      // so 4× multisampling buys almost nothing at phone size while
-      // a tile GPU pays a full resolve of every pixel, every frame.
-      antialias: false,
+      antialias: true,
       background: 0x000000,
       backgroundAlpha: 1,
       autoStart: false,

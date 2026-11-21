@@ -412,7 +412,6 @@ export default function SubColonySectionPage({
             rallyCalling={rallyBeingCalled(state, Date.now())}
             beachhead={section}
             viewerColonyId={state.gameId ?? ""}
-            modifierParts={state.modifiers?.parts}
             heroId={null}
             homeSupplies={state.resources.supplies}
               machineRace={state.race ?? null}

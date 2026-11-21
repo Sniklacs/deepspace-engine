@@ -187,7 +187,7 @@ import { BurstFlickTracker } from "../game/ground/burst-gesture";
 import { FLAG_STRIPES, flagStripeOffset, flagStripeSrc } from "../game/ground/flag-wave";
 import { trimPalette } from "../game/cosmetic-art";
 import { renderScale } from "../game/graphics-quality";
-import { awardMechSeatXpFn, beltLivesSyncFn, beltUnloadFn, jamTargetFn, jumpShipFn, machineRefuelFn, paintTargetFn, rallyMusterArriveFn, sweepFn, wormholePassFn, wormholePocketSyncFn, wormholeReadFn } from "../game/api";
+import { awardMechSeatXpFn, beltLivesSyncFn, beltUnloadFn, jamTargetFn, jumpShipFn, machineRefuelFn, paintTargetFn, rallyMusterArriveFn, sweepFn } from "../game/api";
 import type { BeltLedgerRead } from "../game/belt-ledger";
 import { isVictorRockGroundId } from "../game/rock-ground";
 import { KNOWN_SERVERS } from "../game/servers";
@@ -208,20 +208,16 @@ import {
   type SpaceRock,
 } from "../game/space-belts";
 import {
+  BELT_SCAN_RANGE_M,
+  PLANET_SCAN_RANGE_M,
   bearingOf,
   beltScanContacts,
   berthedShipContacts,
   contactDistance,
-  orbitBeltContacts,
   contactsInRange,
   distanceLine,
-  scanRangeFor,
-  wormholeContact,
   type SectorContact,
 } from "../game/ground/sector-scan";
-import { isPocketBelt, pocketField, WORMHOLE_REACH_M, type PocketShipRecord } from "../game/wormhole";
-import { shipMassOf } from "../game/ship-mass";
-import type { WormholeRead } from "../game/wormhole-ledger";
 import { useRegisterControlSurface } from "../game/windows/float-yield";
 import { useTutFocus } from "../game/tutorial/ui-store";
 import {
@@ -246,7 +242,6 @@ import { deviceSnapshot, setDeviceBoomZoom, setDeviceNavMode, setDeviceRailHome,
 import { createGpuGround, type GpuAssets, type GpuGround } from "../game/ground/gpu-ground";
 import { GPU_FPS_FLOOR, GPU_SLOW_SUSTAIN_MS, GPU_START_GRACE_MS, gpuAutoCapNext } from "../game/ground/gpu-cap";
 import { createHeroPack, debitPack, loadPack, type HeroPack } from "../game/ground/hero-pack";
-import { hostEffectOfParts, type ModifierPart } from "../game/modifiers";
 import {
   boomZoomAfterPinch,
   boomZoomAfterWheel,
@@ -445,7 +440,6 @@ import {
   sanitizeWaypointBook,
   setActiveWaypoint,
   FIELD_WAYPOINT_SPAN,
-  WAYPOINT_ARRIVAL_M,
   WAYPOINT_CAP,
   WORLD_WAYPOINT_SPAN,
   type WaypointBook,
@@ -475,7 +469,7 @@ import {
   type BuggyState,
   type GroundFigure,
 } from "../game/ground/vehicles";
-import { BELT_ARRIVAL_M, beltApproachDrive, buggyAutopilotDrive, shipAutopilotDrive } from "../game/ground/autopilot";
+import { buggyAutopilotDrive, shipAutopilotDrive } from "../game/ground/autopilot";
 import {
   abortLanding,
   beginLanding,
@@ -491,20 +485,12 @@ import {
   shipJudgeHullUnits,
   shipSetJudgeHull,
   shipGunRefusal,
-  shipInOrbit,
   shipShadow,
   stepShip,
   stepShipInternalRepairs,
   takeOff,
   type ShipState,
 } from "../game/ground/ship-flight";
-import {
-  createDoubleTapTracker,
-  isTypingTarget,
-  overlayDialogStands,
-  pressStandingPrompt,
-  pressTestId,
-} from "../game/keyboard";
 import {
   acquireLock,
   lockHitFactor,
@@ -559,8 +545,6 @@ import {
   applyBuggyFit,
   applyShipFit,
   fitOf,
-  mountBacked,
-  scoutGunAllowed,
   shipEngineerRepairRate,
   shipSeatMultipliers,
   unbackedFittedKind,
@@ -2187,8 +2171,6 @@ export default function GroundView({
   shipLabel,
   shipClass,
   orbitalLvl,
-  gravimetricLvl,
-  scanEngineerLvl,
   beltToken,
   rallyCheckIn,
   battlesLive,
@@ -2225,7 +2207,6 @@ export default function GroundView({
   bannerArt,
   trimId,
   homeBanner,
-  modifierParts,
 }: {
   beachhead: Beachhead;
   viewerColonyId: string;
@@ -2355,20 +2336,6 @@ export default function GroundView({
    *  extractionLevel) — the belt judge's pull/hold gains ride it.
    *  Absent = 0 (an unresearched colony cuts at base rates). */
   orbitalLvl?: number;
-  /** The colony's GRAVIMETRIC TRAINING level (research.ts
-   *  gravimetricLevel off techsResearched, read by the host — the
-   *  orbitalLvl pattern): the sector scan's training gate. Below 1
-   *  there is no scan (the door stands and speaks the gate); the
-   *  level sets the scan's reach off sector-scan's one table; at 3
-   *  (with the engineer leg) wormholes can be read. Absent = 0 —
-   *  the gate face, never a silent scan. */
-  gravimetricLvl?: number;
-  /** The scanning ship's ENGINEER level (mech-skills mechLevelOf
-   *  off the hero seated at the ship's engineer station, read by
-   *  the host): the wormhole read's crew leg — wormhole contacts
-   *  appear only when this stands at 3+ beside Gravimetrics 3.
-   *  Absent = 0. */
-  scanEngineerLvl?: number;
   /** The colony token for the belt UNLOAD call (api beltUnloadFn) —
    *  fired by the belt stand when the player leaves a belt carrying
    *  ore. Absent = no unload wiring on this ground (the hold stays
@@ -2558,11 +2525,6 @@ export default function GroundView({
    *  flagpole stands beside the command door flying bannerArt.
    *  Only the home host sets it; a banner never poles foreign dirt. */
   homeBanner?: boolean;
-  /** MODIFIER LINES (Nov 21 2026, game/modifiers.ts): the colony's
-   *  modifier parts, handed down by the host page — the view reads
-   *  the fitted lines' effects from this list (gun, machines, hull).
-   *  Absent = no parts, every number unbent. */
-  modifierParts?: readonly ModifierPart[];
 }) {
   const t = useT();
   // Vaskar points at what he names (tutorial, Nov 12 2026): while
@@ -3031,7 +2993,7 @@ export default function GroundView({
   // current target point — refreshed from the book's active mark
   // every frame it stands, kept when the seat clears on the final
   // arrival so the buggy rolls the last metres to the mark itself.
-  const apRef = useRef<{ on: boolean; tx: number; tz: number; targetName: string; blockedS: number; scan?: "belt" | "planet"; altM?: number }>({
+  const apRef = useRef<{ on: boolean; tx: number; tz: number; targetName: string; blockedS: number }>({
     on: false, tx: 0, tz: 0, targetName: "", blockedS: 0,
   });
   const [apOn, setApOn] = useState(false);
@@ -3075,10 +3037,6 @@ export default function GroundView({
     /** The nearest Victor rock's persisted claim (follow-ons):
      *  whose hands hold it — satellite-honest: holder yes/no only. */
     victorClaim: "yours" | "other" | "open" | null;
-    /** THE POCKET (Nov 21 2026): this belt session stands inside
-     *  the wormhole — the stand's face changes (no jump doors, no
-     *  Leave: the only way out is her mouth). */
-    inPocket: boolean;
   } | null>(null);
   /** THE SECTOR SCAN READ (space warfare foundation, Nov 21 2026):
    *  the slow mirror of the scan's frame for React — which frame the
@@ -3104,149 +3062,6 @@ export default function GroundView({
     scanSelRef.current = id;
     setScanSel(id);
   };
-  // ---------- THE WORMHOLE (Nov 21 2026) -------------------------
-  // Her read is the scan's allowed facts — open or gone, her class,
-  // her spots, the pocket's shared wear, and his own pocket record
-  // — fetched with the belt token like the belt calls, refreshed on
-  // a slow beat and after every pass. The ref feeds the frame
-  // loop's scan mirror; the state feeds the read's ENTER door. Her
-  // numbers (what's left of her, how long she has) never ride it —
-  // the owner's no-numbers law.
-  type WormholeClientRead = WormholeRead & { pocketShip: PocketShipRecord | null };
-  const wormholeRef = useRef<WormholeClientRead | null>(null);
-  const [wormholeHud, setWormholeHud] = useState<WormholeClientRead | null>(null);
-  const [wormholeBusy, setWormholeBusy] = useState(false);
-  /** Her face, shown once on the way in (the art ruling): the
-   *  approved first-sight picture as the transit's brief face. */
-  const [wormholeFace, setWormholeFace] = useState(false);
-  /** A pocket restore waiting for the frame loop: the read landed
-   *  with his ship standing inside the pocket — the loop seats the
-   *  session when the ship stands (the loop owns veh; an effect
-   *  must not race it). His presence was never trapped: the record
-   *  is his SHIP's stand, and the view's own exit always stands. */
-  const pocketRestoreRef = useRef<PocketShipRecord | null>(null);
-  /** The restore arms off the mount's FIRST read only — a later
-   *  refresh must never re-seat a session the player has moved on
-   *  from (the pass moves sessions itself). */
-  const firstWormholeReadRef = useRef(true);
-  const applyWormholeRead = (value: WormholeClientRead) => {
-    wormholeRef.current = value;
-    setWormholeHud(value);
-    if (firstWormholeReadRef.current) {
-      firstWormholeReadRef.current = false;
-      if (value.pocketShip && !vehRef.current.belt) {
-        pocketRestoreRef.current = value.pocketShip;
-      }
-    }
-  };
-  const refreshWormhole = () => {
-    const token = beltToken;
-    if (!token) return;
-    void wormholeReadFn({ data: { token } })
-      .then((res) => {
-        const r = res as { ok?: boolean; value?: WormholeClientRead };
-        if (r.ok && r.value) applyWormholeRead(r.value);
-      })
-      .catch(() => {});
-  };
-  useEffect(() => {
-    refreshWormhole();
-    const id = window.setInterval(refreshWormhole, 30_000);
-    return () => window.clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [beltToken]);
-  /** THE PASS (the owner's interaction ruling, Nov 21 2026): ONE
-   *  tap on the scan read's ENTER door — no form, no confirm, no
-   *  picker. The server judges (her mass off the colony's real
-   *  records; any remainder passes; she may close behind him) and
-   *  on its word the scene moves: in, to her inside mouth in the
-   *  pocket; out, to the frame her outside mouth stands in. The
-   *  receipt stands in the note line. Her numbers never do. */
-  const runWormholePass = (direction: "in" | "out") => {
-    const token = beltToken;
-    const veh = vehRef.current;
-    if (!token || wormholeBusy) return;
-    const w = wormholeRef.current;
-    if (!w || !w.open) {
-      setVehNote(t("wormhole.gone", "She's gone — the wormhole isn't there to pass."));
-      return;
-    }
-    // Reach is judged off the live scan mirror — the same stand
-    // the read under the plot spells out.
-    const hud = scanRef.current;
-    const contact = hud?.contacts.find((c) => c.cls === "wormhole") ?? null;
-    if (!contact || !hud || contactDistance(hud.cx, hud.cz, contact) > WORMHOLE_REACH_M) {
-      setVehNote(t("wormhole.tooFar", "Too far — fly her to the wormhole's mouth first."));
-      return;
-    }
-    setWormholeBusy(true);
-    sound.click();
-    const holdBefore = veh.belt?.hold ?? emptyHold();
-    void wormholePassFn({ data: { token, direction, holdUnits: holdBefore.units, buggyAboard: vehPropsRef.current.aboard } })
-      .then((res) => {
-        const r = res as { ok?: boolean; error?: string; value?: { closedBehind: boolean } };
-        if (!r.ok) {
-          setVehNote(r.error ?? t("wormhole.gone", "She's gone — the wormhole isn't there to pass."));
-          refreshWormhole();
-          return;
-        }
-        const closedBehind = !!r.value?.closedBehind;
-        if (direction === "in") {
-          veh.belt = {
-            belt: pocketField(WORLD_CONFIG_PUBLIC.worldId),
-            x: w.inside?.x ?? 0,
-            z: w.inside?.z ?? 0,
-            hold: holdBefore,
-            lives: { ...(w.pocketLives ?? {}) },
-            cutting: false,
-            lastCut: 0,
-          };
-          void wormholePocketSyncFn({
-            data: {
-              token,
-              record: {
-                shipClass: shipClass ?? "scout",
-                x: veh.belt.x,
-                z: veh.belt.z,
-                hold: { units: holdBefore.units, embers: holdBefore.embers, alloys: holdBefore.alloys },
-                enteredAt: Date.now(),
-                cycleIndex: w.cycleIndex,
-              },
-            },
-          }).catch(() => {});
-          setWormholeFace(true);
-          window.setTimeout(() => setWormholeFace(false), 3200);
-          setVehNote(closedBehind
-            ? t("wormhole.throughClosedIn", "Through — and she closed behind you. You're in the pocket; anything left outside waits for her return.")
-            : t("wormhole.throughIn", "Through. You're in the pocket — a salvage field that is yours to work."));
-        } else {
-          const out = w.outside;
-          const lives: Record<string, number> = {};
-          if (veh.belt) for (const [rockId, life] of Object.entries(veh.belt.lives)) lives[rockId] = life.workedUnits;
-          if (out?.frame === "belt") {
-            const dest = beltsOfWorld(WORLD_CONFIG_PUBLIC.worldId)[out.beltIndex];
-            veh.belt = { belt: dest, x: out.x, z: out.z, hold: holdBefore, lives: { ...(beltLedgerRef.current?.rockLives ?? {}) }, cutting: false, lastCut: 0 };
-          } else {
-            veh.belt = null;
-            setBeltHud(null);
-            if (veh.ship && out) {
-              veh.ship.x = out.x;
-              veh.ship.z = out.z;
-            }
-          }
-          void wormholePocketSyncFn({
-            data: { token, record: null, ...(Object.keys(lives).length ? { lives } : {}) },
-          }).catch(() => {});
-          setVehNote(closedBehind
-            ? t("wormhole.throughClosedOut", "Through — and she closed behind you. You're back in the system.")
-            : t("wormhole.throughOut", "Through. You're back in the system."));
-        }
-        selectScan(null);
-        refreshWormhole();
-      })
-      .catch(() => setVehNote(t("wormhole.failed", "The pass failed — she never took you, and nothing was spent.")))
-      .finally(() => setWormholeBusy(false));
-  };
   /** THE ROCK GROUND (Phase 4, session truth): standing on a Victor
    *  rock — the ground record the fight would read, the claim this
    *  session holds. The full GroundView-on-rock scene is the next
@@ -3269,7 +3084,7 @@ export default function GroundView({
    *  R/F keys run it up/down on desktop; the ship panel's slider
    *  owns it on touch. Reset to 0 at every takeoff. */
   const shipThrottleRef = useRef(0);
-  const vehPropsRef = useRef({ enableVehicles: !!enableVehicles, pilotLevel: pilotLevel ?? 1, hasShip: !!hasShip, fits: vehicleFits ?? null, fitSig: "", buggyName: "Doom Buggy", shipName: "Ship", machines: vehicleMachines ?? null, onMachines: onVehicleMachines ?? null, onPilotXp: onPilotXp ?? null, groundId: beachhead.id, groundLabel: beachhead.name, onPresence: onPresenceStand ?? null, resumePose: resumePose ?? null, machineRace: machineRace ?? null, beltToken: beltToken ?? null, aboard: !!buggyAboardShip, onRecoveryVerb: onRecoveryVerb ?? null, gravLvl: gravimetricLvl ?? 0, engLvl: scanEngineerLvl ?? 0 });
+  const vehPropsRef = useRef({ enableVehicles: !!enableVehicles, pilotLevel: pilotLevel ?? 1, hasShip: !!hasShip, fits: vehicleFits ?? null, fitSig: "", buggyName: "Doom Buggy", shipName: "Ship", machines: vehicleMachines ?? null, onMachines: onVehicleMachines ?? null, onPilotXp: onPilotXp ?? null, groundId: beachhead.id, groundLabel: beachhead.name, onPresence: onPresenceStand ?? null, resumePose: resumePose ?? null, machineRace: machineRace ?? null, beltToken: beltToken ?? null, aboard: !!buggyAboardShip, onRecoveryVerb: onRecoveryVerb ?? null });
   vehPropsRef.current = {
     enableVehicles: !!enableVehicles,
     pilotLevel: pilotLevel ?? 1,
@@ -3289,8 +3104,6 @@ export default function GroundView({
     beltToken: beltToken ?? null,
     aboard: !!buggyAboardShip,
     onRecoveryVerb: onRecoveryVerb ?? null,
-    gravLvl: gravimetricLvl ?? 0,
-    engLvl: scanEngineerLvl ?? 0,
   };
   // THE PLANET STITCH (Nov 20 2026): the loop reads the stitch
   // through this ref (the vehPropsRef pattern — the colonies arrive
@@ -4685,7 +4498,6 @@ export default function GroundView({
         vx: fwd.x * veh.buggy.speed,
         vz: fwd.z * veh.buggy.speed,
         hullUnits: buggyJudgeHullUnits(veh.buggy),
-        armorMult: hostEffectOfParts(modifierParts, { kind: "vehicle", ref: "buggy" }).armorMult,
         holder: "mine",
         seated: veh.mode === "buggy",
       });
@@ -4705,7 +4517,6 @@ export default function GroundView({
         vz: fwd.z * veh.ship.speed,
         altitudeM: veh.ship.altitudeM,
         hullUnits: shipJudgeHullUnits(veh.ship),
-        armorMult: hostEffectOfParts(modifierParts, { kind: "vehicle", ref: "ship" }).armorMult,
         holder: "mine",
         seated: veh.mode === "ship",
       });
@@ -5567,12 +5378,6 @@ export default function GroundView({
     // existed resumes with a full one.
     if (body.stamina === undefined) body.stamina = 1;
     const keys = new Set<string>();
-    // THE KEYBOARD MAP's ground state (Nov 21 2026): the double-tap
-    // tracker Space's auto-fire edge runs on (the fire pad's own
-    // 500 ms rule, game/keyboard.ts), and whether the V key's talk is
-    // the one this handler started (only that talk may V's release end).
-    const kbTap = createDoubleTapTracker();
-    const kbTalk: { which: string | null } = { which: null };
     // THE VISIBLE STICK's hand: ox/oy is the stick's FIXED center
     // (its home — the floating origin is retired by the owner's
     // ruling), r is the travel radius at the player's stick size,
@@ -5941,9 +5746,8 @@ export default function GroundView({
     // The home ground's second renderer: a PixiJS/WebGL scene
     // (game/ground/gpu-ground.ts) consuming the same bakes and the
     // same per-frame state as the raycaster below. Hans's rulings:
-    // CLASSIC is the default (device record groundEngine —
-    // Settings → Graphics → "Ground engine"; owner flip Nov 21
-    // 2026 after his phone walk); the new engine stays the
+    // the NEW engine is the default (device record groundEngine —
+    // Settings → Graphics → "Ground engine"); Classic stays the
     // player's override; and any GPU failure — no WebGL2, an init
     // throw, a render throw — latches Classic for the session, never
     // a black ground. While the GPU scene paints, this view's buffer
@@ -6403,19 +6207,6 @@ export default function GroundView({
             dist: Math.round(contactDistance(s.cx, s.cz, c)),
           })),
           selected: scanSelRef.current,
-          // The scan flight's book (scan-flight, Nov 21 2026):
-          // an engaged FLY THERE, its target, and the live
-          // distance in the flight's own frame — drives grade
-          // the arrival off the game's own numbers.
-          flight: (() => {
-            const ap = apRef.current;
-            if (!ap.on) return null;
-            const veh = vehRef.current;
-            let distM: number | null = null;
-            if (ap.scan === "belt" && veh.belt) distM = Math.round(Math.hypot(ap.tx - veh.belt.x, ap.tz - veh.belt.z));
-            else if (veh.ship) distM = Math.round(Math.hypot(ap.tx - veh.ship.x, ap.tz - veh.ship.z));
-            return { on: true, scan: ap.scan ?? null, targetName: ap.targetName, distM };
-          })(),
         };
       },
     };
@@ -6831,65 +6622,9 @@ export default function GroundView({
     document.addEventListener("mouseup", onLockUp);
     document.addEventListener("pointerlockchange", onLockChange);
 
-    // THE DESIGNATION, BY KEY (keyboard map, Nov 21 2026): T names the
-    // body under the crosshair; Tab walks the living enemy. Both write
-    // the SAME RadarDesignation the radar/spoke tap writes (its own
-    // construction — see the spoke handler), and the lock judge seeds
-    // off it exactly as it does for a tap. Seated + fighting only: on
-    // foot there is no lock (the Nov 12 design — troops are ordered,
-    // not driven), so off the seat the keys stand ready and do nothing.
-    const designateMember = (m: FightState["members"][number]) => {
-      const f = fightRef.current;
-      if (!f) return;
-      const o = opticsRef.current;
-      setRadarDesignation({
-        entityKind: "contact",
-        entityId: m.id,
-        memberId: m.id,
-        presenceId: null,
-        x: m.x,
-        z: m.z,
-        weapons: o ? bearingWeapons(o, f) : [],
-      });
-      sound.click();
-    };
-    const lockKeyContext = (): FightState | null => {
-      const f = fightRef.current;
-      const veh = vehRef.current;
-      if (!f || f.phase !== "fighting") return null;
-      if (veh.mode !== "buggy" && veh.mode !== "ship") return null;
-      return f;
-    };
-    const kbLockTarget = (): boolean => {
-      const f = lockKeyContext();
-      if (!f) return false;
-      const mid = aimIdRef.current;
-      const m = mid ? f.members.find((mm) => mm.id === mid && mm.state !== "dead") : undefined;
-      if (!m) return false;
-      designateMember(m);
-      return true;
-    };
-    const kbCycleTarget = (back: boolean): boolean => {
-      const f = lockKeyContext();
-      if (!f) return false;
-      const veh = vehRef.current;
-      const vx = veh.mode === "buggy" && veh.buggy ? veh.buggy.x : (poseRef.current?.x ?? 0);
-      const vz = veh.mode === "buggy" && veh.buggy ? veh.buggy.z : (poseRef.current?.z ?? 0);
-      const alive = f.members
-        .filter((m) => m.state !== "dead")
-        .sort((a, b) => Math.hypot(a.x - vx, a.z - vz) - Math.hypot(b.x - vx, b.z - vz));
-      if (alive.length === 0) return false;
-      const cur = radarDesignationRef.current?.memberId ?? null;
-      const idx = alive.findIndex((m) => m.id === cur);
-      const next = alive[(idx + (back ? -1 : 1) + alive.length) % alive.length];
-      designateMember(next);
-      return true;
-    };
-
     const onKey = (down: boolean) => (e: KeyboardEvent) => {
-      // THE FOCUS GUARD (keyboard map): while the player types in any
-      // text field, keys are letters — the shared guard, game/keyboard.ts.
-      if (isTypingTarget(e.target)) return;
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest("input, textarea, select")) return;
       if (e.code === "Escape" && down) {
         // NO DEATH-DODGE (Nov 6 2026): Escape no longer exits — not
         // even at the door. It ANSWERS with the way home (the same
@@ -6903,12 +6638,15 @@ export default function GroundView({
         toggleCamRef.current();
         return;
       }
-      // H USED TO flip the ground HUD here (Nov 6 2026 hot switch).
-      // The approved keyboard map (Nov 21 2026) gives H to the Rallies
-      // window — the shell keys own it now, and this binding is retired
-      // so the two can never answer one press together. The HUD switch
-      // keeps its touch doors: the rail's Hide HUD tab and the mini
-      // radar itself.
+      // THE HOT SWITCH on the desktop map: H flips the ground HUD
+      // (owner, Nov 6 2026 — "that should be a togglable switch —
+      // a hot key"). The touch doors are the rail's Hide HUD tab
+      // and the mini radar itself.
+      if (e.code === "KeyH" && down && !e.repeat) {
+        if (!hudOffRef.current && discModeRef.current === "off") setDiscMode("chip");
+        setHudOff((v) => !v);
+        return;
+      }
       // Shift is the desktop swipe (owner's amendment): a TAP
       // toggles burst — on, off — never a hold. (Held Shift used to
       // mean "run"; the keys run at full magnitude now, and the tap
@@ -6916,14 +6654,11 @@ export default function GroundView({
       if ((e.code === "ShiftLeft" || e.code === "ShiftRight") && down && !e.repeat) {
         burstIntent.on = !burstIntent.on;
       }
-      // AUTO FIRE's desktop edge (keyboard map, Nov 21 2026): Space
-      // mirrors the fire PAD's own rule — a press fires (the held term
-      // in the loop is the trigger), and a DOUBLE-TAP (two presses
-      // inside the pad's 500 ms, repeats ignored) flips the latch.
-      // Before the map, a single tap flipped it; the pad's rule is
-      // the one rule now, on pad and key alike.
+      // AUTO FIRE's desktop edge: a Space TAP flips the latch (the
+      // held term in the loop still serves the toggle-off contract:
+      // hold Space, it fires; the latch is the toggle's own road).
       if (e.code === "Space" && down && !e.repeat) {
-        if (kbTap.press("Space", e.timeStamp)) flipAutoFire();
+        flipAutoFire();
       }
       // Posture keys (desktop; the touch cluster is the primary
       // door): X kneel, Z prone, J jump, Q/E lean. Edges only — a
@@ -6933,63 +6668,7 @@ export default function GroundView({
         else if (e.code === "KeyZ") postureCtlRef.current.prone = true;
         else if (e.code === "KeyJ") postureCtlRef.current.jump = true;
         else if (e.code === "KeyQ") postureCtlRef.current.lean = postureCtlRef.current.lean === -1 ? 0 : -1;
-        // KeyE leaned right once; the approved map (Nov 21 2026) makes
-        // E the USE key (below), so lean-right's key is retired — the
-        // touch lean arrows remain its door.
-      }
-      // THE KEYBOARD MAP's ground keys (Nov 21 2026; game/keyboard.ts):
-      // E uses what stands, T/Tab work the lock, V holds the talk.
-      // A standing dialog owns its keys — these stand down under one.
-      if (!down && e.code === "KeyV" && kbTalk.which) {
-        const which = kbTalk.which;
-        kbTalk.which = null;
-        pressTestId(which);
-      }
-      if (down && !e.repeat && !overlayDialogStands()) {
-        if (e.code === "KeyE") {
-          // USE: press the standing prompt a TAP would hit — several
-          // prompts can stand at once (the exit door in reach behind
-          // the board prompt), and the tap's answer is the uncovered
-          // one (pressStandingPrompt). The stack order breaks ties:
-          // the seat's own step-out first while seated, then the
-          // board door, the exit door, and the work doors. Every press
-          // is the button's own onClick, so a key can never do what a
-          // tap would not.
-          pressStandingPrompt([
-            "veh-stepout-ship",
-            "veh-jump-out",
-            "veh-dismount",
-            "ground-vehicle-board",
-            "ground-door-step",
-            "ground-site-plant",
-            "ground-turret-prompt",
-            "ground-fb-door",
-            "belt-land",
-            "belt-cut",
-          ]);
-          return;
-        }
-        if (e.code === "KeyV") {
-          // The talk path, in the order the surfaces stand: the
-          // ground panel's own mic, the comms window's mic, or raise
-          // the comms window and key its mic (the shell Enter's own
-          // door). Keyup ends only the talk this key started.
-          if (pressTestId("ground-comms-mic")) { kbTalk.which = "ground-comms-mic"; return; }
-          if (pressTestId("comms-window-mic")) { kbTalk.which = "comms-window-mic"; return; }
-          openWindow("comms");
-          requestAnimationFrame(() => {
-            if (pressTestId("comms-window-mic")) kbTalk.which = "comms-window-mic";
-          });
-          return;
-        }
-        if (e.code === "KeyT") {
-          kbLockTarget();
-          return;
-        }
-        if (e.code === "Tab") {
-          if (kbCycleTarget(e.shiftKey)) e.preventDefault();
-          return;
-        }
+        else if (e.code === "KeyE") postureCtlRef.current.lean = postureCtlRef.current.lean === 1 ? 0 : 1;
       }
       keys.add(e.code);
       if (!down) keys.delete(e.code);
@@ -7368,30 +7047,6 @@ export default function GroundView({
             if (!veh.ship.power) veh.ship.power = createMachinePower(vp.machineRace);
             veh.machineDue = true;
           }
-          // THE POCKET RESTORE (Nov 21 2026): the mount's first
-          // wormhole read landed with his ship standing inside the
-          // pocket — seat the pocket session at her recorded stand,
-          // in flight over the pocket field. The PLAYER was never
-          // trapped by her closing (his view's exit always stands;
-          // he left and played on) — this is his SHIP's stand
-          // coming home when he returns to her.
-          if (pocketRestoreRef.current && veh.ship && !veh.belt) {
-            const rec = pocketRestoreRef.current;
-            pocketRestoreRef.current = null;
-            veh.belt = {
-              belt: pocketField(WORLD_CONFIG_PUBLIC.worldId),
-              x: rec.x,
-              z: rec.z,
-              hold: { ...rec.hold },
-              lives: { ...(wormholeRef.current?.pocketLives ?? {}) },
-              cutting: false,
-              lastCut: 0,
-            };
-            veh.ship.mode = "flying";
-            veh.ship.altitudeM = Math.max(veh.ship.altitudeM, 500);
-            veh.mode = "ship";
-            setVehNote(t("wormhole.restored", "Your ship stands in the pocket where you left her — the field is yours to work. Her way out is her mouth, when the wormhole stands."));
-          }
           // A fit changed while the machines stand (the window at
           // the machine posts server-side; the refreshed record
           // arrives as a new signature): re-dress them IN PLACE.
@@ -7477,12 +7132,7 @@ export default function GroundView({
               sound.click();
             } else {
               const awNow = activeWaypoint(wpBookRef.current);
-              // A SCAN FLIGHT (scan-flight, Nov 21 2026) holds its
-              // own target — the contact she was sent to. A
-              // standing waypoint must not hijack her mid-flight;
-              // the book's arrival judge still reads the pose as
-              // it always has, but her nose stays on the contact.
-              if (awNow && !ap.scan) { ap.tx = awNow.x; ap.tz = awNow.z; ap.targetName = awNow.name; }
+              if (awNow) { ap.tx = awNow.x; ap.tz = awNow.z; ap.targetName = awNow.name; }
               const apTarget = { x: ap.tx, z: ap.tz };
               if (veh.mode === "buggy" && veh.buggy) {
                 const b = veh.buggy;
@@ -7515,14 +7165,7 @@ export default function GroundView({
                 }
               } else if (veh.mode === "ship" && veh.ship) {
                 const sh = veh.ship;
-                if (ap.scan === "belt" && !veh.belt) {
-                  // The belt vanished mid-flight (she left the
-                  // field by the stand's Leave door) — the belt
-                  // road is gone; hand her back in words.
-                  ap.on = false; setApOn(false);
-                  setVehNote(t("veh.apOff", "Autopilot off — she's yours."));
-                  sound.click();
-                } else if (sh.mode === "down") {
+                if (sh.mode === "down") {
                   ap.on = false; setApOn(false);
                 } else if (sh.mode === "flying" && sh.power && !machineCanMove(sh.power)) {
                   ap.on = false; setApOn(false);
@@ -7537,40 +7180,15 @@ export default function GroundView({
                     setVehNote(t("veh.apTakeoff", "Autopilot — taking her up, making for {name}.", { name: ap.targetName }));
                   }
                 } else if (sh.mode === "flying") {
-                  if (ap.scan === "belt" && veh.belt) {
-                    // THE BELT APPROACH (scan-flight, Nov 21 2026):
-                    // the belt frame's own judge flies her to the
-                    // contact; arrival inside the band cuts her
-                    // throttle and stands the flight down — there
-                    // is no landing in a belt, she settles at the
-                    // rock on the flight model's own drag.
-                    const inp = beltApproachDrive({ x: veh.belt.x, z: veh.belt.z, heading: sh.heading }, apTarget);
-                    if (inp.arrived) {
-                      ap.on = false; setApOn(false);
-                      shipThrottleRef.current = 0;
-                      setVehNote(t("veh.apArrived", "⚑ {name} — she's here. Autopilot off.", { name: ap.targetName }));
-                      sound.click();
-                    } else {
-                      shipThrottleRef.current = inp.throttle;
-                      apShipRoll = inp.roll;
-                      // Altitude hold at the engagement altitude
-                      // (the ship judge's own gain): the belt
-                      // position ignores altitude, but her sky
-                      // should not wander while she crosses it.
-                      const altErr = (ap.altM ?? sh.altitudeM) - sh.altitudeM;
-                      apShipPitch = Math.max(-0.35, Math.min(0.85, altErr * 0.03));
-                    }
+                  const inp = shipAutopilotDrive(sh, apTarget);
+                  if (inp.phase === "arrived") {
+                    ap.on = false; setApOn(false);
+                    shipThrottleRef.current = 0;
+                    vehLandKeyRef.current(); // the standing landing verb, park honesty and all
                   } else {
-                    const inp = shipAutopilotDrive(sh, apTarget);
-                    if (inp.phase === "arrived") {
-                      ap.on = false; setApOn(false);
-                      shipThrottleRef.current = 0;
-                      vehLandKeyRef.current(); // the standing landing verb, park honesty and all
-                    } else {
-                      shipThrottleRef.current = inp.throttle;
-                      apShipPitch = inp.pitch;
-                      apShipRoll = inp.roll;
-                    }
+                    shipThrottleRef.current = inp.throttle;
+                    apShipPitch = inp.pitch;
+                    apShipRoll = inp.roll;
                   }
                 }
                 // mode "landing": the descent is committed and the
@@ -7600,17 +7218,12 @@ export default function GroundView({
             // The speed rung rides the machine record's own seam —
             // written before the step that reads it, every frame,
             // so a driver change lands the moment it is recorded.
-            // A fitted Overdrive Governor (modifiers.ts) multiplies
-            // the same seam — bonuses stack on the law base speed.
-            const modFxBuggy = hostEffectOfParts(modifierParts, { kind: "vehicle", ref: "buggy" });
-            if (buggyBends || modFxBuggy.speedMult !== 1) {
-              veh.buggy.seatSpeedMul = (buggyBends?.speedMul ?? 1) * modFxBuggy.speedMult;
-            }
+            if (buggyBends) veh.buggy.seatSpeedMul = buggyBends.speedMul;
             stepBuggy(veh.buggy, { throttle: bDry ? 0 : buggyThrottle, steer: apSteer ?? steerIn }, dt, scene.boxes, heightAtFn);
             if (bp) {
               const dist = Math.hypot(veh.buggy.x - bPrev.x, veh.buggy.z - bPrev.z);
               if (dist > 0) {
-                const ev = stepMachinePower(bp, dist, { burnFactor: (buggyBends?.burnFactor ?? 1) * modFxBuggy.burnMult });
+                const ev = stepMachinePower(bp, dist, buggyBends ? { burnFactor: buggyBends.burnFactor } : {});
                 if (ev.switched) {
                   setVehNote(t(ev.switched.to === "fuel" ? "ground.power.switchedFuel" : "ground.power.switchedBattery", cascadeLine(ev.switched.from, ev.switched.to)));
                 }
@@ -7621,11 +7234,8 @@ export default function GroundView({
             // THE REPAIR TRICKLE (the L8 rung): while his engineer
             // rides, the hull mends — a wreck never does (the tow
             // is its only road home; the judge holds that line).
-            // A fitted Knitter Rig (modifiers.ts) adds its own rate
-            // on the same seam — she mends even with no engineer up.
-            const buggyRegenRate = (buggyBends?.repairHullPerMin ?? 0) + modFxBuggy.regenPerMin;
-            if (buggyRegenRate > 0) {
-              if (stepBuggyRepairTrickle(veh.buggy, dt, buggyRegenRate) > 0) veh.machineDue = true;
+            if (buggyBends && buggyBends.repairHullPerMin > 0) {
+              if (stepBuggyRepairTrickle(veh.buggy, dt, buggyBends.repairHullPerMin) > 0) veh.machineDue = true;
             }
             body.x = veh.buggy.x;
             body.z = veh.buggy.z;
@@ -7681,27 +7291,18 @@ export default function GroundView({
             const sp = sh.power;
             const sPrev = { x: sh.x, z: sh.z, alt: sh.altitudeM };
             const sDry = !!sp && !machineCanMove(sp) && (sh.mode === "flying" || sh.mode === "landing");
-            // MODIFIER LINES (modifiers.ts): an Overdrive Governor on
-            // the machine fit multiplies her pace at the pilot seam
-            // (bonuses stack on the 300 mph law base); Fine Controls
-            // on the hull fit keen her handling by the same road.
-            const modFxShip = hostEffectOfParts(modifierParts, { kind: "vehicle", ref: "ship" });
-            const modFxHull = hostEffectOfParts(modifierParts, { kind: "ship", ref: "command" });
-            const seatMult = shipSeatMultipliers(vp.fits, vp.pilotLevel);
-            seatMult.speed *= modFxShip.speedMult;
-            seatMult.handling *= modFxHull.handlingMult;
             stepShip(sh, {
               throttle: sDry ? 0 : shipThrottleRef.current,
               pitch: shipPitchIn,
               roll: shipRollIn,
               powered: !sDry,
-            }, dt, seatMult);
+            }, dt, shipSeatMultipliers(vp.fits, vp.pilotLevel));
             cockpitFrameRef.current.pitch = sh.pitch ?? 0;
             cockpitFrameRef.current.bank = sh.bank ?? 0;
             if (sp && (shipModeBefore === "flying" || shipModeBefore === "landing")) {
               const dist = Math.hypot(sh.x - sPrev.x, sh.z - sPrev.z, sh.altitudeM - sPrev.alt);
               if (dist > 0) {
-                const ev = stepMachinePower(sp, dist, { ship: true, burnFactor: modFxShip.burnMult });
+                const ev = stepMachinePower(sp, dist, { ship: true });
                 if (ev.switched) {
                   setVehNote(t(ev.switched.to === "fuel" ? "ground.power.switchedFuel" : "ground.power.switchedBattery", cascadeLine(ev.switched.from, ev.switched.to)));
                 }
@@ -7819,7 +7420,7 @@ export default function GroundView({
             // the rate is loadouts' one read (his standing priced,
             // his aptitude riding it); a down ship never mends.
             {
-              const repairRate = (vp.fits ? shipEngineerRepairRate(vp.fits) : 0) + modFxShip.regenPerMin;
+              const repairRate = vp.fits ? shipEngineerRepairRate(vp.fits) : 0;
               if (repairRate > 0 && stepShipInternalRepairs(sh, dt, repairRate) > 0) veh.machineDue = true;
             }
             body.x = sh.x;
@@ -7964,7 +7565,6 @@ export default function GroundView({
                       : "other"
                     : "open"
                   : null,
-                inPocket: isPocketBelt(b.belt),
               });
             } else if (beltHud) setBeltHud(null);
             // THE SECTOR SCAN MIRROR (Nov 21 2026): the same 4 Hz
@@ -7977,30 +7577,8 @@ export default function GroundView({
             // no scan (the window is swept shut with the seat).
             {
               let next: typeof scanHud = null;
-              // THE GRAVIMETRIC GATE (owner, Nov 21 2026): the scan
-              // is a trained instrument. Below Gravimetrics 1 there
-              // is NO scan (the window shows the gate face — the
-              // door rule). The level sets the reach off
-              // sector-scan's one table. A wormhole joins the read
-              // only when BOTH legs stand — Gravimetrics 3 and a
-              // level 3 engineer riding — and only in the frame her
-              // mouth stands in; below either leg she never
-              // appears, no matter how close. She is never on
-              // radar and never on the star map: this mirror is
-              // the only place she exists.
-              const gravLvl = vehPropsRef.current.gravLvl;
-              const wRead = wormholeRef.current;
-              const wCls = gravLvl >= 3 && vehPropsRef.current.engLvl >= 3 && wRead?.open ? wRead.cls : null;
-              const wOut = wCls ? (wRead?.outside ?? null) : null;
-              const wIn = wCls ? (wRead?.inside ?? null) : null;
-              if (gravLvl >= 1 && veh.belt) {
+              if (veh.belt) {
                 const b = veh.belt;
-                const contacts = beltScanContacts(b.belt, b.lives, beltLedgerRef.current?.claims);
-                if (wCls && isPocketBelt(b.belt)) {
-                  if (wIn) contacts.push(wormholeContact(wCls, wIn.x, wIn.z));
-                } else if (wCls && wOut?.frame === "belt" && wOut.beltIndex === b.belt.index) {
-                  contacts.push(wormholeContact(wCls, wOut.x, wOut.z));
-                }
                 next = {
                   frame: "belt",
                   approach: false,
@@ -8008,15 +7586,11 @@ export default function GroundView({
                   sector: null,
                   cx: b.x,
                   cz: b.z,
-                  rangeM: scanRangeFor("belt", gravLvl),
-                  contacts,
+                  rangeM: BELT_SCAN_RANGE_M,
+                  contacts: beltScanContacts(b.belt, b.lives, beltLedgerRef.current?.claims),
                 };
-              } else if (gravLvl >= 1 && transitRef.current) {
+              } else if (transitRef.current) {
                 const dest = transitRef.current.destBelt;
-                const contacts = beltScanContacts(dest, beltLedgerRef.current?.rockLives, beltLedgerRef.current?.claims);
-                if (wCls && wOut?.frame === "belt" && wOut.beltIndex === dest.index) {
-                  contacts.push(wormholeContact(wCls, wOut.x, wOut.z));
-                }
                 next = {
                   frame: "belt",
                   approach: true,
@@ -8024,16 +7598,12 @@ export default function GroundView({
                   sector: null,
                   cx: 0,
                   cz: 0,
-                  rangeM: scanRangeFor("belt", gravLvl),
-                  contacts,
+                  rangeM: BELT_SCAN_RANGE_M,
+                  contacts: beltScanContacts(dest, beltLedgerRef.current?.rockLives, beltLedgerRef.current?.claims),
                 };
-              } else if (gravLvl >= 1 && veh.mode === "ship" && veh.ship) {
+              } else if (veh.mode === "ship" && veh.ship) {
                 const anchor = stitchPropsRef.current?.anchorSection ?? null;
                 const sec = anchor ? sectionAtPoint(anchor, pose.x, pose.z) : null;
-                const contacts = berthedShipContacts(beltLedgerRef.current?.visiting);
-                if (wCls && wOut?.frame === "planet") {
-                  contacts.push(wormholeContact(wCls, wOut.x, wOut.z));
-                }
                 next = {
                   frame: "planet",
                   approach: false,
@@ -8041,26 +7611,8 @@ export default function GroundView({
                   sector: sec ? { col: sec.col, row: sec.row } : null,
                   cx: pose.x,
                   cz: pose.z,
-                  rangeM: scanRangeFor("planet", gravLvl),
-                  contacts: [
-                    ...contacts,
-                    // THE ORBIT READ'S BELT FIELDS (scan-flight,
-                    // Nov 21 2026): in orbit the world's belts
-                    // stand in the scan as rim mass contacts —
-                    // the scan is the travel surface now, and
-                    // their FLY THERE runs the belt jump. Below
-                    // orbit they do not stand: the road up is
-                    // the climb, not a contact. (Merge note,
-                    // Nov 21: `contacts` above already carries the
-                    // berthed hulls + the wormhole mouth when she
-                    // stands in this frame; the rim scales off the
-                    // TRAINED range — at Gravimetrics V that is
-                    // the reach the scan shipped with, so mastery
-                    // loses nothing.)
-                    ...(shipInOrbit(veh.ship)
-                      ? orbitBeltContacts(beltsOfWorld(WORLD_CONFIG_PUBLIC.worldId), pose.x, pose.z, scanRangeFor("planet", gravLvl))
-                      : []),
-                  ],
+                  rangeM: PLANET_SCAN_RANGE_M,
+                  contacts: berthedShipContacts(beltLedgerRef.current?.visiting),
                 };
               }
               scanRef.current = next;
@@ -8728,7 +8280,6 @@ export default function GroundView({
                     stepped.broke === "cover" ? "Target lock lost — behind cover."
                     : stepped.broke === "range" ? "Target lock lost — out of range."
                     : stepped.broke === "down" ? "Target lock released — target down."
-                    : stepped.broke === "scrambled" ? "Target lock lost — scrambled."
                     : "Target lock lost.",
                   );
                 }
@@ -8743,10 +8294,6 @@ export default function GroundView({
           fight.phase === "fighting" &&
           (deviceSnapshot().autoFire ? autoFireRef.current : heldTrigger);
         shotAcc = wantFire ? shotAcc + dt : 0;
-        // THE GUN'S MODIFIER LINE (modifiers.ts): the fitted line on
-        // the hero's personal gun — rate of fire bends the interval
-        // below; damage and reach ride into heroShoot itself.
-        const gunFx = hostEffectOfParts(modifierParts, { kind: "gun", ref: "hero-gun" });
         recoil = Math.max(0, recoil - dt * 6);
         if (wantFire && shotAcc >= HERO_SHOT_INTERVAL_S && vehRef.current.mode !== "foot" && fight.phase === "fighting") {
           // ---------- VEHICLE GUNS ----------
@@ -8881,7 +8428,7 @@ export default function GroundView({
             }
             }
           }
-        } else if (wantFire && shotAcc >= HERO_SHOT_INTERVAL_S / gunFx.rateOfFireMult) {
+        } else if (wantFire && shotAcc >= HERO_SHOT_INTERVAL_S) {
           shotAcc = 0;
           // THE PACK GATE (owner, Nov 20 2026): the hero's gun
           // eats from his pack — one round, one supply. An empty
@@ -8914,10 +8461,7 @@ export default function GroundView({
             // A breath of dust off the muzzle, every round.
             spawnPuff(fx0 + Math.sin(pose.yaw) * 0.5, fz0 + Math.cos(pose.yaw) * 0.5, 1.25, 0.3, 0.75, false, 0.32);
             if (frameAim) {
-              const dealt = heroShoot(fight, pose, frameAim.m, scene.boxes, {
-                damageMult: gunFx.damageMult,
-                rangeMult: gunFx.rangeMult,
-              });
+              const dealt = heroShoot(fight, pose, frameAim.m, scene.boxes);
               tracers.push({
                 x1: fx0, z1: fz0, h1: 1.3,
                 x2: frameAim.m.x, z2: frameAim.m.z, h2: 1.05,
@@ -12416,76 +11960,6 @@ export default function GroundView({
     setVehNote(t("veh.apOn", "Autopilot — making for {name}. Touch the stick and she's yours.", { name: aw.name }));
     sound.click();
   };
-  // FLY THERE (scan-flight, Nov 21 2026 — the scan is the travel
-  // surface now): every scan contact's read carries it, and it
-  // routes through the game's REAL travel — a belt field starts
-  // the standing belt jump (the retired stand list's own verb);
-  // a belt anomaly engages the belt approach on the autopilot's
-  // frame; a berthed hull engages the autopilot's road home to
-  // the berth (the frame origin, the colony's stand). The button
-  // never disables and never hides (the Button Law): a contact
-  // she cannot fly to right now answers in one plain line.
-  const scanFlyThere = (c: SectorContact) => {
-    sound.click();
-    const veh = vehRef.current;
-    const hud = scanRef.current;
-    if (veh.mode !== "ship" || !veh.ship) {
-      setVehNote(t("scan.gateSeat", "FLY THERE flies from the ship's seat — board her where she stands first."));
-      return;
-    }
-    // A belt field: the jump itself — the same transit the stand
-    // list started, word for word (5-minute crossing, transit
-    // read, the scan standing for the crossing).
-    if (c.beltIndex !== undefined) {
-      const b = beltsOfWorld(WORLD_CONFIG_PUBLIC.worldId).find((x) => x.index === c.beltIndex);
-      if (!b || transitRef.current) return;
-      transitRef.current = { destBelt: b, startedAt: Date.now(), endsAt: Date.now() + 300_000 };
-      setTransitHud({ destName: b.name, pct: 0 });
-      return;
-    }
-    if (transitRef.current) {
-      // The approach read: the contact stands in a field she is
-      // still crossing to. The crossing is the road; FLY THERE
-      // flies the last leg once she's in the field.
-      setVehNote(t("scan.gateTransit", "She's in transit — the crossing ends in {belt}. FLY THERE flies her to it once she's in the field.", { belt: transitRef.current.destBelt.name }));
-      return;
-    }
-    if (veh.ship.mode === "landing") {
-      setVehNote(t("scan.gateLanding", "She's coming down — let her settle, then fly."));
-      return;
-    }
-    // MERGE NOTE (Nov 21, scan-flight × wormhole): the wormhole
-    // contact is a point target with real coordinates in both
-    // frames — FLY THERE flies her to the mouth exactly as it
-    // flies her to a rock (the ENTER door's own out-of-reach line
-    // tells the player to fly her to the mouth). Without the
-    // wormhole class in these two branches the button would
-    // stand silent on her contact — a dead button, which the
-    // Click Law forbids.
-    if ((c.cls === "anomaly" || c.cls === "wormhole") && veh.belt) {
-      const dist = Math.hypot(c.x - veh.belt.x, c.z - veh.belt.z);
-      if (dist <= BELT_ARRIVAL_M) {
-        setVehNote(t("scan.gateHere", "She's here — {name} is at her nose.", { name: c.name }));
-        return;
-      }
-      apRef.current = { on: true, tx: c.x, tz: c.z, targetName: c.name, blockedS: 0, scan: "belt", altM: veh.ship.altitudeM };
-      setApOn(true);
-      veh.throttleLatch = false;
-      setVehNote(t("veh.apOn", "Autopilot — making for {name}. Touch the stick and she's yours.", { name: c.name }));
-      return;
-    }
-    if (c.cls === "ship" || c.cls === "wormhole") {
-      const dist = hud ? contactDistance(hud.cx, hud.cz, c) : Math.hypot(c.x - veh.ship.x, c.z - veh.ship.z);
-      if (dist <= WAYPOINT_ARRIVAL_M) {
-        setVehNote(t("scan.gateHere", "She's here — {name} is at her nose.", { name: c.name }));
-        return;
-      }
-      apRef.current = { on: true, tx: c.x, tz: c.z, targetName: c.name, blockedS: 0, scan: "planet" };
-      setApOn(true);
-      veh.throttleLatch = false;
-      setVehNote(t("veh.apOn", "Autopilot — making for {name}. Touch the stick and she's yours.", { name: c.name }));
-    }
-  };
 
   return (
     <div
@@ -12678,15 +12152,14 @@ export default function GroundView({
           </button>
         </div>
       )}
-      {/* THE BELT STAND (space chapter Phases 2–3) — a jump is a
+      {/* THE BELT STAND (space chapter Phases 2–3) — in orbit, the
+          belts over THIS world stand as destinations (each row names
+          its field and its Victor rocks — Victor Rocks are the
+          owner's ruled name for the landable class), and a jump is a
           timed, presented transit on the standing 5-minute travel
-          clock: never instant, never a fake loading bar. The
-          jump's DOOR moved to the sector scan (scan-flight,
-          Nov 21 2026: the belts stand there as contacts, and
-          FLY THERE starts the crossing); in orbit this stand is
-          the header alone. Once she's IN a belt, the stand is
-          the work: the rock in range, the cutter, the hold —
-          the roster's own capacity over it. */}
+          clock: never instant, never a fake loading bar. Once she's
+          IN a belt, the stand becomes the work: the rock in range,
+          the cutter, the hold — the roster's own capacity over it. */}
       {beltOrbitGate && beltWin && !beltWin.minimized && (
         <div data-hud-chrome="" style={{ display: "contents" }}>
           <WindowFrame
@@ -12702,11 +12175,10 @@ export default function GroundView({
               the frame and the window store, and the guts scroll
               inside it (the Window Law). The header line below is
               CONTENT, not chrome: it names the belt she is IN, and
-              the stand's two modes (the orbit header, the in-belt
-              work) share this one body, as they did in the old
-              fixed frame. Default open in orbit; the rail's Belts
-              tab is its way back (see the open-state plumbing
-              above). */}
+              the stand's two modes (destination list, in-belt work)
+              share this one body, as they did in the old fixed
+              frame. Default open in orbit; the rail's Belts tab is
+              its way back (see the open-state plumbing above). */}
           <div
             data-testid="belt-stand"
             className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-2 text-sky-50"
@@ -12715,14 +12187,27 @@ export default function GroundView({
           <div className="font-bold uppercase tracking-widest text-sky-200">
             {beltHud ? `🪨 ${beltHud.beltName}` : t("belt.title", "Asteroid belts")}
           </div>
-          {/* THE JUMP LIST RETIRED (scan-flight, Nov 21 2026 —
-              the owner's ruling: "make scan contacts flyable,
-              retire the belt list"). The belts stand in the
-              sector scan's orbit read as rim contacts, and their
-              FLY THERE runs the same crossing this list started.
-              In orbit this stand now shows its header alone —
-              empty of function up here, by the ruling; its work
-              is the in-belt body below, untouched. */}
+          {!beltHud && beltsOfWorld(WORLD_CONFIG_PUBLIC.worldId).map((b) => (
+            <button
+              key={b.id}
+              type="button"
+              data-testid={`belt-jump-${b.index}`}
+              className="flex min-h-[44px] items-center justify-between rounded-md border border-sky-300/40 px-3 text-left"
+              onClick={() => {
+                sound.click();
+                transitRef.current = { destBelt: b, startedAt: Date.now(), endsAt: Date.now() + 300_000 };
+                setTransitHud({ destName: b.name, pct: 0 });
+                // THE SCAN STANDS FOR THE CROSSING (Nov 21 2026):
+                // the pilot reads the sector he's flying into.
+                openWindow("sector-scan");
+              }}
+            >
+              <span>{b.name}</span>
+              <span className="text-sky-300">
+                {b.rocks.filter((r) => r.kind === "mining").length} {t("belt.rocks", "rocks")} · {b.rocks.filter((r) => r.kind === "victor").length} {t("belt.victors", "Victor rocks")}
+              </span>
+            </button>
+          ))}
           {beltHud && (
             <>
               <div data-testid="belt-rock-read">
@@ -12733,39 +12218,6 @@ export default function GroundView({
               <div data-testid="belt-hold-read" className="font-mono">
                 {t("belt.hold", "Hold")} {beltHud.holdUnits.toLocaleString()} / {beltHud.holdCap.toLocaleString()} · 🔥 {beltHud.embers.toLocaleString()} · ⚙ {beltHud.alloys.toLocaleString()}
               </div>
-              {/* HER MASS (Nov 21 2026): the ship's mass as she
-                  stands — hull + fit + the hold she's carrying —
-                  read where the pass risk is felt. In the belts it
-                  is her spec; in the pocket it is also her way
-                  out's price, though the wormhole's own numbers
-                  are never read anywhere. */}
-              <div data-testid="belt-mass-read" className="font-mono">
-                {t("wormhole.massLine", "Her mass — {mass}", {
-                  mass: Math.round(
-                    shipMassOf({
-                      cls: shipClass ?? "scout",
-                      fitGun:
-                        vehicleFits && mountBacked(vehicleFits, "ship") && scoutGunAllowed(fitOf(vehicleFits, "ship").gunKind)
-                          ? fitOf(vehicleFits, "ship").gunKind
-                          : null,
-                      fitTier: vehicleFits ? fitOf(vehicleFits, "ship").tier : 0,
-                      holdUnits: beltHud.holdUnits,
-                      buggyAboard: !!buggyAboardShip,
-                      massMult: hostEffectOfParts(modifierParts, { kind: "ship", ref: "command" }).massMult,
-                    }).total,
-                  ),
-                })}
-              </div>
-              {beltHud.inPocket && (
-                <div data-testid="pocket-line" className="rounded-md border border-violet-300/30 bg-violet-400/5 px-3 py-2 text-violet-100">
-                  <div>{t("wormhole.pocketLine", "The Pocket — a salvage field inside the wormhole.")}</div>
-                  <div>
-                    {wormholeHud && !wormholeHud.open
-                      ? t("wormhole.pocketDark", "She is closed. Your ship and her hold stay here, safe, until she stands again — then scan her new mouth out from inside.")
-                      : t("wormhole.pocketWayOut", "The only way out is her mouth: scan for it, fly to it, pass.")}
-                  </div>
-                </div>
-              )}
               {beltHud.victorClaim && (
                 <div data-testid="belt-victor-claim">
                   {beltHud.victorClaim === "yours"
@@ -12790,15 +12242,6 @@ export default function GroundView({
               >
                 {beltHud.cutting ? t("belt.stopCut", "Stop cutting") : t("belt.startCut", "Start cutting")}
               </button>
-              {/* IN THE POCKET, the doors below do not exist: no
-                  Victor landings, no world jumps — and no Leave,
-                  because leaving a belt means flying home and the
-                  pocket has no home road. The only way out is her
-                  mouth, through the scan (the pass door). The
-                  player's own exit from the VIEW always stands —
-                  that door is the shell's, not this stand's. */}
-              {!beltHud.inPocket && (
-              <>
               <button
                 type="button"
                 data-testid="belt-land"
@@ -12909,9 +12352,6 @@ export default function GroundView({
                     </button>
                   ))}
               </div>
-              </>
-              )}
-              {!beltHud.inPocket && (
               <button
                 type="button"
                 data-testid="belt-leave"
@@ -12955,7 +12395,6 @@ export default function GroundView({
               >
                 {t("belt.leave", "Leave the belt (hold stays aboard)")}
               </button>
-              )}
             </>
           )}
           </div>
@@ -12992,27 +12431,7 @@ export default function GroundView({
                   ? `📡 ${t("scan.sector", "Sector {col} × {row}", { col: scanHud.sector.col, row: scanHud.sector.row })}`
                   : `📡 ${t("scan.title", "Sector scan")}`}
           </div>
-          {(gravimetricLvl ?? 0) < 1 ? (
-            /* THE DOOR RULE (owner, Nov 21 2026): the scan door
-               stands for everyone; a player short of the training
-               gate gets ONE plain line naming what's missing and a
-               GO door to the Lab — never a silent absence, never a
-               dead button. The gate names TRAINING only; the
-               wormhole's numbers are not spoken anywhere. The GO
-               door leaves the ground for the Cradle, where the Lab
-               stands (no deeper ground→Lab link exists today). */
-            <div data-testid="sector-scan-gate" className="flex flex-col gap-2">
-              <div>{t("scan.gateLine", "The sector scan is dark — Gravimetrics I in the Lab opens it.")}</div>
-              <button
-                type="button"
-                data-testid="scan-gate-go"
-                className="flex min-h-[44px] w-full items-center justify-center rounded-md border border-violet-300/60 bg-violet-400/15 px-3 font-bold text-violet-100"
-                onClick={() => { sound.click(); exitRef.current(); }}
-              >
-                {t("scan.gateGo", "Go to the Lab")}
-              </button>
-            </div>
-          ) : (() => {
+          {(() => {
             const hud = scanHud;
             const inRange = hud ? contactsInRange(hud.contacts, hud.cx, hud.cz, hud.rangeM) : [];
             const sel = inRange.find((c) => c.id === scanSel) ?? null;
@@ -13068,9 +12487,9 @@ export default function GroundView({
                         <span
                           aria-hidden="true"
                           className="text-lg leading-none"
-                          style={{ color: c.cls === "anomaly" ? "#fbbf24" : c.cls === "wormhole" ? "#a78bfa" : (SHIP_FILL[c.standing] ?? "#60a5fa"), textShadow: "0 0 6px rgba(0,0,0,0.9)" }}
+                          style={{ color: c.cls === "anomaly" ? "#fbbf24" : (SHIP_FILL[c.standing] ?? "#60a5fa"), textShadow: "0 0 6px rgba(0,0,0,0.9)" }}
                         >
-                          {c.cls === "anomaly" ? "◆" : c.cls === "wormhole" ? "◎" : "▲"}
+                          {c.cls === "anomaly" ? "◆" : "▲"}
                         </span>
                       </button>
                     );
@@ -13088,60 +12507,17 @@ export default function GroundView({
                   >
                     <div><span className="text-sky-300">{t("scan.name", "Name")}</span> — {sel.name}</div>
                     <div><span className="text-sky-300">{t("scan.class", "Class")}</span> — {sel.classLine}</div>
-                    <div><span className="text-sky-300">{t("scan.dist", "Dist")}</span> — {sel.rim ? t("scan.distOrbit", "In orbit — all around this world") : distanceLine(contactDistance(hud.cx, hud.cz, sel))}</div>
+                    <div><span className="text-sky-300">{t("scan.dist", "Dist")}</span> — {distanceLine(contactDistance(hud.cx, hud.cz, sel))}</div>
                     <div>
                       <span className="text-sky-300">{t("scan.bearing", "Bearing")}</span> —{" "}
-                      {sel.rim
-                        ? t("scan.allAround", "All around")
-                        : (() => {
-                            const b = bearingOf(sel.x - hud.cx, sel.z - hud.cz);
-                            return b ? `${b.point} · ${b.deg}°` : t("scan.here", "Here — at your stand");
-                          })()}
+                      {(() => {
+                        const b = bearingOf(sel.x - hud.cx, sel.z - hud.cz);
+                        return b ? `${b.point} · ${b.deg}°` : t("scan.here", "Here — at your stand");
+                      })()}
                     </div>
                     {sel.lines.map((l) => (
                       <div key={l.label}><span className="text-sky-300">{l.label}</span> — {l.value}</div>
                     ))}
-                    {/* FLY THERE (scan-flight, Nov 21 2026): the
-                        contact's own travel verb — always standing,
-                        always tappable; a gate answers in one
-                        plain line (the Button Law), never a
-                        disabled button. */}
-                    <button
-                      type="button"
-                      data-testid="scan-fly-there"
-                      className="mt-1 flex min-h-[44px] items-center justify-center rounded-md border border-sky-300/50 bg-sky-400/10 px-3 font-semibold text-sky-100 active:brightness-125"
-                      onClick={() => scanFlyThere(sel)}
-                    >
-                      {t("scan.flyThere", "🚀 FLY THERE")}
-                    </button>
-                    {sel.cls === "wormhole" && (
-                      <>
-                        {/* THE PASS DOOR (owner, Nov 21 2026):
-                            "make her clickable with simple enter" —
-                            ONE tap when she stands at the mouth; the
-                            pass and its spending happen as the
-                            transit. Out of reach the door still
-                            stands and speaks the way (never a dead
-                            button). Her numbers are never here —
-                            class and the tell are all the scan knows. */}
-                        <button
-                          type="button"
-                          data-testid="scan-wormhole-enter"
-                          disabled={wormholeBusy}
-                          className="mt-1 flex min-h-[44px] w-full items-center justify-center rounded-md border border-violet-300/60 bg-violet-400/15 px-3 font-bold text-violet-100 disabled:opacity-50"
-                          onClick={() => runWormholePass(beltHud?.inPocket ? "out" : "in")}
-                        >
-                          {beltHud?.inPocket
-                            ? t("wormhole.passOut", "Enter — pass out")
-                            : t("wormhole.enter", "Enter the wormhole")}
-                        </button>
-                        <div className="text-violet-200/80">
-                          {contactDistance(hud.cx, hud.cz, sel) <= WORMHOLE_REACH_M
-                            ? t("wormhole.atMouth", "You stand at her mouth — one tap and you're through.")
-                            : t("wormhole.flyTo", "Fly her to the mouth — the door answers when you stand at it.")}
-                        </div>
-                      </>
-                    )}
                   </div>
                 )}
               </>
@@ -13150,27 +12526,6 @@ export default function GroundView({
           </div>
           </WindowFrame>
         </div>
-      )}
-      {wormholeFace && (
-        /* HER FACE (the art ruling, Nov 21 2026): the approved
-           first-sight picture — what a player SEES when he closes
-           with the mouth and passes. At range she stays invisible
-           (scan-only); this is the scan's promise kept, shown for
-           the transit's breath and gone. A tap dismisses her. */
-        <button
-          type="button"
-          data-testid="wormhole-face"
-          aria-label={t("wormhole.faceAlt", "The wormhole — a dark mouth, starlight bent outward around her")}
-          className="absolute inset-0 z-40 block h-full w-full cursor-pointer"
-          onClick={() => { sound.click(); setWormholeFace(false); }}
-        >
-          <img
-            src="/art/space/wormhole-face.webp"
-            alt=""
-            className="h-full w-full object-cover"
-            draggable={false}
-          />
-        </button>
       )}
       {transitHud && vehMode === "ship" && (
         <div

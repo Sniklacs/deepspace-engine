@@ -50,7 +50,6 @@
 // ============================================================================
 
 import type { GameState, Zone } from "./types";
-import { MODIFIER_CATALOGUE, extractorHostRef, looseParts, modifierDef, partFittedOn } from "./modifiers";
 import { consumeCarriedExtractorPack } from "./extractor-pack";
 import { extractionLevel } from "./research";
 import type { SectionDepositKind } from "./site-sections";
@@ -141,21 +140,13 @@ export interface ExtractorModifier {
   /** Wear-rate multiplier. */
   wearMult: number;
 }
-/** The catalogue's extractor defs, in the machine engine's shape —
- *  DERIVED from game/modifiers.ts (Nov 21 2026): the modifier
- *  catalogue is the single source for these numbers; this table is
- *  its read for the tick. */
-export const EXTRACTOR_MODIFIERS: readonly ExtractorModifier[] = MODIFIER_CATALOGUE
-  .filter((d) => d.hosts.includes("extractor"))
-  .map((d) => ({
-    id: d.id,
-    name: d.name,
-    blurb: d.line,
-    emberYieldMult: d.effect.emberYieldMult ?? 1,
-    pullMult: d.effect.pullMult ?? 1,
-    cellMult: d.effect.cellMult ?? 1,
-    wearMult: d.effect.wearMult ?? 1,
-  }));
+const MOD_BASE = { emberYieldMult: 1, pullMult: 1, cellMult: 1, wearMult: 1 };
+export const EXTRACTOR_MODIFIERS: readonly ExtractorModifier[] = [
+  { id: "mod-sifter", name: "Ember Sifter", blurb: "Sifting screens in the hopper throat: ember deposits pay a quarter more.", ...MOD_BASE, emberYieldMult: 1.25 },
+  { id: "mod-bore", name: "Deep Bore Head", blurb: "A heavier, hotter bit: pulls a fifth faster, wears a quarter faster.", ...MOD_BASE, pullMult: 1.2, wearMult: 1.25 },
+  { id: "mod-cells", name: "Long-Life Cell Rack", blurb: "A rewired rack that sips: every pack carries a third further.", ...MOD_BASE, cellMult: 1.33 },
+  { id: "mod-seal", name: "Dust Seal Kit", blurb: "Seals and scrapers at the ram: wear climbs a third slower.", ...MOD_BASE, wearMult: 0.7 },
+];
 export function extractorModifier(id: string | null): ExtractorModifier | null {
   if (!id) return null;
   return EXTRACTOR_MODIFIERS.find((m) => m.id === id) ?? null;
@@ -495,45 +486,3 @@ export function uprootExtractor(
   works.extractors.splice(idx, 1);
   return { ok: true };
 }
-/** Fit (or clear) an extractor's line FROM THE HOLD: the machine's
- *  standing verb (site-extractors) moves the slot; this door feeds it
- *  from the colony's parts. Fitting consumes the loose part carrying
- *  exactly that line; clearing returns any fitted part to cargo. A
- *  fit standing from the configuration era (no part record) clears
- *  clean — grandfathered, nothing is stranded. */
-export function fitExtractorFromHold(
-  state: GameState,
-  zone: Zone,
-  extractorId: string,
-  modifierId: string | null,
-  now: number,
-): { ok: true } | { ok: false; error: string } {
-  const host = extractorHostRef(zone.id, extractorId);
-  if (modifierId === null) {
-    const res = fitExtractorModifier(state, zone, extractorId, null, now);
-    if (!res.ok) return res;
-    const standing = partFittedOn(state, host);
-    if (standing) standing.fittedTo = null;
-    return { ok: true };
-  }
-  const def = modifierDef(modifierId);
-  if (!def || !def.hosts.includes("extractor")) {
-    return { ok: false, error: "No such part on the modifier line." };
-  }
-  const part = looseParts(state).find(
-    (p) => p.lines.length === 1 && p.lines[0] === modifierId,
-  );
-  if (!part) {
-    return {
-      ok: false,
-      error: `No ${def.name} in the hold — modifier parts come from salvage: Chorus sites and belt rocks.`,
-    };
-  }
-  const res = fitExtractorModifier(state, zone, extractorId, modifierId, now);
-  if (!res.ok) return res;
-  const standing = partFittedOn(state, host);
-  if (standing) standing.fittedTo = null;
-  part.fittedTo = { ...host };
-  return { ok: true };
-}
-

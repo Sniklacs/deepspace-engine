@@ -67,22 +67,11 @@ export interface VehicleLock {
   heldS: number;
 }
 
-export type LockBreakReason = "cover" | "range" | "down" | "lost" | "scrambled";
+export type LockBreakReason = "cover" | "range" | "down" | "lost";
 
 /** Acquire a lock on a designated body. */
 export function acquireLock(targetId: string): VehicleLock {
   return { targetId, strain01: 0, heldS: 0 };
-}
-
-/** Acquire against a target whose fit is known: a SCRAMBLER carrier
- *  (the ANTI family, modifiers.ts — Hans Nov 21 2026) refuses the
- *  lock whole — acquisition returns null, the guns never take hold. */
-export function acquireLockOn(
-  targetId: string,
-  opts?: { scrambled?: boolean },
-): VehicleLock | null {
-  if (opts?.scrambled) return null;
-  return acquireLock(targetId);
 }
 
 /** The target's speed ACROSS the line of fire (m/s) — the component
@@ -121,17 +110,12 @@ export function stepVehicleLock(
     target: { id: string; x: number; z: number; vx: number; vz: number; dead: boolean } | null;
     /** The judge's sight verdict vehicle→target this frame. */
     losClear: boolean;
-    /** The target carries a fitted SCRAMBLER (modifiers.ts): the lock
-     *  cannot hold on her — it breaks "scrambled" the moment the
-     *  judge steps it, whatever the range or the sight line says. */
-    targetScrambled?: boolean;
     dtS: number;
   },
 ): { lock: VehicleLock | null; broke?: LockBreakReason } {
   const t = ctx.target;
   if (!t) return { lock: null, broke: "lost" };
   if (t.dead) return { lock: null, broke: "down" };
-  if (ctx.targetScrambled) return { lock: null, broke: "scrambled" };
   const dist = Math.hypot(t.x - ctx.vehX, t.z - ctx.vehZ);
   if (dist > ctx.rangeM) return { lock: null, broke: "range" };
   if (!ctx.losClear) return { lock: null, broke: "cover" };

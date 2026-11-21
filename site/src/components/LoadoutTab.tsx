@@ -34,7 +34,6 @@ import { sanitizeBarracksHero, trainXpOf } from "../game/war/barracks-hero";
 import { keeperXpOf, sanctuaryRecord } from "../game/war/sanctuary";
 import { GEAR_BEND_LABELS } from "../game/hero-gear";
 import { VehicleFitWindowBody } from "./windows/VehicleFitWindowBody";
-import ModifierBench from "./ModifierBench";
 import { openWindow } from "../game/windows/window-store";
 import type { FitContext, VehicleFitChange, VehicleId } from "../game/vehicle-loadouts";
 
@@ -89,10 +88,6 @@ interface Props {
   onKeeperAttend?: (vehicle: VehicleId) => void;
   onMachineRefuel?: (vehicle: VehicleId, fuel: number, battery: number) => void;
   onRecoveryVerb?: (verb: "call-carrier" | "tow" | "load-buggy" | "unload-buggy") => void;
-  // MODIFIER LINES (Nov 21 2026, game/modifiers.ts): the bench where
-  // modifier parts are kept and fitted. Optional like the rest.
-  onModifierFit?: (partId: string, hostKind: import("../game/modifiers").ModifierHostKind, hostRef: string) => void;
-  onModifierUnfit?: (hostKind: import("../game/modifiers").ModifierHostKind, hostRef: string) => void;
 }
 
 const SLOTS: { id: LoadoutSlot; fits: "assault" | "defence" | null; lockedKey: string }[] = [
@@ -103,7 +98,7 @@ const SLOTS: { id: LoadoutSlot; fits: "assault" | "defence" | null; lockedKey: s
   { id: "relic", fits: null, lockedKey: "loadout.lockedRelic" },
 ];
 
-export default function LoadoutTab({ state, busy, onEquip, onUnequip, onCraftGear, onEquipGear, onUnequipGear, onAssignField, onVehicleFit, onKeeperAttend, onMachineRefuel, onRecoveryVerb, onModifierFit, onModifierUnfit }: Props) {
+export default function LoadoutTab({ state, busy, onEquip, onUnequip, onCraftGear, onEquipGear, onUnequipGear, onAssignField, onVehicleFit, onKeeperAttend, onMachineRefuel, onRecoveryVerb }: Props) {
   const t = useT();
   const playerRace = state.race ?? null;
   // Armory scene skin — per-race convention /art/armory/{race}-skin.webp,
@@ -392,9 +387,6 @@ export default function LoadoutTab({ state, busy, onEquip, onUnequip, onCraftGea
           opens at the machine, here at base where the cranes lift.
           One truth, two doors. */}
       <VehicleDesk state={state} onVehicleFit={onVehicleFit} onKeeperAttend={onKeeperAttend} onMachineRefuel={onMachineRefuel} onRecoveryVerb={onRecoveryVerb} />
-      {onModifierFit && onModifierUnfit && (
-        <ModifierBench state={state} busy={busy} onFit={onModifierFit} onUnfit={onModifierUnfit} />
-      )}
 
       {/* Portrait viewer: a large look at the hero/leader, opened from the
           roster portrait. Selection is untouched — this is view-only. */}

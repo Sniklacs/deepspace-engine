@@ -73,7 +73,6 @@ const ACCOUNT_OPS_PATH = path.join(DATA_DIR, "account-ops.json");
 const PASSWORD_RESETS_PATH = path.join(DATA_DIR, "password-resets.json");
 const WORLD_SITES_PATH = path.join(DATA_DIR, "world-sites.json");
 const WORLD_BELTS_PATH = path.join(DATA_DIR, "world-belts.json");
-const WORLD_WORMHOLE_PATH = path.join(DATA_DIR, "world-wormhole.json");
 const MARKET_PATH = path.join(DATA_DIR, "market.json");
 const BETA_SIGNUPS_PATH = path.join(DATA_DIR, "beta-signups.json");
 const HITS_PATH = path.join(DATA_DIR, "hits.json");
@@ -135,10 +134,6 @@ function ensureTables(): Promise<void> {
         data JSONB NOT NULL
       )`);
       await db().query(`CREATE TABLE IF NOT EXISTS world_belts (
-        id INTEGER PRIMARY KEY CHECK (id = 1),
-        data JSONB NOT NULL
-      )`);
-      await db().query(`CREATE TABLE IF NOT EXISTS world_wormhole (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         data JSONB NOT NULL
       )`);
@@ -1254,85 +1249,6 @@ export async function transactWorldBelts<T>(fn: (file: WorldBeltsFile) => T): Pr
   const file = normalizeWorldBelts(readJson<Partial<WorldBeltsFile>>(WORLD_BELTS_PATH, {}));
   const out = fn(file);
   writeJson(WORLD_BELTS_PATH, file);
-  return out;
-}
-
-// ------- the wormhole: the world's cycle + the pocket's wear -------
-//
-// The wormhole (Nov 21 2026, game/wormhole-ledger.ts): one cycle
-// per world — her remaining budget and her clock are shared world
-// truth, spent by ANY player's pass — and the pocket field's wear
-// rides the same file. One versioned document, persisted exactly
-// like the world belts above, with passes going through
-// transactWorldWormhole so two ships racing her last pounds still
-// produce exactly one verdict each, in order.
-
-import { normalizeWorldWormhole, type WorldWormholeFile } from "./wormhole-ledger";
-
-export async function loadWorldWormhole(): Promise<WorldWormholeFile> {
-  if (USE_DB) {
-    try {
-      await ensureTables();
-      const res = await db().query("SELECT data FROM world_wormhole WHERE id = 1");
-      if (!res.rows.length) return normalizeWorldWormhole(null);
-      return normalizeWorldWormhole(res.rows[0].data as Partial<WorldWormholeFile>);
-    } catch (e) {
-      console.error("Failed to load world wormhole (db):", e);
-      return normalizeWorldWormhole(null);
-    }
-  }
-  return normalizeWorldWormhole(readJson<Partial<WorldWormholeFile>>(WORLD_WORMHOLE_PATH, {}));
-}
-
-export async function saveWorldWormhole(file: WorldWormholeFile): Promise<void> {
-  if (USE_DB) {
-    try {
-      await ensureTables();
-      await db().query(
-        "INSERT INTO world_wormhole (id, data) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data",
-        [file as unknown as object],
-      );
-    } catch (e) {
-      console.error("Failed to save world wormhole (db):", e);
-    }
-    return;
-  }
-  writeJson(WORLD_WORMHOLE_PATH, file);
-}
-
-/** Run `fn` against the world's wormhole file and persist the
- *  result, atomically (the transactWorldBelts discipline,
- *  mirrored). */
-export async function transactWorldWormhole<T>(fn: (file: WorldWormholeFile) => T): Promise<T> {
-  if (USE_DB) {
-    await ensureTables();
-    const client = await db().connect();
-    try {
-      await client.query("BEGIN");
-      const empty = normalizeWorldWormhole(null) as unknown as object;
-      await client.query(
-        "INSERT INTO world_wormhole (id, data) VALUES (1, $1) ON CONFLICT (id) DO NOTHING",
-        [empty],
-      );
-      const res = await client.query("SELECT data FROM world_wormhole WHERE id = 1 FOR UPDATE");
-      const file = normalizeWorldWormhole(res.rows[0]?.data as Partial<WorldWormholeFile>);
-      const out = fn(file);
-      await client.query(
-        "INSERT INTO world_wormhole (id, data) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data",
-        [file as unknown as object],
-      );
-      await client.query("COMMIT");
-      return out;
-    } catch (e) {
-      await client.query("ROLLBACK").catch(() => {});
-      throw e;
-    } finally {
-      client.release();
-    }
-  }
-  const file = normalizeWorldWormhole(readJson<Partial<WorldWormholeFile>>(WORLD_WORMHOLE_PATH, {}));
-  const out = fn(file);
-  writeJson(WORLD_WORMHOLE_PATH, file);
   return out;
 }
 

@@ -431,16 +431,6 @@ export interface GameState {
    *  they always did. Ships whole in publicState (the player's own
    *  machines, the vehicleFits precedent). */
   vehicleMachines?: import("./vehicle-persistence").VehicleMachinesState;
-  /** THE WORMHOLE'S POCKET (Nov 21 2026; game/wormhole.ts): the
-   *  player's ship standing INSIDE the wormhole's pocket — her
-   *  class, her stand in the pocket frame, and the hold she
-   *  carries — written on the pass in through wormholePocketSyncFn
-   *  (sanitized at the verb and at every read), cleared on the
-   *  pass out. While it stands, the ship is in the pocket:
-   *  working while the wormhole is open, MAROONED when she is
-   *  dark. Absent = no ship of his is inside. The player's own
-   *  record, the vehicleFits precedent. */
-  wormholePocketShip?: import("./wormhole").PocketShipRecord | null;
   /** PRESENCE (owner Nov 8 2026, built Nov 9 2026; game/presence.ts):
    *  where the colony's AVATAR stands in the field — the stand (ground
    *  + pose), the server-stamped liveness/leave times the 1-minute
@@ -493,15 +483,6 @@ export interface GameState {
    *  precedent — except a lock's combo, which is never stored in the
    *  clear at all (crates.ts keeps only its hash). */
   crates?: import("./crates").Crate[];
-  /** MODIFIER LINES (Hans's doctrine Nov 6 2026, built Nov 21 2026;
-   *  game/modifiers.ts): the colony's modifier PARTS — physical items
-   *  that carry a line each (or two, the rare piece). Loose parts sit
-   *  in cargo (lootable); fitted parts ride their thing — a gun, a
-   *  squad, a ship, a machine, an extractor — and are equipped, never
-   *  lootable (the locked loot rule). Optional + backfilled by
-   *  ensureModifiers; absent = the colony holds no parts. Ships whole
-   *  in publicState — the player's own holdings, the crates precedent. */
-  modifiers?: import("./modifiers").ModifierState;
   /** RECOVERY (owner doctrine Nov 6–8 2026, built Nov 9 2026;
    *  game/recovery.ts): the carrier/tow transit in flight, the
    *  standing extraction for a fallen hero, and the snapshot of a

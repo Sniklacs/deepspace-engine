@@ -71,8 +71,6 @@ import {
   keeperAttend,
   keeperFeed,
   keeperFuel,
-  mountBacked,
-  scoutGunAllowed,
   type ShipFit,
   type VehicleFitChange,
   type VehicleId,
@@ -356,7 +354,6 @@ import {
   transactWorldSites,
   loadWorldBelts,
   transactWorldBelts,
-  transactWorldWormhole,
   loadMarket,
   transactMarket,
   upsertPoolShare,
@@ -408,12 +405,9 @@ import { siteHazardRead } from "./site-hazard";
 import { claimSectionSeat, releaseSectionSeat, sectionSeatUntil, sectionSetupUntil } from "./site-sections";
 import { beginSiteVisit, endSiteVisit, haulSitePool, siteVisitSetupUntil, stockSitePool, type SiteVisitWhere } from "./site-works";
 import { planetDefById } from "./system-view";
-import { beltsOfWorld, holdCapacity, troopLift, unloadHold, type MiningHold } from "./space-belts";
+import { beltsOfWorld, troopLift, unloadHold, type MiningHold } from "./space-belts";
 import type { ShipClass } from "./worldmap";
 import { applyClaimFight, beltReadFor, claimOf, mergeRockLives, releaseClaim } from "./belt-ledger";
-import { sanitizePocketShip } from "./wormhole";
-import { shipMassOf } from "./ship-mass";
-import { judgePass, mergePocketLives, settleWormhole, wormholeReadFor } from "./wormhole-ledger";
 import { judgeVictorFight, type VictorFightOutcome } from "./victor-fight";
 import {
   settleShipArrivals,
@@ -430,23 +424,13 @@ import { RAID_JUMP_FUEL_PER_SHIP, RAID_JUMP_SUPPLIES_PER_SHIP, RAID_TRAVEL_OUT_M
 import { countsByType, drawCohorts, dropTroopsToSite, homeRoster, recallTroopsFromSite, settleSiteGarrison, totalHeads } from "./site-dropship";
 import type { TroopType } from "./war/troops";
 import {
-  fitExtractorFromHold,
+  fitExtractorModifier,
   loadExtractorCells,
   plantExtractor,
   serviceExtractor,
   tickExtractors,
   uprootExtractor,
 } from "./site-extractors";
-import {
-  BELT_ROCK_MODIFIER_TABLE,
-  fitModifierPart,
-  modifierDef,
-  prospectorFitted,
-  rollModifierDrop,
-  shipMassMult,
-  unfitModifierPart,
-  type ModifierHostKind,
-} from "./modifiers";
 import {
   DELETION_FLAG_THRESHOLD,
   deletionDue,
@@ -1614,156 +1598,18 @@ const beltLedgerFn = createServerFn({ method: "POST" }).validator(
 );
 
 /** A belt session's worked lives, merged into the world file. A
- *  rock's workedUnits only ever rises (mergeRockLives). MODIFIER
- *  SALVAGE (Nov 21 2026): a rock this sync works to its END — its
- *  worked units reaching its whole yield — rolls the belt table for
- *  the syncing colony, once per rock (the crossing is read off the
- *  world file before the merge, so a spent rock never re-rolls). */
+ *  rock's workedUnits only ever rises (mergeRockLives). */
 const beltLivesSyncFn = createServerFn({ method: "POST" }).validator(
   z.object({
     token: z.string(),
     lives: z.record(z.string(), z.number().min(0).max(1_000_000_000)),
   })
 ).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st) => {
-    const before = await loadWorldBelts();
-    const rocks = beltsOfWorld(WORLD_CONFIG.worldId).flatMap((b) => b.rocks);
-    const finishedNow: string[] = [];
-    for (const [rockId, worked] of Object.entries(data.lives)) {
-      const rock = rocks.find((r) => r.id === rockId);
-      if (!rock) continue;
-      const wasSpent = (before.rockLives[rockId]?.workedUnits ?? 0) >= rock.yieldTotal;
-      if (!wasSpent && worked >= rock.yieldTotal) finishedNow.push(rockId);
-    }
+  withColony(data.token, async () => {
     const merged = await transactWorldBelts((file) => mergeRockLives(file, data.lives));
-    let modifierDrop: string | null = null;
-    for (const _rockId of finishedNow) {
-      const part = rollModifierDrop(st, BELT_ROCK_MODIFIER_TABLE, Math.random, {
-        prospector: prospectorFitted(st),
-      });
-      if (part) {
-        modifierDrop = part.lines
-          .map((id) => modifierDef(id)?.name ?? id)
-          .join(" + ");
-      }
-    }
-    return { ok: true, value: { merged, modifierDrop } };
+    return { ok: true, value: { merged } };
   })
 );
-
-// ---- the wormhole (Nov 21 2026) --------------------------------------
-// One wormhole per world (game/wormhole-ledger.ts, persisted via
-// store's world_wormhole singleton): her cycle, her budget, her
-// pocket. The verbs are the colony-facing doors: the read (her
-// class + her spots — the scan's allowed facts; her remaining
-// budget and her clock NEVER ride it, the owner's no-numbers
-// law), the pass (judged server-side: the mass is computed from
-// the colony's REAL records, and any remainder passes — she
-// closes behind the ship that spends her last pound), and the
-// pocket record sync (his ship's stand inside, the machines
-// pattern: a record, not an action).
-
-/** THE WORMHOLE READ: settle her clock, then read what the
- *  gravimetric scan may know — open or gone, her class, her
- *  spots, the pocket's shared wear — plus the caller's own
- *  pocket record off his save (his ship inside, if she stands
- *  there). */
-const wormholeReadFn = createServerFn({ method: "POST" }).validator(
-  z.object({ token: z.string() })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st, ctx) => {
-    const read = await transactWorldWormhole((file) => {
-      settleWormhole(file, WORLD_CONFIG.worldId, ctx.now);
-      return wormholeReadFor(file);
-    });
-    return { ok: true, value: { ...read, pocketShip: sanitizePocketShip(st.wormholePocketShip) } };
-  })
-);
-
-/** THE PASS: one ship through the wormhole, either direction.
- *  Her mass is computed HERE from real records — her class off
- *  the colony's shipyard (the same hull the ground flies), her
- *  fit off the loadout record, her cargo the reported hold
- *  clamped to her class's hold capacity (the beltUnloadFn trust
- *  seam, named: the space scene is client-flown; the clamp is
- *  the bound). The judge is the owner's rule: any remainder
- *  passes; the full mass debits; she closes behind the ship
- *  that spends her last pound. The answer carries no number of
- *  hers — passed, and whether she closed behind him. */
-const wormholePassFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    direction: z.enum(["in", "out"]),
-    holdUnits: z.number().min(0).max(1_000_000),
-    buggyAboard: z.boolean(),
-  })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st, ctx) => {
-    const wm = ensureWorldMap(st);
-    const cls = (wm.shipyard?.ships?.[0]?.class ?? "scout") as ShipClass;
-    const fit = st.vehicleFits?.ship;
-    const holdUnits = Math.min(Math.max(0, data.holdUnits), holdCapacity(cls, 4));
-    // MASS CONVERGENCE (merge wave 2): the debit reads THE one mass
-    // source (game/ship-mass.ts) with the as-fitted read's own truth —
-    // the gun masses only when her fitted kind stands backed and
-    // lawful, and fitted modifier lines (Lightening) bend the total
-    // through the modifier system's shipMassMult. Rounded, as the
-    // shipped debit always was.
-    const mass = Math.round(
-      shipMassOf({
-        cls,
-        fitGun: fit?.gunKind && mountBacked(st, "ship") && scoutGunAllowed(fit.gunKind) ? fit.gunKind : null,
-        fitTier: fit?.tier ?? 0,
-        holdUnits,
-        buggyAboard: data.buggyAboard,
-        massMult: shipMassMult(st, "command"),
-      }).total,
-    );
-    const verdict = await transactWorldWormhole((file) => judgePass(file, WORLD_CONFIG.worldId, mass, ctx.now));
-    if (!verdict.passed) {
-      return { ok: false, error: "She's gone — the wormhole isn't there to pass." };
-    }
-    return { ok: true, value: { closedBehind: verdict.closedBehind } };
-  })
-);
-
-/** THE POCKET RECORD: his ship's stand inside the pocket — a
- *  record, not an action (the vehicleMachines discipline):
- *  wormhole.ts sanitizes it before anything is stored, and a
- *  null record is the pass out's word. The session's worked
- *  pocket lives ride along and merge into the world file,
- *  monotonic like the belts'. */
-const wormholePocketSyncFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    record: z.object({
-      shipClass: z.string().max(32),
-      x: z.number(),
-      z: z.number(),
-      hold: z.object({
-        units: z.number().min(0).max(1_000_000),
-        embers: z.number().min(0).max(1_000_000),
-        alloys: z.number().min(0).max(1_000_000),
-      }),
-      enteredAt: z.number(),
-      cycleIndex: z.number().min(0).max(1_000_000),
-    }).nullable(),
-    lives: z.record(z.string(), z.number().min(0).max(1_000_000_000)).optional(),
-  })
-).handler(async ({ data }): Promise<GameResult> => {
-  const accountId = await accountForToken(data.token);
-  if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const st = await loadActiveState(accountId);
-  if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
-  st.wormholePocketShip = data.record ? sanitizePocketShip(data.record) : null;
-  const saved = await saveActiveState(accountId, st);
-  if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
-  if (data.lives && Object.keys(data.lives).length > 0) {
-    const lives = data.lives;
-    await transactWorldWormhole((file) => mergePocketLives(file, lives));
-  }
-  return { ok: true };
-});
 
 /** THE LANDING FIGHT: commit a party from your home roster (capped
  *  by the landed hull's troop lift) against the rock's standing
@@ -2261,47 +2107,7 @@ const siteFitExtractorFn = createServerFn({ method: "POST" }).validator(
     const zone = await siteZoneDef(data.zoneId);
     if (!zone) return { ok: false, error: "Unknown site." };
     await settleSiteExtractors(st, data.zoneId, ctx.now);
-    const res = fitExtractorFromHold(st, zone, data.extractorId, data.modifierId, ctx.now);
-    return res.ok ? { ok: true } : { ok: false, error: res.error };
-  })
-);
-
-// ---- MODIFIER LINES (Nov 21 2026, game/modifiers.ts) -----------------------
-// Fit / unfit a modifier PART on its thing. Extractors fit at their
-// own bench (siteFitExtractorFn above, fed from the same hold); every
-// other host fits here. The verbs are thin: modifiers.ts judges.
-
-const MODIFIER_HOST_KINDS = ["gun", "squad", "ship", "vehicle"] as const;
-
-const modifierFitFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    partId: z.string().min(1).max(64),
-    hostKind: z.enum(MODIFIER_HOST_KINDS),
-    hostRef: z.string().min(1).max(128),
-  })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st) => {
-    const res = fitModifierPart(st, data.partId, {
-      kind: data.hostKind as ModifierHostKind,
-      ref: data.hostRef,
-    });
-    return res.ok ? { ok: true } : { ok: false, error: res.error };
-  })
-);
-
-const modifierUnfitFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    hostKind: z.enum(MODIFIER_HOST_KINDS),
-    hostRef: z.string().min(1).max(128),
-  })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st) => {
-    const res = unfitModifierPart(st, {
-      kind: data.hostKind as ModifierHostKind,
-      ref: data.hostRef,
-    });
+    const res = fitExtractorModifier(st, zone, data.extractorId, data.modifierId, ctx.now);
     return res.ok ? { ok: true } : { ok: false, error: res.error };
   })
 );
@@ -8371,9 +8177,6 @@ export {
   siteHaulPoolFn,
   beltUnloadFn,
   beltLedgerFn,
-  wormholeReadFn,
-  wormholePassFn,
-  wormholePocketSyncFn,
   groundColoniesFn,
   beltLivesSyncFn,
   victorSettleFn,
@@ -8387,8 +8190,6 @@ export {
   siteLoadExtractorFn,
   siteServiceExtractorFn,
   siteFitExtractorFn,
-  modifierFitFn,
-  modifierUnfitFn,
   siteUprootExtractorFn,
   siteDeployTurretFn,
   siteDropTroopsFn,

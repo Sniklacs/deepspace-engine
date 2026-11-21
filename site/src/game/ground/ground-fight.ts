@@ -492,12 +492,6 @@ export interface FightVehicle {
   altitudeM?: number;
   /** Hull remaining, designated judge units (see the header). */
   hullUnits: number;
-  /** MODIFIER LINE (Nov 21 2026, modifiers.ts): the damage-taken
-   *  multiplier a fitted Plate Weave stamps on the player's own
-   *  machines (the view reads the fit; absent = 1, unbent). Every
-   *  strike against the machine — direct or splash — prices
-   *  through it in strikeVehicle. */
-  armorMult?: number;
   /** Whose machine this is, in holder words. The target picker's
    *  stance gates read it exactly as they read a turret's: only
    *  chorus / enemy machines are ever engaged; ALIGNED is a hard
@@ -639,19 +633,12 @@ export function heroShoot(
   hero: Pose,
   target: ChorusMember | null,
   boxes: GroundBox[],
-  opts?: {
-    /** MODIFIER LINE (Nov 21 2026, modifiers.ts): the fitted gun
-     *  line's bends, read by the view from the colony's parts —
-     *  damage out and the gun's reach. Absent = unbent. */
-    damageMult?: number;
-    rangeMult?: number;
-  },
 ): number {
   if (f.phase !== "fighting") return 0;
   f.heroShots++;
   if (!target || target.state === "dead") return 0;
   const dist = Math.hypot(target.x - hero.x, target.z - hero.z);
-  if (dist > WEAPONS_RANGE_M * (opts?.rangeMult ?? 1)) return 0;
+  if (dist > WEAPONS_RANGE_M) return 0;
   if (!sightClear(f.heightKey, hero.x, hero.z, target.x, target.z, boxes,
     EYE_HEIGHT, memberTargetHeight(target.kind))) return 0;
   const roll = rifleTickRoll(f.rng());
@@ -665,7 +652,6 @@ export function heroShoot(
     inHostileField(groundFieldEmitters(boxes), "graviton-turret", target.x, target.z, "chorus"),
   );
   let dmg = ((roll * tierPowerMult(1)) / targetDiv) * HERO_GUN_MULT * ATTRITION_SCALE;
-  dmg *= opts?.damageMult ?? 1; // the fitted gun line (modifiers.ts)
   dmg /= 2; // two shots per tick — half a tick's amount each
   // The governor: the squad's loss inside this tick window is capped.
   const cap = squadTickCap(aliveCount(f));
@@ -868,15 +854,14 @@ function strikeVehicle(
   sz?: number,
 ): number {
   if (dmg <= 0 || v.hullUnits <= 0) return 0;
-  const taken = dmg * (v.armorMult ?? 1);
-  v.hullUnits = Math.max(0, v.hullUnits - taken);
+  v.hullUnits = Math.max(0, v.hullUnits - dmg);
   f.events.push({
     type: "vehicle-hit",
     vehicleId: v.id,
     vehicleHullUnits: v.hullUnits,
     x: v.x,
     z: v.z,
-    dmg: taken,
+    dmg,
     sx,
     sz,
   });
@@ -891,7 +876,7 @@ function strikeVehicle(
       sz,
     });
   }
-  return taken;
+  return dmg;
 }
 
 /** Siege splash against the fight's VEHICLE entities around an

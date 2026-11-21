@@ -87,13 +87,6 @@ export const SHIP_HULL: Record<ShipClass, number> = {
   herald: 120,
 };
 
-/** Ship MASS (owner, Nov 21 2026: "we have to give our ships
- *  Mass and that's just part of the specs") lives in
- *  game/ship-mass.ts — THE one mass source (merge wave 2
- *  convergence, Nov 21 2026): the hull table, the as-fitted
- *  breakdown, and the wormhole pass debit all read there.
- *  This module keeps NO mass table — never two mass numbers. */
-
 // ---------------------------------------------------------------------------
 // Turret-fed ship stats (owner 2026-10-04, Hans: turret modifiers are REAL —
 // damage, shield, and armor numbers that feed combat resolution, not just

@@ -87,7 +87,6 @@ import {
   setCameraMode,
   cycleDayNight,
   setLabelsOn,
-  setCommsStashed,
   setGunTarget,
   setClock,
   bumpKill,
@@ -288,13 +287,6 @@ import {
   closeBattleWindows,
   closeOtherBattleWindows,
 } from "../../game/windows/window-store";
-import {
-  createDoubleTapTracker,
-  isBrowserChord,
-  isTypingTarget,
-  overlayDialogStands,
-  pressTestId,
-} from "../../game/keyboard";
 import {
   registerBattleReport,
   unregisterBattleReport,
@@ -883,14 +875,6 @@ interface Props {
    */
   escort?: import("../../game/escort").EscortHelmView | null;
   /**
-   * MODIFIER LINES (Nov 21 2026, game/modifiers.ts): the standing
-   * squads' fitted lines, resolved by the host from colony state
-   * (squadModifierTable) — per vector, the damage / speed / regen
-   * bends the sim prices for the commander's own units. Absent =
-   * no lines fitted, every squad unbent.
-   */
-  squadModifiers?: Record<string, import("../../game/modifiers").SquadModifierFx> | null;
-  /**
    * COMMS (owner 2026-10-22, game/comms.ts): the colony's comms host —
    * a fresh snapshot of the state the fields' Escorts answer from,
    * plus the real doors comms executions fire through (the Lab's
@@ -964,11 +948,7 @@ function snapshotFormation(scene: SceneBattle): {
   return { squads, units };
 }
 
-/** The keyboard map's mount claim: when two scenes stand at once (a
- *  demo over a tab), only the newest scene's keys answer. */
-let kbSceneClaim = 0;
-
-export function BattleScene({ scene: sceneProp, liveCasualties = null, variant = "embedded", onClose, onRequestFullscreen, onSaveFormation, onSaveDoctrine, continuumScale = null, crew, escort = null, squadModifiers = null, commsHost = null, attackerRace = null, defenderRace = null }: Props) {
+export function BattleScene({ scene: sceneProp, liveCasualties = null, variant = "embedded", onClose, onRequestFullscreen, onSaveFormation, onSaveDoctrine, continuumScale = null, crew, escort = null, commsHost = null, attackerRace = null, defenderRace = null }: Props) {
   // THE PLAYER'S ADJUTANT (per-race postings, Nov 12 2026): his name
   // tags the adjutant comms and his greeting opens the guided drill —
   // the race's own hero, not a borrowed Draconian.
@@ -1136,9 +1116,6 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
   // Ref mirror of the variant for the animation loop (avoids re-subscribing).
   const fullscreenRef = useRef(fullscreen);
   fullscreenRef.current = fullscreen;
-  // Ref mirror of the exit, for the keyboard handler (Esc leaves the view).
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
 
   // Shared UI state: the canvas and the floating glass control window read
   // and write the same store (owner 2026-10-05).
@@ -1296,11 +1273,6 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
   // this keeps the snapshot it re-plans from current).
   const commsHostRef = useRef<CommsHost | null>(commsHost);
   commsHostRef.current = commsHost;
-
-  // MODIFIER LINES (modifiers.ts): the squads' fitted bends, kept in
-  // a ref so the sim always prices the freshest fit the parent read.
-  const squadFxRef = useRef<Record<string, import("../../game/modifiers").SquadModifierFx> | null>(squadModifiers);
-  squadFxRef.current = squadModifiers;
   // The battle lane's pending refusal detail (Nov 10 2026): set by
   // dispatchBattleOrders when a line parses to no order, consumed by
   // dispatchVoiceCommand if comms doesn't claim the line either.
@@ -1868,16 +1840,6 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       const esc = escortHelm();
       return esc && side === "attacker" ? 1 + (esc.bends.strength ?? 0) : 1;
     };
-    /** MODIFIER LINES (modifiers.ts): a standing squad's fitted line
-     *  rides its own units — damage dealt and march speed, priced per
-     *  unit from the squad table the host registered. The Chorus
-     *  carries no lines (defender reads unbent, always). */
-    const squadDealtMul = (u: SceneUnit): number =>
-      u.side === "attacker" ? (squadFxRef.current?.[u.vector]?.damageMult ?? 1) : 1;
-    const squadSpeedMul = (u: SceneUnit): number =>
-      u.side === "attacker" ? (squadFxRef.current?.[u.vector]?.speedMult ?? 1) : 1;
-    const squadRegenPerMin = (u: SceneUnit): number =>
-      u.side === "attacker" ? (squadFxRef.current?.[u.vector]?.regenPerMin ?? 0) : 0;
     const nearestEnemy = (x: number, y: number, side: string, maxD: number) => {
       let best: SceneUnit | null = null;
       let bd = maxD;
@@ -2261,13 +2223,6 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       }
       for (const u of unitsRef.current) {
         if (u.state === "dead") continue;
-        // MODIFIER LINE regen (modifiers.ts): a fitted Field Dressing
-        // Line mends the squad's hurt as it stands — a fraction of
-        // full health per minute, never past whole, never the dead.
-        const squadRegen = squadRegenPerMin(u);
-        if (squadRegen > 0 && u.hp01 > 0 && u.hp01 < 1) {
-          u.hp01 = Math.min(1, u.hp01 + (squadRegen * sdt) / 60);
-        }
         if (u.state === "staging" && t >= u.enterAtS && (phase === "touchdown" || phase === "contact" || phase === "weapons-free")) {
           // On-call reserves (owner 2026-10-06): when the raid leader is
           // driving manually, the reserve waits for the commit — tap the
@@ -2314,7 +2269,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
           const d = Math.hypot(dx, dy);
           // Slower (owner 2026-10-11): maneuvers take time — both sides can
           // respond. Was 0.05/0.035/0.02 (a full-field cross in ~3s).
-          const speed = (u.kind === "thunder" ? 0.005 : u.kind === "warden" ? 0.008 : 0.012) * dreamSpeedMul(u) * rankSpeedMul(u.rank) * squadSpeedMul(u) * sdt * 10;
+          const speed = (u.kind === "thunder" ? 0.005 : u.kind === "warden" ? 0.008 : 0.012) * dreamSpeedMul(u) * rankSpeedMul(u.rank) * sdt * 10;
           if (d < 0.015) {
             u.x = u.tx; u.y = u.ty;
             u.state = "holding";
@@ -2754,7 +2709,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
           }
           // The shooter's kind + Warmonger flag ride along (capstones:
           // a Warmonger Reaver's fire ignores the Aegis at the flush).
-          dealDamage(e, (((0.015 + Math.random() * 0.03) * tierPowerMult(u.tier)) / tierPowerMult(e.tier)) * dmgTakenMul(e) * escortDealtMul(u.side) * squadDealtMul(u) * empDealtMulForKind(fieldEmittersRef.current, u.x * METERS_PER_WORLD_UNIT, u.y * METERS_PER_WORLD_UNIT, u.side, u.kind), u.dream === true, rankAttackMul(u.rank), u.kind, isWarmonger(u));
+          dealDamage(e, (((0.015 + Math.random() * 0.03) * tierPowerMult(u.tier)) / tierPowerMult(e.tier)) * dmgTakenMul(e) * escortDealtMul(u.side) * empDealtMulForKind(fieldEmittersRef.current, u.x * METERS_PER_WORLD_UNIT, u.y * METERS_PER_WORLD_UNIT, u.side, u.kind), u.dream === true, rankAttackMul(u.rank), u.kind, isWarmonger(u));
         }
         // Turret fire — per-turret modes (owner 2026-10-06). AUTO command:
         // every gun free-fires. Manual: held turrets stay silent while auto
@@ -6067,228 +6022,6 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       cam.ay = cam.uay;
     }
   };
-
-  // THE KEYBOARD MAP on the battle board (Nov 21 2026; game/keyboard.ts).
-  // Every key routes through the room its tap already uses: T/Tab set
-  // the gunner's target through setGunTarget (the tap's own setter),
-  // 1–9 pick a squad through setSelectedSquad (the quick-pick's own),
-  // arrows pan through panBy / the POV drag-scroll, Q turns through
-  // povOrbitBy, V talks through the console's own mic button. The lock
-  // lives in the gunner seat — the seat with the crosshair; off that
-  // seat the board has no lock verb (the enemy list's pendingTargetId
-  // is a marker nothing consumes), so T/Tab stand ready and do nothing
-  // there. Named in KEYBOARD-CHECKPOINT §0.5.
-  const kbSquadTapRef = useRef(createDoubleTapTracker());
-  const kbTalkRef = useRef<"comms-window-mic" | "voice-mic" | null>(null);
-  useEffect(() => {
-    const claim = ++kbSceneClaim;
-    const enemiesAlive = () =>
-      unitsRef.current.filter((u) => u.side !== "attacker" && u.state !== "dead" && u.state !== "staging");
-    const kbLockCrosshair = (): boolean => {
-      const ui = sceneUISnapshot();
-      if (!ui.gunnerId) return false;
-      const { w, h } = canvasCss();
-      if (ui.cameraMode === "command") {
-        // The crosshair's own hit test (handleTap's): a troop picture
-        // covering the center is the target under the crosshair; else
-        // the nearest picture to it, inside a hand's breadth.
-        let cover: (typeof povHitsRef.current)[number] | null = null;
-        let near: (typeof povHitsRef.current)[number] | null = null;
-        let nd = 140;
-        for (const hb of povHitsRef.current) {
-          if (!hb.unit || hb.unit.side === "attacker" || hb.unit.state === "dead" || hb.unit.state === "staging") continue;
-          if (Math.abs(hb.sx - w / 2) <= hb.hw && Math.abs(hb.sy - h / 2) <= hb.hh) {
-            if (!cover || hb.depth < cover.depth) cover = hb;
-          }
-          const d = Math.hypot(hb.sx - w / 2, hb.sy - h / 2);
-          if (d < nd) {
-            nd = d;
-            near = hb;
-          }
-        }
-        const pick = cover ?? near;
-        if (!pick?.unit) return false;
-        setGunTarget(pick.unit.id);
-        battleSfx.uiClick();
-        return true;
-      }
-      // Tactical/ground rigs: the tap's own search (resolveTap's 0.06),
-      // centered — the unit the crosshair stands on.
-      const c = screenToWorld(rigCamera(camRef.current), w, h, w / 2, h / 2);
-      let best: SceneUnit | null = null;
-      let bd = 0.06;
-      for (const u of enemiesAlive()) {
-        const d = Math.hypot(u.x - c.x, u.y - c.y);
-        if (d < bd) {
-          bd = d;
-          best = u;
-        }
-      }
-      if (!best) return false;
-      setGunTarget(best.id);
-      battleSfx.uiClick();
-      return true;
-    };
-    const kbCycleTarget = (back: boolean): boolean => {
-      const ui = sceneUISnapshot();
-      if (!ui.gunnerId) return false;
-      const alive = enemiesAlive();
-      if (alive.length === 0) return false;
-      const cur = ui.gunTarget ? alive.find((u) => u.id === ui.gunTarget) : undefined;
-      const { w, h } = canvasCss();
-      const c =
-        ui.cameraMode === "command"
-          ? { x: povRef.current.tx, y: povRef.current.ty }
-          : screenToWorld(rigCamera(camRef.current), w, h, w / 2, h / 2);
-      const ox = cur ? cur.x : c.x;
-      const oy = cur ? cur.y : c.y;
-      const sorted = [...alive].sort(
-        (a, b) => Math.hypot(a.x - ox, a.y - oy) - Math.hypot(b.x - ox, b.y - oy),
-      );
-      const idx = cur ? sorted.findIndex((u) => u.id === cur.id) : -1;
-      const next = sorted[(idx + (back ? -1 : 1) + sorted.length) % sorted.length];
-      setGunTarget(next.id);
-      battleSfx.uiClick();
-      return true;
-    };
-    const kbJumpToSquad = (squadId: string) => {
-      const ui = sceneUISnapshot();
-      const members = unitsRef.current.filter(
-        (u) => u.squadId === squadId && u.side === "attacker" && u.state !== "dead" && u.state !== "staging",
-      );
-      if (members.length === 0) return;
-      const cx = members.reduce((s, u) => s + u.x, 0) / members.length;
-      const cy = members.reduce((s, u) => s + u.y, 0) / members.length;
-      if (ui.cameraMode === "tactical") {
-        const cam = camRef.current;
-        cam.uax = cx;
-        cam.uay = cy;
-        cam.ax = cx;
-        cam.ay = cy;
-      } else if (ui.cameraMode === "command") {
-        // povPanDrag's own write set, aimed at the squad.
-        const pv = povRef.current;
-        const clamped = clampPovPan(cx, cy, pv.cam, WORLD_W, WORLD_H);
-        pv.tx = clamped.x;
-        pv.ty = clamped.y;
-        pv.cam.x = clamped.x;
-        pv.cam.y = clamped.y;
-        const center = povOrbitCenter(pv.cam);
-        pv.cx = center.x;
-        pv.cy = center.y;
-      }
-      // The ground camera rides the advance — it does not jump (named).
-    };
-    const kbPan = (dxCss: number, dyCss: number) => {
-      const ui = sceneUISnapshot();
-      if (ui.cameraMode === "command") {
-        // The drag-scroll's own path: grab the ground at the screen's
-        // center and pull it by the step, exactly as a drag would —
-        // the view travels with the arrow in every heading.
-        const { w, h } = canvasCss();
-        const pv = povRef.current;
-        const g = unprojectToGround(pv.cam, w, h, w / 2, h / 2);
-        if (!g) return;
-        povDragRef.current = { gx: g.x, gy: g.y };
-        povPanDrag(w / 2 + dxCss, h / 2 + dyCss);
-        povDragRef.current = null;
-      } else {
-        panBy(dxCss, dyCss);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (claim !== kbSceneClaim) return; // a newer scene owns the keys
-      if (isTypingTarget(e.target) || isBrowserChord(e) || overlayDialogStands()) return;
-      switch (e.code) {
-        case "Escape": {
-          // A standing window is the shell Esc's to close (its capture
-          // listener has already run); with none standing, Esc leaves
-          // the VIEW through the scene's own exit — the fight lives on
-          // (the two-exits law). An embedded scene has no exit to take.
-          if (windowSnapshot().windows.some((w) => !w.minimized)) return;
-          onCloseRef.current?.();
-          return;
-        }
-        case "ArrowLeft":
-          kbPan(72, 0);
-          e.preventDefault();
-          return;
-        case "ArrowRight":
-          kbPan(-72, 0);
-          e.preventDefault();
-          return;
-        case "ArrowUp":
-          kbPan(0, 72);
-          e.preventDefault();
-          return;
-        case "ArrowDown":
-          kbPan(0, -72);
-          e.preventDefault();
-          return;
-        case "KeyQ":
-          povOrbitBy(e.shiftKey ? -40 : 40, 0);
-          return;
-      }
-      if (e.repeat) return;
-      if (e.code === "Tab") {
-        if (kbCycleTarget(e.shiftKey)) e.preventDefault();
-        return;
-      }
-      if (e.code === "KeyT") {
-        kbLockCrosshair();
-        return;
-      }
-      if (e.code === "KeyV") {
-        // The talk path, in the order the surfaces stand: the comms
-        // window's mic, the console's mic, or raise the stashed
-        // console and key its mic. Keyup ends only the talk this key
-        // started (the toggle lane's own stop).
-        if (pressTestId("comms-window-mic")) {
-          kbTalkRef.current = "comms-window-mic";
-          return;
-        }
-        if (pressTestId("voice-mic")) {
-          kbTalkRef.current = "voice-mic";
-          return;
-        }
-        if (sceneUISnapshot().commsStashed) {
-          setCommsStashed(false);
-          requestAnimationFrame(() => {
-            if (pressTestId("voice-mic")) kbTalkRef.current = "voice-mic";
-          });
-        }
-        return;
-      }
-      if (/^Digit[1-9]$/.test(e.code)) {
-        const squads = sceneUISnapshot().squads;
-        const n = Number(e.code.slice(5));
-        if (n <= squads.length) {
-          const id = squads[n - 1].id;
-          setSelectedSquad(id);
-          battleSfx.uiClick();
-          // The number tapped twice: the camera jumps to the squad.
-          if (kbSquadTapRef.current.press(e.code, e.timeStamp)) kbJumpToSquad(id);
-        }
-        return;
-      }
-    };
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code !== "KeyV") return;
-      const which = kbTalkRef.current;
-      if (!which) return;
-      kbTalkRef.current = null;
-      pressTestId(which);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
-    };
-    // The handlers ride refs and the ui-store by design (the file's own
-    // pattern — see the wheel listener in the scene effect).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   /** Post a field report: a comms bubble AND a log entry — no alert is ever
    *  lost. The bubble stands about a second, then closes itself into the

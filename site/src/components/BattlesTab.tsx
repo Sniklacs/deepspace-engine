@@ -25,7 +25,6 @@ import { BattleSceneFullscreen } from "./BattleScene/BattleSceneFullscreen";
 import { buildDemoScene, sceneFromBattle } from "../game/war/battle-scene-model";
 import { crewFromHeroes } from "../game/war/battle-scene-ui-store";
 import { escortHelmView } from "../game/escort";
-import { squadModifierTable } from "../game/modifiers";
 import { buildCommsHost } from "./comms-host";
 import type { SceneBattle } from "../game/war/battle-scene-model";
 import { availableWeight } from "../game/war/troops";
@@ -472,7 +471,7 @@ function ActiveBattles({ state, now, token, onDecision, onAction, tutorialEnable
             </button>
           </div>
         </div>
-        {demoScene && <BattleScene scene={buildDemoScene(Date.now())} crew={crewFromHeroes(state.prologue?.heroes)} escort={escortHelmView(state)} squadModifiers={squadModifierTable(state)} commsHost={buildCommsHost(state, token, onAction)} attackerRace={state.race} defenderRace="chorus" />}
+        {demoScene && <BattleScene scene={buildDemoScene(Date.now())} crew={crewFromHeroes(state.prologue?.heroes)} escort={escortHelmView(state)} commsHost={buildCommsHost(state, token, onAction)} attackerRace={state.race} defenderRace="chorus" />}
       </div>
     );
   }
@@ -538,7 +537,7 @@ function ActiveBattles({ state, now, token, onDecision, onAction, tutorialEnable
               liveCasualties={battleMoment(selected, now).casualties}
               onRequestFullscreen={() => setSceneFullscreen({ scene: sceneFromBattle(selected), battle: selected })}
               crew={crewFromHeroes(state.prologue?.heroes)}
-              escort={escortHelmView(state)} squadModifiers={squadModifierTable(state)}
+              escort={escortHelmView(state)}
               commsHost={buildCommsHost(state, token, onAction)}
               {...battleRaces(state, selected)}
             />
@@ -550,7 +549,7 @@ function ActiveBattles({ state, now, token, onDecision, onAction, tutorialEnable
           scene={sceneFullscreen.scene}
           onClose={() => setSceneFullscreen(null)}
           crew={crewFromHeroes(state.prologue?.heroes)}
-          escort={escortHelmView(state)} squadModifiers={squadModifierTable(state)}
+          escort={escortHelmView(state)}
           commsHost={buildCommsHost(state, token, onAction)}
           liveCasualties={battleMoment(sceneFullscreen.battle, now).casualties}
           {...battleRaces(state, sceneFullscreen.battle)}

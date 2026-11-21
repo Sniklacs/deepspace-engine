@@ -87,7 +87,6 @@ import {
   type PilotXpSource,
 } from "./pilot-skills";
 import { awardMechXp, hasMechanicalSkill } from "./mech-skills";
-import { hostEffectOfParts } from "./modifiers";
 import { aptitudeMul } from "./station-aptitude";
 import {
   BUGGY_TANK,
@@ -227,8 +226,6 @@ export interface VehicleFitHolder {
     supplies?: number;
   };
   turretPacks?: TurretPackState | Partial<TurretPackState> | null;
-  /** The modifier parts ledger (modifiers.ts) — read for rack lines. */
-  modifiers?: import("./modifiers").ModifierState | null;
   leaders?: { id: string; specialty?: string | null }[];
   earnedHeroes?: { id: string }[];
   prologue?: { heroes?: { id: string; fate?: string | null }[] } | null;
@@ -375,17 +372,6 @@ export function rackCapacityFor(vehicle: VehicleId): number {
   return vehicle === "buggy" ? BUGGY_RACK_CAPACITY : SHIP_RACK_CAPACITY;
 }
 
-/** Rack capacity for a HOLDER — the base plus a fitted Deep Racks
- *  line's gift (modifiers.ts capacityAdd, Nov 21 2026). Every room
- *  computation reads capacity through here so the line's number is
- *  the rack's real number, not a card promise. */
-export function rackCapacityForHolder(holder: VehicleFitHolder, vehicle: VehicleId): number {
-  const add = holder.modifiers
-    ? hostEffectOfParts(holder.modifiers.parts, { kind: "vehicle", ref: vehicle }).capacityAdd
-    : 0;
-  return rackCapacityFor(vehicle) + add;
-}
-
 export function crewFor(vehicle: VehicleId): number {
   return vehicle === "buggy" ? BUGGY_CREW : SHIP_CREW;
 }
@@ -436,7 +422,7 @@ export function loadRack(
       return { ok: false, error: `Not enough ${RACK_RESOURCE_LABELS[item.id]} in stores.`, ledger: [ledgerLine(RACK_RESOURCE_LABELS[item.id], n, have)] };
     }
   }
-  const room = rackCapacityForHolder(holder, vehicle) - rackItems(fit);
+  const room = rackCapacityFor(vehicle) - rackItems(fit);
   if (n > room) {
     return { ok: false, error: "The rack is full — that won't ride.", ledger: [ledgerLine("Rack room (items)", n, Math.max(0, room))] };
   }

@@ -224,7 +224,7 @@ export function deviceDefaults(): DeviceSettings {
     autoFire: true, autoRun: true, prologueAutoplay: true, adjutantPopups: true,
     hudScale: 1, hudText: 1, rotSens: 1, railHome: null,
     voiceMicOpen: false, boomZoomM: BOOM_DEFAULT_M, navMode: "full",
-    radarScale: 1, groundEngine: "classic",
+    radarScale: 1, groundEngine: "new",
   };
 }
 
@@ -360,13 +360,10 @@ export function resolveDeviceSettings(): DeviceSettings {
   // The radar's own size (Nov 15 2026): clamped at read like every
   // other dial — a device that never chose reads the design size.
   const radarScale = sensIn(rec.radarScale, RADAR_SCALE_MIN, RADAR_SCALE_MAX, 1);
-  // The ground engine (Nov 20 2026; DEFAULT FLIPPED Nov 21 2026,
-  // owner): Hans walked the new engine on his phone, reverted to
-  // Classic — "everything worked properly." CLASSIC is the default
-  // now: a record with no word — or any unreadable word — reads
-  // CLASSIC. A stored choice still wins both ways: a player who
-  // picked New himself keeps New.
-  const groundEngine: "new" | "classic" = rec.groundEngine === "new" ? "new" : "classic";
+  // The ground engine (Nov 20 2026): "classic" stands only where
+  // the player chose it himself; a record with no word — or any
+  // unreadable word — reads NEW, the default the owner ruled.
+  const groundEngine: "new" | "classic" = rec.groundEngine === "classic" ? "classic" : "new";
   return {
     lang, chosen: !!(pinned ?? stored), suggested, quality, chatChime, burstAlerts,
     lookSens, fineAimSens, invertY, fireSteer, aimFriction,

@@ -11,7 +11,6 @@ import {
   ENGINE_INPUT_FLOOR,
   ENGINE_MOVE_SPEED_FLOOR_MS,
   FUEL_PAIRS,
-  MOTOR_VOLUME,
   SHIP_ELECTRIC_PAIR,
   SHIP_FUEL_PAIRS,
   engineFileFor,
@@ -99,13 +98,12 @@ describe("movement — the law's one trigger", () => {
 describe("the brain — frame truth to sounding voice", () => {
   const base = { running: true, race: "draconians", source: "fuel" as const, moving: false, earshot01: 1 };
 
-  test("stopped on fuel: the race's IDLE loop, at the seat's flat gain, halved by the owner's motor volume (Nov 21 2026)", () => {
+  test("stopped on fuel: the race's IDLE loop, at the seat's flat gain", () => {
     const cmd = engineVoiceCommand(base);
     expect(cmd.pair?.id).toBe("draconians-fuel");
     expect(cmd.state).toBe("idle");
     expect(cmd.file).toBe(FUEL_PAIRS.draconians.idleFile);
-    expect(cmd.gain).toBeCloseTo(FUEL_PAIRS.draconians.gain * MOTOR_VOLUME);
-    expect(MOTOR_VOLUME).toBe(0.5);
+    expect(cmd.gain).toBeCloseTo(FUEL_PAIRS.draconians.gain);
   });
 
   test("moving on fuel: the SAME race's FULL loop — the pair never changes with the state", () => {
@@ -113,7 +111,7 @@ describe("the brain — frame truth to sounding voice", () => {
     expect(cmd.pair?.id).toBe("draconians-fuel");
     expect(cmd.state).toBe("full");
     expect(cmd.file).toBe(FUEL_PAIRS.draconians.fullFile);
-    expect(cmd.gain).toBeCloseTo(FUEL_PAIRS.draconians.gain * MOTOR_VOLUME);
+    expect(cmd.gain).toBeCloseTo(FUEL_PAIRS.draconians.gain);
   });
 
   test("the cascade flip swaps the PAIR, not a rate: battery speaks the electric pair", () => {

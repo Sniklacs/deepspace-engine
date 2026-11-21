@@ -389,7 +389,6 @@ export default function RockGroundPage({
           rallyCalling={rallyBeingCalled(state, Date.now())}
           beachhead={ground}
           viewerColonyId={colonyId}
-          modifierParts={state.modifiers?.parts}
           heroId={null}
           homeSupplies={state.resources.supplies}
           machineRace={state.race ?? null}
