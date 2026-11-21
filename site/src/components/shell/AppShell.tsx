@@ -58,6 +58,7 @@ import type { GameState } from "../../game/types";
 import { useT } from "../i18n/I18n";
 import type { GameResult } from "../../game/api";
 import FloatingHelpButton from "../FloatingHelp";
+import { useShellKeys } from "../use-shell-keys";
 
 type Act = (fn: () => Promise<GameResult>, label: string) => void;
 
@@ -179,6 +180,11 @@ export default function AppShell({
   // buttons stand down; the ground owns the whole viewport. They
   // all return the moment the player leaves the ground.
   const groundMode = useSyncExternalStore(subscribeGroundMode, groundModeSnapshot, groundModeServerSnapshot);
+  // THE SHELL KEYS (keyboard map, Nov 21 2026): Esc closes the top
+  // window, B/H raise Battles/Rallies (the FABs' own calls), M jumps to
+  // the star map (the Atlas's standing rule), Enter writes on comms,
+  // V holds to talk. See components/use-shell-keys.ts.
+  useShellKeys({ tab, groundMode, onSwitch });
   // THE ROUTER'S DIRECTORY (owner doctrine, Nov 11–12 2026): the
   // shell owns the freshest GameState, so it publishes the player's
   // routable battles (active war battles, arena excluded) for the

@@ -32,7 +32,7 @@
 // This store owns chrome state ONLY (open/minimized/z-order/size). Window
 // CONTENT data (chat messages, research state) stays in its own store.
 
-export type WindowKind = "chat" | "satellite-research" | "battle-controls" | "battle-squads" | "battle-enemy-forces" | "battle-report" | "comms" | "commands" | "vehicle-fit" | "vehicle-panel" | "belt-stand" | "sector-scan" | "battles" | "rally" | "rallies" | "ship-loadout";
+export type WindowKind = "chat" | "satellite-research" | "battle-controls" | "battle-squads" | "battle-enemy-forces" | "battle-report" | "comms" | "commands" | "vehicle-fit" | "vehicle-panel" | "belt-stand" | "sector-scan" | "battles" | "rally" | "rallies";
 
 export interface WindowProps {
   /** satellite-research: the covered node id, e.g. "rim-3" */
@@ -47,13 +47,6 @@ export interface WindowProps {
    *  caught rolling refuses refits exactly as the verb rules. Absent
    *  (the desk, the harness) reads as standing still. */
   vehicleMoving?: boolean;
-  /** ship-loadout: the door's fitting context (ship-loadout build,
-   *  Nov 21 2026) — the Loadout-page desk is a BASE door (stores pay,
-   *  presets allowed); the ground and helm doors are FIELD doors.
-   *  The window hands it to the fit body as its `atBase` prop, so the
-   *  gates judge by where the player actually opened her. Absent
-   *  reads as field, matching the veh-fit doors. */
-  atBase?: boolean;
   /**
    * BATTLE PINNING (owner doctrine 2026-10-14): a battle-scoped window
    * belongs to ONE battle, keyed by its SceneBattle id. Opening battle B
@@ -319,12 +312,6 @@ function defaultTitle(kind: WindowKind): { titleKey: string; titleFallback: stri
       return { titleKey: "cmd.windowTitle", titleFallback: "Commands" };
     case "vehicle-fit":
       return { titleKey: "vehicle.windowTitle", titleFallback: "Vehicle loadout" };
-    case "ship-loadout":
-      // THE SHIP'S OWN LOADOUT (ship-loadout build, Nov 21 2026): the
-      // command ship's fitting home — the as-fitted read (mass, speed,
-      // power, hold) over the standing fitting body. The buggy keeps
-      // "vehicle-fit"; the ship stands here alone (the modular law).
-      return { titleKey: "windows.shipLoadoutTitle", titleFallback: "Ship loadout" };
     case "vehicle-panel":
       // THE MACHINES WINDOW (Nov 10 2026): the ground's standing
       // vehicle panel, demoted to a window the player opens by hand.
