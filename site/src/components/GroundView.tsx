@@ -218,9 +218,7 @@ import {
   stepBurstFeedback,
   type BurstFeedbackState,
 } from "../game/ground/burst-feedback";
-import { deviceSnapshot, setDeviceBoomZoom, setDeviceNavMode, setDeviceRailHome, setDeviceStickHome, subscribeDevice } from "../game/i18n/device";
-import { createGpuGround, type GpuAssets, type GpuGround } from "../game/ground/gpu-ground";
-import { GPU_FPS_FLOOR, GPU_SLOW_SUSTAIN_MS, GPU_START_GRACE_MS, gpuAutoCapNext } from "../game/ground/gpu-cap";
+import { deviceSnapshot, setDeviceBoomZoom, setDeviceNavMode, setDeviceRailHome, setDeviceStickHome } from "../game/i18n/device";
 import {
   boomZoomAfterPinch,
   boomZoomAfterWheel,
@@ -4988,8 +4986,7 @@ export default function GroundView({
     const ashU = packTex(matTiles.ash);
     const basaltU = packTex(matTiles.basalt);
     const scorchU = packTex(matTiles.scorch);
-    const detailBake = bakeDetailTile();
-    const detailU = packTex(detailBake);
+    const detailU = packTex(bakeDetailTile());
     // Bilinear tile sampler (re-pass): the floor used to take the
     // single nearest texel per material, so at boot level every
     // 3 cm texel drew as a hard square — the "blocky" read. Four
@@ -5066,11 +5063,6 @@ export default function GroundView({
     // the camera's altitude (orbitSkyBlend) so a climbing pilot
     // watches the dusk thin into stars.
     const spaceBand = bakeSpaceBand();
-    // STAGE 2 (engine swap): the same bakes, unpacked, for the GPU
-    // scene — wallTex entries carry their raw pixels (packTex keeps
-    // `raw`), and the diplomacy/wreck seeds above have already
-    // landed in the array, so this IS the resolved texture set.
-    const wallBakes = wallTex.map((t) => ({ size: t.size, data: t.raw }));
     const spaceU = (() => {
       const u = new Uint32Array(spaceBand.w * spaceBand.h);
       for (let i = 0; i < spaceBand.w * spaceBand.h; i++) {
@@ -5504,163 +5496,6 @@ export default function GroundView({
     // drive the adapter; under FULL RENDERING it is report-only.
     let emaMs = 16;
 
-    // ---------- STAGE 2: THE GPU GROUND (engine swap, Nov 20 2026) --
-    // The home ground's second renderer: a PixiJS/WebGL scene
-    // (game/ground/gpu-ground.ts) consuming the same bakes and the
-    // same per-frame state as the raycaster below. Hans's rulings:
-    // the NEW engine is the default (device record groundEngine —
-    // Settings → Graphics → "Ground engine"); Classic stays the
-    // player's override; and any GPU failure — no WebGL2, an init
-    // throw, a render throw — latches Classic for the session, never
-    // a black ground. While the GPU scene paints, this view's buffer
-    // canvas becomes a transparent DOM overlay above it: every
-    // post-figure paint (bursts, fields, optics, weather, plates)
-    // runs its classic code against the classic depth[] — the wall
-    // ray still runs as scaffolding to keep depth[] and the wall
-    // spans truthful for those gates and for groundPointAt picking.
-    const GPU_CAP_PX = 800_000; // Hans's working cap for the new engine (1.4M in the morning, 0.5M at his first evening word, 0.8M at his second — Nov 20 2026)
-    let gpu: GpuGround | null = null;
-    let gpuState: "off" | "pending" | "on" | "latched" = "off";
-    let gpuCapOverride: number | null = null; // the probe's ladder rung
-    // THE FREEZE GUARD (engine-freeze crew, Nov 20 2026): the GPU
-    // scene's frame cost is raster-bound and scales with pixels; on
-    // a weak phone GPU at the full cap the delivered rate can
-    // collapse until the 50 ms dt clamp starves the simulation
-    // itself — the hero stops moving while the game lives (the
-    // owner's moto report). While the GPU runs, a delivered rate
-    // sustained under GPU_FPS_FLOOR steps the WORKING cap down the
-    // ladder in game/ground/gpu-cap.ts — session-local, one rung
-    // per sustained window, never an override of the player's or
-    // the probe's word (a set probe rung suspends the guard), and
-    // never a change to Hans's ceiling (0.8M since his Nov 20
-    // 2026 correction): hardware that holds the rate keeps every pixel.
-    let gpuAutoCap: number | null = null;
-    let gpuSlowSince = 0; // frame ts the current slow window began
-    let gpuOnSince = 0; // frame ts the GPU scene was first seen on
-    let gpuSubmitMs = 0;
-    let gpuDisposed = false;
-    const gpuIsHome = showcaseRef.current.home === true;
-    const gpuWanted = () => gpuIsHome && deviceSnapshot().groundEngine === "new";
-    const gpuBufSize = (cssW: number, cssH: number): { w: number; h: number } => {
-      const dpr = Math.min(2.625, window.devicePixelRatio || 1);
-      // The GPU canvas's own dimension bound: the classic 2560 was
-      // an ImageData memory rule — a GPU texture axis runs to 4096
-      // on any phone that matters, and the WORKING limit here is
-      // the pixel cap below, not the axis (a 720×1640 phone at full
-      // DPR stands 1440×3280, which the 2560 bound would crop).
-      let w = Math.min(4096, Math.round(cssW * dpr));
-      let h = Math.min(4096, Math.round(cssH * dpr));
-      const cap = gpuCapOverride ?? gpuAutoCap ?? GPU_CAP_PX;
-      if (w * h > cap) {
-        const k = Math.sqrt(cap / (w * h));
-        w = Math.max(200, Math.floor(w * k));
-        h = Math.max(200, Math.floor(h * k));
-      }
-      return { w, h };
-    };
-    const gpuAssets = (): GpuAssets => ({
-      wallBakes,
-      floorMap,
-      matTiles,
-      detail: detailBake,
-      skyBand,
-      spaceBand,
-      fieldW: FIELD_W,
-      fieldD: FIELD_D,
-      worldId: beachhead.id,
-    });
-    // The GPU path's two shared sprites: a soft disc (every contact
-    // shadow and lamp on the ground) and the turret mount's gunmetal
-    // gradient — the same shapes the classic path fills by hand.
-    const gpuEllipseCanvas = (() => {
-      const c = document.createElement("canvas");
-      c.width = 128;
-      c.height = 128;
-      const g = c.getContext("2d")!;
-      const grad = g.createRadialGradient(64, 64, 4, 64, 64, 62);
-      grad.addColorStop(0, "rgba(255,255,255,1)");
-      grad.addColorStop(1, "rgba(255,255,255,0)");
-      g.fillStyle = grad;
-      g.fillRect(0, 0, 128, 128);
-      return c;
-    })();
-    const gpuMountCanvas = (() => {
-      const c = document.createElement("canvas");
-      c.width = 2;
-      c.height = 64;
-      const g = c.getContext("2d")!;
-      const grad = g.createLinearGradient(0, 0, 0, 64);
-      grad.addColorStop(0, "#3a3e45");
-      grad.addColorStop(1, "#22242a");
-      g.fillStyle = grad;
-      g.fillRect(0, 0, 2, 64);
-      return c;
-    })();
-    const ensureOverlayDom = () => {
-      if (!bufCanvas) return;
-      if (bufCanvas.parentElement !== container) {
-        bufCanvas.style.position = "absolute";
-        bufCanvas.style.inset = "0";
-        bufCanvas.style.width = "100%";
-        bufCanvas.style.height = "100%";
-        bufCanvas.style.pointerEvents = "none";
-        container.insertBefore(bufCanvas, canvas);
-      }
-    };
-    const stopGpu = (latch: boolean) => {
-      if (gpu) {
-        gpu.canvas.remove();
-        gpu.dispose();
-        gpu = null;
-      }
-      if (bufCanvas && bufCanvas.parentElement === container) bufCanvas.remove();
-      canvas.style.position = "";
-      gpuState = latch ? "latched" : "off";
-      // The freeze guard starts cold on the next GPU scene: the
-      // hardware re-proves itself against the full ruling cap.
-      gpuAutoCap = null;
-      gpuSlowSince = 0;
-      gpuOnSince = 0;
-      sizeDisplay();
-    };
-    const latchGpu = () => stopGpu(true);
-    const tryStartGpu = () => {
-      if (gpuDisposed || gpuState === "pending" || gpuState === "on" || gpuState === "latched") return;
-      if (!gpuWanted()) {
-        gpuState = "off";
-        return;
-      }
-      gpuState = "pending";
-      void createGpuGround(gpuAssets())
-        .then((g) => {
-          if (gpuDisposed) {
-            g?.dispose();
-            return;
-          }
-          if (!g) {
-            gpuState = "latched";
-            return;
-          }
-          if (!gpuWanted()) {
-            g.dispose();
-            gpuState = "off";
-            return;
-          }
-          gpu = g;
-          gpuState = "on";
-          g.canvas.style.position = "absolute";
-          g.canvas.style.inset = "0";
-          g.canvas.style.pointerEvents = "none";
-          container.insertBefore(g.canvas, canvas);
-          canvas.style.position = "relative";
-          ensureOverlayDom();
-          sizeDisplay();
-        })
-        .catch(() => {
-          if (!gpuDisposed) gpuState = "latched";
-        });
-    };
-
     const ensureBuffer = () => {
       const cssW = container.clientWidth;
       const cssH = container.clientHeight;
@@ -5671,21 +5506,9 @@ export default function GroundView({
       // THE PIXEL BUDGET (owner, Nov 9 2026): the buffer's actual
       // size is CSS × the budget scale (total ≤ 400,000 px), still
       // under the 2560-per-dimension memory bound.
-      let w: number;
-      let h: number;
-      if (gpuState === "on") {
-        // THE NEW ENGINE'S CAP (Hans, Nov 20 2026): the GPU ground
-        // works at up to 0.8M px — the pixel budget below governs
-        // Classic surfaces only. Buffer, overlay and display share
-        // this size so every coordinate in the frame agrees.
-        const gs = gpuBufSize(cssW, cssH);
-        w = gs.w;
-        h = gs.h;
-      } else {
-        const s = renderScale(cssW, cssH, window.devicePixelRatio || 1, 2.625);
-        w = Math.max(200, Math.min(BUF_MAX_PX, Math.round(cssW * s)));
-        h = Math.max(200, Math.min(BUF_MAX_PX, Math.round(cssH * s)));
-      }
+      const s = renderScale(cssW, cssH, window.devicePixelRatio || 1, 2.625);
+      const w = Math.max(200, Math.min(BUF_MAX_PX, Math.round(cssW * s)));
+      const h = Math.max(200, Math.min(BUF_MAX_PX, Math.round(cssH * s)));
       if (bufCanvas && w === bufW && h === bufH) return true;
       scale = fullW > 0 ? w / fullW : 1;
       bufW = w;
@@ -5712,17 +5535,9 @@ export default function GroundView({
       // stays the device-truth ceiling; 2560 the outer bound.
       const cw = container.clientWidth;
       const ch = container.clientHeight;
-      let w: number;
-      let h: number;
-      if (gpuState === "on") {
-        const gs = gpuBufSize(cw, ch);
-        w = gs.w;
-        h = gs.h;
-      } else {
-        const s = renderScale(cw, ch, window.devicePixelRatio || 1, 2.625);
-        w = Math.min(BUF_MAX_PX, Math.round(cw * s));
-        h = Math.min(BUF_MAX_PX, Math.round(ch * s));
-      }
+      const s = renderScale(cw, ch, window.devicePixelRatio || 1, 2.625);
+      const w = Math.min(BUF_MAX_PX, Math.round(cw * s));
+      const h = Math.min(BUF_MAX_PX, Math.round(ch * s));
       if (w && h && (canvas.width !== w || canvas.height !== h)) {
         canvas.width = w;
         canvas.height = h;
@@ -5731,17 +5546,6 @@ export default function GroundView({
     sizeDisplay();
     const ro = new ResizeObserver(sizeDisplay);
     ro.observe(container);
-
-    // The engine switch is live: a Settings flip lands here through
-    // the device record — New starts the GPU scene (Classic paints
-    // until it is ready, never a gap), Classic tears it down. A
-    // latched fallback ignores flips for the rest of the session.
-    tryStartGpu();
-    const unsubGpu = subscribeDevice(() => {
-      if (gpuDisposed || gpuState === "latched") return;
-      if (gpuWanted()) tryStartGpu();
-      else if (gpuState === "on" || gpuState === "pending") stopGpu(false);
-    });
 
     // The nameplates the last frame actually painted (owner, Nov 2
     // 2026) — the probe reads this back so drives prove who's who
@@ -5775,20 +5579,6 @@ export default function GroundView({
       // The render buffer's true pixel size (FULL RENDERING proof:
       // drives read the buffer itself, never an inference from CSS).
       buffer: () => ({ w: bufW, h: bufH, scale }),
-      // STAGE 2 (engine swap): which ground engine is painting, its
-      // last submission cost, and the ladder rung setter the frame-
-      // cost drives use to force a working cap for one mount.
-      gpu: () => ({
-        state: gpuState,
-        on: gpuState === "on",
-        submitMs: Math.round(gpuSubmitMs * 100) / 100,
-        depthBits: gpu ? gpu.depthBits : -1,
-        cap: gpuCapOverride ?? gpuAutoCap ?? GPU_CAP_PX,
-        autoCap: gpuAutoCap,
-      }),
-      setGpuCapPx: (pxCap: number | null) => {
-        gpuCapOverride = pxCap && pxCap > 0 ? Math.round(pxCap) : null;
-      },
       // Every trigger pull (aimed or not) — heroShots inside fight()
       // counts only shots the judge was asked to resolve.
       shotsFired: () => shotsFiredRef.current,
@@ -6383,30 +6173,6 @@ export default function GroundView({
         frames = 0;
         fpsT = ts;
       }
-      // THE FREEZE GUARD (engine-freeze crew, Nov 20 2026 — the
-      // GPU section header carries the story): while the new
-      // engine runs, a delivered rate sustained under the floor
-      // steps the working cap down one rung of the ladder in
-      // game/ground/gpu-cap.ts. The buffer follows through
-      // ensureBuffer on this very frame; the display canvas is
-      // resized to match here. A probe-set rung suspends the
-      // guard (the ladder drives own the cap while they measure).
-      if (gpuState === "on" && gpuCapOverride === null) {
-        if (gpuOnSince === 0) gpuOnSince = ts;
-        if (fps >= GPU_FPS_FLOOR) {
-          gpuSlowSince = 0;
-        } else if (fps > 0 && ts - gpuOnSince > GPU_START_GRACE_MS) {
-          if (gpuSlowSince === 0) gpuSlowSince = ts;
-          else if (ts - gpuSlowSince >= GPU_SLOW_SUSTAIN_MS) {
-            const next = gpuAutoCapNext(gpuAutoCap ?? GPU_CAP_PX);
-            if (next !== null) {
-              gpuAutoCap = next;
-              sizeDisplay();
-            }
-            gpuSlowSince = 0;
-          }
-        }
-      }
       if (!ensureBuffer() || !bufCtx || !bufCanvas || !img || !px) return;
       const W = bufW;
       const H = bufH;
@@ -7000,7 +6766,7 @@ export default function GroundView({
                   m.sinceDeath = 0;
                   bursts.push({ x: m.x, z: m.z, h: 1.0, ttl: 0.22, max: 0.22, size: 2.6 });
                   const e = groundEventXY(m.x, m.z);
-                  battleSfx.explosion(e.x, e.y, m.kind === "thunder");
+                  battleSfx.explosion(e.x, e.y, false);
                   // DOWN ACCRUAL: the crush is the ship's kill — the
                   // seated pilot is the killer the judge names, the
                   // same man the touchdown deed above pays.
@@ -7501,14 +7267,7 @@ export default function GroundView({
             });
           } else if (ev.type === "enemy-down" && ev.x !== undefined && ev.z !== undefined) {
             const e = groundEventXY(ev.x, ev.z);
-            // WEAPON-SOUND CREW (Nov 20 2026): a body falls here (a
-            // machine has its own vehicle-down below). The siege kind
-            // dies BIG, the helm's standing rule (BattleScene: big =
-            // kind === "thunder"); the ground used to boom every
-            // death small, so nothing on this surface ever spoke with
-            // the big family.
-            const downKind = ev.memberId ? fight.members.find((mm) => mm.id === ev.memberId)?.kind : undefined;
-            battleSfx.explosion(e.x, e.y, downKind === "thunder");
+            battleSfx.explosion(e.x, e.y, false); // a machine cooks off
             // DOWN ACCRUAL: the fight judged this fall — the hero's
             // own fire and his squads' fire both land here (the
             // downing blow is the fight's, the commander on the scene
@@ -7542,7 +7301,7 @@ export default function GroundView({
             }
             if (ev.x !== undefined && ev.z !== undefined) {
               const e = groundEventXY(ev.x, ev.z);
-              battleSfx.explosion(e.x, e.y, true); // the gun cooks off — a turret dies BIG (weapon-sound crew, Nov 20 2026)
+              battleSfx.explosion(e.x, e.y, false); // the gun cooks off
               bursts.push({ x: ev.x, z: ev.z, h: 1.0, ttl: 0.22, max: 0.22, size: 2.6 });
               spawnPuff(ev.x, ev.z, 0.9, 1.05, 2.8, true, 0.55);
             }
@@ -7583,7 +7342,7 @@ export default function GroundView({
               veh0.machineDue = true;
               if (ev.x !== undefined && ev.z !== undefined) {
                 const e = groundEventXY(ev.x, ev.z);
-                battleSfx.explosion(e.x, e.y, true); // the parked machine cooks off — BIG (weapon-sound crew, Nov 20 2026)
+                battleSfx.explosion(e.x, e.y, false); // the parked machine cooks off
                 bursts.push({ x: ev.x, z: ev.z, h: 1.0, ttl: 0.22, max: 0.22, size: 2.6 });
                 spawnPuff(ev.x, ev.z, 0.9, 1.05, 2.8, true, 0.55);
               }
@@ -7609,7 +7368,7 @@ export default function GroundView({
                 : t("veh.shipDownInFight", "She's down — you're on foot at the wreck. Her recovery is a salvage crew's work."),
             );
             const e = groundEventXY(pose.x, pose.z);
-            battleSfx.explosion(e.x, e.y, true); // the machine cooks off — BIG (weapon-sound crew, Nov 20 2026)
+            battleSfx.explosion(e.x, e.y, false); // the machine cooks off
           } else if (ev.type === "hero-hit") {
             const e = groundEventXY(pose.x, pose.z);
             battleSfx.impact(e.x, e.y, false); // fire lands ON the hero
@@ -7635,7 +7394,7 @@ export default function GroundView({
             m.sinceDeath = 0;
             bursts.push({ x: m.x, z: m.z, h: 1.0, ttl: 0.22, max: 0.22, size: 2.6 });
             const e = groundEventXY(m.x, m.z);
-            battleSfx.explosion(e.x, e.y, m.kind === "thunder");
+            battleSfx.explosion(e.x, e.y, false);
             // DOWN ACCRUAL: the wheels judged this fall — the hero
             // driving is the killer (a Warmonger is never downed by
             // wheels; the sweep shoves him, by the standing ruling).
@@ -7862,7 +7621,7 @@ export default function GroundView({
             m.sinceDeath = 0;
             bursts.push({ x: m.x, z: m.z, h: 1.0, ttl: 0.22, max: 0.22, size: 2.6 });
             const e = groundEventXY(m.x, m.z);
-            battleSfx.explosion(e.x, e.y, m.kind === "thunder");
+            battleSfx.explosion(e.x, e.y, false);
           };
           if (veh.mode === "buggy" && veh.buggy) {
             const figs: GroundFigure[] = fight.members.map((m) => ({
@@ -8074,7 +7833,7 @@ export default function GroundView({
                 // accepted plasma build family until his ear rules
                 // the Eye's own sound.
                 battleSfx.shot("plasma", e.x, e.y);
-                battleSfx.explosion(e.x, e.y, true); // a column of light from the sky lands BIG (weapon-sound crew, Nov 20 2026)
+                battleSfx.explosion(e.x, e.y, false);
                 bursts.push({ x: ev.x, z: ev.z, h: 0.9, ttl: 0.3, max: 0.3, size: 4.6 });
                 spawnPuff(ev.x, ev.z, 0.6, 1.3, 3.2, true, 0.5);
               } else if (ev.type === "silent") {
@@ -8097,10 +7856,7 @@ export default function GroundView({
             shells.splice(i, 1);
             if (sh.streakId !== null) battleSfx.streakStop(sh.streakId);
             const e = groundEventXY(sh.x2, sh.z2);
-            // Ordnance shells (the streak riders — trebuchet/thunder)
-            // land BIG; rocket-bank shells (streakId null) stay small.
-            // (Weapon-sound crew, Nov 20 2026.)
-            battleSfx.explosion(e.x, e.y, sh.streakId !== null);
+            battleSfx.explosion(e.x, e.y, false);
             bursts.push({ x: sh.x2, z: sh.z2, h: 0.7, ttl: 0.26, max: 0.26, size: 3.4 });
             spawnPuff(sh.x2, sh.z2, 0.5, 1.15, 3.0, true, 0.5);
           }
@@ -8129,27 +7885,6 @@ export default function GroundView({
                   tracers.push({
                     x1: ev.x1, z1: ev.z1, h1: 2.3,
                     x2: ev.x2, z2: ev.z2, h2: 1.05,
-                    ttl: 0.09, max: 0.09, color: "253,224,171",
-                  });
-                  if (ev.dmg > 0) {
-                    const ie = groundEventXY(ev.x2, ev.z2);
-                    battleSfx.impact(ie.x, ie.y, true);
-                    bursts.push({ x: ev.x2, z: ev.z2, h: 1.05, ttl: 0.12, max: 0.12, size: 1.2 });
-                  }
-                } else if (ev.kind === "flak-turret") {
-                  // WEAPON-SOUND CREW (Nov 20 2026): a flak burst is
-                  // direct AA fire at an aloft ship. It used to fall
-                  // through to the ordnance branch below — speaking
-                  // with the TREBUCHET's take, whistling a falling-
-                  // shell streak, and landing a lobbed shell under
-                  // the ship. Flak is unseated (no picked take
-                  // exists); it takes the helm's unseated-gun answer
-                  // — the synth turret thump — on a straight tracer:
-                  // no arc, no whistle, no shell.
-                  battleSfx.tracer("turret", g.x, g.y);
-                  tracers.push({
-                    x1: ev.x1, z1: ev.z1, h1: 2.3,
-                    x2: ev.x2, z2: ev.z2, h2: 6,
                     ttl: 0.09, max: 0.09, color: "253,224,171",
                   });
                   if (ev.dmg > 0) {
@@ -8256,91 +7991,6 @@ export default function GroundView({
       // never the tile edge's frozen values.
       terrain.focus?.(pose.x, pose.z);
 
-      // ---------- STAGE 2: the GPU frame opens ---------------------
-      // On the new engine the GPU scene paints the standing world:
-      // begin its frame, hand it the boxes, then run ONLY the
-      // wall-ray scaffolding (depth[] + wall spans stay truthful for
-      // every classic gate downstream — figure stripes are gone, but
-      // the optics, doors, fields and picking still read them) and
-      // clear the overlay buffer for the post-figure paints. The
-      // per-pixel fills and the putImageData are Classic's alone.
-      const gpuNow = gpuState === "on" ? gpu : null;
-      const gpuOn = gpuNow !== null;
-      if (gpuNow) {
-        ensureOverlayDom();
-        try {
-          gpuNow.beginFrame(W, H, {
-            camX: cam.x, camZ: cam.z, camH: cam.height,
-            sinYaw: sinY, cosYaw: cosY,
-            proj, cx: cxB, hy, spaceMix, tsMs: ts,
-          });
-          gpuNow.setBoxes(scene.boxes.map((box) => ({ box, texIndex: box.tex })));
-        } catch {
-          latchGpu();
-        }
-        if (gpuState === "on") {
-          // THE WALL-RAY SCAFFOLD: the column loop's own slab test,
-          // run for its side effects only.
-          for (let c = 0; c < W; c++) {
-            const off = (c - cxB) / proj;
-            const ang = cam.yaw + Math.atan(off);
-            const dx = Math.sin(ang);
-            const dz = Math.cos(ang);
-            const cosOff = Math.cos(Math.atan(off));
-            let bestT = Infinity;
-            let bestH = 0;
-            let bestBox: GroundBox | null = null;
-            for (let bi = 0; bi < scene.boxes.length; bi++) {
-              const b = scene.boxes[bi];
-              if (b.kind === "turret") continue;
-              const ocx = cam.x - b.cx;
-              const ocz = cam.z - b.cz;
-              let t0 = -Infinity;
-              let t1 = Infinity;
-              if (Math.abs(dx) < 1e-9) {
-                if (ocx < -b.hw || ocx > b.hw) continue;
-              } else {
-                const inv = 1 / dx;
-                let ta = (-b.hw - ocx) * inv;
-                let tb = (b.hw - ocx) * inv;
-                if (ta > tb) { const q = ta; ta = tb; tb = q; }
-                if (ta > t0) t0 = ta;
-                if (tb < t1) t1 = tb;
-              }
-              if (Math.abs(dz) < 1e-9) {
-                if (ocz < -b.hd || ocz > b.hd) continue;
-              } else {
-                const inv = 1 / dz;
-                let ta = (-b.hd - ocz) * inv;
-                let tb = (b.hd - ocz) * inv;
-                if (ta > tb) { const q = ta; ta = tb; tb = q; }
-                if (ta > t0) t0 = ta;
-                if (tb < t1) t1 = tb;
-              }
-              if (t1 < Math.max(t0, 0) || t0 <= 0.05) continue;
-              if (t0 < bestT) {
-                bestT = t0;
-                bestH = b.height;
-                bestBox = b;
-              }
-            }
-            const perp = bestT === Infinity ? Infinity : bestT * cosOff;
-            depth[c] = perp;
-            let wallTop = 0;
-            let wallBot = 0;
-            if (bestBox && perp < FAR + 60) {
-              const baseH = terrain.at(bestBox.cx, bestBox.cz);
-              wallTop = Math.floor(hy - ((baseH + bestH - cam.height) * proj) / perp);
-              wallBot = Math.ceil(hy + ((cam.height - baseH) * proj) / perp);
-            }
-            wallSpanTop[c] = wallTop;
-            wallSpanBot[c] = wallBot;
-          }
-          bufCtx.clearRect(0, 0, W, H);
-        }
-      }
-
-      if (!gpuOn) {
       // fog (the ashen haze) as packed channels
       const FOG_R = 44, FOG_G = 35, FOG_B = 29;
 
@@ -8871,39 +8521,6 @@ export default function GroundView({
       }
 
       bufCtx.putImageData(img, 0, 0);
-      }
-
-      // ---------- STAGE 2: GPU capture helpers ---------------------
-      // The figure family's second hand: where the classic path
-      // paints into the buffer, the GPU path submits the same shapes
-      // to the scene (gpu-ground.ts) — same projections, same sizes,
-      // with the depth buffer doing the stripes' work.
-      const gpuEllipseQuad = (cx: number, cy: number, rx: number, ry: number, tint: number, alpha: number, dp: number) => {
-        gpuNow?.quad({
-          tex: gpuEllipseCanvas,
-          pts: [cx - rx, cy - ry, cx + rx, cy - ry, cx + rx, cy + ry, cx - rx, cy + ry],
-          u0: 0, v0: 0, u1: 1, v1: 1, dp, alpha, tint,
-        });
-      };
-      const gpuLineQuad = (x0: number, y0: number, x1: number, y1: number, widthPx: number, tint: number, alpha: number, dp: number) => {
-        const dx = x1 - x0;
-        const dy = y1 - y0;
-        const len = Math.hypot(dx, dy) || 1;
-        const ox = (-dy / len) * (widthPx / 2);
-        const oy = (dx / len) * (widthPx / 2);
-        gpuNow?.quad({
-          tex: null,
-          pts: [x0 + ox, y0 + oy, x1 + ox, y1 + oy, x1 - ox, y1 - oy, x0 - ox, y0 - oy],
-          u0: 0, v0: 0, u1: 1, v1: 1, dp, alpha, tint,
-        });
-      };
-      const gpuCssColor = (css: string): { tint: number; alpha: number } => {
-        const hex = /^#([0-9a-f]{6})$/i.exec(css.trim());
-        if (hex) return { tint: parseInt(hex[1], 16), alpha: 1 };
-        const m = /^rgba?\((\d+)[, ]+(\d+)[, ]+(\d+)(?:[,/ ]+([\d.]+))?\)$/i.exec(css.trim());
-        if (m) return { tint: (Number(m[1]) << 16) | (Number(m[2]) << 8) | Number(m[3]), alpha: m[4] ? Number(m[4]) : 1 };
-        return { tint: 0xffffff, alpha: 1 };
-      };
 
       // ---------- bodies on the ground — the skin seam, shared ------
       // One drawing rule for every figure: project the feet and the
@@ -8963,29 +8580,6 @@ export default function GroundView({
         const visBotY = base.y - figH * hiddenFrac;
         const figW = figH * skinC.aspect;
         const x0 = base.x - figW / 2;
-        if (gpuNow) {
-          // THE GPU FIGURE: one billboard for the whole body — the
-          // terrain crop becomes the billboard's sunken bottom edge
-          // and clipped source rows; wall occlusion is the depth
-          // buffer's work now. The contact shadow rides as a disc.
-          if (hiddenFrac <= 0.02 && opts?.shadow !== false) {
-            gpuEllipseQuad(base.x, base.y, figW * 0.42, Math.max(1.5, figH * 0.045), 0x000000, 0.42, base.dp);
-          }
-          gpuNow.figure({
-            tex: skinC.canvas,
-            wx, wz,
-            baseH: terrain.at(wx, wz),
-            rightX: cosY, rightZ: -sinY,
-            widthM: heightM * skinC.aspect,
-            botM: -sink + hiddenFrac * heightM,
-            topM: heightM - sink,
-            u0: opts?.flip ? 1 : 0, v0: 0,
-            u1: opts?.flip ? 0 : 1, v1: 1 - hiddenFrac,
-            alpha,
-            dp: base.dp,
-          });
-          return { scx: base.x, topY: top.y, botY: visBotY, figW, figH: visH };
-        }
         // No contact shadow when the feet are behind the land — the
         // shadow would paint on the occluding slope, a lie. And none
         // when the caller suppressed it (a crossfade's second pass).
@@ -9063,30 +8657,6 @@ export default function GroundView({
         if (flagH <= 2) return;
         const flagW = (widthM * proj) / bot.dp;
         if (flagW <= 4) return;
-        if (gpuNow) {
-          // THE GPU FLAG: the same wave, one quad per stripe — the
-          // depth buffer does the stripes' wall test.
-          const pxPerM = flagH / heightM;
-          const n = FLAG_STRIPES;
-          const stripeW = flagW / n;
-          for (let i = 0; i < n; i++) {
-            const u = (i + 0.5) / n;
-            const off = flagStripeOffset(u, tSec + phase, widthM);
-            const dx = off.sway * (flagW / widthM) * 0.35;
-            const dy = -off.lift * pxPerM;
-            const sx = top.x + i * stripeW + dx;
-            const sy = top.y + dy;
-            const { sx: srcX, sw: srcW } = flagStripeSrc(i, n, skinC.canvas.width);
-            gpuNow.quad({
-              tex: skinC.canvas,
-              pts: [sx, sy, sx + stripeW + 0.7, sy, sx + stripeW + 0.7, sy + flagH, sx, sy + flagH],
-              u0: srcX / skinC.canvas.width, v0: 0,
-              u1: (srcX + srcW) / skinC.canvas.width, v1: 1,
-              dp: bot.dp, alpha: 1, tint: 0xffffff,
-            });
-          }
-          return;
-        }
         const pxPerM = flagH / heightM;
         const n = FLAG_STRIPES;
         const stripeW = flagW / n;
@@ -9130,21 +8700,6 @@ export default function GroundView({
         const ground = projectPt(wx, wz, 0);
         const top = projectPt(wx, wz, POLE_H);
         if (!ground || !top || top.y >= ground.y) return;
-        if (gpuNow) {
-          // THE GPU POLE: shadow disc under the same depth gate,
-          // the two steel strokes as line quads, the gold knob as a
-          // disc, and the banner through the flag seam above.
-          const colC = Math.max(0, Math.min(W - 1, Math.floor(ground.x)));
-          if (depth[colC] < ground.dp - 0.4) {
-            gpuEllipseQuad(ground.x, ground.y, Math.max(2, (1.1 * proj) / ground.dp), Math.max(1, (0.3 * proj) / ground.dp), 0x000000, 0.35, ground.dp);
-          }
-          gpuLineQuad(ground.x + 1, ground.y, top.x + 1, top.y, Math.max(2, 3.4 * uiScale), 0x2c3036, 1, ground.dp);
-          gpuLineQuad(ground.x, ground.y, top.x, top.y, Math.max(1.2, 2 * uiScale), 0xaeb9c2, 1, ground.dp);
-          const kr = Math.max(1.4, 2.6 * uiScale);
-          gpuEllipseQuad(top.x, top.y, kr, kr, 0xd8b25c, 1, ground.dp);
-          drawWavingFlag(skinC, wx, wz, POLE_H - 0.3, 2.6, 1.7, tSec, 0);
-          return;
-        }
         const colC = Math.max(0, Math.min(W - 1, Math.floor(ground.x)));
         if (depth[colC] < ground.dp - 0.4) {
           g2.fillStyle = "rgba(0,0,0,0.35)";
@@ -9182,31 +8737,9 @@ export default function GroundView({
         flagH: number,
         tSec: number,
         dir: number,
-        dp = 0,
       ) => {
         const g2 = bufCtx;
         if (!g2 || flagW <= 3 || flagH <= 2) return;
-        if (gpuNow) {
-          const n = 8;
-          const stripeW = flagW / n;
-          const pxPerM = flagH / 1.7;
-          for (let i = 0; i < n; i++) {
-            const u = (i + 0.5) / n;
-            const off = flagStripeOffset(u, tSec + 2.1, 2.2);
-            const dx = off.sway * (flagW / 2.2) * 0.35;
-            const dy = -off.lift * pxPerM;
-            const sx = dir > 0 ? tipX + i * stripeW + dx : tipX - (i + 1) * stripeW + dx;
-            const { sx: srcX, sw: srcW } = flagStripeSrc(i, n, skinC.canvas.width);
-            gpuNow.quad({
-              tex: skinC.canvas,
-              pts: [sx, tipY + dy, sx + stripeW + 0.7, tipY + dy, sx + stripeW + 0.7, tipY + dy + flagH, sx, tipY + dy + flagH],
-              u0: srcX / skinC.canvas.width, v0: 0,
-              u1: (srcX + srcW) / skinC.canvas.width, v1: 1,
-              dp, alpha: 1, tint: 0xffffff,
-            });
-          }
-          return;
-        }
         const n = 8;
         const stripeW = flagW / n;
         const pxPerM = flagH / 1.7;
@@ -9236,40 +8769,6 @@ export default function GroundView({
         const show = showcaseRef.current;
         const base = projectPt(bx, bz, 0);
         const tp = trimPalette(show.trimId);
-        if (gpuNow) {
-          // THE GPU DRESS: the trim band as one quad (the depth
-          // buffer does the classic's per-segment wall test), the
-          // lamps as discs, the whip as a line quad + its flag.
-          if (tp && base) {
-            const y0 = r.topY + r.figH * 0.54;
-            const y1 = r.topY + r.figH * 0.62;
-            const x0 = r.scx - r.figW * 0.46;
-            const x1 = r.scx + r.figW * 0.46;
-            const stripe = gpuCssColor(tp.stripe);
-            gpuNow.quad({
-              tex: null,
-              pts: [x0, y0, x1, y0, x1, y1, x0, y1],
-              u0: 0, v0: 0, u1: 1, v1: 1,
-              dp: base.dp, alpha: 0.88 * stripe.alpha, tint: stripe.tint,
-            });
-            const lamp = gpuCssColor(tp.lamp);
-            const lr = Math.max(1.2, r.figH * 0.028);
-            for (const lx of [x0 + r.figW * 0.035, x1 - r.figW * 0.035]) {
-              gpuEllipseQuad(lx, (y0 + y1) / 2, lr, lr, lamp.tint, lamp.alpha, base.dp);
-            }
-          }
-          const skin = bannerSkinRef.current;
-          if (skin && base) {
-            const rear = flip ? 1 : -1;
-            const ax = r.scx + rear * r.figW * 0.36;
-            const ay = r.topY + r.figH * 0.1;
-            const tx = ax + rear * r.figW * 0.08;
-            const ty = ay - r.figH * 0.52;
-            gpuLineQuad(ax, ay, tx, ty, Math.max(1, r.figH * 0.012), 0x121418, 0.92, base.dp);
-            drawWhipFlag(skin, tx, ty, r.figW * 0.3, r.figH * 0.17, tSec, rear, base.dp);
-          }
-          return;
-        }
         if (tp && base) {
           const y0 = r.topY + r.figH * 0.54;
           const y1 = r.topY + r.figH * 0.62;
@@ -9372,39 +8871,6 @@ export default function GroundView({
         if (figH <= 2) return;
         const figW = figH * skinC.aspect;
         const x0 = base.x - figW / 2;
-        if (gpuNow) {
-          // THE GPU TURRET: shadow + mount under this seam's own
-          // center-column gate (mirrored as written), the machine as
-          // one billboard whose source rows are the build clip's
-          // bottom slice of the art.
-          const colC = Math.max(0, Math.min(W - 1, Math.floor(ground.x)));
-          if (!(depth[colC] < ground.dp - 0.4)) {
-            gpuEllipseQuad(ground.x, ground.y, figW * 0.46, Math.max(1.5, figH * 0.05), 0x000000, 0.42, ground.dp);
-            const bw = (TURRET_PEDESTAL_BASE_HALF_M * proj) / ground.dp;
-            const tw = (TURRET_PEDESTAL_TOP_HALF_M * proj) / base.dp;
-            gpuNow.quad({
-              tex: gpuMountCanvas,
-              pts: [base.x - tw, base.y, base.x + tw, base.y, ground.x + bw, ground.y, ground.x - bw, ground.y],
-              u0: 0, v0: 0, u1: 1, v1: 1,
-              dp: ground.dp, alpha: 1, tint: 0xffffff,
-            });
-            gpuLineQuad(base.x - tw, base.y, base.x + tw, base.y, 1 * uiScale, 0xcdd7e6, 0.28, ground.dp);
-          }
-          const clip = turretBuildClip(box);
-          gpuNow.figure({
-            tex: skinC.canvas,
-            wx: box.cx, wz: box.cz,
-            baseH: terrain.at(box.cx, box.cz),
-            rightX: cosY, rightZ: -sinY,
-            widthM: (spec.topH - spec.baseH) * skinC.aspect,
-            botM: spec.baseH,
-            topM: spec.baseH + (spec.topH - spec.baseH) * clip,
-            u0: 0, v0: 1 - clip, u1: 1, v1: 1,
-            alpha: 1,
-            dp: base.dp,
-          });
-          return;
-        }
         // Occlusion gate for the flat pieces (shadow + mount) — the
         // tolerance the field effects use: behind a real wall none of
         // the mount shows. The machine's stripes below still test per
@@ -9564,14 +9030,10 @@ export default function GroundView({
                 const shadow = shipShadow(sh);
                 const rM = shadow ? shadow.radiusM : 5;
                 const rx = (rM * proj) / ground.dp;
-                if (gpuNow) {
-                  gpuEllipseQuad(ground.x, ground.y, Math.max(2, rx), Math.max(1, rx * 0.32), sh.mode === "landing" ? 0xdc2626 : 0x000000, sh.mode === "landing" ? 0.5 : 0.42, ground.dp);
-                } else {
-                  g2.fillStyle = sh.mode === "landing" ? "rgba(220,38,38,0.5)" : "rgba(0,0,0,0.42)";
-                  g2.beginPath();
-                  g2.ellipse(ground.x, ground.y, Math.max(2, rx), Math.max(1, rx * 0.32), 0, 0, Math.PI * 2);
-                  g2.fill();
-                }
+                g2.fillStyle = sh.mode === "landing" ? "rgba(220,38,38,0.5)" : "rgba(0,0,0,0.42)";
+                g2.beginPath();
+                g2.ellipse(ground.x, ground.y, Math.max(2, rx), Math.max(1, rx * 0.32), 0, 0, Math.PI * 2);
+                g2.fill();
               }
               const base = projectPt(sh.x, sh.z, sh.altitudeM);
               const top = projectPt(sh.x, sh.z, sh.altitudeM + 7);
@@ -9671,69 +9133,6 @@ export default function GroundView({
                 }
                 g2.restore();
               };
-              // THE GPU PAINTING: the same hull as one quad — the
-              // attitude transform becomes the quad's corners (the
-              // classic's translate/rotate/scale, evaluated), the
-              // flip mirrors the corners about her center column,
-              // and the depth buffer does the level-flight slice's
-              // work per-pixel. Trim + lamps ride as in the classic.
-              const paintShipGpu = (skin: BuggySkin, flip: boolean, alpha: number) => {
-                const rel = sh.heading - pose.yaw;
-                const bkA = sh.bank ?? 0;
-                const ptA = sh.pitch ?? 0;
-                const rollScreen = Math.asin(Math.max(-1, Math.min(1, Math.sin(bkA) * Math.cos(rel) + Math.sin(ptA) * Math.sin(rel))));
-                const tiltOut = Math.asin(Math.max(-1, Math.min(1, Math.sin(bkA) * Math.sin(rel) - Math.sin(ptA) * Math.cos(rel))));
-                const squashY = Math.max(0.5, Math.cos(tiltOut));
-                const attitudeDraw = Math.abs(rollScreen) > 0.02 || squashY < 0.985;
-                const wPx = figH * skin.aspect;
-                const cxp = base.x;
-                const cyp = (top.y + base.y) / 2;
-                let pts: [number, number, number, number, number, number, number, number];
-                if (attitudeDraw) {
-                  const cosR = Math.cos(rollScreen);
-                  const sinR = Math.sin(rollScreen);
-                  const corner = (lx: number, ly: number): [number, number] => {
-                    const sy = ly * squashY;
-                    return [cxp + lx * cosR - sy * sinR, cyp + lx * sinR + sy * cosR];
-                  };
-                  const tl = corner(-wPx / 2, -figH / 2);
-                  const tr = corner(wPx / 2, -figH / 2);
-                  const br = corner(wPx / 2, figH / 2);
-                  const bl = corner(-wPx / 2, figH / 2);
-                  pts = [tl[0], tl[1], tr[0], tr[1], br[0], br[1], bl[0], bl[1]];
-                } else {
-                  pts = [cxp - wPx / 2, top.y, cxp + wPx / 2, top.y, cxp + wPx / 2, base.y, cxp - wPx / 2, base.y];
-                }
-                if (flip) {
-                  const mx = (x: number) => 2 * cxp - x;
-                  pts = [mx(pts[2]), pts[3], mx(pts[0]), pts[1], mx(pts[6]), pts[7], mx(pts[4]), pts[5]] as [number, number, number, number, number, number, number, number];
-                }
-                gpuNow?.quad({
-                  tex: skin.canvas,
-                  pts,
-                  u0: 0, v0: 0, u1: 1, v1: 1,
-                  dp: base.dp, alpha, tint: 0xffffff,
-                });
-                const tp = trimPalette(showcaseRef.current.trimId);
-                if (tp) {
-                  const halfW = (wPx / 2) * 0.92;
-                  const by0 = top.y + figH * 0.6;
-                  const by1 = top.y + figH * 0.68;
-                  const stripe = gpuCssColor(tp.stripe);
-                  gpuNow?.quad({
-                    tex: null,
-                    pts: [cxp - halfW, by0, cxp + halfW, by0, cxp + halfW, by1, cxp - halfW, by1],
-                    u0: 0, v0: 0, u1: 1, v1: 1,
-                    dp: base.dp, alpha: alpha * 0.88 * stripe.alpha, tint: stripe.tint,
-                  });
-                  const lamp = gpuCssColor(tp.lamp);
-                  const lr = Math.max(1.2, figH * 0.02);
-                  for (const lx of [cxp - halfW * 0.94, cxp + halfW * 0.94]) {
-                    gpuEllipseQuad(lx, (by0 + by1) / 2, lr, lr, lamp.tint, alpha * lamp.alpha, base.dp);
-                  }
-                }
-              };
-              const paintHull = gpuNow ? paintShipGpu : paintShip;
               // WHICH PAINTING (ship-straight, Nov 14 2026): the
               // buggy's own bearing read (buggyViewBlend) — her
               // class's masters when she carries them, crossfading
@@ -9747,18 +9146,18 @@ export default function GroundView({
                 const under = veh.shipSkins[view.under.angle];
                 const over = view.over ? veh.shipSkins[view.over.angle] : null;
                 if (under && over && view.over) {
-                  paintHull(under, view.under.flip, view.under.alpha);
-                  paintHull(over, view.over.flip, view.over.alpha);
+                  paintShip(under, view.under.flip, view.under.alpha);
+                  paintShip(over, view.over.flip, view.over.alpha);
                   painted = true;
                 } else if (under || over) {
-                  if (under) paintHull(under, view.under.flip, 1);
-                  else if (over && view.over) paintHull(over, view.over.flip, 1);
+                  if (under) paintShip(under, view.under.flip, 1);
+                  else if (over && view.over) paintShip(over, view.over.flip, 1);
                   painted = true;
                 }
               }
               if (!painted && veh.shipSkin) {
                 const brg = ((sh.heading - pose.yaw) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
-                paintHull(veh.shipSkin, brg > 0 && brg < Math.PI, 1);
+                paintShip(veh.shipSkin, brg > 0 && brg < Math.PI, 1);
               }
             },
           });
@@ -10802,26 +10201,6 @@ export default function GroundView({
           const figH = botY - topY;
           const figW = figH * heroSkin.aspect;
           const x0 = scx - figW / 2;
-          if (gpuNow) {
-            // THE GPU HERO: the same silhouette as one billboard —
-            // the fallen squash is already priced into figH above,
-            // so the billboard's meter height is read back off the
-            // pixels the classic math produced.
-            gpuEllipseQuad(scx, botY, figW * 0.42, Math.max(1.5, figH * 0.045), 0x000000, 0.42, depthPerp);
-            const botM = lift + posture.feetY;
-            gpuNow.figure({
-              tex: heroSkin.canvas,
-              wx: pose.x, wz: pose.z,
-              baseH: heroGround,
-              rightX: cosY, rightZ: -sinY,
-              widthM: (figW * depthPerp) / proj,
-              botM,
-              topM: botM + (figH * depthPerp) / proj,
-              u0: 0, v0: 0, u1: 1, v1: 1,
-              alpha: 1,
-              dp: depthPerp,
-            });
-          } else {
           // contact shadow
           bufCtx.fillStyle = "rgba(0,0,0,0.42)";
           bufCtx.beginPath();
@@ -10855,7 +10234,6 @@ export default function GroundView({
             }
             drawHeroSeg(sx, srcX, srcW, topY, Math.min(figBot, wTop));
             drawHeroSeg(sx, srcX, srcW, Math.max(topY, wBot), figBot);
-          }
           }
           // His own muzzle flash rides the gun while he fires.
           if (fight && fight.t - muzzleAt < 0.06) {
@@ -11053,20 +10431,7 @@ export default function GroundView({
       }
 
       ctx.imageSmoothingEnabled = true;
-      if (gpuNow) {
-        // The GPU scene is a DOM canvas under the overlay; the
-        // display canvas only carries the first-person weapon, so
-        // it clears instead of blitting. A render throw latches
-        // Classic — the next frame paints the raycaster's world.
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        try {
-          gpuSubmitMs = gpuNow.endFrame();
-        } catch {
-          latchGpu();
-        }
-      } else {
-        ctx.drawImage(bufCanvas, 0, 0, canvas.width, canvas.height);
-      }
+      ctx.drawImage(bufCanvas, 0, 0, canvas.width, canvas.height);
 
       // ---------- the weapon in hand (first person) ----------
       // Drawn on the display canvas (crisp over the upscale): the
@@ -11126,18 +10491,6 @@ export default function GroundView({
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
-      // STAGE 2 teardown: the GPU scene and its overlay leave with
-      // the view; a late init resolution disposes itself against
-      // gpuDisposed.
-      gpuDisposed = true;
-      unsubGpu();
-      if (gpu) {
-        gpu.canvas.remove();
-        gpu.dispose();
-        gpu = null;
-      }
-      if (bufCanvas && bufCanvas.parentElement === container) bufCanvas.remove();
-      canvas.style.position = "";
       // THE HERO STAYS: hand the ground back to the holder before
       // this view dies — pose, body, the fight itself, the fight
       // count, the camera he left in. A FALLEN fight is the one

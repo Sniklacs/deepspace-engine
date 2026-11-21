@@ -213,16 +213,7 @@ export function shotJitterMs(seed: number): number {
  *  the coexistence law in numbers: everything sounds at once, nothing
  *  stacks into mud, no voice overrides another into inaudibility. */
 export const VOICE_TUNING: Record<ShotVoice, { gain: number; minGapMs: number; cap: number }> = {
-  // WEAPON-SOUND CREW (Nov 20 2026): the chaingun's own cycle is
-  // 280 ms (ground-turret-auto EXCHANGE_TICK_S) — a 320 ms spacing
-  // floor sat ABOVE the gun's cycle, and the state is ONE per voice,
-  // shared by every chaingun on the field (turrets + buggy + ship
-  // guns): starts were rationed to ~2–3/s total and lagged the
-  // muzzles, so a field of chainguns read to the owner's ear as
-  // "the chain guns don't come through". Floor now sits under the
-  // cycle (160 ms) with one more pending slot; the take still
-  // overlaps itself into the wall of fire. Pencil — his ear grades.
-  turret: { gain: 0.62, minGapMs: 160, cap: 3 },
+  turret: { gain: 0.62, minGapMs: 320, cap: 2 },
   bulwark: { gain: 0.55, minGapMs: 75, cap: 4 },
   reaver: { gain: 0.5, minGapMs: 75, cap: 4 },
   longeye: { gain: 0.72, minGapMs: 115, cap: 4 },

@@ -166,17 +166,6 @@ export interface DeviceSettings {
    *  the band and the geometry live with the glass:
    *  components/GroundRadarDisc.tsx (RADAR_BASE_PX). */
   radarScale: number;
-  /** THE GROUND ENGINE (owner, Nov 20 2026 — the engine ruling):
-   *  which renderer paints the home ground. "new" = the GPU
-   *  (PixiJS/WebGL) renderer — THE DEFAULT, on every device that
-   *  has never chosen: the better graphics are simply the game,
-   *  never something a player flips a switch to GET. "classic" =
-   *  the software raycaster, kept as the player's own override in
-   *  Settings → Graphics for a phone the new engine doesn't suit.
-   *  A device whose WebGL is absent or whose GPU scene fails lands
-   *  on classic BY ITSELF at runtime (the view's fallback latch) —
-   *  this record only ever holds the player's word. */
-  groundEngine: "new" | "classic";
 }
 
 /* THE DOWN AMENDMENT (owner, Nov 10 2026): "You don't have to stick
@@ -220,7 +209,7 @@ export function deviceDefaults(): DeviceSettings {
     autoFire: false, autoRun: true, prologueAutoplay: true, adjutantPopups: true,
     hudScale: 1, hudText: 1, rotSens: 1, railHome: null,
     voiceMicOpen: false, boomZoomM: BOOM_DEFAULT_M, navMode: "full",
-    radarScale: 1, groundEngine: "new",
+    radarScale: 1,
   };
 }
 
@@ -350,15 +339,11 @@ export function resolveDeviceSettings(): DeviceSettings {
   // The radar's own size (Nov 15 2026): clamped at read like every
   // other dial — a device that never chose reads the design size.
   const radarScale = sensIn(rec.radarScale, RADAR_SCALE_MIN, RADAR_SCALE_MAX, 1);
-  // The ground engine (Nov 20 2026): "classic" stands only where
-  // the player chose it himself; a record with no word — or any
-  // unreadable word — reads NEW, the default the owner ruled.
-  const groundEngine: "new" | "classic" = rec.groundEngine === "classic" ? "classic" : "new";
   return {
     lang, chosen: !!(pinned ?? stored), suggested, quality, chatChime, burstAlerts,
     lookSens, fineAimSens, invertY, fireSteer, aimFriction,
     stickSize, stickOpacity, stickColor, stickHome, autoFire, autoRun, prologueAutoplay, adjutantPopups,
-    hudScale, hudText, rotSens, railHome, voiceMicOpen, boomZoomM, navMode, radarScale, groundEngine,
+    hudScale, hudText, rotSens, railHome, voiceMicOpen, boomZoomM, navMode, radarScale,
   };
 }
 
@@ -586,19 +571,6 @@ export function setDeviceBoomZoom(v: number): void {
  *  the shared glass stands on, whatever his HUD dials say. */
 export function setDeviceRadarScale(v: number): void {
   writeRecord({ radarScale: sensIn(v, RADAR_SCALE_MIN, RADAR_SCALE_MAX, 1) });
-  snapshot = resolveDeviceSettings();
-  applyToDocument(snapshot);
-  emit();
-}
-
-/** THE GROUND ENGINE (owner, Nov 20 2026): the player's own pick
- *  in Settings → Graphics — "new" (the GPU renderer, the default
- *  he never has to ask for) or "classic" (the software raycaster,
- *  his override for a phone the new engine doesn't suit). Written
- *  only by his tap on that switch; the ground view subscribes to
- *  this record's emit and re-reads the pick live. */
-export function setDeviceGroundEngine(engine: "new" | "classic"): void {
-  writeRecord({ groundEngine: engine === "classic" ? "classic" : "new" });
   snapshot = resolveDeviceSettings();
   applyToDocument(snapshot);
   emit();

@@ -35,7 +35,6 @@ import {
   setDeviceChatChime,
   setDeviceFineAimSens,
   setDeviceFireSteer,
-  setDeviceGroundEngine,
   setDeviceHudScale,
   setDeviceHudText,
   setDeviceRadarScale,
@@ -364,38 +363,6 @@ export default function SettingsSheet({
                 { id: "auto", label: t("settings.gfxAuto", "Auto") },
               ]}
             />
-          </div>
-          {/* THE GROUND ENGINE (owner, Nov 20 2026 — a headline
-              switch, findable without hunting, in his own framing):
-              the New engine is the default — nobody flips a switch
-              to GET the better graphics. This row is the player's
-              own override for a phone the new engine doesn't suit,
-              and the game remembers his pick on this device. If a
-              phone can't run the new engine at all, the ground
-              lands on Classic by itself — this row only ever holds
-              the word he chose. */}
-          <div data-testid="settings-engine" className="pt-1">
-            <span className="text-[12px] font-semibold text-zinc-200">
-              {t("settings.engine", "Ground engine")}
-            </span>
-            <div className="mt-1.5">
-              <SegmentedControl
-                size="tap"
-                ariaLabel={t("settings.engine", "Ground engine")}
-                value={s.groundEngine}
-                onChange={(id) => setDeviceGroundEngine(id === "classic" ? "classic" : "new")}
-                options={[
-                  { id: "new", label: t("settings.engineNew", "New engine") },
-                  { id: "classic", label: t("settings.engineClassic", "Classic engine") },
-                ]}
-              />
-            </div>
-            <p className="mt-1 text-[11px] leading-snug text-text-3">
-              {t(
-                "settings.engineSub",
-                "The New engine draws the ground with your phone's graphics chip — sharper skins, smoother play. If the picture stutters or looks wrong on your phone, try Classic. The game remembers your pick on this device.",
-              )}
-            </p>
           </div>
           <p className="text-[11px] leading-snug text-text-3">{t("settings.deviceNote")}</p>
         </section>
