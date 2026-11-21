@@ -2,10 +2,9 @@
  * gpu-cap.ts — the GPU ground's working-cap ladder (engine-freeze
  * crew, Nov 20 2026).
  *
- * Hans's ruling stands: the new engine's cap is 0.8M pixels (set
+ * Hans's ruling stands: the new engine's cap is 0.5M pixels (set
  * at 1.4M on the morning of Nov 20 2026; cut to 0.5M by Hans that
- * evening, then raised by him to 0.8M the same night after his
- * 0.5 walk — "bump it up to point eight something"). But on
+ * evening — "take it down to 0.5, right now and repost it"). But on
  * a weak phone GPU the frame cost of the GPU scene is raster-bound
  * and scales with pixels — at the ceiling the delivered frame rate can
  * collapse so far that the frame loop's 50 ms dt clamp throttles
@@ -25,7 +24,7 @@
 
 /** The ladder, top (Hans's ruling) to floor. Pixels. */
 export const GPU_CAP_LADDER: readonly number[] = [
-  800_000, 500_000, 350_000,
+  500_000, 350_000,
 ];
 
 /** Delivered fps under which the ground is considered starved. */

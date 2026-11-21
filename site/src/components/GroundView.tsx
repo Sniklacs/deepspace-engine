@@ -221,6 +221,7 @@ import {
 import { deviceSnapshot, setDeviceBoomZoom, setDeviceNavMode, setDeviceRailHome, setDeviceStickHome, subscribeDevice } from "../game/i18n/device";
 import { createGpuGround, type GpuAssets, type GpuGround } from "../game/ground/gpu-ground";
 import { GPU_FPS_FLOOR, GPU_SLOW_SUSTAIN_MS, GPU_START_GRACE_MS, gpuAutoCapNext } from "../game/ground/gpu-cap";
+import { createHeroPack, debitPack, loadPack, type HeroPack } from "../game/ground/hero-pack";
 import {
   boomZoomAfterPinch,
   boomZoomAfterWheel,
@@ -1452,6 +1453,9 @@ function GroundCommandPanel({
   beachhead,
   viewerColonyId,
   homeSupplies,
+  packStores,
+  packCount,
+  onLoadPack,
   onBaseShip,
   onStockBunker,
   onClose,
@@ -1461,6 +1465,9 @@ function GroundCommandPanel({
   beachhead: Beachhead;
   viewerColonyId: string;
   homeSupplies?: number;
+  packStores?: number;
+  packCount?: number;
+  onLoadPack?: (amount: number) => void;
   onBaseShip?: (siteId: string, data: Record<string, unknown>, label: string) => void;
   onStockBunker?: (bunkerId: string, amount: number) => void;
   onClose: () => void;
@@ -1481,6 +1488,35 @@ function GroundCommandPanel({
       <p className="text-[13px] text-white/85">
         {t("ground.command.homeLine", "Home stores: {n} supplies", { n: Math.floor(homeSupplies ?? 0) })}
       </p>
+      {/* THE HERO'S PACK (owner, Nov 20 2026): the personal gun
+          eats from the pack — this is its load door, drawing on
+          the same home stores as every other load on this panel,
+          in the same chip amounts the supply ships use. */}
+      <div className="mt-3 rounded-lg border border-white/15 bg-white/5 p-2.5" data-testid="ground-cmd-pack">
+        <p className="text-sm font-bold text-amber-100">{t("ground.pack.title", "Your pack — your gun's feed")}</p>
+        <p className="mt-1 text-[13px] leading-snug text-white/85">
+          {t("ground.pack.line", "Pack: {n} supplies · stores at hand: {m}. Your gun eats one supply a round from the pack — an empty pack means no shot.", { n: Math.floor(packCount ?? 0), m: Math.floor(packStores ?? 0) })}
+        </p>
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {[50, 100, 200].map((amt) => (
+            <button key={amt} type="button" data-testid={`ground-cmd-pack-load-${amt}`}
+              disabled={!onLoadPack || (packStores ?? 0) <= 0}
+              onClick={() => { sound.click(); onLoadPack?.(amt); }}
+              className="flex min-h-[44px] items-center rounded-lg border border-white/20 px-3 text-[13px] font-semibold text-white/85 disabled:opacity-50">
+              {amt}
+            </button>
+          ))}
+          <button type="button" data-testid="ground-cmd-pack-load-all"
+            disabled={!onLoadPack || (packStores ?? 0) <= 0}
+            onClick={() => { sound.click(); onLoadPack?.(Number.POSITIVE_INFINITY); }}
+            className="flex min-h-[44px] items-center rounded-lg border border-amber-300/60 bg-amber-400/25 px-3 text-[13px] font-semibold text-amber-100 disabled:opacity-50">
+            {t("ground.pack.loadAll", "All")}
+          </button>
+        </div>
+        {(packStores ?? 0) <= 0 && (packCount ?? 0) <= 0 && (
+          <p className="mt-1 text-[13px] font-medium text-red-300">{t("ground.pack.noneAnywhere", "No supplies anywhere — the stores are empty and so is your pack.")}</p>
+        )}
+      </div>
       {forwardBases.length === 0 && heldBunkers.length === 0 && (
         <p className="mt-2 text-[13px] text-white/60">
           {t("ground.command.nothingHeld", "No forward base stands on this beachhead and no bunker here is yours — there is nothing on this ground to feed yet.")}
@@ -4238,10 +4274,81 @@ export default function GroundView({
     autoFireRef.current = false;
     setAutoFireUi(false);
   };
+  // THE HERO'S PACK (owner, Nov 20 2026): "I need to be carrying
+  // supplies in my backpack in order to shoot my gun — that's
+  // just all there is to it." The ledger (game/ground/hero-pack)
+  // holds the ground session's mirror of the colony stores the
+  // host hands this ground, plus what the hero has loaded onto
+  // his back at the Command panel. The gun debits the pack per
+  // round in the frame loop; the pad's count chip and the
+  // Command panel read the same truth through packUi.
+  const packRef = useRef<HeroPack | null>(null);
+  const packPropSeenRef = useRef<number | null>(null);
+  const [packUi, setPackUi] = useState<{ stores: number; pack: number }>({ stores: 0, pack: 0 });
+  const syncPackUi = () => {
+    const p = packRef.current;
+    if (p) setPackUi({ stores: p.stores, pack: p.pack });
+  };
+  // The stores mirror follows the host's count: the first
+  // sighting seeds it; a later change moves the mirror by the
+  // same delta, so local loads and debits are never silently
+  // overwritten by a refresh.
+  useEffect(() => {
+    if (homeSupplies == null) return;
+    const incoming = Math.max(0, Math.floor(homeSupplies));
+    if (!packRef.current) {
+      packRef.current = createHeroPack(incoming);
+      packPropSeenRef.current = incoming;
+    } else if (packPropSeenRef.current !== incoming) {
+      const delta = incoming - (packPropSeenRef.current ?? incoming);
+      packRef.current.stores = Math.max(0, packRef.current.stores + delta);
+      packPropSeenRef.current = incoming;
+    }
+    syncPackUi();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [homeSupplies]);
+  // The pad's spoken line (Button Law): a gate is SPOKEN in one
+  // plain line beside the pad, with the door to its fix — never
+  // a silent dead control. One dry receipt per dry event: the
+  // flag re-arms when supplies move into the pack.
+  const [padNote, setPadNote] = useState<string | null>(null);
+  const [padNoteGo, setPadNoteGo] = useState(false);
+  const padNoteTimer = useRef<number | null>(null);
+  const packDryRef = useRef(false);
+  const showPadNote = (text: string, go: boolean) => {
+    setPadNote(text);
+    setPadNoteGo(go);
+    if (padNoteTimer.current) window.clearTimeout(padNoteTimer.current);
+    padNoteTimer.current = window.setTimeout(() => {
+      // The line clears; the pack-dry guard re-arms with it,
+      // so the NEXT distinct press speaks the gate again (a
+      // held trigger still speaks once — the guard resets
+      // only once the line is gone).
+      packDryRef.current = false;
+      setPadNote(null);
+    }, 6000);
+  };
+  const speakPackGate = () => {
+    showPadNote(t("ground.pack.empty", "No supplies in your pack — your gun can't shoot."), true);
+    sound.error();
+  };
+  const loadPackAmount = (amount: number) => {
+    const p = packRef.current;
+    if (!p) return;
+    if (loadPack(p, amount) > 0) {
+      packDryRef.current = false;
+      setPadNote(null);
+    }
+    syncPackUi();
+  };
   // THE FIRING THUMB STEERS (Slice 3): the fire pad registers its own
   // pointer here on press; the loop's move handler reads the same ref
   // and steers the look at the fine-aim rate while the pad is held.
   const steerRef = useRef<{ id: number; lx: number; ly: number }>({ id: -1, lx: 0, ly: 0 });
+  // DOUBLE-TAP AUTO FIRE (owner, Nov 20 2026): the pad reads
+  // two presses in quick succession as the auto-fire toggle —
+  // this ref is the first press's timestamp (0 = none live).
+  const padTapRef = useRef(0);
   const shotsFiredRef = useRef(0);
   const fightIndexRef = useRef(session?.fightIndex ?? 0);
   const poseRef = useRef<Pose | null>(null);
@@ -5518,7 +5625,7 @@ export default function GroundView({
     // runs its classic code against the classic depth[] — the wall
     // ray still runs as scaffolding to keep depth[] and the wall
     // spans truthful for those gates and for groundPointAt picking.
-    const GPU_CAP_PX = 800_000; // Hans's working cap for the new engine (1.4M in the morning, 0.5M at his first evening word, 0.8M at his second — Nov 20 2026)
+    const GPU_CAP_PX = 500_000; // Hans's working cap for the new engine (1.4M in the morning, cut to 0.5M by his word Nov 20 2026)
     let gpu: GpuGround | null = null;
     let gpuState: "off" | "pending" | "on" | "latched" = "off";
     let gpuCapOverride: number | null = null; // the probe's ladder rung
@@ -5532,8 +5639,8 @@ export default function GroundView({
     // ladder in game/ground/gpu-cap.ts — session-local, one rung
     // per sustained window, never an override of the player's or
     // the probe's word (a set probe rung suspends the guard), and
-    // never a change to Hans's ceiling (0.8M since his Nov 20
-    // 2026 correction): hardware that holds the rate keeps every pixel.
+    // never a change to Hans's ceiling (0.5M since his Nov 20
+    // 2026 cut): hardware that holds the rate keeps every pixel.
     let gpuAutoCap: number | null = null;
     let gpuSlowSince = 0; // frame ts the current slow window began
     let gpuOnSince = 0; // frame ts the GPU scene was first seen on
@@ -5647,6 +5754,13 @@ export default function GroundView({
             return;
           }
           gpu = g;
+          // CONTEXT LOSS (cap-vanish, Nov 20 2026): if the
+          // driver drops this canvas's WebGL context
+          // mid-session, latch to Classic at once — the world
+          // keeps a painter instead of submitting frames into
+          // a 0×0 void under a live overlay (the owner's 0.5M
+          // walk: black ground, nameplates, no recovery).
+          g.onContextLost(() => latchGpu());
           gpuState = "on";
           g.canvas.style.position = "absolute";
           g.canvas.style.inset = "0";
@@ -5675,7 +5789,7 @@ export default function GroundView({
       let h: number;
       if (gpuState === "on") {
         // THE NEW ENGINE'S CAP (Hans, Nov 20 2026): the GPU ground
-        // works at up to 0.8M px — the pixel budget below governs
+        // works at up to 0.5M px — the pixel budget below governs
         // Classic surfaces only. Buffer, overlay and display share
         // this size so every coordinate in the frame agrees.
         const gs = gpuBufSize(cssW, cssH);
@@ -5789,6 +5903,12 @@ export default function GroundView({
       setGpuCapPx: (pxCap: number | null) => {
         gpuCapOverride = pxCap && pxCap > 0 ? Math.round(pxCap) : null;
       },
+      // The hero's pack (owner, Nov 20 2026): the gun-rule
+      // ledger — drives prove the supplies rule (empty gate,
+      // load, burn, dry stop) off the true counts, and read
+      // the auto-fire latch without guessing from pixels.
+      pack: () => (packRef.current ? { stores: packRef.current.stores, pack: packRef.current.pack } : null),
+      autoFire: () => autoFireRef.current,
       // Every trigger pull (aimed or not) — heroShots inside fight()
       // counts only shots the judge was asked to resolve.
       shotsFired: () => shotsFiredRef.current,
@@ -7000,7 +7120,7 @@ export default function GroundView({
                   m.sinceDeath = 0;
                   bursts.push({ x: m.x, z: m.z, h: 1.0, ttl: 0.22, max: 0.22, size: 2.6 });
                   const e = groundEventXY(m.x, m.z);
-                  battleSfx.explosion(e.x, e.y, m.kind === "thunder");
+                  battleSfx.explosion(e.x, e.y, false);
                   // DOWN ACCRUAL: the crush is the ship's kill — the
                   // seated pilot is the killer the judge names, the
                   // same man the touchdown deed above pays.
@@ -7501,14 +7621,7 @@ export default function GroundView({
             });
           } else if (ev.type === "enemy-down" && ev.x !== undefined && ev.z !== undefined) {
             const e = groundEventXY(ev.x, ev.z);
-            // WEAPON-SOUND CREW (Nov 20 2026): a body falls here (a
-            // machine has its own vehicle-down below). The siege kind
-            // dies BIG, the helm's standing rule (BattleScene: big =
-            // kind === "thunder"); the ground used to boom every
-            // death small, so nothing on this surface ever spoke with
-            // the big family.
-            const downKind = ev.memberId ? fight.members.find((mm) => mm.id === ev.memberId)?.kind : undefined;
-            battleSfx.explosion(e.x, e.y, downKind === "thunder");
+            battleSfx.explosion(e.x, e.y, false); // a machine cooks off
             // DOWN ACCRUAL: the fight judged this fall — the hero's
             // own fire and his squads' fire both land here (the
             // downing blow is the fight's, the commander on the scene
@@ -7542,7 +7655,7 @@ export default function GroundView({
             }
             if (ev.x !== undefined && ev.z !== undefined) {
               const e = groundEventXY(ev.x, ev.z);
-              battleSfx.explosion(e.x, e.y, true); // the gun cooks off — a turret dies BIG (weapon-sound crew, Nov 20 2026)
+              battleSfx.explosion(e.x, e.y, false); // the gun cooks off
               bursts.push({ x: ev.x, z: ev.z, h: 1.0, ttl: 0.22, max: 0.22, size: 2.6 });
               spawnPuff(ev.x, ev.z, 0.9, 1.05, 2.8, true, 0.55);
             }
@@ -7583,7 +7696,7 @@ export default function GroundView({
               veh0.machineDue = true;
               if (ev.x !== undefined && ev.z !== undefined) {
                 const e = groundEventXY(ev.x, ev.z);
-                battleSfx.explosion(e.x, e.y, true); // the parked machine cooks off — BIG (weapon-sound crew, Nov 20 2026)
+                battleSfx.explosion(e.x, e.y, false); // the parked machine cooks off
                 bursts.push({ x: ev.x, z: ev.z, h: 1.0, ttl: 0.22, max: 0.22, size: 2.6 });
                 spawnPuff(ev.x, ev.z, 0.9, 1.05, 2.8, true, 0.55);
               }
@@ -7609,7 +7722,7 @@ export default function GroundView({
                 : t("veh.shipDownInFight", "She's down — you're on foot at the wreck. Her recovery is a salvage crew's work."),
             );
             const e = groundEventXY(pose.x, pose.z);
-            battleSfx.explosion(e.x, e.y, true); // the machine cooks off — BIG (weapon-sound crew, Nov 20 2026)
+            battleSfx.explosion(e.x, e.y, false); // the machine cooks off
           } else if (ev.type === "hero-hit") {
             const e = groundEventXY(pose.x, pose.z);
             battleSfx.impact(e.x, e.y, false); // fire lands ON the hero
@@ -7635,7 +7748,7 @@ export default function GroundView({
             m.sinceDeath = 0;
             bursts.push({ x: m.x, z: m.z, h: 1.0, ttl: 0.22, max: 0.22, size: 2.6 });
             const e = groundEventXY(m.x, m.z);
-            battleSfx.explosion(e.x, e.y, m.kind === "thunder");
+            battleSfx.explosion(e.x, e.y, false);
             // DOWN ACCRUAL: the wheels judged this fall — the hero
             // driving is the killer (a Warmonger is never downed by
             // wheels; the sweep shoves him, by the standing ruling).
@@ -7862,7 +7975,7 @@ export default function GroundView({
             m.sinceDeath = 0;
             bursts.push({ x: m.x, z: m.z, h: 1.0, ttl: 0.22, max: 0.22, size: 2.6 });
             const e = groundEventXY(m.x, m.z);
-            battleSfx.explosion(e.x, e.y, m.kind === "thunder");
+            battleSfx.explosion(e.x, e.y, false);
           };
           if (veh.mode === "buggy" && veh.buggy) {
             const figs: GroundFigure[] = fight.members.map((m) => ({
@@ -7982,49 +8095,65 @@ export default function GroundView({
           }
         } else if (wantFire && shotAcc >= HERO_SHOT_INTERVAL_S) {
           shotAcc = 0;
-          muzzleAt = fight.t;
-          recoil = 1;
-          shotsFiredRef.current += 1;
-          const he = groundEventXY(pose.x, pose.z);
-          // THE HERO'S GUN (owner, Nov 2 2026): the synth pew-pew is
-          // OUT — "that was a gun, that pew-pew noise" — deleted from
-          // the engine, not muted. Interim voice, from his own picked
-          // takes: the Vulcan recording (his Bulwark seat, chaingun-a)
-          // at his own ears, until the hero-arsenal board gives the
-          // hero's weapons their own picked sounds.
-          battleSfx.shot("bulwark", he.x, he.y);
-          const fx0 = pose.x + Math.sin(pose.yaw) * 0.4;
-          const fz0 = pose.z + Math.cos(pose.yaw) * 0.4;
-          // A breath of dust off the muzzle, every round.
-          spawnPuff(fx0 + Math.sin(pose.yaw) * 0.5, fz0 + Math.cos(pose.yaw) * 0.5, 1.25, 0.3, 0.75, false, 0.32);
-          if (frameAim) {
-            const dealt = heroShoot(fight, pose, frameAim.m, scene.boxes);
-            tracers.push({
-              x1: fx0, z1: fz0, h1: 1.3,
-              x2: frameAim.m.x, z2: frameAim.m.z, h2: 1.05,
-              ttl: 0.06, max: 0.06, color: "251,191,36",
-            });
-            if (dealt > 0) {
-              const ie = groundEventXY(frameAim.m.x, frameAim.m.z);
-              battleSfx.impact(ie.x, ie.y, true);
-              // The round ARRIVES — a spark bloom on the hull and a
-              // kick of dust at its feet.
-              bursts.push({ x: frameAim.m.x, z: frameAim.m.z, h: 1.05, ttl: 0.13, max: 0.13, size: 1.5 });
-              spawnPuff(frameAim.m.x, frameAim.m.z, 0.3, 0.55, 0.9, false, 0.4);
+          // THE PACK GATE (owner, Nov 20 2026): the hero's gun
+          // eats from his pack — one round, one supply. An empty
+          // pack means the gun does not shoot: held fire simply
+          // stops, AUTO FIRE dies on the spot, and the stop
+          // SPEAKS (the pad's line + the refusal sound) once per
+          // dry event — each channel complete alone (Click Law).
+          const packLedger = packRef.current;
+          if (!packLedger || !debitPack(packLedger)) {
+            if (autoFireRef.current) killAutoFire();
+            if (!packDryRef.current) {
+              packDryRef.current = true;
+              speakPackGate();
             }
           } else {
-            // A miss flies to whatever the center column reads — one
-            // frame stale, which a dust burst forgives.
-            const cc = Math.max(0, Math.min(W - 1, Math.floor(W / 2)));
-            const d = depth.length > cc && Number.isFinite(depth[cc]) && depth[cc] < FAR ? depth[cc] : 70;
-            const mx2 = cam.x + sinY * d;
-            const mz2 = cam.z + cosY * d;
-            tracers.push({
-              x1: fx0, z1: fz0, h1: 1.3,
-              x2: mx2, z2: mz2, h2: 0.7,
-              ttl: 0.06, max: 0.06, color: "251,191,36",
-            });
-            spawnPuff(mx2, mz2, 0.25, 0.5, 0.85, false, 0.42);
+            syncPackUi();
+            muzzleAt = fight.t;
+            recoil = 1;
+            shotsFiredRef.current += 1;
+            const he = groundEventXY(pose.x, pose.z);
+            // THE HERO'S GUN (owner, Nov 2 2026): the synth pew-pew is
+            // OUT — "that was a gun, that pew-pew noise" — deleted from
+            // the engine, not muted. Interim voice, from his own picked
+            // takes: the Vulcan recording (his Bulwark seat, chaingun-a)
+            // at his own ears, until the hero-arsenal board gives the
+            // hero's weapons their own picked sounds.
+            battleSfx.shot("bulwark", he.x, he.y);
+            const fx0 = pose.x + Math.sin(pose.yaw) * 0.4;
+            const fz0 = pose.z + Math.cos(pose.yaw) * 0.4;
+            // A breath of dust off the muzzle, every round.
+            spawnPuff(fx0 + Math.sin(pose.yaw) * 0.5, fz0 + Math.cos(pose.yaw) * 0.5, 1.25, 0.3, 0.75, false, 0.32);
+            if (frameAim) {
+              const dealt = heroShoot(fight, pose, frameAim.m, scene.boxes);
+              tracers.push({
+                x1: fx0, z1: fz0, h1: 1.3,
+                x2: frameAim.m.x, z2: frameAim.m.z, h2: 1.05,
+                ttl: 0.06, max: 0.06, color: "251,191,36",
+              });
+              if (dealt > 0) {
+                const ie = groundEventXY(frameAim.m.x, frameAim.m.z);
+                battleSfx.impact(ie.x, ie.y, true);
+                // The round ARRIVES — a spark bloom on the hull and a
+                // kick of dust at its feet.
+                bursts.push({ x: frameAim.m.x, z: frameAim.m.z, h: 1.05, ttl: 0.13, max: 0.13, size: 1.5 });
+                spawnPuff(frameAim.m.x, frameAim.m.z, 0.3, 0.55, 0.9, false, 0.4);
+              }
+            } else {
+              // A miss flies to whatever the center column reads — one
+              // frame stale, which a dust burst forgives.
+              const cc = Math.max(0, Math.min(W - 1, Math.floor(W / 2)));
+              const d = depth.length > cc && Number.isFinite(depth[cc]) && depth[cc] < FAR ? depth[cc] : 70;
+              const mx2 = cam.x + sinY * d;
+              const mz2 = cam.z + cosY * d;
+              tracers.push({
+                x1: fx0, z1: fz0, h1: 1.3,
+                x2: mx2, z2: mz2, h2: 0.7,
+                ttl: 0.06, max: 0.06, color: "251,191,36",
+              });
+              spawnPuff(mx2, mz2, 0.25, 0.5, 0.85, false, 0.42);
+            }
           }
         }
         // ---------- THE OPTICS, stepped (owner, Nov 2 2026) ----------
@@ -8074,7 +8203,7 @@ export default function GroundView({
                 // accepted plasma build family until his ear rules
                 // the Eye's own sound.
                 battleSfx.shot("plasma", e.x, e.y);
-                battleSfx.explosion(e.x, e.y, true); // a column of light from the sky lands BIG (weapon-sound crew, Nov 20 2026)
+                battleSfx.explosion(e.x, e.y, false);
                 bursts.push({ x: ev.x, z: ev.z, h: 0.9, ttl: 0.3, max: 0.3, size: 4.6 });
                 spawnPuff(ev.x, ev.z, 0.6, 1.3, 3.2, true, 0.5);
               } else if (ev.type === "silent") {
@@ -8097,10 +8226,7 @@ export default function GroundView({
             shells.splice(i, 1);
             if (sh.streakId !== null) battleSfx.streakStop(sh.streakId);
             const e = groundEventXY(sh.x2, sh.z2);
-            // Ordnance shells (the streak riders — trebuchet/thunder)
-            // land BIG; rocket-bank shells (streakId null) stay small.
-            // (Weapon-sound crew, Nov 20 2026.)
-            battleSfx.explosion(e.x, e.y, sh.streakId !== null);
+            battleSfx.explosion(e.x, e.y, false);
             bursts.push({ x: sh.x2, z: sh.z2, h: 0.7, ttl: 0.26, max: 0.26, size: 3.4 });
             spawnPuff(sh.x2, sh.z2, 0.5, 1.15, 3.0, true, 0.5);
           }
@@ -8129,27 +8255,6 @@ export default function GroundView({
                   tracers.push({
                     x1: ev.x1, z1: ev.z1, h1: 2.3,
                     x2: ev.x2, z2: ev.z2, h2: 1.05,
-                    ttl: 0.09, max: 0.09, color: "253,224,171",
-                  });
-                  if (ev.dmg > 0) {
-                    const ie = groundEventXY(ev.x2, ev.z2);
-                    battleSfx.impact(ie.x, ie.y, true);
-                    bursts.push({ x: ev.x2, z: ev.z2, h: 1.05, ttl: 0.12, max: 0.12, size: 1.2 });
-                  }
-                } else if (ev.kind === "flak-turret") {
-                  // WEAPON-SOUND CREW (Nov 20 2026): a flak burst is
-                  // direct AA fire at an aloft ship. It used to fall
-                  // through to the ordnance branch below — speaking
-                  // with the TREBUCHET's take, whistling a falling-
-                  // shell streak, and landing a lobbed shell under
-                  // the ship. Flak is unseated (no picked take
-                  // exists); it takes the helm's unseated-gun answer
-                  // — the synth turret thump — on a straight tracer:
-                  // no arc, no whistle, no shell.
-                  battleSfx.tracer("turret", g.x, g.y);
-                  tracers.push({
-                    x1: ev.x1, z1: ev.z1, h1: 2.3,
-                    x2: ev.x2, z2: ev.z2, h2: 6,
                     ttl: 0.09, max: 0.09, color: "253,224,171",
                   });
                   if (ev.dmg > 0) {
@@ -13199,6 +13304,9 @@ export default function GroundView({
           beachhead={beachhead}
           viewerColonyId={viewerColonyId}
           homeSupplies={homeSupplies}
+          packStores={packUi.stores}
+          packCount={packUi.pack}
+          onLoadPack={loadPackAmount}
           onBaseShip={onBaseShip}
           onStockBunker={onStockBunker}
           onClose={() => setPanel(null)}
@@ -13541,14 +13649,45 @@ export default function GroundView({
           </div>
         </div>
       )}
+      {/* THE PAD'S SPOKEN LINE (owner, Nov 20 2026): when a gate
+          closes on the gun — the empty pack above all — the line
+          stands beside the pad in plain words, with the GO door
+          to the fix riding beside it. It clears itself; loading
+          the pack clears it at once. */}
+      {padNote && (
+        <div
+          data-testid="ground-pack-gate"
+          className="absolute bottom-[168px] right-3 z-30 flex max-w-[250px] items-center gap-2 rounded-lg border border-amber-200/50 bg-black/85 px-3 py-2 shadow-xl"
+        >
+          <span className="text-[12px] font-semibold leading-snug text-amber-100">{padNote}</span>
+          {padNoteGo && (
+            <button
+              type="button"
+              data-testid="ground-pack-gate-go"
+              onClick={() => { sound.click(); setPadNote(null); setPanel("command"); }}
+              className="flex min-h-[44px] shrink-0 items-center justify-center rounded-lg border border-amber-300/60 bg-amber-900/80 px-3 text-[12px] font-black tracking-wide text-amber-50"
+            >
+              {t("ground.pack.goLoad", "Load pack")}
+            </button>
+          )}
+        </div>
+      )}
       {/* THE KEPT SET IS THE KEPT SET (Leg D, ground-art-fix Nov 8
           2026): under the hot switch the trigger stands in EVERY
           phase — the switch promises the fire button, and a hidden
           HUD at peace used to keep no trigger at all (convicted:
           fire=null while hidden + idle). In idle its press is the
           fight's own door in — the same startFight the First-fight
-          button runs, which the switch hides as chrome. */}
-      {(phase === "fighting" || phase === "fallen" || hudOff || (enableVehicles && vehMode !== "foot")) && (
+          button runs, which the switch hides as chrome.
+          THE OWNER'S CORRECTION (Nov 20 2026): the phase/vehicle
+          render gate that grew around that promise is GONE — it
+          kept the pad off the plainest state in the game (idle,
+          on foot, HUD up: the owner's own screenshot, no fire
+          button anywhere). The trigger now stands in EVERY state
+          the ground HUD stands in. What gates the gun is the
+          PACK (his supplies rule, same night): an empty pack
+          means no shot — and the press SPEAKS that gate beside
+          the pad instead of the button vanishing (Button Law). */}
         <button
           type="button"
           data-testid="ground-fire"
@@ -13578,11 +13717,46 @@ export default function GroundView({
               /* capture is a nicety; the hold itself is the contract */
             }
             firingRef.current = true;
-            // AUTO FIRE (owner's ruling, Nov 2 2026): with the
-            // toggle on, this press FLIPS the latch — the gun keeps
-            // firing after the thumb lifts, until the next press.
-            // With it off, the press is the hold it always was.
-            flipAutoFire();
+            // DOUBLE-TAP AUTO FIRE (owner, Nov 20 2026): two
+            // presses in quick succession flip the auto latch —
+            // on, the gun keeps firing (and eating the pack)
+            // while the player's aim stays free on the camera;
+            // the next double-tap stops it. A single press is a
+            // plain hold and flips nothing — the Nov 2 single-
+            // press flip is superseded on this pad. The latch's
+            // other laws stand: the Settings toggle arms it, and
+            // it dies with the fight or the pack (frame loop).
+            // The gap is measured between the TAPS (the
+            // event's own timestamp), not between handler
+            // runs: on a struggling phone the main thread can
+            // run a handler hundreds of ms after the tap
+            // landed, and the player's two taps were still
+            // two taps. 500 ms window: the platform-standard
+            // double-tap threshold (350 ms starved the
+            // gesture on loaded devices — proof rounds 2–4,
+            // Nov 20–21 2026).
+            const nowMs = e.timeStamp;
+            if (nowMs - padTapRef.current <= 500) {
+              padTapRef.current = 0;
+              if (deviceSnapshot().autoFire) {
+                flipAutoFire();
+                sound.click();
+              } else {
+                showPadNote(t("ground.pack.autoOff", "Auto Fire is off — its switch lives in Controls."), false);
+                sound.error();
+              }
+            } else {
+              padTapRef.current = nowMs;
+            }
+            // THE GATE SPEAKS ON THE PRESS (Button Law): in a
+            // fight, on foot, with an empty pack, the press
+            // itself says why the gun will not shoot — the same
+            // line the loop's dry stop speaks, one receipt for
+            // the one dry event.
+            if (phase === "fighting" && vehMode === "foot" && (packRef.current?.pack ?? 0) < 1) {
+              packDryRef.current = true;
+              speakPackGate();
+            }
             // THE FIRING THUMB STEERS (Slice 3): register this
             // pointer as the steering pointer — the loop's move
             // handler steers the look at the fine-aim rate for as
@@ -13654,8 +13828,14 @@ export default function GroundView({
               {t("ground.fight.autoTag", "Auto")}
             </span>
           )}
+          {/* THE PACK COUNT (owner, Nov 20 2026): what the gun
+              has left to eat, riding on the pad itself — the
+              player reads his feed at a glance, never hunts a
+              menu for it mid-fight. */}
+          <span data-testid="ground-fire-pack" aria-hidden="true" className="pointer-events-none absolute -left-1 -top-1 rounded-full border border-amber-200/50 bg-black/85 px-1.5 py-0.5 text-[9px] font-bold leading-none text-amber-100">
+            🎒 {packUi.pack}
+          </span>
         </button>
-      )}
       {/* THE FALL's screen answer — the world goes red-dark as he drops */}
       {phase === "fallen" && (
         <div

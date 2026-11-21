@@ -217,7 +217,11 @@ export function deviceDefaults(): DeviceSettings {
     lookSens: 1, fineAimSens: 0.6, invertY: false, fireSteer: true, aimFriction: true,
     stickSize: STICK_SIZE_DEFAULT, stickOpacity: STICK_OPACITY_DEFAULT,
     stickColor: STICK_COLOR_DEFAULT, stickHome: null,
-    autoFire: false, autoRun: true, prologueAutoplay: true, adjutantPopups: true,
+    // autoFire defaults ON (owner, Nov 20 2026): the double-tap
+    // auto-fire gesture must live for a player who never opened
+    // Controls — a default-off arm silently vetoed his ruling.
+    // A stored record (a player who switched it off) still wins.
+    autoFire: true, autoRun: true, prologueAutoplay: true, adjutantPopups: true,
     hudScale: 1, hudText: 1, rotSens: 1, railHome: null,
     voiceMicOpen: false, boomZoomM: BOOM_DEFAULT_M, navMode: "full",
     radarScale: 1, groundEngine: "new",
@@ -331,7 +335,13 @@ export function resolveDeviceSettings(): DeviceSettings {
   const stickOpacity = sensIn(rec.stickOpacity, STICK_OPACITY_MIN, STICK_OPACITY_MAX, STICK_OPACITY_DEFAULT);
   const stickColor: StickColorKey = isStickColorKey(rec.stickColor) ? rec.stickColor : STICK_COLOR_DEFAULT;
   const stickHome = homeIn(rec.stickHome);
-  const autoFire = rec.autoFire === true;
+  // Default ON (owner, Nov 20 2026 — the double-tap gesture
+  // must live for default players): read like its default-on
+  // siblings — only a stored FALSE stands the arm down. (Was
+  // `=== true`, which silently kept the arm off for every
+  // device that had never toggled it, whatever
+  // deviceDefaults() said.)
+  const autoFire = rec.autoFire === false ? false : true;
   const autoRun = rec.autoRun === false ? false : true;
   const prologueAutoplay = rec.prologueAutoplay === false ? false : true;
   const adjutantPopups = rec.adjutantPopups === false ? false : true;

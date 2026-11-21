@@ -172,14 +172,30 @@ describe("the mic switch's standing position (owner 2026-11-08)", () => {
 });
 
 describe("the visible stick + auto instruments (owner's ruling, Nov 2 2026)", () => {
-  test("defaults: a 112px ember stick at full opacity, no saved home, auto fire OFF, auto run ON", () => {
+  test("defaults: a 112px ember stick at full opacity, no saved home, auto fire ON (Nov 20 2026 — the double-tap gesture must live by default), auto run ON", () => {
     const d = deviceDefaults();
     expect(d.stickSize).toBe(1);
     expect(d.stickOpacity).toBe(1);
     expect(d.stickColor).toBe("ember");
     expect(d.stickHome).toBeNull();
-    expect(d.autoFire).toBe(false);
+    expect(d.autoFire).toBe(true);
     expect(d.autoRun).toBe(true);
+  });
+
+  test("the SNAPSHOT reads auto fire ON from an empty record, and a stored OFF still wins (Nov 20 2026 — the snapshot coercion, not deviceDefaults, is what the pad reads)", () => {
+    fakeDevice();
+    try {
+      resetDeviceCache();
+      expect(deviceSnapshot().autoFire).toBe(true);
+      setDeviceAutoFire(false);
+      resetDeviceCache();
+      expect(deviceSnapshot().autoFire).toBe(false);
+      setDeviceAutoFire(true);
+      resetDeviceCache();
+      expect(deviceSnapshot().autoFire).toBe(true);
+    } finally {
+      dropDevice();
+    }
   });
 
   test("every setter persists per device and the snapshot follows", () => {
