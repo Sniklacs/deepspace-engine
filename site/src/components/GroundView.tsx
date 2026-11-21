@@ -214,7 +214,6 @@ import {
   beltScanContacts,
   berthedShipContacts,
   contactDistance,
-  orbitBeltContacts,
   contactsInRange,
   distanceLine,
   type SectorContact,
@@ -441,7 +440,6 @@ import {
   sanitizeWaypointBook,
   setActiveWaypoint,
   FIELD_WAYPOINT_SPAN,
-  WAYPOINT_ARRIVAL_M,
   WAYPOINT_CAP,
   WORLD_WAYPOINT_SPAN,
   type WaypointBook,
@@ -471,7 +469,7 @@ import {
   type BuggyState,
   type GroundFigure,
 } from "../game/ground/vehicles";
-import { BELT_ARRIVAL_M, beltApproachDrive, buggyAutopilotDrive, shipAutopilotDrive } from "../game/ground/autopilot";
+import { buggyAutopilotDrive, shipAutopilotDrive } from "../game/ground/autopilot";
 import {
   abortLanding,
   beginLanding,
@@ -487,7 +485,6 @@ import {
   shipJudgeHullUnits,
   shipSetJudgeHull,
   shipGunRefusal,
-  shipInOrbit,
   shipShadow,
   stepShip,
   stepShipInternalRepairs,
@@ -2986,7 +2983,7 @@ export default function GroundView({
   // current target point — refreshed from the book's active mark
   // every frame it stands, kept when the seat clears on the final
   // arrival so the buggy rolls the last metres to the mark itself.
-  const apRef = useRef<{ on: boolean; tx: number; tz: number; targetName: string; blockedS: number; scan?: "belt" | "planet"; altM?: number }>({
+  const apRef = useRef<{ on: boolean; tx: number; tz: number; targetName: string; blockedS: number }>({
     on: false, tx: 0, tz: 0, targetName: "", blockedS: 0,
   });
   const [apOn, setApOn] = useState(false);
@@ -6200,19 +6197,6 @@ export default function GroundView({
             dist: Math.round(contactDistance(s.cx, s.cz, c)),
           })),
           selected: scanSelRef.current,
-          // The scan flight's book (scan-flight, Nov 21 2026):
-          // an engaged FLY THERE, its target, and the live
-          // distance in the flight's own frame — drives grade
-          // the arrival off the game's own numbers.
-          flight: (() => {
-            const ap = apRef.current;
-            if (!ap.on) return null;
-            const veh = vehRef.current;
-            let distM: number | null = null;
-            if (ap.scan === "belt" && veh.belt) distM = Math.round(Math.hypot(ap.tx - veh.belt.x, ap.tz - veh.belt.z));
-            else if (veh.ship) distM = Math.round(Math.hypot(ap.tx - veh.ship.x, ap.tz - veh.ship.z));
-            return { on: true, scan: ap.scan ?? null, targetName: ap.targetName, distM };
-          })(),
         };
       },
     };
@@ -7138,12 +7122,7 @@ export default function GroundView({
               sound.click();
             } else {
               const awNow = activeWaypoint(wpBookRef.current);
-              // A SCAN FLIGHT (scan-flight, Nov 21 2026) holds its
-              // own target — the contact she was sent to. A
-              // standing waypoint must not hijack her mid-flight;
-              // the book's arrival judge still reads the pose as
-              // it always has, but her nose stays on the contact.
-              if (awNow && !ap.scan) { ap.tx = awNow.x; ap.tz = awNow.z; ap.targetName = awNow.name; }
+              if (awNow) { ap.tx = awNow.x; ap.tz = awNow.z; ap.targetName = awNow.name; }
               const apTarget = { x: ap.tx, z: ap.tz };
               if (veh.mode === "buggy" && veh.buggy) {
                 const b = veh.buggy;
@@ -7176,14 +7155,7 @@ export default function GroundView({
                 }
               } else if (veh.mode === "ship" && veh.ship) {
                 const sh = veh.ship;
-                if (ap.scan === "belt" && !veh.belt) {
-                  // The belt vanished mid-flight (she left the
-                  // field by the stand's Leave door) — the belt
-                  // road is gone; hand her back in words.
-                  ap.on = false; setApOn(false);
-                  setVehNote(t("veh.apOff", "Autopilot off — she's yours."));
-                  sound.click();
-                } else if (sh.mode === "down") {
+                if (sh.mode === "down") {
                   ap.on = false; setApOn(false);
                 } else if (sh.mode === "flying" && sh.power && !machineCanMove(sh.power)) {
                   ap.on = false; setApOn(false);
@@ -7198,40 +7170,15 @@ export default function GroundView({
                     setVehNote(t("veh.apTakeoff", "Autopilot — taking her up, making for {name}.", { name: ap.targetName }));
                   }
                 } else if (sh.mode === "flying") {
-                  if (ap.scan === "belt" && veh.belt) {
-                    // THE BELT APPROACH (scan-flight, Nov 21 2026):
-                    // the belt frame's own judge flies her to the
-                    // contact; arrival inside the band cuts her
-                    // throttle and stands the flight down — there
-                    // is no landing in a belt, she settles at the
-                    // rock on the flight model's own drag.
-                    const inp = beltApproachDrive({ x: veh.belt.x, z: veh.belt.z, heading: sh.heading }, apTarget);
-                    if (inp.arrived) {
-                      ap.on = false; setApOn(false);
-                      shipThrottleRef.current = 0;
-                      setVehNote(t("veh.apArrived", "⚑ {name} — she's here. Autopilot off.", { name: ap.targetName }));
-                      sound.click();
-                    } else {
-                      shipThrottleRef.current = inp.throttle;
-                      apShipRoll = inp.roll;
-                      // Altitude hold at the engagement altitude
-                      // (the ship judge's own gain): the belt
-                      // position ignores altitude, but her sky
-                      // should not wander while she crosses it.
-                      const altErr = (ap.altM ?? sh.altitudeM) - sh.altitudeM;
-                      apShipPitch = Math.max(-0.35, Math.min(0.85, altErr * 0.03));
-                    }
+                  const inp = shipAutopilotDrive(sh, apTarget);
+                  if (inp.phase === "arrived") {
+                    ap.on = false; setApOn(false);
+                    shipThrottleRef.current = 0;
+                    vehLandKeyRef.current(); // the standing landing verb, park honesty and all
                   } else {
-                    const inp = shipAutopilotDrive(sh, apTarget);
-                    if (inp.phase === "arrived") {
-                      ap.on = false; setApOn(false);
-                      shipThrottleRef.current = 0;
-                      vehLandKeyRef.current(); // the standing landing verb, park honesty and all
-                    } else {
-                      shipThrottleRef.current = inp.throttle;
-                      apShipPitch = inp.pitch;
-                      apShipRoll = inp.roll;
-                    }
+                    shipThrottleRef.current = inp.throttle;
+                    apShipPitch = inp.pitch;
+                    apShipRoll = inp.roll;
                   }
                 }
                 // mode "landing": the descent is committed and the
@@ -7655,19 +7602,7 @@ export default function GroundView({
                   cx: pose.x,
                   cz: pose.z,
                   rangeM: PLANET_SCAN_RANGE_M,
-                  contacts: [
-                    ...berthedShipContacts(beltLedgerRef.current?.visiting),
-                    // THE ORBIT READ'S BELT FIELDS (scan-flight,
-                    // Nov 21 2026): in orbit the world's belts
-                    // stand in the scan as rim mass contacts —
-                    // the scan is the travel surface now, and
-                    // their FLY THERE runs the belt jump. Below
-                    // orbit they do not stand: the road up is
-                    // the climb, not a contact.
-                    ...(shipInOrbit(veh.ship)
-                      ? orbitBeltContacts(beltsOfWorld(WORLD_CONFIG_PUBLIC.worldId), pose.x, pose.z, PLANET_SCAN_RANGE_M)
-                      : []),
-                  ],
+                  contacts: berthedShipContacts(beltLedgerRef.current?.visiting),
                 };
               }
               scanRef.current = next;
@@ -12015,68 +11950,6 @@ export default function GroundView({
     setVehNote(t("veh.apOn", "Autopilot — making for {name}. Touch the stick and she's yours.", { name: aw.name }));
     sound.click();
   };
-  // FLY THERE (scan-flight, Nov 21 2026 — the scan is the travel
-  // surface now): every scan contact's read carries it, and it
-  // routes through the game's REAL travel — a belt field starts
-  // the standing belt jump (the retired stand list's own verb);
-  // a belt anomaly engages the belt approach on the autopilot's
-  // frame; a berthed hull engages the autopilot's road home to
-  // the berth (the frame origin, the colony's stand). The button
-  // never disables and never hides (the Button Law): a contact
-  // she cannot fly to right now answers in one plain line.
-  const scanFlyThere = (c: SectorContact) => {
-    sound.click();
-    const veh = vehRef.current;
-    const hud = scanRef.current;
-    if (veh.mode !== "ship" || !veh.ship) {
-      setVehNote(t("scan.gateSeat", "FLY THERE flies from the ship's seat — board her where she stands first."));
-      return;
-    }
-    // A belt field: the jump itself — the same transit the stand
-    // list started, word for word (5-minute crossing, transit
-    // read, the scan standing for the crossing).
-    if (c.beltIndex !== undefined) {
-      const b = beltsOfWorld(WORLD_CONFIG_PUBLIC.worldId).find((x) => x.index === c.beltIndex);
-      if (!b || transitRef.current) return;
-      transitRef.current = { destBelt: b, startedAt: Date.now(), endsAt: Date.now() + 300_000 };
-      setTransitHud({ destName: b.name, pct: 0 });
-      return;
-    }
-    if (transitRef.current) {
-      // The approach read: the contact stands in a field she is
-      // still crossing to. The crossing is the road; FLY THERE
-      // flies the last leg once she's in the field.
-      setVehNote(t("scan.gateTransit", "She's in transit — the crossing ends in {belt}. FLY THERE flies her to it once she's in the field.", { belt: transitRef.current.destBelt.name }));
-      return;
-    }
-    if (veh.ship.mode === "landing") {
-      setVehNote(t("scan.gateLanding", "She's coming down — let her settle, then fly."));
-      return;
-    }
-    if (c.cls === "anomaly" && veh.belt) {
-      const dist = Math.hypot(c.x - veh.belt.x, c.z - veh.belt.z);
-      if (dist <= BELT_ARRIVAL_M) {
-        setVehNote(t("scan.gateHere", "She's here — {name} is at her nose.", { name: c.name }));
-        return;
-      }
-      apRef.current = { on: true, tx: c.x, tz: c.z, targetName: c.name, blockedS: 0, scan: "belt", altM: veh.ship.altitudeM };
-      setApOn(true);
-      veh.throttleLatch = false;
-      setVehNote(t("veh.apOn", "Autopilot — making for {name}. Touch the stick and she's yours.", { name: c.name }));
-      return;
-    }
-    if (c.cls === "ship") {
-      const dist = hud ? contactDistance(hud.cx, hud.cz, c) : Math.hypot(c.x - veh.ship.x, c.z - veh.ship.z);
-      if (dist <= WAYPOINT_ARRIVAL_M) {
-        setVehNote(t("scan.gateHere", "She's here — {name} is at her nose.", { name: c.name }));
-        return;
-      }
-      apRef.current = { on: true, tx: c.x, tz: c.z, targetName: c.name, blockedS: 0, scan: "planet" };
-      setApOn(true);
-      veh.throttleLatch = false;
-      setVehNote(t("veh.apOn", "Autopilot — making for {name}. Touch the stick and she's yours.", { name: c.name }));
-    }
-  };
 
   return (
     <div
@@ -12269,15 +12142,14 @@ export default function GroundView({
           </button>
         </div>
       )}
-      {/* THE BELT STAND (space chapter Phases 2–3) — a jump is a
+      {/* THE BELT STAND (space chapter Phases 2–3) — in orbit, the
+          belts over THIS world stand as destinations (each row names
+          its field and its Victor rocks — Victor Rocks are the
+          owner's ruled name for the landable class), and a jump is a
           timed, presented transit on the standing 5-minute travel
-          clock: never instant, never a fake loading bar. The
-          jump's DOOR moved to the sector scan (scan-flight,
-          Nov 21 2026: the belts stand there as contacts, and
-          FLY THERE starts the crossing); in orbit this stand is
-          the header alone. Once she's IN a belt, the stand is
-          the work: the rock in range, the cutter, the hold —
-          the roster's own capacity over it. */}
+          clock: never instant, never a fake loading bar. Once she's
+          IN a belt, the stand becomes the work: the rock in range,
+          the cutter, the hold — the roster's own capacity over it. */}
       {beltOrbitGate && beltWin && !beltWin.minimized && (
         <div data-hud-chrome="" style={{ display: "contents" }}>
           <WindowFrame
@@ -12293,11 +12165,10 @@ export default function GroundView({
               the frame and the window store, and the guts scroll
               inside it (the Window Law). The header line below is
               CONTENT, not chrome: it names the belt she is IN, and
-              the stand's two modes (the orbit header, the in-belt
-              work) share this one body, as they did in the old
-              fixed frame. Default open in orbit; the rail's Belts
-              tab is its way back (see the open-state plumbing
-              above). */}
+              the stand's two modes (destination list, in-belt work)
+              share this one body, as they did in the old fixed
+              frame. Default open in orbit; the rail's Belts tab is
+              its way back (see the open-state plumbing above). */}
           <div
             data-testid="belt-stand"
             className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-2 text-sky-50"
@@ -12306,14 +12177,27 @@ export default function GroundView({
           <div className="font-bold uppercase tracking-widest text-sky-200">
             {beltHud ? `🪨 ${beltHud.beltName}` : t("belt.title", "Asteroid belts")}
           </div>
-          {/* THE JUMP LIST RETIRED (scan-flight, Nov 21 2026 —
-              the owner's ruling: "make scan contacts flyable,
-              retire the belt list"). The belts stand in the
-              sector scan's orbit read as rim contacts, and their
-              FLY THERE runs the same crossing this list started.
-              In orbit this stand now shows its header alone —
-              empty of function up here, by the ruling; its work
-              is the in-belt body below, untouched. */}
+          {!beltHud && beltsOfWorld(WORLD_CONFIG_PUBLIC.worldId).map((b) => (
+            <button
+              key={b.id}
+              type="button"
+              data-testid={`belt-jump-${b.index}`}
+              className="flex min-h-[44px] items-center justify-between rounded-md border border-sky-300/40 px-3 text-left"
+              onClick={() => {
+                sound.click();
+                transitRef.current = { destBelt: b, startedAt: Date.now(), endsAt: Date.now() + 300_000 };
+                setTransitHud({ destName: b.name, pct: 0 });
+                // THE SCAN STANDS FOR THE CROSSING (Nov 21 2026):
+                // the pilot reads the sector he's flying into.
+                openWindow("sector-scan");
+              }}
+            >
+              <span>{b.name}</span>
+              <span className="text-sky-300">
+                {b.rocks.filter((r) => r.kind === "mining").length} {t("belt.rocks", "rocks")} · {b.rocks.filter((r) => r.kind === "victor").length} {t("belt.victors", "Victor rocks")}
+              </span>
+            </button>
+          ))}
           {beltHud && (
             <>
               <div data-testid="belt-rock-read">
@@ -12613,32 +12497,17 @@ export default function GroundView({
                   >
                     <div><span className="text-sky-300">{t("scan.name", "Name")}</span> — {sel.name}</div>
                     <div><span className="text-sky-300">{t("scan.class", "Class")}</span> — {sel.classLine}</div>
-                    <div><span className="text-sky-300">{t("scan.dist", "Dist")}</span> — {sel.rim ? t("scan.distOrbit", "In orbit — all around this world") : distanceLine(contactDistance(hud.cx, hud.cz, sel))}</div>
+                    <div><span className="text-sky-300">{t("scan.dist", "Dist")}</span> — {distanceLine(contactDistance(hud.cx, hud.cz, sel))}</div>
                     <div>
                       <span className="text-sky-300">{t("scan.bearing", "Bearing")}</span> —{" "}
-                      {sel.rim
-                        ? t("scan.allAround", "All around")
-                        : (() => {
-                            const b = bearingOf(sel.x - hud.cx, sel.z - hud.cz);
-                            return b ? `${b.point} · ${b.deg}°` : t("scan.here", "Here — at your stand");
-                          })()}
+                      {(() => {
+                        const b = bearingOf(sel.x - hud.cx, sel.z - hud.cz);
+                        return b ? `${b.point} · ${b.deg}°` : t("scan.here", "Here — at your stand");
+                      })()}
                     </div>
                     {sel.lines.map((l) => (
                       <div key={l.label}><span className="text-sky-300">{l.label}</span> — {l.value}</div>
                     ))}
-                    {/* FLY THERE (scan-flight, Nov 21 2026): the
-                        contact's own travel verb — always standing,
-                        always tappable; a gate answers in one
-                        plain line (the Button Law), never a
-                        disabled button. */}
-                    <button
-                      type="button"
-                      data-testid="scan-fly-there"
-                      className="mt-1 flex min-h-[44px] items-center justify-center rounded-md border border-sky-300/50 bg-sky-400/10 px-3 font-semibold text-sky-100 active:brightness-125"
-                      onClick={() => scanFlyThere(sel)}
-                    >
-                      {t("scan.flyThere", "🚀 FLY THERE")}
-                    </button>
                   </div>
                 )}
               </>

@@ -4,9 +4,8 @@
 // own directions. No faked contacts anywhere: an empty berth book
 // is an empty read.
 import { describe, expect, test } from "bun:test";
-import { beltsOfWorld, spaceBelt } from "../space-belts";
+import { spaceBelt } from "../space-belts";
 import {
-  BELT_RIM_FRACTION,
   bearingOf,
   beltScanContacts,
   berthedShipContacts,
@@ -14,7 +13,6 @@ import {
   contactsInRange,
   distanceLine,
   massClassOf,
-  orbitBeltContacts,
 } from "./sector-scan";
 
 describe("sector scan — belt anomalies", () => {
@@ -104,41 +102,5 @@ describe("sector scan — the read math", () => {
     }
     expect(distanceLine(250)).toBe("250 m");
     expect(distanceLine(2600)).toBe("2.60 km");
-  });
-});
-
-describe("sector scan — the orbit read's belt fields (scan-flight)", () => {
-  const belts = beltsOfWorld("draconians-world");
-
-  test("every belt of the world stands as a rim anomaly carrying its jump index", () => {
-    const cs = orbitBeltContacts(belts, 100, -50, 2400);
-    expect(cs.length).toBe(3);
-    expect(cs.every((c) => c.cls === "anomaly" && c.standing === "system")).toBe(true);
-    expect(cs.every((c) => c.rim === true)).toBe(true);
-    expect(cs.map((c) => c.beltIndex)).toEqual([0, 1, 2]);
-    expect(cs.every((c) => c.classLine.endsWith("asteroid belt"))).toBe(true);
-    expect(cs.every((c) => c.name.length > 0)).toBe(true);
-  });
-
-  test("rim placement: on the rim circle around the reader, bearings by index", () => {
-    const cs = orbitBeltContacts(belts, 100, -50, 2400);
-    const rim = 2400 * BELT_RIM_FRACTION;
-    for (const c of cs) {
-      expect(contactDistance(100, -50, c)).toBeCloseTo(rim, 6);
-    }
-    // Index 0 reads due north of the reader; the three stand apart.
-    expect(cs[0].x).toBeCloseTo(100, 6);
-    expect(cs[0].z).toBeCloseTo(-50 + rim, 6);
-    expect(contactDistance(cs[0].x, cs[0].z, cs[1])).toBeGreaterThan(rim);
-    expect(contactDistance(cs[0].x, cs[0].z, cs[2])).toBeGreaterThan(rim);
-  });
-
-  test("the read names the field and the crossing — the retired list's own facts", () => {
-    const cs = orbitBeltContacts(belts, 0, 0, 2400);
-    const field = cs[0].lines.find((l) => l.label === "Field");
-    expect(field?.value).toContain("24 mining rocks");
-    expect(field?.value).toContain("3 Victor rocks");
-    const crossing = cs[0].lines.find((l) => l.label === "Crossing");
-    expect(crossing?.value).toContain("5 minutes");
   });
 });

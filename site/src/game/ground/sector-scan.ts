@@ -6,13 +6,8 @@
 //
 // NO BUTTON LISTS (the owner's ruling, same night): the scan is a
 // SPATIAL read — contacts stand where they stand in the sector, and
-// the read of a contact is a tap away. (The "travel is never the
-// scan's business" line of that first night was SUPERSEDED the
-// same morning, Nov 21 2026: "make scan contacts flyable — retire
-// the belt list." Every contact's read now carries FLY THERE, and
-// the flight it starts is the game's real travel — the belt jump,
-// the belt approach, the autopilot's road home. The plot is still
-// the interface; there is still no list.)
+// the read of a contact is a tap away. Travel is never the scan's
+// business: you fly there by flying (the stitch's road).
 //
 // WHAT A CONTACT IS, honestly:
 //   · ANOMALY — a mass the sector's own records carry. In a belt
@@ -65,15 +60,6 @@ export interface SectorContact {
   /** The contact's own read lines (CLASS/DIST/BEARING are the
    *  view's — they move with the reader; these stand still). */
   lines: ScanLine[];
-  /** A field that RINGS the reader's world (an asteroid belt in
-   *  the orbit read): it stands on the plot's rim, not at a point
-   *  in the sector — the view reads its Dist as the orbit line
-   *  and its Bearing as all around. */
-  rim?: boolean;
-  /** The belt this contact jumps to, when it is one (the orbit
-   *  read's belt fields): the view's FLY THERE runs the belt
-   *  jump verb for this index. */
-  beltIndex?: number;
 }
 
 /** The mass-class pencils (owner grades space numbers): a rock's
@@ -149,49 +135,6 @@ export function berthedShipContacts(
       { label: "Berthed", value: new Date(v.arrivedAt).toISOString().slice(0, 10) },
     ],
   }));
-}
-
-/** The orbit read's belt fields (scan-flight, Nov 21 2026 — the
- *  ruling that made the scan the travel surface and retired the
- *  belt stand's jump list): in orbit the belts of this world
- *  stand in the scan as mass contacts in their own right — a
- *  belt IS the largest mass field in the system, and the scan's
- *  founding law is that anything giving off mass shows. A belt
- *  rings the whole world, so it has no point in the sector: it
- *  stands on the plot's RIM at a bearing by its index, and its
- *  FLY THERE runs the standing belt-jump verb (the crossing the
- *  retired list started). Its mass class reads off the field's
- *  whole yield body — the economy's own measure, as ever. */
-export const BELT_RIM_FRACTION = 0.92;
-
-export function orbitBeltContacts(
-  belts: readonly SpaceBelt[],
-  cx: number,
-  cz: number,
-  rangeM: number,
-): SectorContact[] {
-  return belts.map((belt) => {
-    const mining = belt.rocks.filter((r) => r.kind === "mining").length;
-    const victors = belt.rocks.filter((r) => r.kind === "victor").length;
-    const body = belt.rocks.reduce((sum, r) => sum + r.yieldTotal, 0);
-    const rad = ((belt.index * 120) * Math.PI) / 180;
-    const rim = rangeM * BELT_RIM_FRACTION;
-    return {
-      id: `belt-${belt.id}`,
-      cls: "anomaly" as const,
-      name: belt.name,
-      classLine: `${massClassOf(body)} — asteroid belt`,
-      x: cx + Math.sin(rad) * rim,
-      z: cz + Math.cos(rad) * rim,
-      standing: "system" as const,
-      lines: [
-        { label: "Field", value: `${mining} mining rocks · ${victors} Victor rocks` },
-        { label: "Crossing", value: "5 minutes" },
-      ],
-      rim: true,
-      beltIndex: belt.index,
-    };
-  });
 }
 
 /** The planet-frame sector read's plot radius: the ship's section
