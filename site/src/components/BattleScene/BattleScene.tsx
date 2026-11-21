@@ -875,6 +875,14 @@ interface Props {
    */
   escort?: import("../../game/escort").EscortHelmView | null;
   /**
+   * MODIFIER LINES (Nov 21 2026, game/modifiers.ts): the standing
+   * squads' fitted lines, resolved by the host from colony state
+   * (squadModifierTable) — per vector, the damage / speed / regen
+   * bends the sim prices for the commander's own units. Absent =
+   * no lines fitted, every squad unbent.
+   */
+  squadModifiers?: Record<string, import("../../game/modifiers").SquadModifierFx> | null;
+  /**
    * COMMS (owner 2026-10-22, game/comms.ts): the colony's comms host —
    * a fresh snapshot of the state the fields' Escorts answer from,
    * plus the real doors comms executions fire through (the Lab's
@@ -948,7 +956,7 @@ function snapshotFormation(scene: SceneBattle): {
   return { squads, units };
 }
 
-export function BattleScene({ scene: sceneProp, liveCasualties = null, variant = "embedded", onClose, onRequestFullscreen, onSaveFormation, onSaveDoctrine, continuumScale = null, crew, escort = null, commsHost = null, attackerRace = null, defenderRace = null }: Props) {
+export function BattleScene({ scene: sceneProp, liveCasualties = null, variant = "embedded", onClose, onRequestFullscreen, onSaveFormation, onSaveDoctrine, continuumScale = null, crew, escort = null, squadModifiers = null, commsHost = null, attackerRace = null, defenderRace = null }: Props) {
   // THE PLAYER'S ADJUTANT (per-race postings, Nov 12 2026): his name
   // tags the adjutant comms and his greeting opens the guided drill —
   // the race's own hero, not a borrowed Draconian.
@@ -1273,6 +1281,11 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
   // this keeps the snapshot it re-plans from current).
   const commsHostRef = useRef<CommsHost | null>(commsHost);
   commsHostRef.current = commsHost;
+
+  // MODIFIER LINES (modifiers.ts): the squads' fitted bends, kept in
+  // a ref so the sim always prices the freshest fit the parent read.
+  const squadFxRef = useRef<Record<string, import("../../game/modifiers").SquadModifierFx> | null>(squadModifiers);
+  squadFxRef.current = squadModifiers;
   // The battle lane's pending refusal detail (Nov 10 2026): set by
   // dispatchBattleOrders when a line parses to no order, consumed by
   // dispatchVoiceCommand if comms doesn't claim the line either.
@@ -1840,6 +1853,16 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       const esc = escortHelm();
       return esc && side === "attacker" ? 1 + (esc.bends.strength ?? 0) : 1;
     };
+    /** MODIFIER LINES (modifiers.ts): a standing squad's fitted line
+     *  rides its own units — damage dealt and march speed, priced per
+     *  unit from the squad table the host registered. The Chorus
+     *  carries no lines (defender reads unbent, always). */
+    const squadDealtMul = (u: SceneUnit): number =>
+      u.side === "attacker" ? (squadFxRef.current?.[u.vector]?.damageMult ?? 1) : 1;
+    const squadSpeedMul = (u: SceneUnit): number =>
+      u.side === "attacker" ? (squadFxRef.current?.[u.vector]?.speedMult ?? 1) : 1;
+    const squadRegenPerMin = (u: SceneUnit): number =>
+      u.side === "attacker" ? (squadFxRef.current?.[u.vector]?.regenPerMin ?? 0) : 0;
     const nearestEnemy = (x: number, y: number, side: string, maxD: number) => {
       let best: SceneUnit | null = null;
       let bd = maxD;
@@ -2223,6 +2246,13 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       }
       for (const u of unitsRef.current) {
         if (u.state === "dead") continue;
+        // MODIFIER LINE regen (modifiers.ts): a fitted Field Dressing
+        // Line mends the squad's hurt as it stands — a fraction of
+        // full health per minute, never past whole, never the dead.
+        const squadRegen = squadRegenPerMin(u);
+        if (squadRegen > 0 && u.hp01 > 0 && u.hp01 < 1) {
+          u.hp01 = Math.min(1, u.hp01 + (squadRegen * sdt) / 60);
+        }
         if (u.state === "staging" && t >= u.enterAtS && (phase === "touchdown" || phase === "contact" || phase === "weapons-free")) {
           // On-call reserves (owner 2026-10-06): when the raid leader is
           // driving manually, the reserve waits for the commit — tap the
@@ -2269,7 +2299,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
           const d = Math.hypot(dx, dy);
           // Slower (owner 2026-10-11): maneuvers take time — both sides can
           // respond. Was 0.05/0.035/0.02 (a full-field cross in ~3s).
-          const speed = (u.kind === "thunder" ? 0.005 : u.kind === "warden" ? 0.008 : 0.012) * dreamSpeedMul(u) * rankSpeedMul(u.rank) * sdt * 10;
+          const speed = (u.kind === "thunder" ? 0.005 : u.kind === "warden" ? 0.008 : 0.012) * dreamSpeedMul(u) * rankSpeedMul(u.rank) * squadSpeedMul(u) * sdt * 10;
           if (d < 0.015) {
             u.x = u.tx; u.y = u.ty;
             u.state = "holding";
@@ -2709,7 +2739,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
           }
           // The shooter's kind + Warmonger flag ride along (capstones:
           // a Warmonger Reaver's fire ignores the Aegis at the flush).
-          dealDamage(e, (((0.015 + Math.random() * 0.03) * tierPowerMult(u.tier)) / tierPowerMult(e.tier)) * dmgTakenMul(e) * escortDealtMul(u.side) * empDealtMulForKind(fieldEmittersRef.current, u.x * METERS_PER_WORLD_UNIT, u.y * METERS_PER_WORLD_UNIT, u.side, u.kind), u.dream === true, rankAttackMul(u.rank), u.kind, isWarmonger(u));
+          dealDamage(e, (((0.015 + Math.random() * 0.03) * tierPowerMult(u.tier)) / tierPowerMult(e.tier)) * dmgTakenMul(e) * escortDealtMul(u.side) * squadDealtMul(u) * empDealtMulForKind(fieldEmittersRef.current, u.x * METERS_PER_WORLD_UNIT, u.y * METERS_PER_WORLD_UNIT, u.side, u.kind), u.dream === true, rankAttackMul(u.rank), u.kind, isWarmonger(u));
         }
         // Turret fire — per-turret modes (owner 2026-10-06). AUTO command:
         // every gun free-fires. Manual: held turrets stay silent while auto

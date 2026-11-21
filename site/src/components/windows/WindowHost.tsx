@@ -51,7 +51,6 @@ import { BattleReportWindowBody } from "./BattleReportWindowBody";
 import { BattleSquadsBody } from "./BattleSquadsBody";
 import { EnemyForcesBody } from "./EnemyForcesBody";
 import { VehicleFitWindowBody } from "./VehicleFitWindowBody";
-import { ShipLoadoutBody } from "./ShipLoadoutBody";
 import { RallyWindowBody } from "./RallyWindowBody";
 import { RalliesWindowBody } from "./RalliesWindowBody";
 import { CommandsWindowBody } from "./CommandsWindowBody";
@@ -149,23 +148,6 @@ function WindowContent({ win, ctx }: { win: WindowInstance; ctx: WindowCtx | nul
           vehicle={vehicle}
           initialSection={win.props.vehicleSection}
           moving={win.props.vehicleMoving}
-          onVehicleFit={ctx.onVehicleFit}
-          onKeeperAttend={ctx.onKeeperAttend}
-          onMachineRefuel={ctx.onMachineRefuel}
-          onRecoveryVerb={ctx.onRecoveryVerb}
-        />
-      );
-    }
-    case "ship-loadout": {
-      // THE SHIP'S OWN LOADOUT (ship-loadout build, Nov 21 2026):
-      // the as-fitted read over the ship's fitting body — the same
-      // ctx doors the vehicle-fit window posts through.
-      if (!ctx) return null;
-      return (
-        <ShipLoadoutBody
-          state={ctx.state}
-          moving={win.props.vehicleMoving}
-          atBase={win.props.atBase === true}
           onVehicleFit={ctx.onVehicleFit}
           onKeeperAttend={ctx.onKeeperAttend}
           onMachineRefuel={ctx.onMachineRefuel}

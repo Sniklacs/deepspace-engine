@@ -424,13 +424,22 @@ import { RAID_JUMP_FUEL_PER_SHIP, RAID_JUMP_SUPPLIES_PER_SHIP, RAID_TRAVEL_OUT_M
 import { countsByType, drawCohorts, dropTroopsToSite, homeRoster, recallTroopsFromSite, settleSiteGarrison, totalHeads } from "./site-dropship";
 import type { TroopType } from "./war/troops";
 import {
-  fitExtractorModifier,
+  fitExtractorFromHold,
   loadExtractorCells,
   plantExtractor,
   serviceExtractor,
   tickExtractors,
   uprootExtractor,
 } from "./site-extractors";
+import {
+  BELT_ROCK_MODIFIER_TABLE,
+  fitModifierPart,
+  modifierDef,
+  prospectorFitted,
+  rollModifierDrop,
+  unfitModifierPart,
+  type ModifierHostKind,
+} from "./modifiers";
 import {
   DELETION_FLAG_THRESHOLD,
   deletionDue,
@@ -1598,16 +1607,40 @@ const beltLedgerFn = createServerFn({ method: "POST" }).validator(
 );
 
 /** A belt session's worked lives, merged into the world file. A
- *  rock's workedUnits only ever rises (mergeRockLives). */
+ *  rock's workedUnits only ever rises (mergeRockLives). MODIFIER
+ *  SALVAGE (Nov 21 2026): a rock this sync works to its END — its
+ *  worked units reaching its whole yield — rolls the belt table for
+ *  the syncing colony, once per rock (the crossing is read off the
+ *  world file before the merge, so a spent rock never re-rolls). */
 const beltLivesSyncFn = createServerFn({ method: "POST" }).validator(
   z.object({
     token: z.string(),
     lives: z.record(z.string(), z.number().min(0).max(1_000_000_000)),
   })
 ).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async () => {
+  withColony(data.token, async (st) => {
+    const before = await loadWorldBelts();
+    const rocks = beltsOfWorld(WORLD_CONFIG.worldId).flatMap((b) => b.rocks);
+    const finishedNow: string[] = [];
+    for (const [rockId, worked] of Object.entries(data.lives)) {
+      const rock = rocks.find((r) => r.id === rockId);
+      if (!rock) continue;
+      const wasSpent = (before.rockLives[rockId]?.workedUnits ?? 0) >= rock.yieldTotal;
+      if (!wasSpent && worked >= rock.yieldTotal) finishedNow.push(rockId);
+    }
     const merged = await transactWorldBelts((file) => mergeRockLives(file, data.lives));
-    return { ok: true, value: { merged } };
+    let modifierDrop: string | null = null;
+    for (const _rockId of finishedNow) {
+      const part = rollModifierDrop(st, BELT_ROCK_MODIFIER_TABLE, Math.random, {
+        prospector: prospectorFitted(st),
+      });
+      if (part) {
+        modifierDrop = part.lines
+          .map((id) => modifierDef(id)?.name ?? id)
+          .join(" + ");
+      }
+    }
+    return { ok: true, value: { merged, modifierDrop } };
   })
 );
 
@@ -2107,7 +2140,47 @@ const siteFitExtractorFn = createServerFn({ method: "POST" }).validator(
     const zone = await siteZoneDef(data.zoneId);
     if (!zone) return { ok: false, error: "Unknown site." };
     await settleSiteExtractors(st, data.zoneId, ctx.now);
-    const res = fitExtractorModifier(st, zone, data.extractorId, data.modifierId, ctx.now);
+    const res = fitExtractorFromHold(st, zone, data.extractorId, data.modifierId, ctx.now);
+    return res.ok ? { ok: true } : { ok: false, error: res.error };
+  })
+);
+
+// ---- MODIFIER LINES (Nov 21 2026, game/modifiers.ts) -----------------------
+// Fit / unfit a modifier PART on its thing. Extractors fit at their
+// own bench (siteFitExtractorFn above, fed from the same hold); every
+// other host fits here. The verbs are thin: modifiers.ts judges.
+
+const MODIFIER_HOST_KINDS = ["gun", "squad", "ship", "vehicle"] as const;
+
+const modifierFitFn = createServerFn({ method: "POST" }).validator(
+  z.object({
+    token: z.string(),
+    partId: z.string().min(1).max(64),
+    hostKind: z.enum(MODIFIER_HOST_KINDS),
+    hostRef: z.string().min(1).max(128),
+  })
+).handler(async ({ data }): Promise<GameResult> =>
+  withColony(data.token, async (st) => {
+    const res = fitModifierPart(st, data.partId, {
+      kind: data.hostKind as ModifierHostKind,
+      ref: data.hostRef,
+    });
+    return res.ok ? { ok: true } : { ok: false, error: res.error };
+  })
+);
+
+const modifierUnfitFn = createServerFn({ method: "POST" }).validator(
+  z.object({
+    token: z.string(),
+    hostKind: z.enum(MODIFIER_HOST_KINDS),
+    hostRef: z.string().min(1).max(128),
+  })
+).handler(async ({ data }): Promise<GameResult> =>
+  withColony(data.token, async (st) => {
+    const res = unfitModifierPart(st, {
+      kind: data.hostKind as ModifierHostKind,
+      ref: data.hostRef,
+    });
     return res.ok ? { ok: true } : { ok: false, error: res.error };
   })
 );
@@ -8190,6 +8263,8 @@ export {
   siteLoadExtractorFn,
   siteServiceExtractorFn,
   siteFitExtractorFn,
+  modifierFitFn,
+  modifierUnfitFn,
   siteUprootExtractorFn,
   siteDeployTurretFn,
   siteDropTroopsFn,

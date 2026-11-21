@@ -34,7 +34,7 @@ import { sanitizeBarracksHero, trainXpOf } from "../game/war/barracks-hero";
 import { keeperXpOf, sanctuaryRecord } from "../game/war/sanctuary";
 import { GEAR_BEND_LABELS } from "../game/hero-gear";
 import { VehicleFitWindowBody } from "./windows/VehicleFitWindowBody";
-import { openWindow } from "../game/windows/window-store";
+import ModifierBench from "./ModifierBench";
 import type { FitContext, VehicleFitChange, VehicleId } from "../game/vehicle-loadouts";
 
 /** Race portrait WebPs live in public/art/races (correct RaceId spellings). */
@@ -88,6 +88,10 @@ interface Props {
   onKeeperAttend?: (vehicle: VehicleId) => void;
   onMachineRefuel?: (vehicle: VehicleId, fuel: number, battery: number) => void;
   onRecoveryVerb?: (verb: "call-carrier" | "tow" | "load-buggy" | "unload-buggy") => void;
+  // MODIFIER LINES (Nov 21 2026, game/modifiers.ts): the bench where
+  // modifier parts are kept and fitted. Optional like the rest.
+  onModifierFit?: (partId: string, hostKind: import("../game/modifiers").ModifierHostKind, hostRef: string) => void;
+  onModifierUnfit?: (hostKind: import("../game/modifiers").ModifierHostKind, hostRef: string) => void;
 }
 
 const SLOTS: { id: LoadoutSlot; fits: "assault" | "defence" | null; lockedKey: string }[] = [
@@ -98,7 +102,7 @@ const SLOTS: { id: LoadoutSlot; fits: "assault" | "defence" | null; lockedKey: s
   { id: "relic", fits: null, lockedKey: "loadout.lockedRelic" },
 ];
 
-export default function LoadoutTab({ state, busy, onEquip, onUnequip, onCraftGear, onEquipGear, onUnequipGear, onAssignField, onVehicleFit, onKeeperAttend, onMachineRefuel, onRecoveryVerb }: Props) {
+export default function LoadoutTab({ state, busy, onEquip, onUnequip, onCraftGear, onEquipGear, onUnequipGear, onAssignField, onVehicleFit, onKeeperAttend, onMachineRefuel, onRecoveryVerb, onModifierFit, onModifierUnfit }: Props) {
   const t = useT();
   const playerRace = state.race ?? null;
   // Armory scene skin — per-race convention /art/armory/{race}-skin.webp,
@@ -387,6 +391,9 @@ export default function LoadoutTab({ state, busy, onEquip, onUnequip, onCraftGea
           opens at the machine, here at base where the cranes lift.
           One truth, two doors. */}
       <VehicleDesk state={state} onVehicleFit={onVehicleFit} onKeeperAttend={onKeeperAttend} onMachineRefuel={onMachineRefuel} onRecoveryVerb={onRecoveryVerb} />
+      {onModifierFit && onModifierUnfit && (
+        <ModifierBench state={state} busy={busy} onFit={onModifierFit} onUnfit={onModifierUnfit} />
+      )}
 
       {/* Portrait viewer: a large look at the hero/leader, opened from the
           roster portrait. Selection is untouched — this is view-only. */}
@@ -624,25 +631,6 @@ function VehicleDesk({
     <section className="mt-6 rounded-2xl border border-white/10 bg-white/[0.03] dial-plate" data-testid="vehicle-desk">
       <h3 className="text-sm font-semibold tracking-wide text-text-1">{t("vehicle.deskTitle")}</h3>
       <p className="mt-1 text-xs leading-relaxed text-text-2">{t("vehicle.deskTeach")}</p>
-      {/* THE SHIP'S OWN LOADOUT (ship-loadout build, Nov 21 2026):
-          her own window — the as-fitted read over her fitting —
-          opens from the desk too (AppShell's WindowHost renders it
-          above the shell, the same window every door opens). */}
-      <button
-        type="button"
-        data-testid="ship-loadout-desk-open"
-        onClick={() =>
-          openWindow("ship-loadout", {
-            key: "ship",
-            titleKey: "windows.shipLoadoutTitle",
-            titleFallback: "Ship loadout",
-            props: { atBase: true },
-          })
-        }
-        className="mt-2 min-h-[40px] rounded-lg border border-amber-400/50 bg-amber-400/15 px-3 text-xs font-semibold text-amber-100"
-      >
-        🚀 {t("windows.shipLoadoutTitle", "Ship loadout")}
-      </button>
       <div className="mt-3 grid gap-4 lg:grid-cols-2">
         {(["buggy", "ship"] as VehicleId[]).map((vehicle) => (
           <div key={vehicle} className="flex h-[540px] flex-col overflow-hidden rounded-xl border border-white/10 bg-black/25">

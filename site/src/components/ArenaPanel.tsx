@@ -34,6 +34,7 @@ import { BattleSceneFullscreen } from "./BattleScene/BattleSceneFullscreen";
 import { WarRoom, writeLastRun } from "./BattleScene/WarRoom";
 import { buildDemoScene, type SceneBattle } from "../game/war/battle-scene-model";
 import { escortHelmView } from "../game/escort";
+import { squadModifierTable } from "../game/modifiers";
 import { buildCommsHost } from "./comms-host";
 import { crewFromHeroes } from "../game/war/battle-scene-ui-store";
 import { buildFormationScene, clampLoadsToRoster, emptyWarRoomState, formationCount, type SavedFormation } from "../game/war/playbook";
@@ -941,7 +942,7 @@ export default function ArenaPanel({ state, token, onAction, onGoToBarracks, onP
           <BattleSceneFullscreen
             scene={deployScene}
             crew={crewFromHeroes(state.prologue?.heroes)}
-            escort={escortHelmView(state)}
+            escort={escortHelmView(state)} squadModifiers={squadModifierTable(state)}
             commsHost={buildCommsHost(state, token, onAction)}
             onClose={() => { setDeployScene(null); }}
             onSaveFormation={(draft) =>
@@ -987,7 +988,7 @@ export default function ArenaPanel({ state, token, onAction, onGoToBarracks, onP
           );
         })()}
         {showScene && (
-          <BattleSceneFullscreen scene={buildDemoScene(Date.now())} onClose={() => setShowScene(false)} crew={crewFromHeroes(state.prologue?.heroes)} escort={escortHelmView(state)} commsHost={buildCommsHost(state, token, onAction)} attackerRace={state.race} defenderRace="chorus" />
+          <BattleSceneFullscreen scene={buildDemoScene(Date.now())} onClose={() => setShowScene(false)} crew={crewFromHeroes(state.prologue?.heroes)} escort={escortHelmView(state)} squadModifiers={squadModifierTable(state)} commsHost={buildCommsHost(state, token, onAction)} attackerRace={state.race} defenderRace="chorus" />
         )}
       </div>
 

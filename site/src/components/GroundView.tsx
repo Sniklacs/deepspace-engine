@@ -242,6 +242,7 @@ import { deviceSnapshot, setDeviceBoomZoom, setDeviceNavMode, setDeviceRailHome,
 import { createGpuGround, type GpuAssets, type GpuGround } from "../game/ground/gpu-ground";
 import { GPU_FPS_FLOOR, GPU_SLOW_SUSTAIN_MS, GPU_START_GRACE_MS, gpuAutoCapNext } from "../game/ground/gpu-cap";
 import { createHeroPack, debitPack, loadPack, type HeroPack } from "../game/ground/hero-pack";
+import { hostEffectOfParts, type ModifierPart } from "../game/modifiers";
 import {
   boomZoomAfterPinch,
   boomZoomAfterWheel,
@@ -2207,6 +2208,7 @@ export default function GroundView({
   bannerArt,
   trimId,
   homeBanner,
+  modifierParts,
 }: {
   beachhead: Beachhead;
   viewerColonyId: string;
@@ -2525,6 +2527,11 @@ export default function GroundView({
    *  flagpole stands beside the command door flying bannerArt.
    *  Only the home host sets it; a banner never poles foreign dirt. */
   homeBanner?: boolean;
+  /** MODIFIER LINES (Nov 21 2026, game/modifiers.ts): the colony's
+   *  modifier parts, handed down by the host page — the view reads
+   *  the fitted lines' effects from this list (gun, machines, hull).
+   *  Absent = no parts, every number unbent. */
+  modifierParts?: readonly ModifierPart[];
 }) {
   const t = useT();
   // Vaskar points at what he names (tutorial, Nov 12 2026): while
@@ -4498,6 +4505,7 @@ export default function GroundView({
         vx: fwd.x * veh.buggy.speed,
         vz: fwd.z * veh.buggy.speed,
         hullUnits: buggyJudgeHullUnits(veh.buggy),
+        armorMult: hostEffectOfParts(modifierParts, { kind: "vehicle", ref: "buggy" }).armorMult,
         holder: "mine",
         seated: veh.mode === "buggy",
       });
@@ -4517,6 +4525,7 @@ export default function GroundView({
         vz: fwd.z * veh.ship.speed,
         altitudeM: veh.ship.altitudeM,
         hullUnits: shipJudgeHullUnits(veh.ship),
+        armorMult: hostEffectOfParts(modifierParts, { kind: "vehicle", ref: "ship" }).armorMult,
         holder: "mine",
         seated: veh.mode === "ship",
       });
@@ -7218,12 +7227,17 @@ export default function GroundView({
             // The speed rung rides the machine record's own seam —
             // written before the step that reads it, every frame,
             // so a driver change lands the moment it is recorded.
-            if (buggyBends) veh.buggy.seatSpeedMul = buggyBends.speedMul;
+            // A fitted Overdrive Governor (modifiers.ts) multiplies
+            // the same seam — bonuses stack on the law base speed.
+            const modFxBuggy = hostEffectOfParts(modifierParts, { kind: "vehicle", ref: "buggy" });
+            if (buggyBends || modFxBuggy.speedMult !== 1) {
+              veh.buggy.seatSpeedMul = (buggyBends?.speedMul ?? 1) * modFxBuggy.speedMult;
+            }
             stepBuggy(veh.buggy, { throttle: bDry ? 0 : buggyThrottle, steer: apSteer ?? steerIn }, dt, scene.boxes, heightAtFn);
             if (bp) {
               const dist = Math.hypot(veh.buggy.x - bPrev.x, veh.buggy.z - bPrev.z);
               if (dist > 0) {
-                const ev = stepMachinePower(bp, dist, buggyBends ? { burnFactor: buggyBends.burnFactor } : {});
+                const ev = stepMachinePower(bp, dist, { burnFactor: (buggyBends?.burnFactor ?? 1) * modFxBuggy.burnMult });
                 if (ev.switched) {
                   setVehNote(t(ev.switched.to === "fuel" ? "ground.power.switchedFuel" : "ground.power.switchedBattery", cascadeLine(ev.switched.from, ev.switched.to)));
                 }
@@ -7234,8 +7248,11 @@ export default function GroundView({
             // THE REPAIR TRICKLE (the L8 rung): while his engineer
             // rides, the hull mends — a wreck never does (the tow
             // is its only road home; the judge holds that line).
-            if (buggyBends && buggyBends.repairHullPerMin > 0) {
-              if (stepBuggyRepairTrickle(veh.buggy, dt, buggyBends.repairHullPerMin) > 0) veh.machineDue = true;
+            // A fitted Knitter Rig (modifiers.ts) adds its own rate
+            // on the same seam — she mends even with no engineer up.
+            const buggyRegenRate = (buggyBends?.repairHullPerMin ?? 0) + modFxBuggy.regenPerMin;
+            if (buggyRegenRate > 0) {
+              if (stepBuggyRepairTrickle(veh.buggy, dt, buggyRegenRate) > 0) veh.machineDue = true;
             }
             body.x = veh.buggy.x;
             body.z = veh.buggy.z;
@@ -7291,18 +7308,27 @@ export default function GroundView({
             const sp = sh.power;
             const sPrev = { x: sh.x, z: sh.z, alt: sh.altitudeM };
             const sDry = !!sp && !machineCanMove(sp) && (sh.mode === "flying" || sh.mode === "landing");
+            // MODIFIER LINES (modifiers.ts): an Overdrive Governor on
+            // the machine fit multiplies her pace at the pilot seam
+            // (bonuses stack on the 300 mph law base); Fine Controls
+            // on the hull fit keen her handling by the same road.
+            const modFxShip = hostEffectOfParts(modifierParts, { kind: "vehicle", ref: "ship" });
+            const modFxHull = hostEffectOfParts(modifierParts, { kind: "ship", ref: "command" });
+            const seatMult = shipSeatMultipliers(vp.fits, vp.pilotLevel);
+            seatMult.speed *= modFxShip.speedMult;
+            seatMult.handling *= modFxHull.handlingMult;
             stepShip(sh, {
               throttle: sDry ? 0 : shipThrottleRef.current,
               pitch: shipPitchIn,
               roll: shipRollIn,
               powered: !sDry,
-            }, dt, shipSeatMultipliers(vp.fits, vp.pilotLevel));
+            }, dt, seatMult);
             cockpitFrameRef.current.pitch = sh.pitch ?? 0;
             cockpitFrameRef.current.bank = sh.bank ?? 0;
             if (sp && (shipModeBefore === "flying" || shipModeBefore === "landing")) {
               const dist = Math.hypot(sh.x - sPrev.x, sh.z - sPrev.z, sh.altitudeM - sPrev.alt);
               if (dist > 0) {
-                const ev = stepMachinePower(sp, dist, { ship: true });
+                const ev = stepMachinePower(sp, dist, { ship: true, burnFactor: modFxShip.burnMult });
                 if (ev.switched) {
                   setVehNote(t(ev.switched.to === "fuel" ? "ground.power.switchedFuel" : "ground.power.switchedBattery", cascadeLine(ev.switched.from, ev.switched.to)));
                 }
@@ -7420,7 +7446,7 @@ export default function GroundView({
             // the rate is loadouts' one read (his standing priced,
             // his aptitude riding it); a down ship never mends.
             {
-              const repairRate = vp.fits ? shipEngineerRepairRate(vp.fits) : 0;
+              const repairRate = (vp.fits ? shipEngineerRepairRate(vp.fits) : 0) + modFxShip.regenPerMin;
               if (repairRate > 0 && stepShipInternalRepairs(sh, dt, repairRate) > 0) veh.machineDue = true;
             }
             body.x = sh.x;
@@ -8280,6 +8306,7 @@ export default function GroundView({
                     stepped.broke === "cover" ? "Target lock lost — behind cover."
                     : stepped.broke === "range" ? "Target lock lost — out of range."
                     : stepped.broke === "down" ? "Target lock released — target down."
+                    : stepped.broke === "scrambled" ? "Target lock lost — scrambled."
                     : "Target lock lost.",
                   );
                 }
@@ -8294,6 +8321,10 @@ export default function GroundView({
           fight.phase === "fighting" &&
           (deviceSnapshot().autoFire ? autoFireRef.current : heldTrigger);
         shotAcc = wantFire ? shotAcc + dt : 0;
+        // THE GUN'S MODIFIER LINE (modifiers.ts): the fitted line on
+        // the hero's personal gun — rate of fire bends the interval
+        // below; damage and reach ride into heroShoot itself.
+        const gunFx = hostEffectOfParts(modifierParts, { kind: "gun", ref: "hero-gun" });
         recoil = Math.max(0, recoil - dt * 6);
         if (wantFire && shotAcc >= HERO_SHOT_INTERVAL_S && vehRef.current.mode !== "foot" && fight.phase === "fighting") {
           // ---------- VEHICLE GUNS ----------
@@ -8428,7 +8459,7 @@ export default function GroundView({
             }
             }
           }
-        } else if (wantFire && shotAcc >= HERO_SHOT_INTERVAL_S) {
+        } else if (wantFire && shotAcc >= HERO_SHOT_INTERVAL_S / gunFx.rateOfFireMult) {
           shotAcc = 0;
           // THE PACK GATE (owner, Nov 20 2026): the hero's gun
           // eats from his pack — one round, one supply. An empty
@@ -8461,7 +8492,10 @@ export default function GroundView({
             // A breath of dust off the muzzle, every round.
             spawnPuff(fx0 + Math.sin(pose.yaw) * 0.5, fz0 + Math.cos(pose.yaw) * 0.5, 1.25, 0.3, 0.75, false, 0.32);
             if (frameAim) {
-              const dealt = heroShoot(fight, pose, frameAim.m, scene.boxes);
+              const dealt = heroShoot(fight, pose, frameAim.m, scene.boxes, {
+                damageMult: gunFx.damageMult,
+                rangeMult: gunFx.rangeMult,
+              });
               tracers.push({
                 x1: fx0, z1: fz0, h1: 1.3,
                 x2: frameAim.m.x, z2: frameAim.m.z, h2: 1.05,
@@ -13122,32 +13156,6 @@ export default function GroundView({
                   🛠️ {t("vehicle.windowTitle", "Vehicle loadout")} — {shipLabel ?? t("vehicle.ship", "Ship")}
                 </button>
               )}
-              {hasShip && (
-                <button
-                  type="button"
-                  data-testid="veh-ship-loadout-open"
-                  className="min-h-[44px] rounded-md border border-white/25 px-3 text-left"
-                  onClick={() => {
-                    const sh = vehRef.current.ship;
-                    if (!sh || sh.mode !== "parked") {
-                      setVehNote(t("veh.landFirst", "Set her down first — land, then step out."));
-                      return;
-                    }
-                    if (vehHud.shipDist > 6) {
-                      setVehNote(t("veh.shipTooFar", "She's {m} m away — walk to her.", { m: Math.round(vehHud.shipDist) }));
-                      return;
-                    }
-                    openWindow("ship-loadout", {
-                      key: "ship",
-                      titleKey: "windows.shipLoadoutTitle",
-                      titleFallback: "Ship loadout",
-                      props: { vehicleMoving: false },
-                    });
-                  }}
-                >
-                  🚀 {t("windows.shipLoadoutTitle", "Ship loadout")} — {shipLabel ?? t("vehicle.ship", "Ship")}
-                </button>
-              )}
             </>
           )}
           {vehMode === "buggy" && (
@@ -13270,25 +13278,6 @@ export default function GroundView({
                 onClick={() => openVehWheel("ship")}
               >
                 🛠️ {t("vehicle.windowTitle", "Vehicle loadout")}
-              </button>
-              {/* THE SHIP'S OWN LOADOUT (ship-loadout build, Nov 21
-                  2026): from the pilot's seat — her as-fitted read
-                  and her fitting in her own window. Aloft she is
-                  moving and the fit gates refuse; the read stands. */}
-              <button
-                type="button"
-                data-testid="veh-ship-loadout-open-helm"
-                className="min-h-[44px] rounded-md border border-white/25 px-3 text-left"
-                onClick={() => {
-                  openWindow("ship-loadout", {
-                    key: "ship",
-                    titleKey: "windows.shipLoadoutTitle",
-                    titleFallback: "Ship loadout",
-                    props: { vehicleMoving: vehRef.current.ship?.mode !== "parked" },
-                  });
-                }}
-              >
-                🚀 {t("windows.shipLoadoutTitle", "Ship loadout")}
               </button>
               {vehHud.altitude > 45 && (
                 <div className="text-amber-200">

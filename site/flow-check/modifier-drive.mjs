@@ -1,30 +1,35 @@
 // ============================================================================
-// SHIP LOADOUT DRIVE — the ship's own loadout, driven (Nov 21 2026).
+// MODIFIER FINISHER DRIVE — the modifier bench, driven (Nov 21 2026).
 //
-// Cloned from vehicle-joinery-drive.mjs (its road in: sign up → found
-// → settle → seam-seed → home ground) with the vehicle legs replaced
-// by the ship-loadout legs. 720x1640, DPR 2.6, Hans's dials at 0.3,
-// against the locally built tree of THIS worktree; the seed is the
-// joinery seed said out loud: Defense Systems 3, one chaingun pack +
-// one thunder pack in stores, fitting goods, ONE ready scout ship in
-// the personal shipyard. Nothing else is seeded — the fit itself is
-// driven through the real UI and verified on the save.
+// Cloned from ship-loadout-drive.mjs (its road in: sign up → found →
+// settle) with the vehicle legs replaced by the MODIFIER legs, at
+// 720x1640, DPR 2.6, Hans's dials at 0.3, against the locally built
+// tree of THIS worktree (branch modifiers). The seed is said out
+// loud: THREE loose modifier parts placed in the colony's hold —
+// Deep Racks (mod-deep-racks), Overdrive Governor (mod-overdrive),
+// Chaff Choir (mod-chaff-choir) — exactly the ledger shape
+// grantModifierPart mints. Nothing else is seeded; every fit is
+// driven through the real bench UI and verified on the save.
 //
-//   L1  ground at the ship → veh-ship-loadout-open → her window
-//       stands; baseline read (mass 40 · own gun · 300 mph · 500
-//       hull · modifier seam honestly empty)
-//   L2  fit hull tier 1 → read moves (mass 46 · hull 750 · 282 mph)
-//   L3  rack the chaingun pack → fit the chaingun → gun line +
-//       mass 54 (save-verified)
-//   L4  reload → ground door again → the same fit reads back
-//   L5  swap to her own gun, unfit tier 1 → baseline read returns
-//   L6  board her → veh-ship-loadout-open-helm → the read stands
-//       at the helm (second surface)
+//   S   seam-seed the three parts into the hold
+//   M1  Loadout → the bench stands; cargo lists all three parts
+//   M2  baseline: the buggy's rack reads 0 / 8 items aboard (desk)
+//   M3  fit Deep Racks at the bench → rack reads 0 / 12 on glass
+//   M4  swap: unfit, fit Overdrive Governor → rack back to 0 / 8,
+//       the bench row carries the new line
+//   M5  fit Chaff Choir (SCRAMBLER) on the command hull — fitted on
+//       glass + save. The lock-attempt leg itself is NOT REACHED:
+//       no enemy system holds a lock on the player anywhere in v1
+//       (checkpoint §0), so there is no glass path; the judge is
+//       proven by the unit pins (acquire refuses, a standing lock
+//       breaks 'scrambled', the control holds).
+//   M6  unfit the buggy → the part returns to cargo
+//   M7  reload → the Chaff Choir fit persisted (glass + save)
 //
-// Run: cd site && FLOW_BIND_IP=127.0.0.163 FLOW_CDP_PORT=9793 \
-//   NO_PROXY=127.0.0.1,127.0.0.163,localhost bun flow-check/ship-loadout-drive.mjs
-// Own rig: bind 127.0.0.163, serve 4793, CDP 9793, own profile;
-// only this script's own PIDs are killed. Shots: shots-ship-loadout/.
+// Run: cd site && FLOW_BIND_IP=127.0.0.161 FLOW_CDP_PORT=9791 \
+//   NO_PROXY=127.0.0.1,127.0.0.161,localhost bun flow-check/modifier-drive.mjs
+// Own rig: bind 127.0.0.161, serve 4761, CDP 9791, own profile;
+// only this script's own PIDs are killed. Shots: shots-modifier/.
 // ============================================================================
 import { spawn, execFileSync } from "node:child_process";
 import { mkdir, rm, readFile, writeFile } from "node:fs/promises";
@@ -32,13 +37,13 @@ import { createHash } from "node:crypto";
 import { launchChrome, CDP, attachPage, evaluate, screenshot, emulate, tap, sleep } from "./lib.mjs";
 
 const SITE_DIR = new URL("..", import.meta.url).pathname;
-const SHOTS = new URL("./shots-ship-loadout/", import.meta.url).pathname;
-const PORT = Number(process.env.FLOW_PORT || 4793);
+const SHOTS = new URL("./shots-modifier/", import.meta.url).pathname;
+const PORT = Number(process.env.FLOW_PORT || 4761);
 const LOCAL_BASE = `http://127.0.0.1:${PORT}`;
 const WORLD_HOST = process.env.FLOW_WORLD_HOST || "the-unbound-draconians.vercel.app";
 const BASE = `https://${WORLD_HOST}`;
 const WORLD_ENV = { WORLD_ID: "draconians-world", WORLD_NAME: "The Ashen Wastes", RACE_LOCK: "draconians", WORLD_TAGLINE: "The Draconian test world — raid target practice. Only Draconian colonies may be founded here.", DEBUG_WORLD: "true" };
-const PROFILE = process.env.FLOW_PROFILE || "/home/hatch/workspace/.flow-profile-ship-loadout";
+const PROFILE = process.env.FLOW_PROFILE || "/home/hatch/workspace/.flow-profile-modifier";
 const W = 720, H = 1640;
 
 const results = [];
@@ -276,7 +281,7 @@ browser.on((msg) => {
 });
 
 // ---------- save seam ----------
-const ACCOUNT = "ShipLoadCrew" + String(Date.now()).slice(-6);
+const ACCOUNT = "ModifierCrew" + String(Date.now()).slice(-6);
 const ACCOUNT_ID = ACCOUNT.toLowerCase();
 const savePath = `${SITE_DIR}data/saves/${ACCOUNT_ID}.json`;
 const readSave = async () => JSON.parse(await readFile(savePath, "utf-8"));
@@ -487,276 +492,170 @@ await step("0.5", "settle: battle left, walkthrough walked, Vaskar appointed", a
   return pass(`battle left twice around a reload; shell settled; ${tourNote}`);
 });
 
-await step("S", "seam-seed: packs + fitting goods + Defense Systems 3 + a ready scout ship", async () => {
-  // THE FULL SHAPE (runs 2–3's lessons): the colony save carries no
-  // worldMap until a flush writes one, and a PARTIAL worldMap
-  // ({ shipyard } alone) breaks the load — the session fell back to
-  // the sign-up surface. Seed the map exactly as emptyWorldMap
-  // makes it, with the personal shipyard attached the way
-  // ensurePersonalShipyard attaches it, one ready scout aboard.
+// ---------- S — seam-seed: three loose modifier parts in the hold ----------
+await step("S", "seam-seed: Deep Racks + Overdrive Governor + Chaff Choir, loose in the hold", async () => {
   await seedSave((st) => {
-    st.defenseSystemsLevel = 3;
-    st.turretPacks = { packs: { chaingun: 1, "thunder-turret": 1 }, building: [], fielded: [] };
-    st.resources = { ...(st.resources ?? {}), supplies: 5000, mechkit: 2, skmech: 1, armorkit: 4 };
-    // MUTATE IN PLACE (this tree's lesson, run 3): the founded
-    // save's worldMap carries the placement record and the newer
-    // fields (reportArchive, shipArrivals, visitingShips) —
-    // replacing the map wholesale un-places the colony and the
-    // reload lands back on "Choose your ground". Only the
-    // shipyard is attached, the way ensurePersonalShipyard does.
-    if (!st.worldMap) {
-      st.worldMap = {
-        lastActive: Date.now(),
-        scoutTechResearched: false,
-        probes: 0,
-        inflight: [],
-        reports: {},
-        known: {},
-        gleanRuns: [],
-        visited: [],
-        raids: [],
-        raidWarnings: [],
-        incomingRaids: [],
-        seq: 1,
-      };
-    }
-    st.worldMap.shipyard = {
-      queue: [],
-      seq: 2,
-      ships: [{ id: "ship-seam-1", class: "scout", raceId: st.race ?? "draconians", name: "Seam Scout", status: "ready" }],
+    st.modifiers = {
+      parts: [
+        { id: "modpart-1", lines: ["mod-deep-racks"], fittedTo: null },
+        { id: "modpart-2", lines: ["mod-overdrive"], fittedTo: null },
+        { id: "modpart-3", lines: ["mod-chaff-choir"], fittedTo: null },
+      ],
+      seq: 4,
     };
   });
-  const saves = await readSave();
-  const st = activeState(saves);
-  if (st.turretPacks?.packs?.chaingun !== 1) return fail("pack seed did not land");
-  if ((st.worldMap?.shipyard?.ships ?? []).length !== 1) return fail("ship seed did not land on the save");
+  const st = activeState(await readSave());
+  const parts = st.modifiers?.parts ?? [];
+  if (parts.length !== 3 || parts.some((p) => p.fittedTo !== null)) return fail("the parts seed did not land loose in the hold");
   if (!(await waitReady(60000)) || !(await inGame())) return fail("the seed reload knocked the session out of the game");
   await leaveStandingBattle();
   await enterColonyTab();
-  return pass("in-place seed (packs + goods + Defense Systems 3 + shipyard attached to the founded worldMap, one ready scout); session survived the reload; the re-stood battle left again");
-});
-await step("G", "through the door: the home ground stands", async () => {
-  // The door lives on the Colony place enterColonyTab leaves us on —
-  // homeground-drive's 2.2 opens it from exactly here. (Run 1 of this
-  // drive tapped a "Cradle" nav first and walked off the surface the
-  // door stands on: probe defect, not a product defect.)
-  const opened = await openHomeGround();
-  if (!opened.ok) {
-    const t = (await bodyText().catch(() => "")).replace(/\s+/g, " ").slice(0, 220);
-    return fail(`home ground page never opened (method: ${opened.method}); surface reads: "${t}"`);
-  }
-  const gv = await waitFor(() => byTestId("ground-view"), 40000, "ground view");
-  if (!gv) return fail("ground view never mounted within 40s");
-  // The first-run feedback banner stands over the ground's top
-  // strip — the ground-exit button lives under it (run 4's J7:
-  // "no tappable ground-exit"). A player dismisses it; so do we.
-  let banner = "";
-  const gotIt = await findBtn("Got it", true).catch(() => null);
-  if (gotIt && !gotIt.disabled) {
-    await tap(page, gotIt.x, gotIt.y);
-    await sleep(700);
-    banner = "; the first-run feedback banner was dismissed (it covers the exit strip)";
-  }
-  return pass(`opened by ${opened.method}${banner}`);
+  return pass("in-place seed (3 loose parts, the grantModifierPart ledger shape); session survived the reload; the re-stood battle left again");
 });
 
-// ---------- joinery helpers ----------
-const framePresent = () => evaluate(page, `!!document.querySelector('.win-frame[data-kind="vehicle-fit"]')`).catch(() => false);
-const frameText = () => evaluate(page, `document.querySelector('.win-frame[data-kind="vehicle-fit"]')?.innerText || ""`).catch(() => "");
-const readFits = async () => activeState(await readSave()).vehicleFits ?? null;
-const panelText = () => testIdText("vehicle-panel");
-const speedKmh = async () => {
-  const t = await testIdText("veh-speed");
-  return Number(/(\d+)\s*km\/h/.exec(t)?.[1] ?? 0);
+// ---------- modifier bench helpers ----------
+const openLoadout = async () => {
+  if (await testIdPresent("modifier-bench")) return true;
+  await evaluate(page, `(() => { const b = document.getElementById('nav-tab-loadout'); if (b) b.click(); })()`).catch(() => {});
+  if (await waitTestId("modifier-bench", 20000)) return true;
+  const btn = await findBtn("Loadout", true).catch(() => null);
+  if (btn) { await tap(page, btn.x, btn.y).catch(() => {}); }
+  return waitTestId("modifier-bench", 30000);
 };
-const closeFitWindow = async () => {
-  const pt = await evaluate(page, `(() => {
-    const f = document.querySelector('.win-frame[data-kind="vehicle-fit"]');
-    if (!f) return null;
-    const b = [...f.querySelectorAll('button')].find((x) => (x.getAttribute('aria-label') || '') === 'Close');
-    if (!b) return null;
-    const r = b.getBoundingClientRect();
-    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+const saveParts = async () => activeState(await readSave()).modifiers?.parts ?? [];
+const saveFitted = async (id) => (await saveParts()).find((p) => p.id === id)?.fittedTo ?? null;
+/** The buggy desk's rack capacity, read on glass: open her rack tab
+ *  inside the desk's buggy fit body and parse "{have} / {cap}". */
+const buggyRackCap = async () => {
+  const opened = await evaluate(page, `(() => {
+    const body = document.querySelector('[data-testid="vehicle-fit-buggy"]');
+    if (!body) return false;
+    const tab = body.querySelector('[data-testid="vehicle-tab-rack"]');
+    if (tab) { tab.scrollIntoView({ block: "center" }); tab.click(); }
+    return !!tab;
+  })()`).catch(() => false);
+  if (!opened) return null;
+  await sleep(900);
+  const txt = await evaluate(page, `(() => {
+    const body = document.querySelector('[data-testid="vehicle-fit-buggy"]');
+    const el = body ? body.querySelector('[data-testid="rack-capacity"]') : null;
+    if (el) el.scrollIntoView({ block: "center" });
+    return el ? el.textContent : null;
   })()`).catch(() => null);
-  if (pt) await tap(page, pt.x, pt.y).catch(() => {});
-  await sleep(600);
-  if (await framePresent()) {
-    await evaluate(page, `(() => {
-      const f = document.querySelector('.win-frame[data-kind="vehicle-fit"]');
-      const b = f && [...f.querySelectorAll('button')].find((x) => (x.getAttribute('aria-label') || '') === 'Close');
-      if (b) b.click();
-    })()`).catch(() => {});
-    await sleep(600);
-  }
-  return !(await framePresent());
+  if (!txt) return null;
+  const m = /(\d+)\s*\/\s*(\d+)/.exec(txt);
+  return m ? { have: Number(m[1]), cap: Number(m[2]), raw: txt.trim() } : null;
 };
-const buggyDistOf = async () => {
-  const t = await testIdText("veh-mount-buggy");
-  const m = /(\d+)\s*m/.exec(t);
-  return m ? Number(m[1]) : null;
-};
-const shipDistOf = async () => {
-  // THIS TREE's readout (the machines wave retired veh-take-ship):
-  // the foot panel's standing read lists each machine's distance;
-  // the ship's line is the one with the rocket.
-  const t = await testIdText("veh-standing-read");
-  const i = t.indexOf("🚀");
-  if (i < 0) return null;
-  const seg = t.slice(i).split("🛻")[0];
-  if (/at your side/i.test(seg)) return 0;
-  const m = /(\d+)\s*m/.exec(seg);
-  return m ? Number(m[1]) : null;
-};
-// Walk the hero on a panel readout until it reads at most `target`
-// metres (the twin drives' servo: flip on rise, rotate kick every
-// 6) — plus a plateau escape (run 2's lesson: a straight-line servo
-// oscillates against a building wall forever when the distance
-// merely plateaus; three flat pulses earn a long turn).
-const servoOn = async (readDist, target, maxPulses = 40) => {
-  let d = await readDist();
-  if (d === null) return null;
-  let lastKey = "KeyW";
-  let flat = 0;
-  for (let i = 0; i < maxPulses && d > target; i++) {
-    if (i > 0 && i % 6 === 0) { await keyHold("ArrowLeft", 450); await sleep(200); }
-    await keyHold(lastKey, 1200);
-    await sleep(350);
-    const nd = await readDist();
-    if (nd === null) break;
-    if (nd > d + 1) { lastKey = lastKey === "KeyW" ? "KeyS" : "KeyW"; flat = 0; }
-    else if (Math.abs(nd - d) <= 1) {
-      flat += 1;
-      if (flat >= 3) { await keyHold("ArrowLeft", 1000); await sleep(200); flat = 0; }
-    } else flat = 0;
-    d = nd;
-  }
-  return d;
-};
-const driveMaxKmh = async (ms = 8000) => {
-  await keyDown("KeyW");
-  let max = 0;
-  const t0 = Date.now();
-  while (Date.now() - t0 < ms) {
-    await sleep(650);
-    max = Math.max(max, await speedKmh());
-  }
-  await keyUp("KeyW");
-  return max;
-};
-const waitStopped = async () => {
-  for (let i = 0; i < 16; i++) {
-    if ((await speedKmh()) === 0) return true;
-    await sleep(700);
-  }
-  return false;
-};
+const shotM = async (name) => { try { await screenshot(page, `${SHOTS}/${name}.png`); } catch {} };
 
-// ---------- ship-loadout helpers ----------
-const slFramePresent = () => evaluate(page, `!!document.querySelector('.win-frame[data-kind="ship-loadout"]')`).catch(() => false);
-const slRow = async (id) => (await evaluate(page, `(() => {
-  const f = document.querySelector('.win-frame[data-kind="ship-loadout"]');
-  const el = f && f.querySelector('[data-testid="${id}"]');
-  return el ? el.textContent : "";
-})()`).catch(() => "")) ?? "";
-const slNum = async (id) => {
-  const t = await slRow(id);
-  const m = /(\d+(?:\.\d+)?)\s*$/.exec(t.replace(/\s+/g, " ").trim()) || /(\d+(?:\.\d+)?)/.exec(t);
-  return m ? Number(m[1]) : null;
-};
-const closeSlWindow = async () => {
-  const pt = await evaluate(page, `(() => {
-    const f = document.querySelector('.win-frame[data-kind="ship-loadout"]');
-    if (!f) return null;
-    const b = [...f.querySelectorAll('button')].find((x) => (x.getAttribute('aria-label') || '') === 'Close');
-    if (!b) return null;
-    const r = b.getBoundingClientRect();
-    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-  })()`).catch(() => null);
-  if (pt) await tap(page, pt.x, pt.y).catch(() => {});
-  await sleep(600);
-  return !(await slFramePresent());
-};
-const panelFramePresent = () => evaluate(page, `!!document.querySelector('.win-frame[data-kind="vehicle-panel"]')`).catch(() => false);
-const openPanelWindow = async () => {
-  if (await panelFramePresent()) return true;
-  const btn = await tapTestId("veh-machines-open");
-  if (!btn) return false;
-  return !!(await waitFor(async () => ((await panelFramePresent()) ? true : null), 15000, "vehicle panel window"));
-};
-const openLoadoutFromGround = async () => {
-  if (!(await openPanelWindow())) return "panel";
-  let d = await shipDistOf();
-  if (d !== null && d > 5) d = await servoOn(shipDistOf, 5);
-  if (d === null || d > 6) return `range:${d}`;
-  const btn = await tapTestId("veh-ship-loadout-open");
-  if (!btn) return "door";
-  const stood = await waitFor(async () => ((await slFramePresent()) ? true : null), 15000, "ship-loadout frame");
-  return stood ? "ok" : "frame";
-};
-const shotSl = (name) => screenshot(page, `${SHOTS}${name}.png`).catch(() => {});
-const pollFits = (pred, label, ms = 30000) => waitFor(async () => {
-  const f = await readFits().catch(() => null);
-  return f && pred(f) ? f : null;
-}, ms, label);
-const pollRow = (id, re, label, ms = 30000) => waitFor(async () => {
-  const t = await slRow(id).catch(() => "");
-  return re.test(t) ? t : null;
-}, ms, label);
-const rackHas = (f, type, id, n = 1) => (f?.ship?.rack ?? []).filter((e) => e.type === type && e.id === id).reduce((a, e) => a + (e.qty ?? 1), 0) >= n;
-
-await step("L6", "board her at the hull and open her loadout from the helm: the read stands aloft", async () => {
-  if (await slFramePresent()) await closeSlWindow();
-  if (!(await openPanelWindow())) return fail("the machines panel would not open for the walk to the ship");
-  let d = await shipDistOf();
-  if (d !== null && d > 5) d = await servoOn(shipDistOf, 5);
-  if (d === null || d > 6) return fail(`never closed on the ship for boarding (standing read ${d} m)`);
-  // The panel's work is done — close it: the board door stands at
-  // bottom-center, exactly where a floating window parks.
-  await evaluate(page, `(() => {
-    const f = document.querySelector('.win-frame[data-kind="vehicle-panel"]');
-    const b = f && [...f.querySelectorAll('button')].find((x) => (x.getAttribute('aria-label') || '') === 'Close');
-    if (b) b.click();
-  })()`).catch(() => {});
-  await sleep(700);
-  // THE BOARD DOOR stands at the machine herself (free-travel law):
-  // walk up, tap, you're in the seat. Hers names the ship.
-  const board = await waitFor(async () => { const b = await byTestId("ground-vehicle-board").catch(() => null); return b && !b.covered ? b : null; }, 20000, "board door at the ship, uncovered");
-  if (!board) return fail("the board door never stood at the ship");
-  if (/Drive the/i.test(board.text)) return fail(`the board door names the buggy, not the ship: "${board.text.trim().slice(0, 60)}"`);
-  await tap(page, board.x, board.y);
-  await sleep(1500);
-  // The helm's standing proof is her Step out button in the seat
-  // stack (veh-speed lives in the Machines window's compact helm,
-  // not the scene stack — the diag screenshot proved boarding had
-  // WORKED: engines lit, throttle standing, Step out standing).
-  const dump = await evaluate(page, `(() => [...document.querySelectorAll('[data-testid^="veh-"]')].map((e) => e.getAttribute('data-testid') + ':' + (e.offsetParent ? 'vis' : 'hid')))()`).catch(() => "dump-failed");
-  console.log("  [helm dump] " + JSON.stringify(dump));
-  const helmStood = await waitFor(() => testIdPresent("veh-altitude"), 20000, "the pilot's seat stands").catch(() => null);
-  if (!helmStood) {
-    const note = await testIdText("veh-prompt-note").catch(() => "");
-    const wrap = await evaluate(page, `(() => { const b = document.querySelector('[data-testid="ground-vehicle-board"]'); const w = b ? b.closest('[data-hud-chrome]') : null; return w ? getComputedStyle(w).display : "no-wrap"; })()`).catch(() => "?");
-    await shotSl("06-diag-board");
-    return fail(`ship mode (helm) never stood after boarding (prompt wrap display ${wrap}; note: "${note.replace(/\s+/g, " ").slice(0, 140)}")`);
+// ---------- M1 — the bench stands, cargo lists the three parts ----------
+await step("M1", "Loadout: the modifier bench stands; cargo lists all three seeded parts", async () => {
+  if (!(await openLoadout())) return fail("the modifier bench never stood on the Loadout page");
+  await sleep(800);
+  for (const id of ["modpart-1", "modpart-2", "modpart-3"]) {
+    if (!(await testIdPresent(`modifier-part-${id}`))) return fail(`cargo does not list ${id}`);
   }
-  // Her helm door stands in the Machines panel's ship section
-  // (the seat stack: throttle-full, the fit door, her loadout
-  // door, step out) — open the panel at the helm and tap it there.
-  if (!(await openPanelWindow())) return fail("the machines panel would not open at the helm");
-  if (!(await tapTestId("veh-ship-loadout-open-helm"))) return fail("no helm loadout door in the panel's ship section");
-  const stood = await waitFor(async () => ((await slFramePresent()) ? true : null), 15000, "ship-loadout frame at the helm");
-  if (!stood) return fail("her loadout never stood from the helm door");
-  await sleep(700);
-  const mass = await slNum("ship-loadout-mass");
-  if (mass !== 40) return fail(`the helm read does not carry the standing fit (mass ${mass}, want the baseline 40)`);
-  await shotSl("06-loadout-at-helm");
-  if (!(await closeSlWindow())) return fail("her loadout would not close at the helm");
-  return pass("board door at the hull → helm → her loadout stands over the pilot's seat with the same read (mass 40); closed clean");
+  if (await testIdPresent("modifier-unfit-vehicle-buggy")) return fail("the buggy already carries a line before any fit");
+  await shotM("01-bench-cargo");
+  return pass("bench up; Deep Racks, Overdrive Governor, Chaff Choir all loose in cargo; every host row bare");
 });
 
-console.log("\n===== SHIP LOADOUT HELM DRIVE =====");
-for (const r of results) console.log(`${r.status.padEnd(6)} ${r.id.padEnd(6)} ${r.name}${r.note ? " — " + r.note : ""}`);
+// ---------- M2 — baseline number: buggy rack 0 / 8 ----------
+await step("M2", "baseline on glass: the buggy's rack reads cap 8 at the desk", async () => {
+  const cap = await buggyRackCap();
+  if (!cap) return fail("the buggy rack capacity never read at the desk");
+  if (cap.cap !== 8) return fail(`baseline rack cap reads ${cap.cap}, want 8 ("${cap.raw}")`);
+  await shotM("02-rack-baseline");
+  return pass(`rack reads "${cap.raw}" before any fit`);
+});
+
+// ---------- M3 — fit Deep Racks: the number moves 8 → 12 ----------
+await step("M3", "fit Deep Racks at the bench → the rack reads cap 12 on glass", async () => {
+  await evaluate(page, `(() => { const b = document.querySelector('[data-testid="modifier-bench"]'); if (b) b.scrollIntoView({ block: "start" }); })()`).catch(() => {});
+  await sleep(500);
+  if (!(await tapTestId("modifier-fit-modpart-1-vehicle-buggy"))) return fail("the Deep Racks FIT button never tapped on the buggy row");
+  const fitted = await waitFor(async () => ((await testIdPresent("modifier-unfit-vehicle-buggy")) ? true : null), 20000, "buggy unfit button stands");
+  if (!fitted) return fail("the buggy row never showed the fitted state after the fit tap");
+  if (await testIdPresent("modifier-part-modpart-1")) return fail("Deep Racks still sits in cargo after the fit");
+  const f = await saveFitted("modpart-1");
+  if (!f || f.kind !== "vehicle" || f.ref !== "buggy") return fail(`the save does not carry the fit (fittedTo=${JSON.stringify(f)})`);
+  const cap = await buggyRackCap();
+  if (!cap || cap.cap !== 12) return fail(`after the fit the rack reads ${cap ? cap.raw : "nothing"}, want cap 12`);
+  await shotM("03-deep-racks-fitted");
+  return pass(`fit posted through the real verb; save carries fittedTo vehicle/buggy; rack reads "${cap.raw}" — the number moved 8 → 12`);
+});
+
+// ---------- M4 — swap: Deep Racks off, Overdrive Governor on ----------
+await step("M4", "swap: unfit Deep Racks, fit Overdrive Governor → rack back to 8, new line on the row", async () => {
+  await evaluate(page, `(() => { const b = document.querySelector('[data-testid="modifier-host-vehicle-buggy"]'); if (b) b.scrollIntoView({ block: "center" }); })()`).catch(() => {});
+  await sleep(500);
+  if (!(await tapTestId("modifier-unfit-vehicle-buggy"))) return fail("the buggy UNFIT button never tapped");
+  const back = await waitFor(async () => ((await testIdPresent("modifier-part-modpart-1")) ? true : null), 20000, "Deep Racks back in cargo");
+  if (!back) return fail("Deep Racks never returned to cargo after the unfit");
+  if (!(await tapTestId("modifier-fit-modpart-2-vehicle-buggy"))) return fail("the Overdrive Governor FIT button never tapped");
+  const fitted = await waitFor(async () => ((await testIdPresent("modifier-unfit-vehicle-buggy")) ? true : null), 20000, "buggy fitted again");
+  if (!fitted) return fail("the buggy row never showed the swapped fit");
+  const row = await testIdText("modifier-host-vehicle-buggy");
+  if (!/Overdrive Governor/.test(row)) return fail(`the buggy row does not carry the Overdrive line: "${row.slice(0, 120)}"`);
+  const f = await saveFitted("modpart-2");
+  if (!f || f.kind !== "vehicle" || f.ref !== "buggy") return fail(`the save does not carry the swap (fittedTo=${JSON.stringify(f)})`);
+  const cap = await buggyRackCap();
+  if (!cap || cap.cap !== 8) return fail(`after the swap the rack reads ${cap ? cap.raw : "nothing"}, want cap back to 8`);
+  await shotM("04-swapped-overdrive");
+  return pass(`swap posted; the row carries Overdrive Governor; rack reads "${cap.raw}" — Deep Racks' +4 is gone with it`);
+});
+
+// ---------- M5 — the scrambler: fitted on glass; the lock leg itself ----------
+await step("M5", "fit Chaff Choir (SCRAMBLER) on the command hull", async () => {
+  await evaluate(page, `(() => { const b = document.querySelector('[data-testid="modifier-host-ship-command"]'); if (b) b.scrollIntoView({ block: "center" }); })()`).catch(() => {});
+  await sleep(500);
+  if (!(await tapTestId("modifier-fit-modpart-3-ship-command"))) return fail("the Chaff Choir FIT button never tapped on the command hull row");
+  const fitted = await waitFor(async () => ((await testIdPresent("modifier-unfit-ship-command")) ? true : null), 20000, "command hull fitted state");
+  if (!fitted) return fail("the command hull row never showed the fitted state");
+  const row = await testIdText("modifier-host-ship-command");
+  if (!/Chaff Choir/.test(row) || !/SCRAMBLER/.test(row)) return fail(`the hull row does not carry the scrambler line: "${row.slice(0, 140)}"`);
+  const f = await saveFitted("modpart-3");
+  if (!f || f.kind !== "ship" || f.ref !== "command") return fail(`the save does not carry the scrambler fit (fittedTo=${JSON.stringify(f)})`);
+  await shotM("05-chaff-choir-fitted");
+  return pass("Chaff Choir fitted on the command hull through the real verb; the row reads its SCRAMBLER line; save agrees");
+});
+await step("M5b", "scrambler proof: a lock attempted on the scrambled carrier", async () => {
+  return { status: "NOT REACHED", note: "no enemy system holds a lock on the player anywhere in v1 (checkpoint §0 — Chorus turrets auto-fire, they do not lock), so no glass path exists to attempt the lock; the judge itself is proven by the unit pins: acquireLockOn refuses a scrambled carrier, a standing lock breaks 'scrambled' the moment it steps, and the same lock holds on an unscrambled control (modifiers.test.ts, 27/27)" };
+});
+
+// ---------- M6 — unfit: the part returns to cargo ----------
+await step("M6", "unfit the buggy → Overdrive Governor returns to cargo", async () => {
+  await evaluate(page, `(() => { const b = document.querySelector('[data-testid="modifier-host-vehicle-buggy"]'); if (b) b.scrollIntoView({ block: "center" }); })()`).catch(() => {});
+  await sleep(500);
+  if (!(await tapTestId("modifier-unfit-vehicle-buggy"))) return fail("the buggy UNFIT button never tapped");
+  const back = await waitFor(async () => ((await testIdPresent("modifier-part-modpart-2")) ? true : null), 20000, "Overdrive back in cargo");
+  if (!back) return fail("Overdrive Governor never returned to cargo");
+  const f = await saveFitted("modpart-2");
+  if (f !== null) return fail(`the save still carries the buggy fit (fittedTo=${JSON.stringify(f)})`);
+  await shotM("06-unfitted");
+  return pass("unfit posted; the part is loose cargo again on glass and on the save");
+});
+
+// ---------- M7 — reload: the standing fit persisted ----------
+await step("M7", "reload → the Chaff Choir fit persisted (glass + save)", async () => {
+  await page.send("Page.reload", {});
+  if (!(await waitReady(90000)) || !(await inGame())) return fail("the session never re-stood after the reload");
+  await leaveStandingBattle();
+  await enterColonyTab();
+  if (!(await openLoadout())) return fail("the bench never re-stood after the reload");
+  const fitted = await waitFor(async () => ((await testIdPresent("modifier-unfit-ship-command")) ? true : null), 20000, "scrambler fit after reload");
+  if (!fitted) return fail("the command hull reads bare after the reload — the fit did not persist");
+  const f = await saveFitted("modpart-3");
+  if (!f || f.kind !== "ship" || f.ref !== "command") return fail(`the save lost the fit across the reload (fittedTo=${JSON.stringify(f)})`);
+  await shotM("07-persisted");
+  return pass("after a full reload the hull still carries Chaff Choir on glass, and the save agrees — fitted state persisted");
+});
+
+console.log("\n===== MODIFIER DRIVE =====");
+for (const r of results) console.log(`${r.status.padEnd(11)} ${r.id.padEnd(6)} ${r.name}${r.note ? " — " + r.note : ""}`);
 console.log(`exceptions: ${exceptions.length}`);
 for (const e of exceptions.slice(0, 6)) console.log(`  EXC ${e}`);
 const fails = results.filter((r) => r.status === "FAIL").length;
-console.log(`RESULT: ${results.length - fails}/${results.length} legs pass · ${fails} fail`);
+const reached = results.filter((r) => r.status !== "NOT REACHED").length;
+console.log(`RESULT: ${reached - fails}/${reached} reached legs pass · ${fails} fail · ${results.length - reached} not reached`);
 process.exit(fails ? 1 : 0);

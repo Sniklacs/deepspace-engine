@@ -74,6 +74,7 @@ import {
   sweepSectionTurrets,
 } from "./site-sections";
 import { reconcileSiteVisit, sitePoolDebit } from "./site-works";
+import { CHORUS_SITE_MODIFIER_TABLE, modifierDef, prospectorFitted, rollModifierDrop } from "./modifiers";
 import {
   advanceForwardBaseSite,
   assignShip as assignForwardBaseShip,
@@ -3471,6 +3472,23 @@ export function resolveExpedition(state: GameState, e: (typeof state.expeditions
   if (gotChipset) {
     state.resources.chipsets += 1;
     state.totalChipsetsLooted += 1;
+  }
+
+  // MODIFIER SALVAGE (Nov 21 2026, modifiers.ts): Chorus-site salvage
+  // sometimes turns up a modifier PART — thin in the wide game by
+  // Hans's shape (a player should be glad, not flooded). A lost team
+  // brings none of it home. The part lands loose in cargo: lootable
+  // until the day it is fitted, equipped and safe from then on.
+  if (wc !== "lost") {
+    const part = rollModifierDrop(state, CHORUS_SITE_MODIFIER_TABLE, Math.random, {
+      prospector: prospectorFitted(state),
+    });
+    if (part) {
+      const names = part.lines
+        .map((id) => modifierDef(id)?.name ?? id)
+        .join(" + ");
+      log(state, `🧩 Salvage turned up a modifier part: ${names}. It rides in cargo until you fit it — the Modifier Bench in the Armory keeps your parts.`);
+    }
   }
 
   // V6 deep-raid plasma salvage (weapons-system §2): high-risk deep ruin sites

@@ -32,7 +32,7 @@ import type { GameState } from "../../game/types";
 import { useT } from "../i18n/I18n";
 import {
   crewFor,
-  rackCapacityFor,
+  rackCapacityForHolder,
   rackItems,
   rackPackSpec,
   RACK_RESOURCE_IDS,
@@ -106,7 +106,7 @@ export function RackContainerPanel({ state, vehicle, fit, packs, doChange }: Rac
       <div className="flex items-center justify-between gap-2">
         <h4 className="text-xs font-semibold uppercase tracking-wider text-text-3">{t("vehicle.tab.rack")}</h4>
         <span className="text-[11px] text-text-3" data-testid="rack-capacity">
-          {t("vehicle.capacity", { have: String(rackItems(fit)), cap: String(rackCapacityFor(vehicle)) })}
+          {t("vehicle.capacity", { have: String(rackItems(fit)), cap: String(rackCapacityForHolder(state, vehicle)) })}
         </span>
       </div>
 

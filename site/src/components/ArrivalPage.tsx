@@ -378,6 +378,7 @@ export default function ArrivalPage({
             }
             enableVehicles
             vehicleFits={state}
+            modifierParts={state.modifiers?.parts}
             vehicleMachines={state.vehicleMachines ?? null}
             buggyAboardShip={state.recovery?.buggyAboardShip != null}
             onRecoveryVerb={async (verb) => {

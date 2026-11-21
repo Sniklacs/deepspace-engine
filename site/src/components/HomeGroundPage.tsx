@@ -270,6 +270,7 @@ export default function HomeGroundPage({
               }
               enableVehicles
               vehicleFits={state}
+            modifierParts={state.modifiers?.parts}
               vehicleMachines={(() => {
                 // THE MERGE (buggy-load, Nov 14 2026): the view's own
                 // last word wins for any machine it HOLDS (freshest

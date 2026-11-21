@@ -121,8 +121,23 @@ export function beltScanContacts(
 export function berthedShipContacts(
   visiting: readonly VisitingShipRead[] | null | undefined,
   stand: { x: number; z: number } = { x: 0, z: 0 },
+  opts?: {
+    /** The viewer owns these hulls (the standing v1 read). Any other
+     *  viewer is an ENEMY reader for cloak purposes. */
+    viewerIsOwner?: boolean;
+    /** Ship ids carrying a fitted CLOAK (modifiers.ts, ship-only —
+     *  Hans Nov 21 2026): a cloaked hull is ABSENT from an enemy
+     *  reader's contacts. It is a radar absence, never an optical
+     *  one — eyes on the hull still see her. The owner always reads
+     *  his own hulls, cloaked or not. */
+    cloakedShipIds?: ReadonlySet<string>;
+  },
 ): SectorContact[] {
-  return (visiting ?? []).map((v) => ({
+  const foreign = opts?.viewerIsOwner === false;
+  const visible = (visiting ?? []).filter(
+    (v) => !foreign || !(opts?.cloakedShipIds?.has(v.shipId) ?? false),
+  );
+  return visible.map((v) => ({
     id: `ship-${v.shipId}`,
     cls: "ship",
     name: v.name,

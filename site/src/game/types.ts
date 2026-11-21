@@ -483,6 +483,15 @@ export interface GameState {
    *  precedent — except a lock's combo, which is never stored in the
    *  clear at all (crates.ts keeps only its hash). */
   crates?: import("./crates").Crate[];
+  /** MODIFIER LINES (Hans's doctrine Nov 6 2026, built Nov 21 2026;
+   *  game/modifiers.ts): the colony's modifier PARTS — physical items
+   *  that carry a line each (or two, the rare piece). Loose parts sit
+   *  in cargo (lootable); fitted parts ride their thing — a gun, a
+   *  squad, a ship, a machine, an extractor — and are equipped, never
+   *  lootable (the locked loot rule). Optional + backfilled by
+   *  ensureModifiers; absent = the colony holds no parts. Ships whole
+   *  in publicState — the player's own holdings, the crates precedent. */
+  modifiers?: import("./modifiers").ModifierState;
   /** RECOVERY (owner doctrine Nov 6–8 2026, built Nov 9 2026;
    *  game/recovery.ts): the carrier/tow transit in flight, the
    *  standing extraction for a fallen hero, and the snapshot of a

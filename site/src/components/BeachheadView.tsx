@@ -4871,6 +4871,7 @@ export default function BeachheadView({
             }}
             enableVehicles
             vehicleFits={state}
+            modifierParts={state.modifiers?.parts}
             vehicleMachines={state.vehicleMachines ?? null}
             onVehicleMachines={(machines) => {
               // THE MACHINE HEARTBEAT, same discipline as home and

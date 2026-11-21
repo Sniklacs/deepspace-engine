@@ -44,7 +44,7 @@ import { canAttemptHack, crackMs, crackSuccessChance } from "./hacking";
 import { turretPackStateOf, turretPackSpec } from "./turret-packs";
 import {
   fitOf,
-  rackCapacityFor,
+  rackCapacityForHolder,
   rackItems,
   type VehicleId,
 } from "./vehicle-loadouts";
@@ -128,6 +128,8 @@ export interface CrateHolder {
   medpacks?: number;
   medpacksStrong?: number;
   vehicleFits?: import("./vehicle-loadouts").VehicleLoadoutsState;
+  /** The modifier parts ledger (modifiers.ts) — read for rack lines. */
+  modifiers?: import("./modifiers").ModifierState | null;
   log?: string[];
 }
 
@@ -500,7 +502,7 @@ export function haulCrate(holder: CrateHolder, crateId: string, vehicle: Vehicle
   }
   const fromGround = crate.location === "ground";
   const fit = fitOf(holder, vehicle);
-  const room = rackCapacityFor(vehicle) - rackItems(fit);
+  const room = rackCapacityForHolder(holder, vehicle) - rackItems(fit);
   if (room < 1) {
     return { ok: false, error: `The ${vehicle}'s rack is full — need 1 slot, have ${Math.max(0, room)}.` };
   }

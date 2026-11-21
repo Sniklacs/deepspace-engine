@@ -44,6 +44,7 @@ export function BattleSceneFullscreen({
   onSaveDoctrine,
   crew,
   escort,
+  squadModifiers,
   commsHost,
   attackerRace,
   defenderRace,
@@ -57,6 +58,8 @@ export function BattleSceneFullscreen({
   crew?: CrewMember[];
   /** the helm Escort (owner 2026-10-22) — passed through to BattleScene */
   escort?: import("../../game/escort").EscortHelmView | null;
+  /** the squads' fitted modifier lines (Nov 21 2026) — passed through to BattleScene */
+  squadModifiers?: Record<string, import("../../game/modifiers").SquadModifierFx> | null;
   /** the comms host (owner 2026-10-22) — passed through to BattleScene */
   commsHost?: import("../../game/comms").CommsHost | null;
   /** the two sides' races — per-race directional unit sprites (owner 2026-10-12) */
@@ -117,5 +120,5 @@ export function BattleSceneFullscreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return <BattleScene scene={scene} variant="fullscreen" onClose={onClose} onSaveFormation={onSaveFormation} onSaveDoctrine={onSaveDoctrine} crew={crew} escort={escort ?? null} commsHost={commsHost ?? null} attackerRace={attackerRace} defenderRace={defenderRace} liveCasualties={liveCasualties} />;
+  return <BattleScene scene={scene} variant="fullscreen" onClose={onClose} onSaveFormation={onSaveFormation} onSaveDoctrine={onSaveDoctrine} crew={crew} escort={escort ?? null} squadModifiers={squadModifiers ?? null} commsHost={commsHost ?? null} attackerRace={attackerRace} defenderRace={defenderRace} liveCasualties={liveCasualties} />;
 }

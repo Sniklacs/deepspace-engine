@@ -78,6 +78,7 @@ import {
   extractorModifier,
   extractorStatus,
 } from "../game/site-extractors";
+import { looseParts } from "../game/modifiers";
 import { extractionLevel } from "../game/research";
 import { cycleSlope, lifeFor, richnessNow } from "../game/living-sites";
 import { siteHazardRead } from "../game/site-hazard";
@@ -523,18 +524,29 @@ export default function SiteGroundPage({
                         >
                           {t("site.extractor.modNone", "None")}
                         </button>
-                        {EXTRACTOR_MODIFIERS.map((m) => (
-                          <button
-                            key={m.id}
-                            type="button"
-                            title={m.blurb}
-                            data-testid={`site-extractor-mod-${m.id}-${ex.id}`}
-                            onClick={() => token && runVerb(siteFitExtractorFn({ data: { token, zoneId: zone.id, extractorId: ex.id, modifierId: m.id } }))}
-                            className={`min-h-[36px] rounded-md border px-2 text-[11px] ${ex.modifier === m.id ? "border-orange-300/70 text-orange-100" : "border-line text-text-2"}`}
-                          >
-                            {m.name}
-                          </button>
-                        ))}
+                        {EXTRACTOR_MODIFIERS.map((m) => {
+                          // Modifier parts are ITEMS now (Nov 21 2026):
+                          // the button stands either way (Button Law);
+                          // its label carries the hold count, and a
+                          // partless tap is answered by the verb's own
+                          // plain line below.
+                          const held = looseParts(state).filter(
+                            (p) => p.lines.length === 1 && p.lines[0] === m.id,
+                          ).length;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              title={held > 0 || ex.modifier === m.id ? m.blurb : t("site.extractor.modFromSalvage", "{blurb} No part in the hold — parts come from salvage.", { blurb: m.blurb })}
+                              data-testid={`site-extractor-mod-${m.id}-${ex.id}`}
+                              onClick={() => token && runVerb(siteFitExtractorFn({ data: { token, zoneId: zone.id, extractorId: ex.id, modifierId: m.id } }))}
+                              className={`min-h-[36px] rounded-md border px-2 text-[11px] ${ex.modifier === m.id ? "border-orange-300/70 text-orange-100" : "border-line text-text-2"}`}
+                            >
+                              {m.name}
+                              {held > 0 ? ` · ${held}` : ""}
+                            </button>
+                          );
+                        })}
                       </div>
                     </li>
                   );
@@ -812,6 +824,7 @@ export default function SiteGroundPage({
             }}
             enableVehicles
             vehicleFits={state}
+            modifierParts={state.modifiers?.parts}
             vehicleMachines={state.vehicleMachines ?? null}
             onVehicleMachines={(machines) => {
               // THE MACHINE HEARTBEAT, same discipline as every
