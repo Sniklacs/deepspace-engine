@@ -253,7 +253,6 @@ import {
   createSnapbackState,
   stepSnapback,
 } from "../game/ground/camera-boom";
-import { createFollowState, stepCameraFollow } from "../game/ground/camera-follow";
 import {
   clampGroundPanelGeom,
   groundPanelGeom,
@@ -5597,11 +5596,6 @@ export default function GroundView({
     // .ts is the machine): stepped once a frame in the loop below,
     // gated to seated driving there.
     const snapback = createSnapbackState();
-    // THE CAMERA FOLLOW's state (camera-follow build;
-    // game/ground/camera-follow.ts is the machine): stepped once a
-    // frame in the loop below, just ahead of the snapback, gated to
-    // seated driving there.
-    const camFollow = createFollowState();
     // The optics tap tracker: a designation click is a press that
     // STAYS a click — short, and the thumb does not travel (a drag
     // is look, not a designation). Client px; converted at release.
@@ -8138,38 +8132,6 @@ export default function GroundView({
           pose.yaw += d.dx * fr * LOOK_YAW_RATE;
           pose.pitch = clampPitch(pose.pitch - d.dy * fr * LOOK_PITCH_RATE);
         }
-      }
-
-      // THE CAMERA FOLLOW (camera-follow build — owner, Nov 21
-      // 2026, "this is a serious one": when you turn, the camera
-      // turns with you — a smooth, eased, continuous chase, like a
-      // jet in a fight; no snapping, no stepped angles). The
-      // heading's own motion, banked by the vehicle step above and
-      // the look drain just landed, is delivered into pose.yaw
-      // here — eased by game/ground/camera-follow.ts (τ 100 ms,
-      // integral-preserving: the camera ends exactly on heading +
-      // the player's look offset, the turn's corners smoothed).
-      // Seated driving ONLY, the snapback's own gate; on foot the
-      // machine stands down (the avatar's facing IS the pose — his
-      // turn already rides the look's eased spring). It lands
-      // BEFORE the snapback so the offset that machine judges is
-      // purely the player's, never a turn's leavings — before
-      // today, a sustained turn manufactured a staircase: the
-      // snapback sat a second, rode 200 ms, sat again, while the
-      // machine turned out from under the camera and drew itself
-      // sideways. The hand's channels are untouched: the drain
-      // above still owns the offset, the dials still price the
-      // hand, and looking sideways still cannot swerve the machine.
-      {
-        const vehF = vehRef.current;
-        const headingF =
-          vehF.mode === "buggy" ? vehF.buggy?.heading : vehF.mode === "ship" ? vehF.ship?.heading : undefined;
-        const dYaw = stepCameraFollow(camFollow, {
-          seated: (vehF.mode === "buggy" || vehF.mode === "ship") && headingF !== undefined,
-          heading: headingF ?? 0,
-          dtMs: dt * 1000,
-        });
-        if (dYaw !== 0) pose.yaw += dYaw;
       }
 
       // THE SNAPBACK (camera build — owner, Nov 9 2026: "I want a
