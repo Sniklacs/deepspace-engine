@@ -17,7 +17,6 @@ import { commsDuckFactor } from "../../game/audio/comms-duck";
 import { registerTutDemoDriver } from "../../game/tutorial/demo-driver";
 import { useRegisterControlSurface } from "../../game/windows/float-yield";
 import { usePlayerAdjutant } from "../usePlayerAdjutant";
-import { HoloReticle } from "../HoloReticle";
 import {
   CLOCK_END_S,
   COVER_REDUCTION,
@@ -7334,16 +7333,6 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
         <div className="rounded-full border-2 border-cyan-300/70" style={{ width: "46%", aspectRatio: "1", boxShadow: "0 0 40px rgba(103,232,249,0.25), inset 0 0 60px rgba(0,0,0,0.55)" }}>
           <div className="flex h-full flex-col items-center justify-center">
-            {/* THE HOLOGRAPHIC SCOPE (crosshair build, Nov 21 2026):
-                the gunner cam's centre carried NO crosshair glyph at
-                all — the shared reticle stands at the ring's centre,
-                cyan while the gun bears, red on a locked target (the
-                ground's law). No laser here: the gunner designates a
-                target on a top-down field — there is no bore line to
-                draw, and its shots already speak as bolts. */}
-            <div style={{ color: ui.gunTarget ? "#f87171" : "#67e8f9" }} className="mb-1">
-              <HoloReticle size={76} />
-            </div>
             <span className="text-[10px] font-bold uppercase tracking-[0.25em] text-cyan-200/90">
               {ui.gunTarget ? "target locked" : "gunner cam — click an enemy to engage"}
             </span>

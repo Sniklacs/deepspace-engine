@@ -428,7 +428,6 @@ import {
 import { rangefinderText, terrainRangeM } from "../game/rangefinder";
 import { buildRadarDisc, sceneToNorm, SECTION_M, type RadarDiscModel } from "../game/ground/ground-radar-disc";
 import GroundRadarDisc from "./GroundRadarDisc";
-import { HoloReticle } from "./HoloReticle";
 import {
   activeWaypoint,
   addWaypoint,
@@ -5451,13 +5450,6 @@ export default function GroundView({
     // ---------- the first fight (loop side) ----------
     interface Tracer { x1: number; z1: number; h1: number; x2: number; z2: number; h2: number; ttl: number; max: number; color: string }
     const tracers: Tracer[] = [];
-    // THE LASER (crosshair build, Nov 21 2026 — the owner's holographic
-    // scope carries a laser): the standing beam from the shooter's
-    // muzzle to the aim point, refreshed by the rangefinder's frame
-    // read and painted with the bolts. One persistent record, mutated
-    // in place — no per-frame allocation. `live` stands exactly when
-    // the reticle stands; `hot` mirrors the crosshair's body read.
-    const laserSeg = { live: false, hot: false, x1: 0, z1: 0, h1: 0, x2: 0, z2: 0, h2: 0 };
     // ---------- field weather (the Animation Law's cast) ----------
     // Dust and smoke puffs, impact bursts, drifting ember motes —
     // all eased, all drifting on the same shore wind. Counts are
@@ -8130,7 +8122,7 @@ export default function GroundView({
           const hot = !!frameAim;
           if (hot !== aimHot) {
             aimHot = hot;
-            crosshairRef.current.style.color = hot ? "#f87171" : "#67e8f9";
+            crosshairRef.current.style.color = hot ? "#f87171" : "rgba(255,255,255,0.8)";
           }
         }
         // THE RANGEFINDER (owner, Nov 12 2026): the crosshair's
@@ -8142,16 +8134,12 @@ export default function GroundView({
         // own ground point — the number he walks or shoots by.
         if (rangeRef.current) {
           let rangeM: number | null = null;
-          let aimPx: number | null = null;
-          let aimPz: number | null = null;
           const lockM = vehLockRef.current
             ? fight.members.find((mm) => mm.id === vehLockRef.current!.targetId && mm.state !== "dead")
             : undefined;
           const aimM = lockM ?? frameAim?.m;
           if (aimM) {
             rangeM = Math.hypot(aimM.x - pose.x, aimM.z - pose.z);
-            aimPx = aimM.x;
-            aimPz = aimM.z;
           } else {
             const along = terrainRangeM(
               (x, z) => terrain.at(x, z),
@@ -8161,8 +8149,6 @@ export default function GroundView({
               const px = cam.x + sinY * along;
               const pz = cam.z + cosY * along;
               rangeM = Math.hypot(px - pose.x, pz - pose.z);
-              aimPx = px;
-              aimPz = pz;
             }
           }
           const txt = rangeM !== null ? rangefinderText(rangeM) : "";
@@ -8170,43 +8156,6 @@ export default function GroundView({
             rangeShown = txt;
             rangeRef.current.textContent = txt;
           }
-          // THE LASER's endpoints, off this same read (crosshair
-          // build): muzzle at the shooter's own point, in the shot
-          // tracers' height conventions (foot 1.45, buggy 1.7, ship
-          // her altitude); the far end on the body the crosshair
-          // holds, else the terrain the centre ray strikes, else a
-          // point far down the ray when the crosshair holds sky.
-          const vehLaser = vehRef.current;
-          if (vehLaser.mode === "buggy" && vehLaser.buggy) {
-            laserSeg.x1 = vehLaser.buggy.x;
-            laserSeg.z1 = vehLaser.buggy.z;
-            laserSeg.h1 = 1.7;
-          } else if (vehLaser.mode === "ship" && vehLaser.ship) {
-            laserSeg.x1 = pose.x;
-            laserSeg.z1 = pose.z;
-            laserSeg.h1 = Math.max(1.5, vehLaser.ship.altitudeM);
-          } else {
-            laserSeg.x1 = pose.x;
-            laserSeg.z1 = pose.z;
-            laserSeg.h1 = 1.45;
-          }
-          if (aimM) {
-            laserSeg.x2 = aimM.x;
-            laserSeg.z2 = aimM.z;
-            laserSeg.h2 = 1.0;
-          } else if (aimPx !== null && aimPz !== null) {
-            laserSeg.x2 = aimPx;
-            laserSeg.z2 = aimPz;
-            laserSeg.h2 = 0.15; // on the struck ground (projectPt heights are local)
-          } else {
-            laserSeg.x2 = cam.x + sinY * 160;
-            laserSeg.z2 = cam.z + cosY * 160;
-            laserSeg.h2 = cam.height - terrain.at(laserSeg.x2, laserSeg.z2);
-          }
-          laserSeg.hot = !!aimM;
-          laserSeg.live = true;
-        } else {
-          laserSeg.live = false;
         }
         // Fire: the pad, Space, or a held mouse (drag still aims).
         // Touch look-drags never fire — the pad is the trigger.
@@ -10664,46 +10613,6 @@ export default function GroundView({
           bufCtx.rotate(Math.atan2(b.y - a.y, b.x - a.x));
           bufCtx.drawImage(boltC, -len / 2, -wdt / 2, len, wdt);
           bufCtx.restore();
-        }
-        // THE LASER (crosshair build, Nov 21 2026): the scope's beam,
-        // muzzle to aim point, standing while the reticle stands. Two
-        // strokes — a wide translucent halo and a thin bright core —
-        // plus a dot where the beam lands. Holo cyan while the gun
-        // bears; warm red while the crosshair holds a body, the
-        // reticle's own state language. Painted here, in the buffer
-        // the bolts use, so both engines carry it (on the GPU path
-        // this buffer is the post-figure overlay). Two projections
-        // and two strokes a frame — the beam costs nothing.
-        if (laserSeg.live) {
-          const la = projectPt(laserSeg.x1, laserSeg.z1, laserSeg.h1);
-          const lb = projectPt(laserSeg.x2, laserSeg.z2, laserSeg.h2);
-          if (lb) {
-            // A muzzle behind the camera plane (the ship at climb,
-            // the hero at the lens) starts the beam at the view's
-            // foot — the beam still lands where the gun bears.
-            const sx = la ? la.x : W / 2;
-            const sy = la ? la.y : H + 4;
-            bufCtx.save();
-            bufCtx.globalCompositeOperation = "lighter";
-            bufCtx.lineCap = "round";
-            bufCtx.strokeStyle = laserSeg.hot ? "rgba(248,113,113,0.30)" : "rgba(103,232,249,0.30)";
-            bufCtx.lineWidth = Math.max(3, 5 * uiScale);
-            bufCtx.beginPath();
-            bufCtx.moveTo(sx, sy);
-            bufCtx.lineTo(lb.x, lb.y);
-            bufCtx.stroke();
-            bufCtx.strokeStyle = laserSeg.hot ? "rgba(254,202,202,0.9)" : "rgba(207,250,254,0.9)";
-            bufCtx.lineWidth = Math.max(1.2, 1.8 * uiScale);
-            bufCtx.beginPath();
-            bufCtx.moveTo(sx, sy);
-            bufCtx.lineTo(lb.x, lb.y);
-            bufCtx.stroke();
-            bufCtx.fillStyle = laserSeg.hot ? "rgba(254,202,202,0.95)" : "rgba(207,250,254,0.95)";
-            bufCtx.beginPath();
-            bufCtx.arc(lb.x, lb.y, Math.max(2, 3 * uiScale), 0, Math.PI * 2);
-            bufCtx.fill();
-            bufCtx.restore();
-          }
         }
         // Impact bursts — the round arrives as a bloom that opens
         // on an ease and settles, never a pop.
@@ -14045,21 +13954,15 @@ export default function GroundView({
           it stands whenever he's seated driving, fight or no fight
           — the machine's gun bears where the view centers, and the
           aim point is the existing target read, not a new one. On
-          foot it stands in a fight, exactly as it always has.
-          THE HOLOGRAPHIC SCOPE (crosshair build, Nov 21 2026 — the
-          owner: the old "+" glyph was way too small to see): the
-          shared HoloReticle at 88 px, on its own size — never shrunk
-          by the HUD dials — at z-45 so no window or card can cover
-          it while he aims. Its laser is painted in the frame loop
-          (the bolts' buffer, both engines). */}
+          foot it stands in a fight, exactly as it always has. */}
       {(phase === "fighting" || (enableVehicles && vehMode !== "foot")) && (
         <div
           ref={crosshairRef}
           aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-1/2 z-[45] -translate-x-1/2 -translate-y-1/2"
-          style={{ color: "#67e8f9" }}
+          className="pointer-events-none absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 text-xl font-light"
+          style={{ color: "rgba(255,255,255,0.8)" }}
         >
-          <HoloReticle size={88} />
+          +
         </div>
       )}
       {/* THE RANGEFINDER (owner, Nov 12 2026): the crosshair's live
@@ -14073,7 +13976,7 @@ export default function GroundView({
           ref={rangeRef}
           data-testid="ground-rangefinder"
           aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-1/2 z-[45] -translate-x-1/2 translate-y-[54px] whitespace-nowrap text-[13px] font-semibold text-white/90"
+          className="pointer-events-none absolute left-1/2 top-1/2 z-20 -translate-x-1/2 translate-y-5 whitespace-nowrap text-[13px] font-semibold text-white/90"
           style={{ textShadow: "0 1px 3px rgba(0,0,0,0.95), 0 0 6px rgba(0,0,0,0.6)" }}
         />
       )}
