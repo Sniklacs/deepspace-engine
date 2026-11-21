@@ -32,7 +32,7 @@
 // This store owns chrome state ONLY (open/minimized/z-order/size). Window
 // CONTENT data (chat messages, research state) stays in its own store.
 
-export type WindowKind = "chat" | "satellite-research" | "battle-controls" | "battle-squads" | "battle-enemy-forces" | "battle-report" | "comms" | "commands" | "vehicle-fit" | "vehicle-panel" | "belt-stand" | "sector-scan" | "battles" | "rally";
+export type WindowKind = "chat" | "satellite-research" | "battle-controls" | "battle-squads" | "battle-enemy-forces" | "battle-report" | "comms" | "commands" | "vehicle-fit" | "vehicle-panel" | "belt-stand" | "battles" | "rally";
 
 export interface WindowProps {
   /** satellite-research: the covered node id, e.g. "rim-3" */
@@ -335,14 +335,6 @@ function defaultTitle(kind: WindowKind): { titleKey: string; titleFallback: stri
       // The frame bar names the surface; the stand's own header
       // inside keeps naming the CURRENT belt.
       return { titleKey: "belt.title", titleFallback: "Asteroid belts" };
-    case "sector-scan":
-      // THE SECTOR SCAN (Nov 21 2026): the mass/gravity read of the
-      // sector the ship stands in — space warfare's foundation
-      // layer. A ship instrument: GroundView owns its opens (the
-      // Scan rail tab while seated; auto-open on a belt transit and
-      // on arrival, the belt stand's stay pattern); this store owns
-      // its chrome state like every window's.
-      return { titleKey: "scan.title", titleFallback: "Sector scan" };
     case "rally":
       // THE RALLY WINDOW (Nov 11 2026): the live muster — roster, every
       // member's forces, the clock while it runs, and NO timer at all

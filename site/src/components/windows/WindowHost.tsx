@@ -132,11 +132,6 @@ function WindowContent({ win, ctx }: { win: WindowInstance; ctx: WindowCtx | nul
       // Hosted by GroundView (see the visible filter below) — this
       // host never renders its content.
       return null;
-    case "sector-scan":
-      // Hosted by GroundView (see the visible filter below) — the
-      // scan's guts are the ground's live flight truth (the belt
-      // frame, the berth book), which no shell ctx carries.
-      return null;
     case "vehicle-fit": {
       if (!ctx) return null;
       const vehicle = win.props.vehicleId === "ship" ? "ship" : "buggy";
@@ -198,7 +193,7 @@ export function WindowHost({ ctx }: { ctx: WindowCtx | null }) {
   // windows), it simply stays readable in the pre-account guided battle.
   const renderableSansCtx = (kind: WindowKind) => isBattleWindowKind(kind) || kind === "commands" || kind === "battles" || kind === "battle-report";
   const visible = (ctx ? visibleWindows() : visibleWindows().filter((w) => renderableSansCtx(w.kind)))
-    .filter((w) => w.kind !== "vehicle-panel" && w.kind !== "belt-stand" && w.kind !== "sector-scan");
+    .filter((w) => w.kind !== "vehicle-panel" && w.kind !== "belt-stand");
   const minimized = ctx ? minimizedWindows() : minimizedWindows().filter((w) => renderableSansCtx(w.kind));
   // MINUS-TO-BUTTON (owner 2026-11-12): EVERY parked window folds to
   // its small button in the stack — battle windows included (this

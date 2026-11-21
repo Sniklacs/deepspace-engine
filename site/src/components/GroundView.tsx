@@ -207,17 +207,6 @@ import {
   type SpaceBelt,
   type SpaceRock,
 } from "../game/space-belts";
-import {
-  BELT_SCAN_RANGE_M,
-  PLANET_SCAN_RANGE_M,
-  bearingOf,
-  beltScanContacts,
-  berthedShipContacts,
-  contactDistance,
-  contactsInRange,
-  distanceLine,
-  type SectorContact,
-} from "../game/ground/sector-scan";
 import { useRegisterControlSurface } from "../game/windows/float-yield";
 import { useTutFocus } from "../game/tutorial/ui-store";
 import {
@@ -3027,30 +3016,6 @@ export default function GroundView({
      *  whose hands hold it — satellite-honest: holder yes/no only. */
     victorClaim: "yours" | "other" | "open" | null;
   } | null>(null);
-  /** THE SECTOR SCAN READ (space warfare foundation, Nov 21 2026):
-   *  the slow mirror of the scan's frame for React — which frame the
-   *  ship stands in (belt / planet), the reader's position in it,
-   *  the plot's range, and the contacts the frame's records carry
-   *  (sector-scan.ts builds them; this state only mirrors). The ref
-   *  twin feeds the ground probe (g.scan()) without a re-render. */
-  const [scanHud, setScanHud] = useState<{
-    frame: "belt" | "planet";
-    approach: boolean;
-    beltName: string | null;
-    sector: { col: number; row: number } | null;
-    cx: number;
-    cz: number;
-    rangeM: number;
-    contacts: SectorContact[];
-  } | null>(null);
-  const scanRef = useRef<typeof scanHud>(null);
-  /** The scan's selected contact (its read stands under the plot). */
-  const [scanSel, setScanSel] = useState<string | null>(null);
-  const scanSelRef = useRef<string | null>(null);
-  const selectScan = (id: string | null) => {
-    scanSelRef.current = id;
-    setScanSel(id);
-  };
   /** THE ROCK GROUND (Phase 4, session truth): standing on a Victor
    *  rock — the ground record the fight would read, the claim this
    *  session holds. The full GroundView-on-rock scene is the next
@@ -3599,22 +3564,6 @@ export default function GroundView({
   // between ground and orbit), so the stay's end sweeps the kind
   // shut wholesale — the next arrival starts framed and open again.
   const beltWin = winSnap.windows.find((w) => w.kind === "belt-stand") ?? null;
-  // ---------- THE SECTOR SCAN WINDOW (Nov 21 2026) ----------------
-  // The scan rides the same shared window system ("sector-scan").
-  // It is a SHIP instrument: the Scan rail tab (ship seat only) is
-  // its standing door, and two flight events open it unasked — a
-  // belt transit's start (the pilot reads the sector he's flying
-  // into) and the arrival itself — the belt stand's stay pattern.
-  // Leaving the ship's seat sweeps it shut wholesale, and entering
-  // a ground sweeps it too (the closed-on-entry law): the store
-  // outlives both, so no stay inherits another stay's glass.
-  const scanWin = winSnap.windows.find((w) => w.kind === "sector-scan") ?? null;
-  useEffect(() => {
-    closeWindowsOfKind("sector-scan");
-  }, []);
-  useEffect(() => {
-    if (vehMode !== "ship") closeWindowsOfKind("sector-scan");
-  }, [vehMode]);
   const beltOrbitGate =
     vehMode === "ship" && vehHud.shipMode === "flying" && vehHud.altitude >= 400 && !transitHud;
   const beltStayRef = useRef(false);
@@ -6163,34 +6112,6 @@ export default function GroundView({
         inRange: atDoor(scene, pose.x, pose.z),
         doorAt: { x: scene.door.x, z: scene.door.z },
       }),
-      // The sector scan's live truth (Nov 21 2026): the frame the
-      // ship stands in, the reader's place in it, and every contact
-      // the frame's records carry — drives grade the scan off its
-      // own mirror (scanRef, fed by the 4 Hz heartbeat), the same
-      // justification as the door book above.
-      scan: () => {
-        const s = scanRef.current;
-        if (!s) return null;
-        return {
-          frame: s.frame,
-          approach: s.approach,
-          beltName: s.beltName,
-          sector: s.sector,
-          centre: { x: Math.round(s.cx), z: Math.round(s.cz) },
-          rangeM: s.rangeM,
-          contacts: contactsInRange(s.contacts, s.cx, s.cz, s.rangeM).map((c) => ({
-            id: c.id,
-            cls: c.cls,
-            name: c.name,
-            classLine: c.classLine,
-            standing: c.standing,
-            x: Math.round(c.x),
-            z: Math.round(c.z),
-            dist: Math.round(contactDistance(s.cx, s.cz, c)),
-          })),
-          selected: scanSelRef.current,
-        };
-      },
     };
     (canvas as unknown as { __ground?: typeof probe }).__ground = probe;
 
@@ -7367,9 +7288,6 @@ export default function GroundView({
               setTransitHud(null);
               veh.belt = { belt: dest, x: 0, z: 0, hold: veh.belt?.hold ?? emptyHold(), lives: { ...(beltLedgerRef.current?.rockLives ?? {}), ...(veh.belt?.lives ?? {}) }, cutting: false, lastCut: 0 };
               setVehNote(t("belt.arrived", "You've arrived — {belt}. The field is yours to work.", { belt: dest.name }));
-              // THE SCAN STANDS ON ARRIVAL (Nov 21 2026): the sector
-              // she just entered is the first thing a pilot reads.
-              openWindow("sector-scan");
             }
             if (veh.belt) {
               const b = veh.belt;
@@ -7549,57 +7467,6 @@ export default function GroundView({
                   : null,
               });
             } else if (beltHud) setBeltHud(null);
-            // THE SECTOR SCAN MIRROR (Nov 21 2026): the same 4 Hz
-            // heartbeat — the scan reads the frame the ship stands
-            // in. In a belt: the field around her live belt position.
-            // In transit: the destination field, read from its heart
-            // (she is on approach — the read says so). Otherwise,
-            // airborne in the planet frame: the sector read — the
-            // berth book's hulls at the home stand. On foot there is
-            // no scan (the window is swept shut with the seat).
-            {
-              let next: typeof scanHud = null;
-              if (veh.belt) {
-                const b = veh.belt;
-                next = {
-                  frame: "belt",
-                  approach: false,
-                  beltName: b.belt.name,
-                  sector: null,
-                  cx: b.x,
-                  cz: b.z,
-                  rangeM: BELT_SCAN_RANGE_M,
-                  contacts: beltScanContacts(b.belt, b.lives, beltLedgerRef.current?.claims),
-                };
-              } else if (transitRef.current) {
-                const dest = transitRef.current.destBelt;
-                next = {
-                  frame: "belt",
-                  approach: true,
-                  beltName: dest.name,
-                  sector: null,
-                  cx: 0,
-                  cz: 0,
-                  rangeM: BELT_SCAN_RANGE_M,
-                  contacts: beltScanContacts(dest, beltLedgerRef.current?.rockLives, beltLedgerRef.current?.claims),
-                };
-              } else if (veh.mode === "ship" && veh.ship) {
-                const anchor = stitchPropsRef.current?.anchorSection ?? null;
-                const sec = anchor ? sectionAtPoint(anchor, pose.x, pose.z) : null;
-                next = {
-                  frame: "planet",
-                  approach: false,
-                  beltName: null,
-                  sector: sec ? { col: sec.col, row: sec.row } : null,
-                  cx: pose.x,
-                  cz: pose.z,
-                  rangeM: PLANET_SCAN_RANGE_M,
-                  contacts: berthedShipContacts(beltLedgerRef.current?.visiting),
-                };
-              }
-              scanRef.current = next;
-              setScanHud(next);
-            }
             if (transitRef.current) {
               const tr = transitRef.current;
               setTransitHud({
@@ -12096,9 +11963,6 @@ export default function GroundView({
                 sound.click();
                 transitRef.current = { destBelt: b, startedAt: Date.now(), endsAt: Date.now() + 300_000 };
                 setTransitHud({ destName: b.name, pct: 0 });
-                // THE SCAN STANDS FOR THE CROSSING (Nov 21 2026):
-                // the pilot reads the sector he's flying into.
-                openWindow("sector-scan");
               }}
             >
               <span>{b.name}</span>
@@ -12296,132 +12160,6 @@ export default function GroundView({
               </button>
             </>
           )}
-          </div>
-          </WindowFrame>
-        </div>
-      )}
-      {scanWin && (
-        <div data-hud-chrome="" style={{ display: "contents" }}>
-          <WindowFrame
-            win={scanWin}
-            onMinimize={() => minimizeWindow(scanWin.id)}
-            onClose={() => closeWindow(scanWin.id)}
-          >
-          {/* THE SECTOR SCAN (space warfare foundation, Nov 21
-              2026) UNDER THE WINDOW LAW: the guts inside the shared
-              frame. The plot IS the interface (the owner's no-list
-              ruling): contacts stand where they stand in the sector
-              — amber diamonds for masses (never a faction colour),
-              hull triangles for ships in the RADAR COLOR LAW — and
-              every contact is a fingertip tap target whose read
-              stands under the plot in spelled-out lines. The scene
-              stays primary; this window floats over the flight. */}
-          <div
-            data-testid="sector-scan"
-            className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-2 text-sky-50"
-            style={{ fontSize: "max(11px, calc(0.8125rem * var(--hud-ts)))" }}
-          >
-          <div className="font-bold uppercase tracking-widest text-sky-200">
-            {scanHud?.approach
-              ? `📡 ${t("scan.approach", "On approach — {belt}", { belt: scanHud.beltName ?? "" })}`
-              : scanHud?.frame === "belt"
-                ? `📡 ${scanHud.beltName ?? ""}`
-                : scanHud?.sector
-                  ? `📡 ${t("scan.sector", "Sector {col} × {row}", { col: scanHud.sector.col, row: scanHud.sector.row })}`
-                  : `📡 ${t("scan.title", "Sector scan")}`}
-          </div>
-          {(() => {
-            const hud = scanHud;
-            const inRange = hud ? contactsInRange(hud.contacts, hud.cx, hud.cz, hud.rangeM) : [];
-            const sel = inRange.find((c) => c.id === scanSel) ?? null;
-            const SHIP_FILL: Record<string, string> = {
-              mine: "#34d399",
-              neutral: "#60a5fa",
-              aligned: "#c084fc",
-              enemy: "#ef4444",
-              system: "#fbbf24",
-            };
-            return (
-              <>
-                <div
-                  data-testid="scan-plot"
-                  className="relative mx-auto aspect-square w-full max-w-[300px] shrink-0 overflow-hidden rounded-full border border-sky-300/40 bg-sky-950/60"
-                >
-                  {[0, 12.5, 25, 37.5].map((inset) => (
-                    <div
-                      key={inset}
-                      aria-hidden="true"
-                      className="absolute rounded-full border border-sky-200/15"
-                      style={{ inset: `${inset}%` }}
-                    />
-                  ))}
-                  <div aria-hidden="true" className="absolute left-1/2 top-1 -translate-x-1/2 font-bold text-sky-200/80">N</div>
-                  {/* The reader's own hull at the centre of his sector. */}
-                  <div
-                    aria-hidden="true"
-                    className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-base"
-                    style={{ color: "#34d399" }}
-                  >
-                    ▲
-                  </div>
-                  {hud && [...inRange].reverse().map((c) => {
-                    // Farthest first, nearest last (drive-found, Nov
-                    // 21 2026): the 44 px tap targets overlap where
-                    // contacts cluster, and the NEAREST contact — the
-                    // one the pilot most needs — must win the overlap,
-                    // so it paints (and hit-tests) on top.
-                    const px = 50 + ((c.x - hud.cx) / hud.rangeM) * 50;
-                    const py = 50 - ((c.z - hud.cz) / hud.rangeM) * 50;
-                    const isSel = sel?.id === c.id;
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        data-testid={`scan-contact-${c.id}`}
-                        aria-label={`${c.name} — ${c.classLine}`}
-                        className={`absolute flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full ${isSel ? "bg-white/15 ring-2 ring-white/70" : ""}`}
-                        style={{ left: `${px}%`, top: `${py}%` }}
-                        onClick={() => { sound.click(); selectScan(isSel ? null : c.id); }}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="text-lg leading-none"
-                          style={{ color: c.cls === "anomaly" ? "#fbbf24" : (SHIP_FILL[c.standing] ?? "#60a5fa"), textShadow: "0 0 6px rgba(0,0,0,0.9)" }}
-                        >
-                          {c.cls === "anomaly" ? "◆" : "▲"}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="text-sky-300">
-                  {inRange.length
-                    ? t("scan.contacts", "{n} contacts", { n: inRange.length })
-                    : t("scan.empty", "No contacts in this sector.")}
-                </div>
-                {sel && hud && (
-                  <div
-                    data-testid="scan-read"
-                    className="flex flex-col gap-0.5 rounded-md border border-white/20 bg-black/40 px-3 py-2"
-                  >
-                    <div><span className="text-sky-300">{t("scan.name", "Name")}</span> — {sel.name}</div>
-                    <div><span className="text-sky-300">{t("scan.class", "Class")}</span> — {sel.classLine}</div>
-                    <div><span className="text-sky-300">{t("scan.dist", "Dist")}</span> — {distanceLine(contactDistance(hud.cx, hud.cz, sel))}</div>
-                    <div>
-                      <span className="text-sky-300">{t("scan.bearing", "Bearing")}</span> —{" "}
-                      {(() => {
-                        const b = bearingOf(sel.x - hud.cx, sel.z - hud.cz);
-                        return b ? `${b.point} · ${b.deg}°` : t("scan.here", "Here — at your stand");
-                      })()}
-                    </div>
-                    {sel.lines.map((l) => (
-                      <div key={l.label}><span className="text-sky-300">{l.label}</span> — {l.value}</div>
-                    ))}
-                  </div>
-                )}
-              </>
-            );
-          })()}
           </div>
           </WindowFrame>
         </div>
@@ -13385,24 +13123,6 @@ export default function GroundView({
             className={`flex shrink-0 flex-col items-center justify-center overflow-hidden rounded-lg border px-1 ${beltWin && !beltWin.minimized ? "border-sky-200/70 bg-sky-900/80 text-sky-50" : "border-sky-200/40 bg-sky-950/70 text-sky-100"}`}>
             <span aria-hidden="true">🪨</span>
             <span className="font-semibold" style={railLblStyle}>{t("belt.open", "Belts")}</span>
-          </button>
-        )}
-        {/* THE SCAN TAB (Nov 21 2026): the sector scan's standing
-            door on the rail — a ship instrument, so it stands while
-            the player sits in the ship (any flight, not only orbit):
-            it raises the scan window when it stands, restores it
-            from the tray when parked, and opens it when closed (the
-            store's one door, openWindow). The belt events (transit
-            start, arrival) also open it; stepping out of the ship
-            sweeps it shut with the seat. */}
-        {vehMode === "ship" && (
-          <button type="button" data-testid="ground-scan-open"
-            onClick={() => { sound.click(); openWindow("sector-scan"); }}
-            aria-pressed={!!scanWin && !scanWin.minimized}
-            style={railBtnStyle}
-            className={`flex shrink-0 flex-col items-center justify-center overflow-hidden rounded-lg border px-1 ${scanWin && !scanWin.minimized ? "border-emerald-200/70 bg-emerald-900/80 text-emerald-50" : "border-emerald-200/40 bg-emerald-950/70 text-emerald-100"}`}>
-            <span aria-hidden="true">📡</span>
-            <span className="font-semibold" style={railLblStyle}>{t("scan.open", "Scan")}</span>
           </button>
         )}
         {/* THE OPTICS TAB (owner, Nov 2 2026): the goggle's own seat
