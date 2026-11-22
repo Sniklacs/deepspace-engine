@@ -278,7 +278,6 @@ export default function TradingPostTab({
       <PageBanner
         image="/art/pages/store-banner.webp"
         raceId={state.race}
-        skinDir="store"
         title={t("market.title")}
         sub={t("market.intro")}
       />

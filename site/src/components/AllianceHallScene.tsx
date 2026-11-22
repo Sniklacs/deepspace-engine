@@ -18,11 +18,6 @@
 // race artwork, never cartoony. One lean 1920×1080 WebP panorama; hotspots
 // sit on the painted buildings. If the art ever fails to load the scene
 // quietly removes itself and the panels below carry on.
-//
-// RACE-FIT (Nov 22 2026): the panorama is PER RACE now — each race's hall
-// is its own stronghold (allianceSceneArtFor), the shared panorama is the
-// fallback for a race without one. Hotspots are re-seated per painting
-// (ALLIANCE_HOTSPOTS_BY_RACE).
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import type { Tab } from "../game/nav-slots";
@@ -30,32 +25,6 @@ import { sound } from "../game/sound";
 import { useT } from "./i18n/I18n";
 
 export const SCENE_ART = "/art/alliance/scene-panorama.webp";
-
-/** The races with a hall of their own (race-fit, Nov 22 2026 — Hans formed
- *  an alliance, landed on the shared panorama, and convicted it: every
- *  race's hall wears that race's stronghold, the way the hulls do). */
-export const ALLIANCE_HALL_RACES: readonly string[] = [
-  "draconians",
-  "watchers",
-  "grays",
-  "ashtar",
-  "annunaki",
-  "nephilim",
-];
-
-/**
- * The hall art a race wears: its own stronghold panorama
- * (`/art/alliance/scene-{race}.webp`), or the shared panorama when the
- * race has no hall of its own — an unknown race, or the Unbound, whose
- * hall is still owed. The shared panorama is a fallback now, never the
- * final skin of a race that has its own.
- */
-export function allianceSceneArtFor(raceId: string | null | undefined): string {
-  const id = raceId?.trim().toLowerCase();
-  return id && ALLIANCE_HALL_RACES.includes(id)
-    ? `/art/alliance/scene-${id}.webp`
-    : SCENE_ART;
-}
 // Natural size of the panorama — the pan world is measured in these units.
 export const WORLD_W = 1920;
 export const WORLD_H = 1080;
@@ -93,59 +62,6 @@ export const ALLIANCE_HOTSPOTS: readonly AllianceHotspot[] = [
   { id: "roster", x: 83, y: 62, labelKey: "alliance.scene.roster", defaultLabel: "Roster Hall", target: "alliance-roster" },
   { id: "logistics", x: 87, y: 87, labelKey: "alliance.scene.logistics", defaultLabel: "Logistics Depot", target: "alliance-reinforce" },
 ];
-
-/**
- * Per-race hotspot seats. Each race's panorama keeps the shared
- * composition grammar (shipyard left · comms tower left-center · arena
- * low center · war hall right of the arena · dwellings right-center ·
- * depot bottom-right), but the buildings moved a few percent in each
- * painting — these maps re-seat the doors on the right buildings, the
- * same discipline as the Cradle's per-art hotspot sets. Matched by eye
- * to the generated panoramas (race-fit, Nov 22 2026).
- */
-function hotspotMap(
-  coords: Partial<Record<string, { x: number; y: number }>>,
-): readonly AllianceHotspot[] {
-  return ALLIANCE_HOTSPOTS.map((h) => ({ ...h, ...(coords[h.id] ?? {}) }));
-}
-
-export const ALLIANCE_HOTSPOTS_BY_RACE: Record<string, readonly AllianceHotspot[]> = {
-  draconians: hotspotMap({
-    shipyard: { x: 17, y: 57 }, comms: { x: 35, y: 72 }, arena: { x: 58, y: 66 },
-    rally: { x: 66, y: 74 }, roster: { x: 77, y: 58 }, logistics: { x: 85, y: 87 },
-  }),
-  watchers: hotspotMap({
-    shipyard: { x: 17, y: 57 }, comms: { x: 35, y: 70 }, arena: { x: 58, y: 66 },
-    rally: { x: 66, y: 74 }, roster: { x: 77, y: 58 }, logistics: { x: 85, y: 87 },
-  }),
-  grays: hotspotMap({
-    shipyard: { x: 17, y: 57 }, comms: { x: 35, y: 71 }, arena: { x: 58, y: 66 },
-    rally: { x: 67, y: 74 }, roster: { x: 78, y: 58 }, logistics: { x: 85, y: 87 },
-  }),
-  ashtar: hotspotMap({
-    shipyard: { x: 17, y: 57 }, comms: { x: 34, y: 72 }, arena: { x: 58, y: 66 },
-    rally: { x: 66, y: 74 }, roster: { x: 76, y: 58 }, logistics: { x: 85, y: 87 },
-  }),
-  annunaki: hotspotMap({
-    shipyard: { x: 17, y: 57 }, comms: { x: 35, y: 72 }, arena: { x: 58, y: 66 },
-    rally: { x: 66, y: 74 }, roster: { x: 76, y: 58 }, logistics: { x: 85, y: 87 },
-  }),
-  nephilim: hotspotMap({
-    shipyard: { x: 17, y: 55 }, comms: { x: 35, y: 72 }, arena: { x: 58, y: 66 },
-    rally: { x: 68, y: 74 }, roster: { x: 76, y: 58 }, logistics: { x: 85, y: 87 },
-  }),
-};
-
-/** The hotspot set for the art actually on screen: the race's own seats
- *  while its panorama stands, the shared seats on the fallback. */
-export function allianceHotspotsFor(
-  raceId: string | null | undefined,
-  showingRaceArt: boolean,
-): readonly AllianceHotspot[] {
-  if (!showingRaceArt) return ALLIANCE_HOTSPOTS;
-  const id = raceId?.trim().toLowerCase();
-  return (id && ALLIANCE_HOTSPOTS_BY_RACE[id]) || ALLIANCE_HOTSPOTS;
-}
 
 export interface PanTransform {
   x: number;
@@ -203,27 +119,13 @@ export function scrollToTestid(testid: string) {
 
 export default function AllianceHallScene({
   onNavigate,
-  raceId,
 }: {
   /** open a nav tab (the Arena lives on its own tab) */
   onNavigate: (tab: Tab) => void;
-  /** the player's race — the hall wears that race's own stronghold
-   *  panorama when it has one, the shared panorama otherwise */
-  raceId?: string | null;
 }) {
   const t = useT();
   const boxRef = useRef<HTMLDivElement>(null);
   const [artOk, setArtOk] = useState(true);
-  // Race art first, shared panorama as fallback (the CradleScene
-  // discipline): if the race's hall fails to load, the shared panorama
-  // stands in — and the hotspots follow the art actually on screen.
-  const raceArt = allianceSceneArtFor(raceId);
-  const [sceneSrc, setSceneSrc] = useState(raceArt);
-  useEffect(() => {
-    setSceneSrc(raceArt);
-    setArtOk(true);
-  }, [raceArt]);
-  const hotspots = allianceHotspotsFor(raceId, sceneSrc !== SCENE_ART);
   const [view, setView] = useState<PanTransform | null>(null);
   const viewRef = useRef<PanTransform | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -413,25 +315,16 @@ export default function AllianceHallScene({
             }}
           >
             <img
-              src={sceneSrc}
+              src={SCENE_ART}
               alt=""
               aria-hidden="true"
               draggable={false}
-              onError={() => {
-                // The race's hall failed: stand the shared panorama in.
-                // Only when the shared one fails too does the scene
-                // quietly remove itself (the panels below carry on).
-                if (sceneSrc !== SCENE_ART) {
-                  setSceneSrc(SCENE_ART);
-                } else {
-                  setArtOk(false);
-                }
-              }}
+              onError={() => setArtOk(false)}
               className="block h-full w-full select-none"
               style={{ WebkitUserDrag: "none" } as CSSProperties}
             />
             {/* building hotspots */}
-            {hotspots.map((h) => (
+            {ALLIANCE_HOTSPOTS.map((h) => (
               <button
                 key={h.id}
                 type="button"

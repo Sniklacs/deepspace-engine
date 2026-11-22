@@ -66,7 +66,7 @@ export default function AllianceTab({
       {/* THE ALLIANCE HALL SCENE (owner 2026-10-04): the war band's home as a
           place — a grandiose valley vista where the buildings ARE the
           navigation. The war band's business panels live below it. */}
-      <AllianceHallScene raceId={state.race} onNavigate={(tab) => onNavigate?.(tab)} />
+      <AllianceHallScene onNavigate={(tab) => onNavigate?.(tab)} />
       <AllianceHeader alliance={alliance} me={me} />
       {/* BUILDING TIERS (§14): the Hall's own house card — the band's
           house, raised by its leader, priced on the record itself. */}

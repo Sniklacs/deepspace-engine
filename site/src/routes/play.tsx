@@ -4843,8 +4843,6 @@ function ArmoryTab({ state, now, onBuild, onBuildPack, onBuildExtractorPack, onP
           gets a background picture) */}
       <PageBanner
         image="/art/pages/armory-banner.webp"
-        raceId={state.race}
-        skinDir="armory"
         title={t("play.armory.title", "🏛️ The Armory")}
         sub={
           <>
