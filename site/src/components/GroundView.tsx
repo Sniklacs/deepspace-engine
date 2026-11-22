@@ -3757,21 +3757,6 @@ export default function GroundView({
     setVehWheel(vehicle);
     sound.click();
   };
-  // THE SEAT'S RECOVERY DOOR (pilot-recovery fix, Nov 21 2026): the
-  // recovery window serves the machine the pilot is SITTING in — the
-  // seat rides the open so the window's ledger and verbs name her.
-  // Every door to it (the seat stack's standing button, the Machines
-  // window's ship/buggy sections) comes through here: one open, one
-  // window, keyed by the seat.
-  const openSeatRecovery = (seat: VehicleId) => {
-    sound.click();
-    openWindow("seat-recovery", {
-      key: seat,
-      titleKey: "windows.seatRecoveryTitle",
-      titleFallback: "Recovery",
-      props: { seatVehicle: seat },
-    });
-  };
   // The hero's painted skins, loaded async (item 10): the loop reads
   // the ref; the vector figure stands until (and unless) art lands.
   const heroSkinRef = useRef<{ back: FigureSkin; front: FigureSkin } | null>(null);
@@ -7486,59 +7471,6 @@ export default function GroundView({
             veh.fitSig = vp.fitSig;
             if (veh.buggy) applyBuggyFit(veh.buggy, vp.fits);
             if (veh.ship) applyShipFit(veh.ship, vp.fits);
-          }
-          // HER TANKS, FROM THE DESK (pilot-recovery, Nov 21 2026):
-          // a refuel is a server verb — it lands in the machines
-          // record (and the window's ledger reads it fresh) while
-          // THIS view's machines keep the tanks they spawned with,
-          // and the take-off gate reads this view. A stranded pilot
-          // who loaded his tanks from the seat was still refused at
-          // the lift, in the same session, forever (the desk paths
-          // had the same seam — a keeper refuel never reached the
-          // standing view either). While a machine stands AT REST
-          // the record's tanks are the truth and she adopts them in
-          // place — position, mode and damage untouched. At rest
-          // only: under way the view's own burn runs ahead of the
-          // record's echo, and adopting the echo would refund spent
-          // fuel.
-          if (vp.machines) {
-            const sRec = savedShipFor(vp.machines, vp.groundId);
-            if (sRec?.power && veh.ship && veh.ship.mode === "parked"
-              && (veh.ship.power?.fuel !== sRec.power.fuel || veh.ship.power?.battery !== sRec.power.battery || veh.ship.power?.active !== sRec.power.active)) {
-              veh.ship.power = { ...sRec.power };
-            }
-            const bRec = savedBuggyFor(vp.machines, vp.groundId);
-            if (bRec?.power && veh.buggy && veh.buggy.speed === 0
-              && (veh.buggy.power?.fuel !== bRec.power.fuel || veh.buggy.power?.battery !== bRec.power.battery || veh.buggy.power?.active !== bRec.power.active)) {
-              veh.buggy.power = { ...bRec.power };
-            }
-            // THE CARRIER'S ARRIVAL (same seam, the position half):
-            // a recovery transit settles in the record — the ship
-            // lands beside the buggy she was called to — while this
-            // view's parked ship keeps her old stand, so the pilot
-            // who called her watches an empty field and his ship
-            // "never comes". A parked machine the pilot is NOT
-            // seated in adopts the record's stand when it has
-            // plainly moved (a settle's jump, never a drift: the
-            // view's own flushes echo back equal and pass silent).
-            if (sRec && veh.ship && veh.mode !== "ship" && veh.ship.mode === "parked"
-              && Math.hypot(veh.ship.x - sRec.x, veh.ship.z - sRec.z) > 2) {
-              veh.ship.x = sRec.x;
-              veh.ship.z = sRec.z;
-              veh.ship.heading = sRec.heading;
-              // Her tanks ride with the jump: the flight that moved
-              // her burned what the record says it burned.
-              if (sRec.power) veh.ship.power = { ...sRec.power };
-              veh.machineDue = true;
-            }
-            if (bRec && veh.buggy && veh.mode !== "buggy" && veh.buggy.speed === 0
-              && Math.hypot(veh.buggy.x - bRec.x, veh.buggy.z - bRec.z) > 2) {
-              veh.buggy.x = bRec.x;
-              veh.buggy.z = bRec.z;
-              veh.buggy.heading = bRec.heading;
-              if (bRec.power) veh.buggy.power = { ...bRec.power };
-              veh.machineDue = true;
-            }
           }
           if (veh.exitNudge) {
             veh.exitNudge = false;
@@ -12612,6 +12544,10 @@ export default function GroundView({
       return;
     }
     if (sh.mode !== "parked") return;
+    if (sh.power && !machineCanMove(sh.power)) {
+      setVehNote(t("ground.power.dead", MACHINE_DEAD_LINE));
+      return;
+    }
     // AT HER SIDE, same law as the buggy: the standing-at-her
     // radius (6 m — a hull you stand beside), read live.
     const poseNowS = poseRef.current;
@@ -12620,44 +12556,11 @@ export default function GroundView({
       setVehNote(t("veh.shipTooFar", "She's {m} m away — walk to her.", { m: Math.round(shipDistNow) }));
       return;
     }
-    // BOARDING IS NEVER FUEL-GATED (owner ruling, Nov 21 2026:
-    // "I should still be able to get in my own ship"). Fuel gates
-    // FLIGHT, never ENTRY — the fuel refusal that stood here locked
-    // a stranded pilot out of his own seat, with the recovery verbs
-    // unreachable behind it. Powered, boarding lifts her as it
-    // always has. Dry, he still gets IN: she stays parked under
-    // him, the note speaks the gate and its fix, and the Recovery
-    // door stands in the seat stack beside him — from the seat he
-    // loads her tanks from the stores, then lifts with the panel's
-    // Take-her-up verb (vehShipTakeOff), whose gate is the flight
-    // gate, spoken the same way.
-    const dry = !!sh.power && !machineCanMove(sh.power);
-    if (!dry) takeOff(sh);
+    takeOff(sh);
     shipThrottleRef.current = 0; // a jet starts at idle thrust
-    setVehNote(dry ? t("veh.boardedDry", "You're in. She's dry — she can't lift until her tanks are loaded. Recovery, standing in the seat beside you, loads them from the stores.") : null);
-    sound.click();
-    vehSetMode("ship");
-  };
-  /** The seated lift (pilot-recovery fix, Nov 21 2026): a pilot who
-   *  boarded a dry ship and loaded her tanks from the seat lifts
-   *  from the panel — the flight gate lives HERE, not at the door:
-   *  dry, the refusal speaks the dead line; powered, she rises. */
-  const vehShipTakeOff = () => {
-    const sh = vehRef.current.ship;
-    if (!sh || sh.mode !== "parked") return;
-    if (sh.power && !machineCanMove(sh.power)) {
-      setVehNote(t("ground.power.dead", MACHINE_DEAD_LINE));
-      return;
-    }
-    const r = takeOff(sh);
-    if (!r.ok) {
-      setVehNote(r.error ?? "");
-      return;
-    }
-    shipThrottleRef.current = 0;
-    vehRef.current.machineDue = true;
     setVehNote(null);
     sound.click();
+    vehSetMode("ship");
   };
   const vehLoadPack = (kind: string) => {
     const b = vehRef.current.buggy;
@@ -13951,16 +13854,9 @@ export default function GroundView({
         ref={vehPromptRef}
         data-hud-chrome=""
         style={{ display: "none" }}
-        className="absolute bottom-56 left-1/2 z-30 w-full -translate-x-1/2 flex-col items-center px-2"
+        className="absolute bottom-56 left-1/2 z-30 -translate-x-1/2 flex-col items-center"
       >
-        {/* The row WRAPS (pilot-recovery proof, Nov 21 2026): with
-            three doors standing — Board / Work / Recovery — the
-            unwrapped row ran wider than a phone screen and clipped
-            the outer buttons' centers off both edges; a door whose
-            center is off-screen is a door a tired man cannot tap.
-            Wrapped, every door stands whole, on its own line if the
-            screen asks for one. */}
-        <div className="flex flex-wrap items-center justify-center gap-2">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             data-testid="ground-vehicle-board"
@@ -13985,25 +13881,6 @@ export default function GroundView({
             }}
           >
             🛠️ {t("ground.turret.work", "Work the {name}", { name: vehNearName ?? "" })}
-          </button>
-          {/* RECOVERY AT HER SIDE (pilot-recovery fix, strand 3,
-              Nov 21 2026): a stranded pilot stands in TWO places —
-              the seat, and the ground beside her. The seat stack
-              carries the door while seated; THIS button carries it
-              while he stands at the machine, in plain words, no
-              window to open first and no keeper tab to find. It
-              opens the same recovery window for the machine he is
-              standing at. */}
-          <button
-            type="button"
-            data-testid="ground-vehicle-recovery"
-            className="flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-lg border border-amber-300/60 bg-amber-950/85 px-4 text-sm font-bold text-amber-100 shadow-xl"
-            onClick={() => {
-              const v = vehNearRef.current;
-              if (v) openSeatRecovery(v);
-            }}
-          >
-            🆘 {t("seatRecovery.button", "Recovery")}
           </button>
         </div>
         {/* The board door's answer line (Click Law): a refusal at
@@ -14326,19 +14203,6 @@ export default function GroundView({
               >
                 🛠️ {t("vehicle.windowTitle", "Vehicle loadout")}
               </button>
-              {/* RECOVERY, THE PANEL'S TWIN DOOR (pilot-recovery fix,
-                  Nov 21 2026): the seat stack's standing door is the
-                  primary; this twin stands here so the driver who
-                  opened Machines looking for rescue finds the word
-                  RECOVERY spelled out, one tap from the window. */}
-              <button
-                type="button"
-                data-testid="veh-recovery-open-driver"
-                className="min-h-[44px] rounded-md border border-amber-300/50 bg-amber-400/10 px-3 text-left font-semibold text-amber-100"
-                onClick={() => openSeatRecovery("buggy")}
-              >
-                🆘 {t("seatRecovery.button", "Recovery")} — {t("seatRecovery.panelHintBuggy", "refuel, call the ship, tow")}
-              </button>
               {vehHud.carried ? (
                 <>
                   <div className="text-amber-100">
@@ -14454,19 +14318,6 @@ export default function GroundView({
               >
                 🚀 {t("windows.shipLoadoutTitle", "Ship loadout")}
               </button>
-              {/* RECOVERY, THE PANEL'S TWIN DOOR (pilot-recovery fix,
-                  Nov 21 2026): the seat stack's standing door is the
-                  primary; this twin stands here so the pilot who
-                  opened Machines looking for rescue finds the word
-                  RECOVERY spelled out, one tap from the window. */}
-              <button
-                type="button"
-                data-testid="veh-recovery-open-helm"
-                className="min-h-[44px] rounded-md border border-amber-300/50 bg-amber-400/10 px-3 text-left font-semibold text-amber-100"
-                onClick={() => openSeatRecovery("ship")}
-              >
-                🆘 {t("seatRecovery.button", "Recovery")} — {t("seatRecovery.panelHintShip", "refuel, call the carrier, tow")}
-              </button>
               {vehHud.altitude > 45 && (
                 <div className="text-amber-200">
                   {t("veh.tooHigh", "Too high — your guns can't bite down here, and theirs can't reach you. Altitude is safety bought with uselessness.")}
@@ -14502,22 +14353,6 @@ export default function GroundView({
                   onClick={vehShipAbort}
                 >
                   {t("veh.abort", "Abort the landing")} — {vehHud.landingT.toFixed(1)}s
-                </button>
-              ) : vehHud.shipMode === "parked" ? (
-                /* THE SEATED LIFT (pilot-recovery fix, Nov 21 2026):
-                   a parked ship under a seated pilot gets the UP
-                   verb in this slot — "Bring her down" at a parked
-                   ship was a dead word, and a pilot who boarded dry
-                   and refuelled from the seat had no way up but
-                   stepping out and boarding again. Dry, the verb
-                   speaks the flight gate (Button Law). */
-                <button
-                  type="button"
-                  data-testid="veh-takeoff"
-                  className="min-h-[44px] rounded-md border border-sky-300/50 bg-sky-400/10 px-3 text-left font-semibold text-sky-100"
-                  onClick={vehShipTakeOff}
-                >
-                  {t("veh.takeOff", "Take her up")}
                 </button>
               ) : (
                 <button
@@ -15482,23 +15317,6 @@ export default function GroundView({
                 ⚡ {t("veh.autoTag", "AUTO")}
               </span>
             )}
-            {/* RECOVERY — THE SEAT'S OWN RESCUE DOOR (pilot-recovery
-                fix, Nov 21 2026): Refuel / Call carrier / Tow stood
-                only inside the fitting window, two windows deep
-                behind labels that never said rescue — a pilot in a
-                dry ship hunted for them and failed, twice in one day
-                (the owner's own report). This door stands in the seat
-                stack at ALL times while seated, both seats, one tap
-                from the seat to the window: the Findability Law's
-                answer, beside the jump-out it keeps company with. */}
-            <button
-              type="button"
-              data-testid="veh-recovery-open"
-              onClick={() => openSeatRecovery(vehMode === "buggy" ? "buggy" : "ship")}
-              className="pointer-events-auto flex min-h-[48px] items-center justify-center rounded-lg border border-amber-200/60 bg-amber-950/85 px-4 text-sm font-black tracking-wider text-amber-50 shadow-xl"
-            >
-              🆘 {t("seatRecovery.button", "Recovery")}
-            </button>
             {/* AUTOPILOT — the seat's own toggle (FREE-TRAVEL LAW
                 phase 2): one tap and she makes for the waypoint
                 book's active mark; while she flies it the face says

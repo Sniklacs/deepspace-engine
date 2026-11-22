@@ -32,7 +32,7 @@
 // This store owns chrome state ONLY (open/minimized/z-order/size). Window
 // CONTENT data (chat messages, research state) stays in its own store.
 
-export type WindowKind = "chat" | "satellite-research" | "battle-controls" | "battle-squads" | "battle-enemy-forces" | "battle-report" | "comms" | "commands" | "vehicle-fit" | "vehicle-panel" | "belt-stand" | "sector-scan" | "battles" | "rally" | "rallies" | "ship-loadout" | "seat-recovery";
+export type WindowKind = "chat" | "satellite-research" | "battle-controls" | "battle-squads" | "battle-enemy-forces" | "battle-report" | "comms" | "commands" | "vehicle-fit" | "vehicle-panel" | "belt-stand" | "sector-scan" | "battles" | "rally" | "rallies" | "ship-loadout";
 
 export interface WindowProps {
   /** satellite-research: the covered node id, e.g. "rim-3" */
@@ -65,10 +65,6 @@ export interface WindowProps {
   battleId?: string;
   /** rally: the muster rally this window watches (game/war/rally-muster.ts). */
   rallyId?: string;
-  /** seat-recovery: the seat the door was tapped from ("ship" | "buggy")
-   *  — the recovery window serves the machine the pilot is SITTING in:
-   *  her tanks are the ledger, her refuel is the verb's target. */
-  seatVehicle?: string;
 }
 
 export interface WindowInstance {
@@ -329,15 +325,6 @@ function defaultTitle(kind: WindowKind): { titleKey: string; titleFallback: stri
       // power, hold) over the standing fitting body. The buggy keeps
       // "vehicle-fit"; the ship stands here alone (the modular law).
       return { titleKey: "windows.shipLoadoutTitle", titleFallback: "Ship loadout" };
-    case "seat-recovery":
-      // THE SEAT'S RECOVERY (pilot-recovery fix, Nov 21 2026): the
-      // stranded pilot's own window — Refuel / Call carrier / Tow,
-      // opened by the Recovery door standing in the seat stack. The
-      // verbs always lived in the fitting body, two windows deep
-      // behind labels that never said rescue; a man in a dead ship
-      // could not find them (Hans, twice in one day). This window is
-      // the seat's own door to the same judges.
-      return { titleKey: "windows.seatRecoveryTitle", titleFallback: "Recovery" };
     case "vehicle-panel":
       // THE MACHINES WINDOW (Nov 10 2026): the ground's standing
       // vehicle panel, demoted to a window the player opens by hand.

@@ -55,7 +55,6 @@ import { goThereFnArgs } from "../components/GoThereDoor";
 // paths ride it since Nov 9; the Trading Post's buy rides it too
 // (small wires, Nov 9 2026) — see the onBuy call site below.
 import { isCheckoutTimeout, withCheckoutTimeout } from "../game/checkout-timeout";
-import { restoreSession } from "../game/session-restore";
 import { passwordIssues, type PasswordIssue } from "../game/password-policy";
 import { noteFullscreenUserOff } from "../game/fullscreen";
 import { subscribeGroundMode, groundModeSnapshot, groundModeServerSnapshot } from "../game/ground-mode";
@@ -258,14 +257,6 @@ function PlayPage() {
   const [token, setToken] = useState<string | null>(null);
   // null = still checking a persisted session; false = signed out; true = signed in
   const [signedIn, setSignedIn] = useState<boolean | null>(false);
-  // LOAD-STABILITY (Nov 22 2026): the boot restore's third ending. The
-  // world could not be reached at all — the session is NOT over (the
-  // token stays on the device) and the waking surface owes the player a
-  // retry door instead of the auth form. restoreNonce re-runs the
-  // restore effect on demand (the door, the `online` event, a return to
-  // the foreground).
-  const [restoreUnreachable, setRestoreUnreachable] = useState(false);
-  const [restoreNonce, setRestoreNonce] = useState(0);
   // HYDRATION (flow red E, 2026-10-22): the persisted token is read in a
   // mount effect, NEVER during the first render. The server has no
   // localStorage, so it renders the signed-out screen; a client whose
@@ -690,32 +681,13 @@ function PlayPage() {
   }, []);
 
   // Confirm any persisted session on load.
-  //
-  // LOAD-STABILITY (Nov 22 2026): this effect used to read a TRANSPORT
-  // failure as a sign-out — `meFn(...).catch(() => null)` collapsed a
-  // timeout / tunnel hiccup / cold-function abort into the same null as
-  // "no answer", and `!me` deleted the stored token and dumped the
-  // player at the auth form, permanently. On a weak phone that was the
-  // kick-out loop: kicked on launch after launch until one launch's
-  // calls all happened to land. The restore now runs through
-  // game/session-restore: silence retries on a ladder; only a RESOLVED
-  // signedOut verdict logs out; a fully silent world ends "unreachable"
-  // — token kept, retry door standing on the waking surface.
   useEffect(() => {
     if (!token) return;
-    let cancelled = false;
-    setRestoreUnreachable(false);
     (async () => {
-      const out = await restoreSession({
-        me: () => meFn({ data: { token } }),
-        state: () => getState({ data: { token } }),
-        stateSignedOut: (s) => !!s.signedOut,
-        shouldStop: () => cancelled,
-      });
-      if (cancelled || out.kind === "stopped") return;
-      if (out.kind === "signed-out") { localLogout(); return; }
-      if (out.kind === "unreachable") { setRestoreUnreachable(true); return; }
-      const s = out.state;
+      const me = await meFn({ data: { token } }).catch(() => null);
+      if (!me || me.signedOut) { localLogout(); return; }
+      const s = await getState({ data: { token } }).catch(() => null);
+      if (!s || s.signedOut) { localLogout(); return; }
       setSignedIn(true);
       applyState(s.state ?? null);
       setGames(s.games ?? []);
@@ -724,23 +696,7 @@ function PlayPage() {
       if (typeof s.showFirstRunNotice === "boolean") setFirstRunNotice(s.showFirstRunNotice);
       setNow(Date.now());
     })();
-    return () => { cancelled = true; };
-  }, [token, localLogout, restoreNonce]);
-
-  // While the world is unreachable, its return is a reason to try again
-  // on its own: the connection coming back, or the player returning to
-  // the app, re-runs the restore without making them hunt for the door.
-  useEffect(() => {
-    if (!restoreUnreachable) return;
-    const retry = () => setRestoreNonce((n) => n + 1);
-    const onVis = () => { if (document.visibilityState === "visible") retry(); };
-    window.addEventListener("online", retry);
-    document.addEventListener("visibilitychange", onVis);
-    return () => {
-      window.removeEventListener("online", retry);
-      document.removeEventListener("visibilitychange", onVis);
-    };
-  }, [restoreUnreachable]);
+  }, [token, localLogout]);
 
   const refresh = useCallback(async () => {
     if (!token) return;
@@ -1617,24 +1573,7 @@ function PlayPage() {
   if (signedIn === null) {
     return (
       <div className="min-h-screen bg-[#070910] text-gray-200 flex items-center justify-center">
-        {restoreUnreachable ? (
-          <div className="flex flex-col items-center gap-4 px-6 text-center">
-            <div className="text-xl">{t("play.app.unreachable", "Can't reach the world right now.")}</div>
-            <p className="max-w-md text-sm text-gray-400">
-              {t("play.app.unreachableHint", "Your session is safe on this device — this is a connection problem, not a sign-out. Check your signal, then try again.")}
-            </p>
-            <button
-              type="button"
-              data-testid="restore-retry"
-              onClick={() => setRestoreNonce((n) => n + 1)}
-              className="flex min-h-[52px] items-center rounded-full border border-amber-300/60 bg-black/85 px-7 text-sm font-bold uppercase tracking-[0.25em] text-amber-200 shadow-2xl hover:bg-black"
-            >
-              {t("play.app.retry", "Try again")}
-            </button>
-          </div>
-        ) : (
-          <div className="animate-pulse text-xl">{t("play.app.waking", "Waking the Cradle…")}</div>
-        )}
+        <div className="animate-pulse text-xl">{t("play.app.waking", "Waking the Cradle…")}</div>
       </div>
     );
   }
