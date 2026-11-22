@@ -52,7 +52,6 @@ import { BattleSquadsBody } from "./BattleSquadsBody";
 import { EnemyForcesBody } from "./EnemyForcesBody";
 import { VehicleFitWindowBody } from "./VehicleFitWindowBody";
 import { ShipLoadoutBody } from "./ShipLoadoutBody";
-import { SeatRecoveryBody } from "./SeatRecoveryBody";
 import { RallyWindowBody } from "./RallyWindowBody";
 import { RalliesWindowBody } from "./RalliesWindowBody";
 import { CommandsWindowBody } from "./CommandsWindowBody";
@@ -169,21 +168,6 @@ function WindowContent({ win, ctx }: { win: WindowInstance; ctx: WindowCtx | nul
           atBase={win.props.atBase === true}
           onVehicleFit={ctx.onVehicleFit}
           onKeeperAttend={ctx.onKeeperAttend}
-          onMachineRefuel={ctx.onMachineRefuel}
-          onRecoveryVerb={ctx.onRecoveryVerb}
-        />
-      );
-    }
-    case "seat-recovery": {
-      // THE SEAT'S RECOVERY (pilot-recovery fix, Nov 21 2026): the
-      // stranded pilot's window — Refuel / Call carrier / Tow for the
-      // machine he is SITTING in (the seat rides the open's props),
-      // posting through the same ctx doors as the fitting window.
-      if (!ctx) return null;
-      return (
-        <SeatRecoveryBody
-          state={ctx.state}
-          seat={win.props.seatVehicle === "buggy" ? "buggy" : "ship"}
           onMachineRefuel={ctx.onMachineRefuel}
           onRecoveryVerb={ctx.onRecoveryVerb}
         />
@@ -311,7 +295,7 @@ export function WindowHost({ ctx }: { ctx: WindowCtx | null }) {
               className={`win-tray-chip${foldedUrgent(win) ? " win-fold-flash" : ""}`}
               aria-label={t("windows.restore", "Restore {title}", { title: t(win.titleKey, win.titleFallback) })}
             >
-              <Icon name={win.kind === "satellite-research" ? "globe" : win.kind === "battle-controls" ? "gamepad" : win.kind === "battle-squads" ? "shield" : win.kind === "battle-enemy-forces" ? "sword" : win.kind === "battle-report" ? "scroll" : win.kind === "battles" ? "sword" : win.kind === "rallies" ? "march" : win.kind === "comms" ? "beacon" : win.kind === "seat-recovery" ? "beacon" : win.kind === "vehicle-panel" ? "gear" : "chat"} size={13} aria-hidden="true" />
+              <Icon name={win.kind === "satellite-research" ? "globe" : win.kind === "battle-controls" ? "gamepad" : win.kind === "battle-squads" ? "shield" : win.kind === "battle-enemy-forces" ? "sword" : win.kind === "battle-report" ? "scroll" : win.kind === "battles" ? "sword" : win.kind === "rallies" ? "march" : win.kind === "comms" ? "beacon" : win.kind === "vehicle-panel" ? "gear" : "chat"} size={13} aria-hidden="true" />
               <span className="max-w-28 truncate">{t(win.titleKey, win.titleFallback)}</span>
             </button>
           ))}
