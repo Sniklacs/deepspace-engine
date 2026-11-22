@@ -189,7 +189,6 @@ import { trimPalette } from "../game/cosmetic-art";
 import { renderScale } from "../game/graphics-quality";
 import { awardMechSeatXpFn, beltLivesSyncFn, beltUnloadFn, jamTargetFn, jumpShipFn, machineRefuelFn, paintTargetFn, rallyMusterArriveFn, salvageReadFn, shipPositionPostFn, shipScanFn, sweepFn, workFieldFn, workWreckFn, wormholePassFn, wormholePocketSyncFn, wormholeReadFn } from "../game/api";
 import { GROUND_SALVAGE_MAX_ALT_M, GROUND_SALVAGE_RANGE_M, type FieldGearRecord, type WreckRecord } from "../game/salvage";
-import { shipToolOf } from "../game/ship-tool-seam";
 import type { BeltLedgerRead } from "../game/belt-ledger";
 import { isVictorRockGroundId } from "../game/rock-ground";
 import { KNOWN_SERVERS } from "../game/servers";
@@ -3162,11 +3161,6 @@ export default function GroundView({
     holdCap: number;
     embers: number;
     alloys: number;
-    /** Plasma traces aboard (wave 3 — the deep belt's kind). */
-    plasma: number;
-    /** A MINING module stands in her tool seat (wave 3: the cutter
-     *  is the module's work — no module, no cutting). */
-    miningTool: boolean;
     cutting: boolean;
     /** The nearest landable Victor rock in reach (Phase 4's door). */
     victorName: string | null;
@@ -3178,10 +3172,6 @@ export default function GroundView({
      *  Leave: the only way out is her mouth). */
     inPocket: boolean;
   } | null>(null);
-  /** The cutter's gate line stands after a refused Start (wave 3,
-   *  Button Law: the button stays, the gate speaks, the GO door
-   *  stands beside it). */
-  const [beltCutGate, setBeltCutGate] = useState(false);
   /** THE SECTOR SCAN READ (space warfare foundation, Nov 21 2026):
    *  the slow mirror of the scan's frame for React — which frame the
    *  ship stands in (belt / planet), the reader's position in it,
@@ -3505,7 +3495,7 @@ export default function GroundView({
   const [jumpHud, setJumpHud] = useState<{ phase: JumpDriveState["phase"]; reason: JumpDriveState["reason"]; leftS: number } | null>(null);
   /** THE ABOARD HOLD'S MIRROR: the belt stand's home face reads
    *  it (the unload door) when no belt session stands. */
-  const [aboardHud, setAboardHud] = useState<{ units: number; embers: number; alloys: number; plasma: number }>({ units: 0, embers: 0, alloys: 0, plasma: 0 });
+  const [aboardHud, setAboardHud] = useState<{ units: number; embers: number; alloys: number }>({ units: 0, embers: 0, alloys: 0 });
   /** THE SHIP-POSITION HEARTBEATS (space stitch, Phase 4): the
    *  post clock (her own stand home, every few seconds while she
    *  flies; one null post strikes it when she parks) and the
@@ -7793,7 +7783,7 @@ export default function GroundView({
           if (pocketRestoreRef.current && veh.ship && !veh.belt) {
             const rec = pocketRestoreRef.current;
             pocketRestoreRef.current = null;
-            veh.aboardHold = { ...rec.hold, plasma: rec.hold.plasma ?? 0 };
+            veh.aboardHold = { ...rec.hold };
             veh.belt = {
               belt: pocketField(WORLD_CONFIG_PUBLIC.worldId),
               x: rec.x,
@@ -8313,16 +8303,8 @@ export default function GroundView({
             if (veh.belt) {
               const b = veh.belt;
               if (b.cutting) {
-                // THE MINING MODULE'S GATE (wave 3, spec §4): cutting
-                // is the fitted mining module's work. The seat stands
-                // empty (or carries the salvage module) → the cutter
-                // stops and the helm speaks the gate once.
-                if ((vp.fits ? shipToolOf(vp.fits) : null) !== "mining") {
-                  b.cutting = false;
-                  setVehNote(t("belt.noMiningModule", "She can't cut without a mining module fitted — the tool seat is empty, or the salvage head is seated."));
-                }
                 const rock = workableRock(b.belt, b.x, b.z, b.lives);
-                if (rock && b.cutting) {
+                if (rock) {
                   const life = (b.lives[rock.id] ??= { workedUnits: 0 });
                   const st = stepMining(b.belt, rock, life, b.hold, shipClass ?? "scout", b.x, b.z, dt, Date.now(), orbitalLvl ?? 0);
                   b.lastCut = st.cut;
@@ -8479,8 +8461,6 @@ export default function GroundView({
                 holdCap: holdCapacity(shipClass ?? "scout", orbitalLvl ?? 0),
                 embers: Math.floor(b.hold.embers),
                 alloys: Math.floor(b.hold.alloys),
-                plasma: Math.floor(b.hold.plasma ?? 0),
-                miningTool: vp.fits ? shipToolOf(vp.fits) === "mining" : false,
                 cutting: b.cutting,
                 victorName: victor ? victor.id : null,
                 victorClaim: victor
@@ -8623,7 +8603,6 @@ export default function GroundView({
               units: Math.floor(veh.aboardHold.units),
               embers: Math.floor(veh.aboardHold.embers),
               alloys: Math.floor(veh.aboardHold.alloys),
-              plasma: Math.floor(veh.aboardHold.plasma ?? 0),
             });
             // THE JUMP DRIVE (space stitch, Nov 21 2026): stepped
             // on this beat against the sky she stands in — the
@@ -13679,7 +13658,7 @@ export default function GroundView({
                   : t("belt.noRock", "No rock in cutting range — fly her to one (throttle + steer).")}
               </div>
               <div data-testid="belt-hold-read" className="font-mono">
-                {t("belt.hold", "Hold")} {beltHud.holdUnits.toLocaleString()} / {beltHud.holdCap.toLocaleString()} · 🔥 {beltHud.embers.toLocaleString()} · ⚙ {beltHud.alloys.toLocaleString()}{beltHud.plasma > 0 ? ` · 💜 ${beltHud.plasma.toLocaleString()}` : ""}
+                {t("belt.hold", "Hold")} {beltHud.holdUnits.toLocaleString()} / {beltHud.holdCap.toLocaleString()} · 🔥 {beltHud.embers.toLocaleString()} · ⚙ {beltHud.alloys.toLocaleString()}
               </div>
               {/* HER MASS (Nov 21 2026): the ship's mass as she
                   stands — hull + fit + the hold she's carrying —
@@ -13731,16 +13710,6 @@ export default function GroundView({
                 onClick={() => {
                   const veh = vehRef.current;
                   if (!veh.belt) return;
-                  // THE MINING MODULE'S GATE (wave 3, Button Law):
-                  // starting the cutter without the module fitted
-                  // speaks the gate and stands the GO door — the
-                  // button itself never dies.
-                  if (!veh.belt.cutting && !beltHud.miningTool) {
-                    sound.click();
-                    setBeltCutGate(true);
-                    return;
-                  }
-                  setBeltCutGate(false);
                   veh.belt.cutting = !veh.belt.cutting;
                   sound.click();
                   setBeltHud({ ...beltHud, cutting: veh.belt.cutting });
@@ -13748,29 +13717,6 @@ export default function GroundView({
               >
                 {beltHud.cutting ? t("belt.stopCut", "Stop cutting") : t("belt.startCut", "Start cutting")}
               </button>
-              {beltCutGate && !beltHud.miningTool && (
-                <div data-testid="belt-cut-gate" className="flex flex-col gap-1.5">
-                  <div className="text-amber-100/90">
-                    {t("belt.noMiningModule", "She can't cut without a mining module fitted — the tool seat is empty, or the salvage head is seated.")}
-                  </div>
-                  <button
-                    type="button"
-                    data-testid="belt-cut-go-loadout"
-                    className="flex min-h-[44px] w-full items-center justify-center rounded-md border border-violet-300/60 bg-violet-400/15 px-3 font-bold text-violet-100"
-                    onClick={() => {
-                      sound.click();
-                      openWindow("ship-loadout", {
-                        key: "ship",
-                        titleKey: "windows.shipLoadoutTitle",
-                        titleFallback: "Ship loadout",
-                        props: { atBase: false, vehicleSection: "tool" },
-                      });
-                    }}
-                  >
-                    {t("salvage.goLoadout", "Go to the tool seat")}
-                  </button>
-                </div>
-              )}
               {/* IN THE POCKET, the doors below do not exist: no
                   Victor landings, no world jumps — and no Leave,
                   because leaving a belt means flying home and the
@@ -13908,7 +13854,7 @@ export default function GroundView({
           {!beltHud && aboardHud.units > 0 && (
             <div data-testid="belt-aboard" className="flex flex-col gap-1.5 border-t border-white/10 pt-1.5">
               <div data-testid="belt-aboard-read" className="font-mono">
-                {t("belt.aboard", "Aboard")} {aboardHud.units.toLocaleString()} · 🔥 {aboardHud.embers.toLocaleString()} · ⚙ {aboardHud.alloys.toLocaleString()}{aboardHud.plasma > 0 ? ` · 💜 ${aboardHud.plasma.toLocaleString()}` : ""}
+                {t("belt.aboard", "Aboard")} {aboardHud.units.toLocaleString()} · 🔥 {aboardHud.embers.toLocaleString()} · ⚙ {aboardHud.alloys.toLocaleString()}
               </div>
               <button
                 type="button"
@@ -13926,21 +13872,16 @@ export default function GroundView({
                     setVehNote(t("belt.unloadNoLink", "No standing link to the colony — the ore stays aboard."));
                     return;
                   }
-                  const sent = { embers: hold.embers, alloys: hold.alloys, plasma: hold.plasma ?? 0 };
-                  void beltUnloadFn({ data: { token: beltToken, embers: sent.embers, alloys: sent.alloys, plasma: sent.plasma } })
+                  const sent = { embers: hold.embers, alloys: hold.alloys };
+                  void beltUnloadFn({ data: { token: beltToken, embers: sent.embers, alloys: sent.alloys } })
                     .then((res) => {
-                      const r = res as { ok?: boolean; moved?: { embers: number; alloys: number; plasma?: number } };
+                      const r = res as { ok?: boolean; moved?: { embers: number; alloys: number } };
                       if (r.ok && r.moved) {
                         hold.embers = 0;
                         hold.alloys = 0;
-                        hold.plasma = 0;
                         hold.units = 0;
-                        setAboardHud({ units: 0, embers: 0, alloys: 0, plasma: 0 });
-                        setVehNote(
-                          (r.moved.plasma ?? 0) > 0
-                            ? t("belt.unloadedPlasma", "Unloaded at home: {e} embers · {a} alloys · {p} plasma, in the colony stores.", { e: r.moved.embers, a: r.moved.alloys, p: r.moved.plasma ?? 0 })
-                            : t("belt.unloaded", "Unloaded at home: {e} embers · {a} alloys, in the colony stores.", { e: r.moved.embers, a: r.moved.alloys }),
-                        );
+                        setAboardHud({ units: 0, embers: 0, alloys: 0 });
+                        setVehNote(t("belt.unloaded", "Unloaded at home: {e} embers · {a} alloys, in the colony stores.", { e: r.moved.embers, a: r.moved.alloys }));
                       }
                     })
                     .catch(() => setVehNote(t("belt.unloadFailed", "The unload call failed — the ore is still aboard.")));

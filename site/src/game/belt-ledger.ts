@@ -20,14 +20,7 @@
 // leaves the server.
 // ============================================================================
 
-import {
-  beltsOfWorld,
-  resolveVictorClaim,
-  rockRemaining,
-  type RockLife,
-  type RockYieldKind,
-  type VictorClaim,
-} from "./space-belts";
+import { resolveVictorClaim, type RockLife, type VictorClaim } from "./space-belts";
 import type { TroopCohort } from "./war/troops";
 import type { VisitingShipRead } from "./ship-jump";
 
@@ -44,42 +37,16 @@ export interface BeltClaim {
   garrison: TroopCohort[];
 }
 
-/** A planted extractor on a Victor claim (wave 3 — the long door of
- *  the gather chain): the holder plants an extractor pack on a rock
- *  he holds; the machine draws the rock's own yield into its hopper
- *  on the lazy tick; he flies back and collects. The draw is real
- *  rock life — the hopper's units come OUT of the rock (rockLives),
- *  so an extractor and a cutter drink from the same field. */
-export interface VictorExtractor {
-  id: string;
-  rockId: string;
-  ownerId: string;
-  plantedAt: number;
-  /** Rock units drawn, sitting in the hopper awaiting collection. */
-  hopperUnits: number;
-  lastSettleAt: number;
-}
-
-/** The claim extractor's pace (PENCILS — Hans's strike): a heavy
- *  fixed plant, serviced by the garrison — no battery/wear verbs in
- *  this wave (the site machines keep theirs; named seam). */
-export const VICTOR_EXTRACTOR_PULL_PER_HOUR = 25;
-export const VICTOR_EXTRACTOR_HOPPER_UNITS = 600;
-export const VICTOR_EXTRACTORS_PER_ROCK = 3;
-
 /** The world's whole belt file — one versioned document per world (a
  *  deployment IS one world, world-config.ts). */
 export interface WorldBeltsFile {
   version: 1;
   claims: Record<string, BeltClaim>;
   rockLives: Record<string, RockLife>;
-  /** Planted claim extractors, by rock id (wave 3). Absent on files
-   *  written before the line existed — normalize backfills it. */
-  extractors: Record<string, VictorExtractor[]>;
 }
 
 export function emptyWorldBelts(): WorldBeltsFile {
-  return { version: 1, claims: {}, rockLives: {}, extractors: {} };
+  return { version: 1, claims: {}, rockLives: {} };
 }
 
 /** A claim record for an untouched rock: unclaimed, nobody standing. */
@@ -125,22 +92,6 @@ function sanitizeClaim(rockId: string, raw: unknown): BeltClaim {
   return { rockId, holderId, claimedAt, garrison };
 }
 
-function sanitizeExtractor(rockId: string, raw: unknown): VictorExtractor | null {
-  if (!raw || typeof raw !== "object") return null;
-  const o = raw as Record<string, unknown>;
-  if (typeof o.id !== "string" || !o.id) return null;
-  if (typeof o.ownerId !== "string" || !o.ownerId) return null;
-  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
-  return {
-    id: o.id,
-    rockId,
-    ownerId: o.ownerId,
-    plantedAt: num(o.plantedAt),
-    hopperUnits: num(o.hopperUnits),
-    lastSettleAt: num(o.lastSettleAt),
-  };
-}
-
 export function normalizeWorldBelts(raw: Partial<WorldBeltsFile> | null | undefined): WorldBeltsFile {
   const out = emptyWorldBelts();
   if (raw?.claims && typeof raw.claims === "object") {
@@ -150,15 +101,6 @@ export function normalizeWorldBelts(raw: Partial<WorldBeltsFile> | null | undefi
     for (const [rockId, l] of Object.entries(raw.rockLives)) {
       const worked = saneCount((l as RockLife | null)?.workedUnits);
       out.rockLives[rockId] = { workedUnits: worked };
-    }
-  }
-  if (raw?.extractors && typeof raw.extractors === "object") {
-    for (const [rockId, list] of Object.entries(raw.extractors)) {
-      if (!Array.isArray(list)) continue;
-      const sane = list
-        .map((e) => sanitizeExtractor(rockId, e))
-        .filter((e): e is VictorExtractor => e !== null);
-      if (sane.length > 0) out.extractors[rockId] = sane;
     }
   }
   return out;
@@ -223,144 +165,6 @@ export function releaseClaim(file: WorldBeltsFile, rockId: string, holderId: str
   return cur.garrison;
 }
 
-// ---- claim extractors (wave 3 — plant, draw, collect) ---------------------------
-
-function rockOf(worldId: string, rockId: string) {
-  for (const belt of beltsOfWorld(worldId)) {
-    const rock = belt.rocks.find((r) => r.id === rockId);
-    if (rock) return rock;
-  }
-  return null;
-}
-
-/** SETTLE the claim extractors: every planted machine draws its
- *  hours' worth from its rock's life into its hopper (lazy, the
- *  site pattern — settled when a door touches the file). The draw
- *  is capped by the hopper's room and the rock's remaining yield;
- *  the settle stamp always advances, so a full hopper or a spent
- *  rock accrues no debt. Returns the units drawn across the file. */
-export function settleVictorExtractors(file: WorldBeltsFile, worldId: string, now: number): number {
-  let drawn = 0;
-  for (const [rockId, list] of Object.entries(file.extractors ?? {})) {
-    const rock = rockOf(worldId, rockId);
-    for (const ex of list) {
-      const hours = Math.max(0, (now - ex.lastSettleAt) / 3600_000);
-      ex.lastSettleAt = now;
-      if (!rock || hours <= 0) continue;
-      const room = Math.max(0, VICTOR_EXTRACTOR_HOPPER_UNITS - ex.hopperUnits);
-      if (room <= 0) continue;
-      const life = (file.rockLives[rockId] ??= { workedUnits: 0 });
-      const left = rockRemaining(rock, life);
-      if (left <= 0) continue;
-      const draw = Math.min(VICTOR_EXTRACTOR_PULL_PER_HOUR * hours, room, left);
-      if (draw > 0) {
-        ex.hopperUnits += draw;
-        life.workedUnits += draw;
-        drawn += draw;
-      }
-    }
-  }
-  return drawn;
-}
-
-export interface VictorExtractorResult {
-  ok: boolean;
-  error?: string;
-  extractor?: VictorExtractor;
-  /** Collect/uproot yield: whole units of the rock's kind. */
-  units?: number;
-  kind?: RockYieldKind;
-}
-
-let victorExtractorSeq = 0;
-
-/** PLANT an extractor on a Victor rock. Gates: the rock is a Victor,
- *  the caller HOLDS its claim (mining rights ride the claim), and
- *  the rock is under its machine cap. The caller spends the pack —
- *  this verb only plants the record. Settles first. */
-export function plantVictorExtractor(
-  file: WorldBeltsFile,
-  worldId: string,
-  rockId: string,
-  ownerId: string,
-  now: number,
-): VictorExtractorResult {
-  settleVictorExtractors(file, worldId, now);
-  const rock = rockOf(worldId, rockId);
-  if (!rock || rock.kind !== "victor") return { ok: false, error: "No Victor rock by that name stands in these belts." };
-  if (claimOf(file, rockId).holderId !== ownerId) {
-    return { ok: false, error: "This rock is not yours — its extractors are its holder's to plant. Win the landing fight to take it." };
-  }
-  const list = (file.extractors[rockId] ??= []);
-  if (list.length >= VICTOR_EXTRACTORS_PER_ROCK) {
-    return { ok: false, error: `This rock already carries ${VICTOR_EXTRACTORS_PER_ROCK} extractors — her cap. Uproot one to plant another.` };
-  }
-  victorExtractorSeq += 1;
-  const extractor: VictorExtractor = {
-    id: `vx-${rockId}-${now.toString(36)}-${victorExtractorSeq.toString(36)}`,
-    rockId,
-    ownerId,
-    plantedAt: now,
-    hopperUnits: 0,
-    lastSettleAt: now,
-  };
-  list.push(extractor);
-  return { ok: true, extractor };
-}
-
-function findExtractor(
-  file: WorldBeltsFile,
-  extractorId: string,
-): { rockId: string; list: VictorExtractor[]; extractor: VictorExtractor } | null {
-  for (const [rockId, list] of Object.entries(file.extractors ?? {})) {
-    const extractor = list.find((e) => e.id === extractorId);
-    if (extractor) return { rockId, list, extractor };
-  }
-  return null;
-}
-
-/** COLLECT a hopper: the whole units ride home (the caller credits
- *  the colony's stores in the rock's kind); the fraction stays in
- *  the hopper. Only the owner collects his own machine. */
-export function collectVictorExtractor(
-  file: WorldBeltsFile,
-  worldId: string,
-  extractorId: string,
-  ownerId: string,
-  now: number,
-): VictorExtractorResult {
-  settleVictorExtractors(file, worldId, now);
-  const found = findExtractor(file, extractorId);
-  if (!found) return { ok: false, error: "That extractor no longer stands." };
-  if (found.extractor.ownerId !== ownerId) return { ok: false, error: "That extractor is not yours to collect." };
-  const rock = rockOf(worldId, found.rockId);
-  const units = Math.floor(found.extractor.hopperUnits);
-  if (units < 1) return { ok: false, error: "Her hopper holds less than a unit — let her draw a while longer." };
-  found.extractor.hopperUnits -= units;
-  return { ok: true, extractor: found.extractor, units, kind: rock?.yieldKind ?? "embers" };
-}
-
-/** UPROOT an extractor: the machine comes up (the caller returns
- *  its pack to inventory) and whatever whole units stood in her
- *  hopper ride home with it. Only the owner uproots his own. */
-export function uprootVictorExtractor(
-  file: WorldBeltsFile,
-  worldId: string,
-  extractorId: string,
-  ownerId: string,
-  now: number,
-): VictorExtractorResult {
-  settleVictorExtractors(file, worldId, now);
-  const found = findExtractor(file, extractorId);
-  if (!found) return { ok: false, error: "That extractor no longer stands." };
-  if (found.extractor.ownerId !== ownerId) return { ok: false, error: "That extractor is not yours to uproot." };
-  const rock = rockOf(worldId, found.rockId);
-  const units = Math.floor(found.extractor.hopperUnits);
-  found.list.splice(found.list.indexOf(found.extractor), 1);
-  if (found.list.length === 0) delete file.extractors[found.rockId];
-  return { ok: true, extractor: found.extractor, units, kind: rock?.yieldKind ?? "embers" };
-}
-
 // ---- the read ---------------------------------------------------------------------
 
 /** One claim as a client may read it. The full garrison rides ONLY on
@@ -377,12 +181,6 @@ export interface BeltClaimRead {
 export interface BeltLedgerRead {
   claims: BeltClaimRead[];
   rockLives: Record<string, RockLife>;
-  /** The caller's OWN claim extractors (wave 3) — full records,
-   *  hopper and all. Another colony's machines are never read here:
-   *  the claim is public geography; the plant on it is the holder's
-   *  own business (the garrison's honesty rule, same shape). The
-   *  read verb settles the file before this read runs. */
-  extractors: VictorExtractor[];
   /** The viewer's own hulls standing at this colony after piloted
    *  jumps from his colonies on other worlds (follow-ons F3) —
    *  attached by the read verb, which settles due arrivals first;
@@ -397,11 +195,5 @@ export function beltReadFor(file: WorldBeltsFile, callerColonyId: string): BeltL
     if (yours) read.garrison = c.garrison;
     return read;
   });
-  const extractors: VictorExtractor[] = [];
-  for (const list of Object.values(file.extractors ?? {})) {
-    for (const ex of list) {
-      if (ex.ownerId === callerColonyId) extractors.push({ ...ex });
-    }
-  }
-  return { claims, rockLives: file.rockLives, extractors, visiting: [] };
+  return { claims, rockLives: file.rockLives, visiting: [] };
 }

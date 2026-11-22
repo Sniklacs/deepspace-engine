@@ -507,11 +507,6 @@ export interface GameState {
    *  gear locker at home (fittable recovered instances). Optional
    *  + backfilled by ensureSalvage; absent = nothing salvaged. */
   salvage?: import("./salvage").SalvageState;
-  /** PRODUCTION LINE (wave 3, Nov 22 2026; game/production.ts): the
-   *  colony's component stock + the line's job queue (refine →
-   *  components → build → repair). Optional + backfilled by
-   *  ensureProduction; absent = the line has never run. */
-  production?: import("./production").ProductionState;
   /** RECOVERY (owner doctrine Nov 6–8 2026, built Nov 9 2026;
    *  game/recovery.ts): the carrier/tow transit in flight, the
    *  standing extraction for a fallen hero, and the snapshot of a

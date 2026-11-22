@@ -974,13 +974,8 @@ export function fitGearPlating(
   // A salvaged piece wears PLATE (weapons & armor wave): the salvage
   // record names no armor kind — the scuttle's kind roll is the
   // salvage module's own pencil, not this wave's. Plate = no pool.
-  // A PRODUCED piece (production line, wave 3) carries its kind on
-  // the record: it fits AS its kind, pool and all — a remnant's pool
-  // stands at half, like its protection (PENCIL).
-  fit.platingKind = item.armorKind ? saneArmorKind(item.armorKind) : "plate";
-  fit.armorPoolPts = item.armorKind
-    ? Math.floor(armorPoolMax(fit.platingKind, tier) * (item.remnant ? 0.5 : 1))
-    : 0;
+  fit.platingKind = "plate";
+  fit.armorPoolPts = 0;
   if (!ctx.atBase) seasonDriver(holder, vehicle);
   return { ok: true, note: item.remnant ? `Tier ${tier} plating on — a REMNANT: protects at half.` : `Tier ${tier} plating on — whole.` };
 }

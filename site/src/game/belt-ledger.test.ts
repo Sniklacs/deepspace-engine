@@ -4,21 +4,14 @@
 // composition only for its holder — presence yes, headcount never).
 import { describe, expect, test } from "bun:test";
 import {
-  VICTOR_EXTRACTOR_HOPPER_UNITS,
-  VICTOR_EXTRACTOR_PULL_PER_HOUR,
-  VICTOR_EXTRACTORS_PER_ROCK,
   applyClaimFight,
   beltReadFor,
   claimOf,
-  collectVictorExtractor,
   emptyWorldBelts,
   mergeRockLives,
   normalizeWorldBelts,
-  plantVictorExtractor,
   releaseClaim,
-  settleVictorExtractors,
   unclaimedClaim,
-  uprootVictorExtractor,
 } from "./belt-ledger";
 import { emptyHold, spaceBelt, stepVictorMining, type VictorClaim } from "./space-belts";
 import type { TroopCohort } from "./war/troops";
@@ -128,79 +121,5 @@ describe("victor cutting (stepVictorMining)", () => {
     const mining = belt.rocks.find((r) => r.kind === "mining")!;
     const res = stepVictorMining(belt, mining, { workedUnits: 0 }, emptyHold(), "frigate", mining.x, mining.z, 1, 1_000, 0, { rockId: mining.id, holderId: null, claimedAt: 0 }, "col-a");
     expect(res).toEqual({ cut: 0, reason: "no-rock" });
-  });
-});
-
-describe("claim extractors (wave 3 — the long door)", () => {
-  const WORLD = "grays-world";
-  const T0 = 1_700_000_000_000;
-  const HOUR = 3600_000;
-  const belt = spaceBelt(WORLD, 0);
-  const rock = belt.rocks.find((r) => r.kind === "victor")!;
-
-  function heldFile() {
-    const f = emptyWorldBelts();
-    f.claims[rock.id] = { rockId: rock.id, holderId: "col-a", claimedAt: T0, garrison: [] };
-    return f;
-  }
-
-  test("only the claim's holder plants", () => {
-    const f = heldFile();
-    expect(plantVictorExtractor(f, WORLD, rock.id, "col-b", T0).ok).toBe(false);
-    expect(plantVictorExtractor(f, WORLD, rock.id, "col-a", T0).ok).toBe(true);
-    const unclaimed = emptyWorldBelts();
-    expect(plantVictorExtractor(unclaimed, WORLD, rock.id, "col-a", T0).ok).toBe(false);
-  });
-
-  test("the rock's machine cap holds", () => {
-    const f = heldFile();
-    for (let i = 0; i < VICTOR_EXTRACTORS_PER_ROCK; i++) {
-      expect(plantVictorExtractor(f, WORLD, rock.id, "col-a", T0).ok).toBe(true);
-    }
-    expect(plantVictorExtractor(f, WORLD, rock.id, "col-a", T0).ok).toBe(false);
-  });
-
-  test("the tick draws the rock's own life into the hopper, at the pencil pace", () => {
-    const f = heldFile();
-    const planted = plantVictorExtractor(f, WORLD, rock.id, "col-a", T0);
-    expect(planted.ok).toBe(true);
-    const drawn = settleVictorExtractors(f, WORLD, T0 + 10 * HOUR);
-    expect(drawn).toBeCloseTo(10 * VICTOR_EXTRACTOR_PULL_PER_HOUR, 6);
-    expect(f.extractors[rock.id][0].hopperUnits).toBeCloseTo(250, 6);
-    expect(f.rockLives[rock.id].workedUnits).toBeCloseTo(250, 6);
-  });
-
-  test("the hopper caps, and a spent rock draws nothing", () => {
-    const f = heldFile();
-    plantVictorExtractor(f, WORLD, rock.id, "col-a", T0);
-    settleVictorExtractors(f, WORLD, T0 + 100 * HOUR);
-    expect(f.extractors[rock.id][0].hopperUnits).toBe(VICTOR_EXTRACTOR_HOPPER_UNITS);
-    const spent = heldFile();
-    spent.rockLives[rock.id] = { workedUnits: rock.yieldTotal };
-    plantVictorExtractor(spent, WORLD, rock.id, "col-a", T0);
-    expect(settleVictorExtractors(spent, WORLD, T0 + 10 * HOUR)).toBe(0);
-  });
-
-  test("collect pays whole units in the rock's kind; uproot returns machine + hopper", () => {
-    const f = heldFile();
-    const planted = plantVictorExtractor(f, WORLD, rock.id, "col-a", T0);
-    const id = planted.extractor!.id;
-    const got = collectVictorExtractor(f, WORLD, id, "col-a", T0 + 10 * HOUR);
-    expect(got.ok).toBe(true);
-    expect(got.units).toBe(250);
-    expect(got.kind).toBe(rock.yieldKind);
-    expect(collectVictorExtractor(f, WORLD, id, "col-a", T0 + 10 * HOUR).ok).toBe(false);
-    expect(collectVictorExtractor(f, WORLD, id, "col-b", T0 + 20 * HOUR).ok).toBe(false);
-    const up = uprootVictorExtractor(f, WORLD, id, "col-a", T0 + 20 * HOUR);
-    expect(up.ok).toBe(true);
-    expect(up.units).toBe(250);
-    expect(f.extractors[rock.id]).toBeUndefined();
-  });
-
-  test("the read carries only the caller's own machines", () => {
-    const f = heldFile();
-    plantVictorExtractor(f, WORLD, rock.id, "col-a", T0);
-    expect(beltReadFor(f, "col-a").extractors).toHaveLength(1);
-    expect(beltReadFor(f, "col-b").extractors).toHaveLength(0);
   });
 });

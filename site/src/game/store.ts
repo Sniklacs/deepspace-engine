@@ -342,13 +342,6 @@ export interface AccountSaves {
   version: 2;
   activeGameId: string | null;
   games: Record<string, GameState>;
-  /** THE FOUNDING-KEY BOOK (Nov 22 2026): founding key → the gameId that
-   *  key founded. createGameFn records each founding's key so a replayed
-   *  founding (the client re-sending after a lost answer) is answered
-   *  with the colony it already made instead of a second one. Optional:
-   *  every save written before this field existed simply has no book.
-   *  The helpers live in game/founding-wait.ts. */
-  foundingKeys?: Record<string, string>;
 }
 
 export function emptySaves(): AccountSaves {

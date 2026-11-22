@@ -46,21 +46,8 @@ export const VICTOR_ROCKS_PER_BELT = 3;
 export const BELT_RADIUS_M = 2600;
 export const MINING_RANGE_M = 120;
 
-/** A rock's yield kinds — the economy's own, no parallel currency.
- *  Plasma rides as a TRACE kind in the deep belt only (wave 3). */
-export type RockYieldKind = "embers" | "alloys" | "plasma";
-
-/** THE BELT LEANS (wave 3, spec §4: belts differentiate — spread, but
- *  each kind best at its signature). The metal (alloys) share of a
- *  belt's mining rocks, by belt index: the NEAR belt leans EMBERS
- *  (30% metal), the MID belt is the WARPLATE FEED (65% metal — metal
- *  rocks refine to warplate), the DEEP belt runs mixed (50%) and
- *  carries the plasma traces. PENCILS — the thresholds below are
- *  1 − share, read against the rock's own kind hash. */
-export const BELT_METAL_THRESHOLD: readonly number[] = [0.7, 0.35, 0.5];
-/** The deep belt's plasma trace: this share of its mining rocks are
- *  plasma-veined (spec §5 item 23's pencil: 1 rock in 12, thin). */
-export const DEEP_PLASMA_TRACE_SHARE = 1 / 12;
+/** A rock's yield kinds — the economy's own, no parallel currency. */
+export type RockYieldKind = "embers" | "alloys";
 
 export interface SpaceRock {
   /** Stable id: beltId + index. */
@@ -95,23 +82,17 @@ export function spaceBelt(worldId: string, index: number): SpaceBelt {
   const id = `belt-${worldId}-${index}`;
   const name = `${BELT_NAME_A[Math.floor(hash01(`${id}:na`) * BELT_NAME_A.length)]} ${BELT_NAME_B[Math.floor(hash01(`${id}:nb`) * BELT_NAME_B.length)]}`;
   const rocks: SpaceRock[] = [];
-  const metalThreshold = BELT_METAL_THRESHOLD[Math.max(0, Math.min(BELTS_PER_WORLD - 1, index))] ?? 0.5;
-  const deep = index === BELTS_PER_WORLD - 1;
   for (let i = 0; i < MINING_ROCKS_PER_BELT; i++) {
     const a = hash01(`${id}:m${i}:a`) * Math.PI * 2;
     const r = 300 + hash01(`${id}:m${i}:r`) * (BELT_RADIUS_M - 300);
-    const metal = hash01(`${id}:m${i}:k`) > metalThreshold;
-    // THE PLASMA TRACE (wave 3): in the deep belt alone, a thin share
-    // of rocks are plasma-veined — the Arkonor-class trace outside
-    // the pocket. Yield follows danger: the deep belt is the far one.
-    const plasmaTrace = deep && hash01(`${id}:m${i}:p`) < DEEP_PLASMA_TRACE_SHARE;
+    const metal = hash01(`${id}:m${i}:k`) > 0.45;
     rocks.push({
       id: `${id}-m${i}`,
       kind: "mining",
       x: Math.cos(a) * r,
       z: Math.sin(a) * r,
       yieldTotal: 900 + Math.floor(hash01(`${id}:m${i}:y`) * 2600),
-      yieldKind: plasmaTrace ? "plasma" : metal ? "alloys" : "embers",
+      yieldKind: metal ? "alloys" : "embers",
       name: `${name} ${i + 1}`,
     });
   }
@@ -207,9 +188,6 @@ export interface MiningHold {
   /** The hold's contents by kind — what unloading credits at home. */
   embers: number;
   alloys: number;
-  /** Plasma traces cut in the deep belt (wave 3). Absent on records
-   *  written before the trace existed — readers floor it at 0. */
-  plasma?: number;
 }
 
 /** The hold a class flies with: SHIP_LOOT_CAP, the roster's own
@@ -220,7 +198,7 @@ export function holdCapacity(shipClass: ShipClass, orbitalLvl = 0): number {
 }
 
 export function emptyHold(): MiningHold {
-  return { units: 0, embers: 0, alloys: 0, plasma: 0 };
+  return { units: 0, embers: 0, alloys: 0 };
 }
 
 /** Distance from a ship (belt frame) to a rock. */
@@ -283,7 +261,6 @@ function cutStep(
   life.workedUnits += cut;
   hold.units += cut;
   if (rock.yieldKind === "embers") hold.embers += cut;
-  else if (rock.yieldKind === "plasma") hold.plasma = (hold.plasma ?? 0) + cut;
   else hold.alloys += cut;
   return { cut };
 }
@@ -322,20 +299,17 @@ export function shipAtRock(s: ShipState, rock: SpaceRock): boolean {
  *  only when it's HOME — this verb is the moment it becomes so.
  *  Returns what moved, for the receipt. */
 export function unloadHold(
-  resources: { embers: number; alloys: number; plasma?: number },
+  resources: { embers: number; alloys: number },
   hold: MiningHold,
-): { embers: number; alloys: number; plasma: number } {
+): { embers: number; alloys: number } {
   const embers = Math.floor(hold.embers);
   const alloys = Math.floor(hold.alloys);
-  const plasma = Math.floor(hold.plasma ?? 0);
   resources.embers += embers;
   resources.alloys += alloys;
-  if (plasma > 0 && typeof resources.plasma === "number") resources.plasma += plasma;
   hold.embers = 0;
   hold.alloys = 0;
-  hold.plasma = 0;
   hold.units = 0;
-  return { embers, alloys, plasma };
+  return { embers, alloys };
 }
 
 // ---- the claim (Phase 4) --------------------------------------------------------
