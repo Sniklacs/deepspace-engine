@@ -17,19 +17,13 @@
 //      and the fairness assert passes over the whole catalog.
 // Run: bun test site/src/game/store-offers.test.ts
 import { describe, expect, test } from "bun:test";
-import { CRAFT, newGame } from "./engine";
+import { newGame } from "./engine";
 import { grantCurrency, utcDayKey } from "./monetization";
 import {
   DAILY_SPECIAL_POOL,
   DAILY_SPECIALS_PER_DAY,
   EXTRACTION_CONTRACT,
-  EXTRACTION_DEAL_HELD_NOTE,
-  EXTRACTION_DEAL_ON_SALE,
-  FEATURED_ELIGIBLE,
   RECOVERY_EXPEDITE,
-  RESOURCE_EARN_VOTIVES,
-  RESOURCE_UNIT_VOTIVES,
-  TURRET_PACKS_ON_SALE,
   WAR_BUNDLES,
   WAR_BUNDLE_BY_ID,
   assertStoreOffersFair,
@@ -40,8 +34,6 @@ import {
   dailySpecialsForDay,
   ensureStoreOffers,
   extractionPassesHeld,
-  featuredPriceFor,
-  grantsEarnVotives,
   grantsSeparateVotives,
   msUntilNextUtcDay,
   purchaseDailySpecial,
@@ -233,37 +225,28 @@ describe("daily special purchases", () => {
 });
 
 describe("the extraction deal", () => {
-  // STORE PASS 2026-11-22 (rulings §9): the deal is HELD FROM SALE —
-  // the recovery system it serves is not built yet. Buying refuses,
-  // plainly, with nothing spent and nothing held. The stored prices
-  // stand struck for the day recovery lands.
-  test("buying is refused while the deal is held — no spend, no count", () => {
-    expect(EXTRACTION_DEAL_ON_SALE).toBe(false);
+  test("buying a contract and an expedite records held counts and spends", () => {
     const s = richState();
     const before = s.currency.votives;
-    const pass = purchaseExtractionPass(s, "evt-pass-1", NOW);
-    const exp = purchaseRecoveryExpedite(s, "evt-exp-1", NOW);
-    expect(pass.ok).toBe(false);
-    expect(exp.ok).toBe(false);
-    expect(pass.error).toBe(EXTRACTION_DEAL_HELD_NOTE);
-    expect(exp.error).toBe(EXTRACTION_DEAL_HELD_NOTE);
-    expect(extractionPassesHeld(s)).toBe(0);
-    expect(recoveryExpeditesHeld(s)).toBe(0);
-    expect(s.currency.votives).toBe(before);
+    expect(purchaseExtractionPass(s, "evt-pass-1", NOW).ok).toBe(true);
+    expect(purchaseRecoveryExpedite(s, "evt-exp-1", NOW).ok).toBe(true);
+    expect(extractionPassesHeld(s)).toBe(1);
+    expect(recoveryExpeditesHeld(s)).toBe(1);
+    expect(s.currency.votives).toBe(before - EXTRACTION_CONTRACT.priceVotives - RECOVERY_EXPEDITE.priceVotives);
   });
 
-  test("the stored prices are struck for the day recovery lands", () => {
-    expect(EXTRACTION_CONTRACT.priceVotives).toBe(450);
-    // 24 h of time at the anchor (1,440 V) × the peg = 2,160 V.
-    expect(RECOVERY_EXPEDITE.priceVotives).toBe(2160);
+  test("a retried buy event doesn't double-charge or double-hold", () => {
+    const s = richState();
+    purchaseExtractionPass(s, "evt-pass-retry", NOW);
+    const retry = purchaseExtractionPass(s, "evt-pass-retry", NOW);
+    expect(retry.idempotent).toBe(true);
+    expect(extractionPassesHeld(s)).toBe(1);
   });
 
   test("consume hooks burn exactly one, idempotently, and refuse at zero", () => {
     const s = richState();
     expect(consumeExtractionPass(s, "evt-use-0", NOW).ok).toBe(false); // none held
-    // Counts are seeded directly: the sale door is held (above), and
-    // the hooks serve counts a player already holds.
-    ensureStoreOffers(s).extractionPasses = 1;
+    purchaseExtractionPass(s, "evt-pass-2", NOW);
     expect(consumeExtractionPass(s, "evt-use-1", NOW).ok).toBe(true);
     expect(extractionPassesHeld(s)).toBe(0);
     const retry = consumeExtractionPass(s, "evt-use-1", NOW);
@@ -271,7 +254,7 @@ describe("the extraction deal", () => {
     expect(retry.idempotent).toBe(true);
     expect(consumeExtractionPass(s, "evt-use-2", NOW).ok).toBe(false); // spent
 
-    ensureStoreOffers(s).expediteCredits = 1;
+    purchaseRecoveryExpedite(s, "evt-exp-2", NOW);
     expect(consumeRecoveryExpedite(s, "evt-use-e1", NOW).ok).toBe(true);
     expect(recoveryExpeditesHeld(s)).toBe(0);
     expect(consumeRecoveryExpedite(s, "evt-use-e2", NOW).ok).toBe(false);
@@ -331,34 +314,21 @@ describe("doctrine + fairness", () => {
 //   9. A turret-pack purchase spends Votives and lands the pack in the
 //      Armory's own inventory (state.turretPacks.packs) — idempotently.
 //  10. The medpack's store id is the canonical "medpack"; its price is
-//      its Workshop craft cost at the store's supplies rate × THE PEG
-//      (60 V since the store pass, 2026-11-22); a bought pack is a
-//      usable pack (medpacks.ts spends it).
-//  11. The Field Surgeon Kit carries 1 standard medpack + 1 Strong
+//      its Workshop craft cost at the store's supplies rate; a bought
+//      pack is a usable pack (medpacks.ts spends it).
+//  11. The Field Surgeon Kit grants 1 standard medpack + 1 Strong
 //      Medpack + 1 Supply Turret pack (contents restated in strengths —
 //      owner's two-strength amendment, 2026-10-27), priced below the
-//      parts and never deeper than half — and HELD FROM SALE while the
-//      turret packs are held (store pass 2026-11-22).
+//      parts and never deeper than half.
 //  12. The Strong Medpack (50% hero heal) costs exactly twice the
-//      standard (25%) pack everywhere — the store row is 120 V against
-//      the standard's 60 V, computed from its own 40-supply craft cost
-//      at the peg; a bought strong pack lands in state.medpacksStrong.
-//  13. THE PEG + THE FLOOR (store pass 2026-11-22, rulings §4/§5): the
-//      unit table IS the craft table (earn = CRAFT × 2 V, shelf =
-//      CRAFT × 3 V); every derived price — bundle, daily special,
-//      featured — is at or above its contents' earn cost.
-//  14. THE HOLDS (store pass 2026-11-22): turret packs, the extraction
-//      deal and the Field Surgeon Kit refuse purchase, and no held
-//      kind stands in the featured rotation.
+//      standard (25%) pack everywhere — the store row is 80 V against
+//      the standard's 40 V, computed from its own 40-supply craft cost;
+//      a bought strong pack lands in state.medpacksStrong.
 // ----------------------------------------------------------------------
 import {
   FIELD_KIT,
-  FIELD_KIT_HELD_NOTE,
-  FIELD_KIT_ON_SALE,
   MEDPACK_STORE_ITEM,
   MEDPACK_STRONG_STORE_ITEM,
-  STORE_PEG,
-  TURRET_PACKS_HELD_NOTE,
   TURRET_PACK_STORE_ITEMS,
   TURRET_PACK_STORE_BY_ID,
   fieldKitSeparateVotives,
@@ -386,15 +356,11 @@ describe("store expansion — turret packs", () => {
       expect(spec).not.toBeNull();
       expect(item.priceVotives).toBe(turretPackStorePriceVotives(spec!.cost));
     }
-    // The derivation reads the unit table, whose alloy rate the store
-    // pass re-pegged to 60 V — so the war-material points moved with
-    // the table (the packs themselves are HELD from sale; these are
-    // derivation pins, not shelf prices — see the refusal test below).
-    // chaingun: 40 supplies × 2 = 80. plasma-lance: 30 warplate × 60 +
-    // 10 plasma × 60 = 2,400. trebuchet: 80 × 2 + 20 × 60 = 1,360.
+    // chaingun: 40 supplies × 2 = 80. plasma-lance: 30 warplate × 15 +
+    // 10 plasma × 15 = 600. trebuchet: 80 × 2 + 20 × 15 = 460.
     expect(TURRET_PACK_STORE_BY_ID["turret-pack-chaingun"].priceVotives).toBe(80);
-    expect(TURRET_PACK_STORE_BY_ID["turret-pack-plasma-lance"].priceVotives).toBe(2400);
-    expect(TURRET_PACK_STORE_BY_ID["turret-pack-trebuchet"].priceVotives).toBe(1360);
+    expect(TURRET_PACK_STORE_BY_ID["turret-pack-plasma-lance"].priceVotives).toBe(600);
+    expect(TURRET_PACK_STORE_BY_ID["turret-pack-trebuchet"].priceVotives).toBe(460);
   });
 
   test("unlock levels ride the Defense Systems contract", () => {
@@ -403,17 +369,18 @@ describe("store expansion — turret packs", () => {
     expect(TURRET_PACK_STORE_BY_ID["turret-pack-trebuchet"].unlockLevel).toBe(5);
   });
 
-  test("a purchase is refused while the packs are held — no spend, no pack", () => {
-    // STORE PASS 2026-11-22 (rulings §8): held until the owner grades
-    // the war-material ember bridge. No rate was invented to sell them.
-    expect(TURRET_PACKS_ON_SALE).toBe(false);
+  test("a purchase spends Votives and lands the pack in the Armory inventory, once per event", () => {
     const s = richState();
     const before = s.currency.votives;
     const r = purchaseTurretPack(s, "turret-pack-chaingun", "evt-tp-1", NOW);
-    expect(r.ok).toBe(false);
-    expect(r.error).toBe(TURRET_PACKS_HELD_NOTE);
-    expect(s.currency.votives).toBe(before);
-    expect(turretPacksHeld(s, "chaingun")).toBe(0);
+    expect(r.ok).toBe(true);
+    expect(s.currency.votives).toBe(before - 80);
+    expect(turretPacksHeld(s, "chaingun")).toBe(1);
+    const retry = purchaseTurretPack(s, "turret-pack-chaingun", "evt-tp-1", NOW);
+    expect(retry.ok).toBe(true);
+    expect(retry.idempotent).toBe(true);
+    expect(turretPacksHeld(s, "chaingun")).toBe(1);
+    expect(s.currency.votives).toBe(before - 80);
   });
 
   test("an unknown pack and an empty wallet are both refused, nothing granted", () => {
@@ -427,10 +394,10 @@ describe("store expansion — turret packs", () => {
 });
 
 describe("store expansion — medpacks + the field kit", () => {
-  test("the medpack's price is its craft cost at the store's supplies rate × the peg", () => {
+  test("the medpack's price is its craft cost at the store's supplies rate", () => {
     expect(MEDPACK_STORE_ITEM.id).toBe("medpack");
-    expect(MEDPACK_STORE_ITEM.priceVotives).toBe(MEDPACK_CONFIG.craftSupplies * RESOURCE_UNIT_VOTIVES.supplies * STORE_PEG);
-    expect(MEDPACK_STORE_ITEM.priceVotives).toBe(60);
+    expect(MEDPACK_STORE_ITEM.priceVotives).toBe(MEDPACK_CONFIG.craftSupplies * 2);
+    expect(MEDPACK_STORE_ITEM.priceVotives).toBe(40);
   });
 
   test("a bought medpack lands in the one stack medpacks.ts spends", () => {
@@ -445,114 +412,33 @@ describe("store expansion — medpacks + the field kit", () => {
     expect(medpackCount(s)).toBe(1);
   });
 
-  test("the field kit's price is honest, and its purchase is refused while held", () => {
-    // Parts at the current shelf: medpack 60 + strong 120 + the Supply
-    // Turret pack's derivation (50 supplies × 2 + 10 warplate × 60).
+  test("the field kit grants its contents at an honest bundle price", () => {
     const separate = fieldKitSeparateVotives();
-    expect(separate).toBe(60 + 120 + 700);
+    expect(separate).toBe(40 + 80 + 250);
     expect(FIELD_KIT.priceVotives).toBeLessThan(separate);
     expect(FIELD_KIT.priceVotives >= separate * 0.5).toBe(true);
-    // HELD (store pass 2026-11-22): the kit carries a turret pack, and
-    // the packs are held — the kit cannot sell the pack through a door.
-    expect(FIELD_KIT_ON_SALE).toBe(false);
     const s = richState();
     const before = s.currency.votives;
-    const r = purchaseFieldKit(s, "evt-fk-1", NOW);
-    expect(r.ok).toBe(false);
-    expect(r.error).toBe(FIELD_KIT_HELD_NOTE);
-    expect(s.currency.votives).toBe(before);
-    expect(medpackCount(s)).toBe(0);
-    expect(medpackCount(s, "strong")).toBe(0);
-    expect(turretPacksHeld(s, "supply-turret")).toBe(0);
+    expect(purchaseFieldKit(s, "evt-fk-1", NOW).ok).toBe(true);
+    expect(s.currency.votives).toBe(before - FIELD_KIT.priceVotives);
+    expect(medpackCount(s)).toBe(1);
+    expect(medpackCount(s, "strong")).toBe(1);
+    expect(turretPacksHeld(s, "supply-turret")).toBe(1);
   });
 
   test("the strong medpack costs exactly twice the standard and lands in its own stack", () => {
     expect(MEDPACK_STRONG_STORE_ITEM.id).toBe("medpack-strong");
     expect(MEDPACK_STRONG_STORE_ITEM.priceVotives).toBe(2 * MEDPACK_STORE_ITEM.priceVotives);
-    expect(MEDPACK_STRONG_STORE_ITEM.priceVotives).toBe(120);
+    expect(MEDPACK_STRONG_STORE_ITEM.priceVotives).toBe(80);
     const s = richState();
     const before = s.currency.votives;
     expect(purchaseMedpackStrong(s, "evt-mps-1", NOW).ok).toBe(true);
-    expect(s.currency.votives).toBe(before - 120);
+    expect(s.currency.votives).toBe(before - 80);
     expect(medpackCount(s, "strong")).toBe(1);
     expect(medpackCount(s)).toBe(0);
     const retry = purchaseMedpackStrong(s, "evt-mps-1", NOW);
     expect(retry.ok).toBe(true);
     expect(retry.idempotent).toBe(true);
     expect(medpackCount(s, "strong")).toBe(1);
-  });
-});
-
-// ----------------------------------------------------------------------
-// THE STORE PASS (owner rulings 2026-11-22) — THE PEG, THE FLOOR, THE
-// HOLDS. The locked rules, asserted:
-//  13. The unit table is the craft table wearing prices: for every
-//      craftable good, earn = CRAFT supplies × 2 V and shelf = CRAFT
-//      supplies × 3 V (earn × 1.5). The tie lives here because
-//      store-offers.ts cannot import engine.ts (engine imports it).
-//  14. No derived price anywhere — war bundle shelf or special, daily
-//      special on any day's board, featured price — sits below the
-//      earn cost of what it grants.
-//  15. The holds are ON and the featured rotation carries no held kind.
-// ----------------------------------------------------------------------
-describe("the store pass — the peg, the floor, the holds", () => {
-  const CRAFT_KEY: Record<string, keyof typeof CRAFT> = {
-    gas: "gas",
-    battery: "battery",
-    medkit: "medkit",
-    mechkit: "mechkit",
-    armorkit: "armorkit",
-    skmech: "skmech",
-    hazmat: "hazmat",
-    shots: "shots",
-    alloys: "alloy",
-  };
-
-  test("the unit table IS the craft table (earn ×2 V, shelf ×3 V)", () => {
-    for (const [key, craft] of Object.entries(CRAFT_KEY)) {
-      const supplies = CRAFT[craft].supplies;
-      expect(RESOURCE_EARN_VOTIVES[key as keyof typeof RESOURCE_EARN_VOTIVES]).toBe(supplies * 2);
-      expect(RESOURCE_UNIT_VOTIVES[key as keyof typeof RESOURCE_UNIT_VOTIVES]).toBe(supplies * 3);
-    }
-    // Supplies are the numeraire: 2 V on both sides of the peg.
-    expect(RESOURCE_EARN_VOTIVES.supplies).toBe(2);
-    expect(RESOURCE_UNIT_VOTIVES.supplies).toBe(2);
-    // The pegged shelf, spelled out (rulings §5).
-    expect(RESOURCE_UNIT_VOTIVES.gas).toBe(12);
-    expect(RESOURCE_UNIT_VOTIVES.battery).toBe(15);
-    expect(RESOURCE_UNIT_VOTIVES.medkit).toBe(15);
-    expect(RESOURCE_UNIT_VOTIVES.mechkit).toBe(18);
-    expect(RESOURCE_UNIT_VOTIVES.armorkit).toBe(21);
-    expect(RESOURCE_UNIT_VOTIVES.hazmat).toBe(24);
-    expect(RESOURCE_UNIT_VOTIVES.shots).toBe(18);
-    expect(RESOURCE_UNIT_VOTIVES.skmech).toBe(42);
-    expect(RESOURCE_UNIT_VOTIVES.alloys).toBe(60);
-  });
-
-  test("no derived price sits below its contents' earn cost", () => {
-    for (const b of WAR_BUNDLES) {
-      const earn = grantsEarnVotives(b.grants);
-      expect(b.priceVotives >= earn).toBe(true);
-      expect(b.specialPriceVotives).toBe(earn); // specials land ON earn
-    }
-    for (let i = 0; i < 30; i++) {
-      const dayKey = utcDayKey(Date.UTC(2026, 9, 1) + i * DAY);
-      for (const o of dailySpecialsForDay(dayKey)) {
-        expect(o.priceVotives >= grantsEarnVotives(o.grants)).toBe(true);
-      }
-    }
-    for (const item of FEATURED_ELIGIBLE) {
-      expect(featuredPriceFor(item.earnVotives)).toBe(item.earnVotives);
-      expect(item.earnVotives < item.listPriceVotives).toBe(true);
-    }
-  });
-
-  test("the holds are on, and no held kind stands in the featured rotation", () => {
-    expect(TURRET_PACKS_ON_SALE).toBe(false);
-    expect(EXTRACTION_DEAL_ON_SALE).toBe(false);
-    expect(FIELD_KIT_ON_SALE).toBe(false);
-    for (const item of FEATURED_ELIGIBLE) {
-      expect(["turretpack", "extraction", "expedite", "fieldkit"]).not.toContain(item.kind);
-    }
   });
 });

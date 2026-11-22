@@ -126,7 +126,7 @@ export interface VehicleFitWindowBodyProps {
   onUnloadSalvage?: () => void;
 }
 
-export type RecoveryDoorVerb = "call-carrier" | "call-refuel" | "tow" | "load-buggy" | "unload-buggy";
+export type RecoveryDoorVerb = "call-carrier" | "tow" | "load-buggy" | "unload-buggy";
 
 export function VehicleFitWindowBody({ state, vehicle, initialSection, atBase, moving, onVehicleFit, onKeeperAttend, onMachineRefuel, onRecoveryVerb, onUnloadSalvage }: VehicleFitWindowBodyProps) {
   const t = useT();
@@ -258,30 +258,6 @@ export function VehicleFitWindowBody({ state, vehicle, initialSection, atBase, m
         >
           🆘 {t("seatRecovery.button", "Recovery")} — {vehicle === "ship" ? t("seatRecovery.panelHintShip", "refuel, call the carrier, tow") : t("seatRecovery.panelHintBuggy", "refuel, call the ship, tow")}
         </button>
-        {/* HER TANKS AT A GLANCE (stranded-recovery fix, Nov 22 2026):
-            the plain line at the window's head — have X of Y per
-            tank, EMPTY at zero, which source she's burning — so a
-            man reads his fuel state without digging the keeper tab. */}
-        {(() => {
-          const rec = state.vehicleMachines?.[vehicle] ?? null;
-          if (!rec) return null;
-          const tank = vehicle === "buggy" ? BUGGY_TANK : SHIP_TANK;
-          const power = rec.power ?? createMachinePower(state.race);
-          const fmt = (v: number) => String(Math.round(v * 10) / 10);
-          return (
-            <p className="mt-1.5 text-[11px] font-semibold text-sky-100/80" data-testid="vehicle-fit-tanks">
-              {t("cockpit.tankLine", "Fuel {f} of {ft}{fe} · Battery {b} of {bt}{be}", {
-                f: fmt(power.fuel),
-                ft: String(tank.fuel),
-                fe: power.fuel <= 0 ? ` — ${t("tank.empty", "EMPTY")}` : "",
-                b: fmt(power.battery),
-                bt: String(tank.battery),
-                be: power.battery <= 0 ? ` — ${t("tank.empty", "EMPTY")}` : "",
-              })}
-              {" · "}{t("seatRecovery.burningLine", "Burning now: {what}", { what: power.active === "battery" ? t("ground.supply.battery", "Battery") : t("ground.supply.fuel", "Fuel") })}
-            </p>
-          );
-        })()}
       </div>
 
       {/* section tabs */}

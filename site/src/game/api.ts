@@ -99,7 +99,6 @@ import { applyJudgedDowns, type JudgedDownFact } from "./down-accrual";
 import {
   beginExtraction,
   callCarrier,
-  callRefuel,
   callTow,
   carrierLoadBuggy,
   carrierUnloadBuggy,
@@ -371,7 +370,6 @@ import {
   hasPoolShare,
   loadPoolShares,
 } from "./store";
-import { foundingReplayGameId, recordFoundingKey } from "./founding-wait";
 import {
   aggregatePool,
   computeFloor,
@@ -1119,10 +1117,6 @@ const createGameFn = createServerFn({ method: "POST" }).validator(
     token: z.string(),
     name: z.string().trim().min(1, "A Cradle needs a name before it can be founded.").max(40),
     race: z.string(),
-    // THE FOUNDING KEY (Nov 22 2026): one key per founding arc, minted by
-    // the client (game/founding-wait.ts). A founding that already landed
-    // under this key is answered with its colony, never a second one.
-    foundingKey: z.string().trim().min(1).max(64).optional(),
   })
 ).handler(async ({ data }): Promise<GameResult & { username?: string }> => {
   const accountId = await accountForToken(data.token);
@@ -1137,20 +1131,6 @@ const createGameFn = createServerFn({ method: "POST" }).validator(
   const worldErr = worldRaceError(id);
   if (worldErr) return { ok: false, error: worldErr };
   const saves = (await loadAccountSaves(accountId)) ?? emptySaves();
-
-  // THE FOUNDING KEY REPLAY (Nov 22 2026): this exact founding already
-  // landed — the player is re-asking because the first answer never
-  // reached them (the founding-hang fix). Answer with the colony the key
-  // already made, set active exactly as the original founding left it.
-  // Founding the same intent twice must never found two colonies.
-  const replayId = foundingReplayGameId(saves, data.foundingKey);
-  if (replayId) {
-    saves.activeGameId = replayId;
-    await saveAccountSaves(accountId, saves);
-    const existing = engine.advance(saves.games[replayId], Date.now());
-    await attachEcology(existing);
-    return { ok: true, state: publicState(existing), activeGameId: replayId, username: accountId };
-  }
 
   // If the account holds a PENDING colony slot (a Reset wiped it back to the
   // race-selection screen, race is null), re-init THAT same slot with the new
@@ -1167,7 +1147,6 @@ const createGameFn = createServerFn({ method: "POST" }).validator(
     fresh.gameId = pending.gameId;
     saves.games[pending.gameId!] = fresh;
     saves.activeGameId = pending.gameId!;
-    recordFoundingKey(saves, data.foundingKey, pending.gameId!);
     await saveAccountSaves(accountId, saves);
     return { ok: true, state: publicState(fresh), activeGameId: pending.gameId, username: accountId };
   }
@@ -1187,7 +1166,6 @@ const createGameFn = createServerFn({ method: "POST" }).validator(
   st.gameId = gameId;
   saves.games[gameId] = st;
   saves.activeGameId = gameId;
-  recordFoundingKey(saves, data.foundingKey, gameId);
   await saveAccountSaves(accountId, saves);
   await attachEcology(st);
   return { ok: true, state: publicState(st), activeGameId: gameId, username: accountId };
@@ -3673,8 +3651,7 @@ const machineRefuelFn = createServerFn({ method: "POST" }).validator(
 const recoveryVerbFn = createServerFn({ method: "POST" }).validator(
   z.object({
     token: z.string(),
-    verb: z.enum(["call-carrier", "call-refuel", "tow", "load-buggy", "unload-buggy", "fell"]),
-    vehicle: z.enum(["ship", "buggy"]).optional(),
+    verb: z.enum(["call-carrier", "tow", "load-buggy", "unload-buggy", "fell"]),
     groundId: z.string().optional(),
     x: z.number().optional(),
     z: z.number().optional(),
@@ -3687,8 +3664,7 @@ const recoveryVerbFn = createServerFn({ method: "POST" }).validator(
   const now = Date.now();
   const res =
     data.verb === "call-carrier" ? callCarrier(st, now)
-    : data.verb === "call-refuel" ? callRefuel(st, data.vehicle ?? "ship", now)
-    : data.verb === "tow" ? callTow(st, now, data.vehicle ?? "buggy")
+    : data.verb === "tow" ? callTow(st, now)
     : data.verb === "load-buggy" ? carrierLoadBuggy(st, now)
     : data.verb === "unload-buggy" ? carrierUnloadBuggy(st, now)
     : beginExtraction(st, { groundId: data.groundId ?? "", x: data.x ?? 0, z: data.z ?? 0 }, now);

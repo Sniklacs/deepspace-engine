@@ -163,14 +163,6 @@ export interface CockpitPowerRead {
   silent: boolean;
   /** Both sources dry: she is dead where she stands. */
   dead: boolean;
-  /** BOTH TANKS, aboard and capacity (stranded-recovery fix,
-   *  Nov 22 2026): the at-a-glance ledger the dash's tank line
-   *  speaks — a man reads his fuel state where he sits, without
-   *  opening a window or hunting a keeper tab. */
-  fuel: number;
-  battery: number;
-  fuelTank: number;
-  batteryTank: number;
 }
 
 /** The dash's power read: one shape over the burn build's block, so
@@ -187,10 +179,6 @@ export function cockpitPowerRead(p: MachinePower, tank: { battery: number; fuel:
     otherWhole: Math.max(0, Math.floor(powerAboard(p, other))),
     silent: machineSilent(p),
     dead: !machineCanMove(p),
-    fuel: powerAboard(p, "fuel"),
-    battery: powerAboard(p, "battery"),
-    fuelTank: tank.fuel,
-    batteryTank: tank.battery,
   };
 }
 

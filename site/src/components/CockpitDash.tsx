@@ -322,20 +322,6 @@ export default function CockpitDash({
                   style={{ width: `${Math.round(snap.power.activeFrac * 100)}%` }}
                 />
               </span>
-              {/* BOTH TANKS AT A GLANCE (stranded-recovery fix,
-                  Nov 22 2026): the plain ledger on the helm itself —
-                  have X of Y per tank, the word EMPTY at zero, so a
-                  man can tell he is out of gas where he sits. */}
-              <span className="mt-1 text-right font-semibold text-sky-100/75" style={word} data-testid="cockpit-tank-line">
-                {t("cockpit.tankLine", "Fuel {f} of {ft}{fe} · Battery {b} of {bt}{be}", {
-                  f: String(Math.round(snap.power.fuel * 10) / 10),
-                  ft: String(snap.power.fuelTank),
-                  fe: snap.power.fuel <= 0 ? ` — ${t("tank.empty", "EMPTY")}` : "",
-                  b: String(Math.round(snap.power.battery * 10) / 10),
-                  bt: String(snap.power.batteryTank),
-                  be: snap.power.battery <= 0 ? ` — ${t("tank.empty", "EMPTY")}` : "",
-                })}
-              </span>
               {snap.power.dead && (
                 <span className="mt-1 max-w-[11rem] text-right font-semibold text-red-200" style={word}>
                   {t("ground.power.dead", "She's dry — no fuel, no charge. Load packs from the stores, or walk.")}

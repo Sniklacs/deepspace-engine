@@ -1,18 +1,15 @@
 // Tests for the FEATURED SPECIAL (game/store-offers.ts) — owner ruling
 // 2026-10-27: one item knocked down hard, rotating, stockpiling intended.
-// CADENCE (weekly) is PENCIL — the owner grades it; these suites pin the
-// mechanics. The DISCOUNT RULE was ruled 2026-11-22 (rulings §4): the
-// featured price is the item's EARN cost — replacing the old 40%-of-shelf
-// pencil, which cut through the floor the same rulings set.
+// CADENCE (weekly) and the DISCOUNT RULE (40% of shelf, nearest 5) are
+// PENCIL — the owner grades both; these suites pin the mechanics.
 // The locked rules, asserted:
 //   1. The featured item is a PURE function of the timestamp: same
 //      instant → same item, same prices, twice computed, at any hour
 //      of the week; the turn lands exactly on the week boundary.
 //   2. The rotation covers the eligible shelf with NO repeats inside a
 //      cycle and moves to a different item every week.
-//   3. Every featured price is the item's earn cost — positive, below
-//      shelf, and never below earn (THE FLOOR binds even here). Only
-//      on-sale items are eligible: held kinds never feature.
+//   3. Every featured price is the pencil rule applied to the shelf
+//      price — positive, below shelf, never a misprint-depth cut.
 //   4. Buying the special charges the FEATURED price (never shelf),
 //      grants through the item's own door, is repeatable (stockpiling),
 //      idempotent per event, and refuses a stale item id once the
@@ -104,24 +101,18 @@ describe("featured rotation", () => {
   });
 });
 
-describe("featured price rule (at earn — owner ruling 2026-11-22)", () => {
-  test("every eligible item's featured price is its earn cost, floored there", () => {
+describe("featured price rule (pencil)", () => {
+  test("every eligible item's featured price is the rule applied to its shelf price", () => {
     for (const item of FEATURED_ELIGIBLE) {
-      const featured = featuredPriceFor(item.earnVotives);
-      expect(featured).toBe(Math.max(5, item.earnVotives));
-      expect(featured).toBe(item.earnVotives); // every eligible earn is ≥ 5
+      const featured = featuredPriceFor(item.listPriceVotives);
+      expect(featured).toBe(Math.max(5, Math.round((item.listPriceVotives * 0.4) / 5) * 5));
       expect(featured > 0).toBe(true);
       expect(featured < item.listPriceVotives).toBe(true);
-      expect(featured >= item.earnVotives).toBe(true); // THE FLOOR: never below earn
+      expect(featured >= item.listPriceVotives * 0.25).toBe(true);
     }
-    // The medpack features at its craft earn: 20 supplies × 2 V = 40.
-    expect(featuredPriceFor(40)).toBe(40);
-  });
-
-  test("held kinds never stand in the rotation", () => {
-    for (const item of FEATURED_ELIGIBLE) {
-      expect(["turretpack", "extraction", "expedite", "fieldkit"]).not.toContain(item.kind);
-    }
+    // The owner's example band: the two heaviest packs land near 200.
+    expect(featuredPriceFor(640)).toBe(255);
+    expect(featuredPriceFor(600)).toBe(240);
   });
 
   test("the fairness guard passes over the whole catalog, featured included", () => {

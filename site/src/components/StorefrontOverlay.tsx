@@ -65,13 +65,7 @@ import { applyXpPackFn, equipCosmeticFn, purchasePremiumPassFn, purchaseStoreOff
 import { COSMETIC_ART } from "../game/cosmetic-art";
 import {
   EXTRACTION_CONTRACT,
-  EXTRACTION_DEAL_HELD_NOTE,
-  EXTRACTION_DEAL_ON_SALE,
   RECOVERY_EXPEDITE,
-  FIELD_KIT_HELD_NOTE,
-  FIELD_KIT_ON_SALE,
-  TURRET_PACKS_HELD_NOTE,
-  TURRET_PACKS_ON_SALE,
   WAR_BUNDLES,
   XP_PACKS,
   XP_PACK_BY_ID,
@@ -509,7 +503,6 @@ function TurretPackCard({
   signedIn,
   busy,
   onBuy,
-  saleHeld,
 }: {
   item: TurretPackStoreItem;
   held: number;
@@ -517,12 +510,10 @@ function TurretPackCard({
   signedIn: boolean;
   busy: boolean;
   onBuy: () => void;
-  /** held from sale (store pass 2026-11-22) — the buy door stays shut */
-  saleHeld?: boolean;
 }) {
   const t = useT();
   const lang = useLang();
-  const buyable = storeOpen && signedIn && !saleHeld;
+  const buyable = storeOpen && signedIn;
   const baseName = item.name.replace(/ Pack$/, "");
   const kindName = t(`beachhead.turret.${item.kind}`, baseName);
   const minutes = TURRET_BUILD_MINUTES[item.kind] ?? 0;
@@ -1080,7 +1071,6 @@ function ServiceItemCard({
   signedIn,
   busy,
   onBuy,
-  saleHeldNote,
 }: {
   itemId: string;
   name: string;
@@ -1094,13 +1084,10 @@ function ServiceItemCard({
   signedIn: boolean;
   busy: boolean;
   onBuy: () => void;
-  /** set while the item is held from sale (store pass 2026-11-22): the
-   *  plain reason, shown on the card, and the buy door stays shut */
-  saleHeldNote?: string;
 }) {
   const t = useT();
   const lang = useLang();
-  const buyable = storeOpen && signedIn && !saleHeldNote;
+  const buyable = storeOpen && signedIn;
   return (
     <article className="rounded-lg border border-line bg-surf-2 p-3">
       <div className="flex items-center gap-2.5">
@@ -1117,9 +1104,6 @@ function ServiceItemCard({
         <div className="mt-2 text-[11px] text-text-3">
           {t("store.extraction.held", "Held: {n}", { n: formatNumber(lang, held) })}
         </div>
-      ) : null}
-      {saleHeldNote ? (
-        <p className="mt-2 rounded bg-surf-0 px-2 py-1.5 text-[11px] leading-snug text-ember-soft">{saleHeldNote}</p>
       ) : null}
       <OfferBuyButton
         buyable={buyable}
@@ -2002,7 +1986,6 @@ export function StorefrontOverlay({
               signedIn={signedIn && !!token}
               busy={buyingOffer === "extraction"}
               onBuy={() => void buyOffer("extraction")}
-              saleHeldNote={EXTRACTION_DEAL_ON_SALE ? undefined : t("store.extraction.heldNote", EXTRACTION_DEAL_HELD_NOTE)}
             />
             <ServiceItemCard
               itemId={RECOVERY_EXPEDITE.id}
@@ -2015,7 +1998,6 @@ export function StorefrontOverlay({
               signedIn={signedIn && !!token}
               busy={buyingOffer === "expedite"}
               onBuy={() => void buyOffer("expedite")}
-              saleHeldNote={EXTRACTION_DEAL_ON_SALE ? undefined : t("store.extraction.heldNote", EXTRACTION_DEAL_HELD_NOTE)}
             />
           </div>
         </div>
@@ -2073,11 +2055,6 @@ export function StorefrontOverlay({
               "Built turrets, packed for the road — the same packs built at the bench from resources, sold here for Votives. Carry one to any ground, set it, and it raises on its standard clock.",
             )}
           </p>
-          {!TURRET_PACKS_ON_SALE ? (
-            <p className="mt-2 rounded bg-surf-0 px-2 py-1.5 text-[11px] leading-snug text-ember-soft">
-              {t("store.turretPacks.heldNote", TURRET_PACKS_HELD_NOTE)}
-            </p>
-          ) : null}
           <div className="mt-2 space-y-2">
             {TURRET_PACK_STORE_ITEMS.map((item) => (
               <TurretPackCard
@@ -2088,7 +2065,6 @@ export function StorefrontOverlay({
                 signedIn={signedIn && !!token}
                 busy={buyingOffer === item.id}
                 onBuy={() => void buyOffer("turretpack", item.id)}
-                saleHeld={!TURRET_PACKS_ON_SALE}
               />
             ))}
           </div>
@@ -2140,7 +2116,6 @@ export function StorefrontOverlay({
               signedIn={signedIn && !!token}
               busy={buyingOffer === "fieldkit"}
               onBuy={() => void buyOffer("fieldkit")}
-              saleHeldNote={FIELD_KIT_ON_SALE ? undefined : t("store.fieldKit.heldNote", FIELD_KIT_HELD_NOTE)}
             />
             <p className="text-[11px] text-text-3">
               {t("store.fieldKit.separate", "The kit's parts bought separately: {n} Votives", { n: formatNumber(lang, fieldKitSeparateVotives()) })}
