@@ -370,6 +370,7 @@ import {
   hasPoolShare,
   loadPoolShares,
 } from "./store";
+import { foundingReplayGameId, recordFoundingKey } from "./founding-wait";
 import {
   aggregatePool,
   computeFloor,
@@ -1117,6 +1118,10 @@ const createGameFn = createServerFn({ method: "POST" }).validator(
     token: z.string(),
     name: z.string().trim().min(1, "A Cradle needs a name before it can be founded.").max(40),
     race: z.string(),
+    // THE FOUNDING KEY (Nov 22 2026): one key per founding arc, minted by
+    // the client (game/founding-wait.ts). A founding that already landed
+    // under this key is answered with its colony, never a second one.
+    foundingKey: z.string().trim().min(1).max(64).optional(),
   })
 ).handler(async ({ data }): Promise<GameResult & { username?: string }> => {
   const accountId = await accountForToken(data.token);
@@ -1131,6 +1136,20 @@ const createGameFn = createServerFn({ method: "POST" }).validator(
   const worldErr = worldRaceError(id);
   if (worldErr) return { ok: false, error: worldErr };
   const saves = (await loadAccountSaves(accountId)) ?? emptySaves();
+
+  // THE FOUNDING KEY REPLAY (Nov 22 2026): this exact founding already
+  // landed — the player is re-asking because the first answer never
+  // reached them (the founding-hang fix). Answer with the colony the key
+  // already made, set active exactly as the original founding left it.
+  // Founding the same intent twice must never found two colonies.
+  const replayId = foundingReplayGameId(saves, data.foundingKey);
+  if (replayId) {
+    saves.activeGameId = replayId;
+    await saveAccountSaves(accountId, saves);
+    const existing = engine.advance(saves.games[replayId], Date.now());
+    await attachEcology(existing);
+    return { ok: true, state: publicState(existing), activeGameId: replayId, username: accountId };
+  }
 
   // If the account holds a PENDING colony slot (a Reset wiped it back to the
   // race-selection screen, race is null), re-init THAT same slot with the new
@@ -1147,6 +1166,7 @@ const createGameFn = createServerFn({ method: "POST" }).validator(
     fresh.gameId = pending.gameId;
     saves.games[pending.gameId!] = fresh;
     saves.activeGameId = pending.gameId!;
+    recordFoundingKey(saves, data.foundingKey, pending.gameId!);
     await saveAccountSaves(accountId, saves);
     return { ok: true, state: publicState(fresh), activeGameId: pending.gameId, username: accountId };
   }
@@ -1166,6 +1186,7 @@ const createGameFn = createServerFn({ method: "POST" }).validator(
   st.gameId = gameId;
   saves.games[gameId] = st;
   saves.activeGameId = gameId;
+  recordFoundingKey(saves, data.foundingKey, gameId);
   await saveAccountSaves(accountId, saves);
   await attachEcology(st);
   return { ok: true, state: publicState(st), activeGameId: gameId, username: accountId };
