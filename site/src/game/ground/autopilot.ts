@@ -32,7 +32,6 @@
 
 import { DEFAULT_WORLD_SIZE, worldPeriodM, wrappedDeltaM } from "../world-grid";
 import { WAYPOINT_ARRIVAL_M } from "../waypoints";
-import { ORBIT_ALTITUDE_M } from "./ship-flight";
 
 const SCENE_PERIOD_M = worldPeriodM(DEFAULT_WORLD_SIZE);
 
@@ -146,51 +145,6 @@ export function shipAutopilotDrive(
     : distM <= 200 ? "approach"
     : "cruise";
   return { throttle, pitch, roll, distM, phase };
-}
-
-// ---- the space approach (space stitch, Nov 21 2026) --------------------
-
-/** The space approach's cruise: the orbit band's floor plus a
- *  working margin (PENCIL) — she crosses the system IN the band,
- *  where the belts and the wormhole's mouth stand. */
-export const AP_SPACE_CRUISE_ALT_M = ORBIT_ALTITUDE_M + 40;
-
-export interface SpaceApproachInput {
-  throttle: number;
-  pitch: number;
-  roll: number;
-  distM: number;
-  /** Inside the arrival band — the view cuts her throttle and
-   *  stands the flight down. There is no landing in space: she
-   *  settles at the mark on the flight model's own drag. */
-  arrived: boolean;
-}
-
-/** One frame of the space approach: the ship autopilot's hands,
- *  priced for the orbit band — the ship AP's steering, but the
- *  altitude errand is the BAND, never the ground: she climbs to
- *  cruise and HOLDS it, bleeding pace on approach so the arrival
- *  reads as a place she meant to stop. FLY THERE on a belt heart
- *  or the wormhole's mouth flies this judge (the stitch: flying
- *  is just flying — no crossing verb, no frame swap). */
-export function spaceApproachDrive(
-  s: { x: number; z: number; heading: number; altitudeM: number },
-  target: ApPoint,
-): SpaceApproachInput {
-  const { distM, desired } = apDelta(s, target);
-  if (distM <= WAYPOINT_ARRIVAL_M) {
-    return { throttle: 0, pitch: 0, roll: 0, distM, arrived: true };
-  }
-  const err = wrapPi(desired - s.heading);
-  const roll = clamp(err * 1.1, -0.75, 0.75);
-  const altErr = AP_SPACE_CRUISE_ALT_M - s.altitudeM;
-  const pitch = clamp(altErr * 0.03, -0.35, 0.85);
-  const throttle =
-    distM > 600 ? 1
-    : distM > 250 ? 0.7
-    : distM > 120 ? 0.4
-    : 0.2;
-  return { throttle, pitch, roll, distM, arrived: false };
 }
 
 // ---- the belt approach (scan-flight, Nov 21 2026) ---------------------

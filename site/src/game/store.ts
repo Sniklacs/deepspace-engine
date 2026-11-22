@@ -73,7 +73,6 @@ const ACCOUNT_OPS_PATH = path.join(DATA_DIR, "account-ops.json");
 const PASSWORD_RESETS_PATH = path.join(DATA_DIR, "password-resets.json");
 const WORLD_SITES_PATH = path.join(DATA_DIR, "world-sites.json");
 const WORLD_BELTS_PATH = path.join(DATA_DIR, "world-belts.json");
-const WORLD_SHIPS_PATH = path.join(DATA_DIR, "world-ships.json");
 const WORLD_WORMHOLE_PATH = path.join(DATA_DIR, "world-wormhole.json");
 const MARKET_PATH = path.join(DATA_DIR, "market.json");
 const BETA_SIGNUPS_PATH = path.join(DATA_DIR, "beta-signups.json");
@@ -136,10 +135,6 @@ function ensureTables(): Promise<void> {
         data JSONB NOT NULL
       )`);
       await db().query(`CREATE TABLE IF NOT EXISTS world_belts (
-        id INTEGER PRIMARY KEY CHECK (id = 1),
-        data JSONB NOT NULL
-      )`);
-      await db().query(`CREATE TABLE IF NOT EXISTS world_ships (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         data JSONB NOT NULL
       )`);
@@ -1259,84 +1254,6 @@ export async function transactWorldBelts<T>(fn: (file: WorldBeltsFile) => T): Pr
   const file = normalizeWorldBelts(readJson<Partial<WorldBeltsFile>>(WORLD_BELTS_PATH, {}));
   const out = fn(file);
   writeJson(WORLD_BELTS_PATH, file);
-  return out;
-}
-
-// ------- the ship positions: the scan intel law's record -------
-//
-// Space stitch (Nov 21 2026, game/ship-positions.ts): one live
-// entry per colony — the hull she is flying now — posted by her
-// own session and read by foreign scanners ONLY as presence-grade
-// (bearing point + distance band; the law lives in the read).
-// Persisted exactly like the belt ledger (singleton row / one
-// file); posts go through transactWorldShips so two pilots'
-// heartbeats never tear the document.
-
-import { normalizeWorldShips, type WorldShipsFile } from "./ship-positions";
-
-export async function loadWorldShips(): Promise<WorldShipsFile> {
-  if (USE_DB) {
-    try {
-      await ensureTables();
-      const res = await db().query("SELECT data FROM world_ships WHERE id = 1");
-      if (!res.rows.length) return normalizeWorldShips(null);
-      return normalizeWorldShips(res.rows[0].data as Partial<WorldShipsFile>);
-    } catch (e) {
-      console.error("Failed to load world ships (db):", e);
-      return normalizeWorldShips(null);
-    }
-  }
-  return normalizeWorldShips(readJson<Partial<WorldShipsFile>>(WORLD_SHIPS_PATH, {}));
-}
-
-export async function saveWorldShips(file: WorldShipsFile): Promise<void> {
-  if (USE_DB) {
-    try {
-      await ensureTables();
-      await db().query(
-        "INSERT INTO world_ships (id, data) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data",
-        [file as unknown as object],
-      );
-    } catch (e) {
-      console.error("Failed to save world ships (db):", e);
-    }
-    return;
-  }
-  writeJson(WORLD_SHIPS_PATH, file);
-}
-
-/** Run `fn` against the world's ship-position record and persist
- *  the result, atomically (the transactWorldBelts discipline). */
-export async function transactWorldShips<T>(fn: (file: WorldShipsFile) => T): Promise<T> {
-  if (USE_DB) {
-    await ensureTables();
-    const client = await db().connect();
-    try {
-      await client.query("BEGIN");
-      const empty = normalizeWorldShips(null) as unknown as object;
-      await client.query(
-        "INSERT INTO world_ships (id, data) VALUES (1, $1) ON CONFLICT (id) DO NOTHING",
-        [empty],
-      );
-      const res = await client.query("SELECT data FROM world_ships WHERE id = 1 FOR UPDATE");
-      const file = normalizeWorldShips(res.rows[0]?.data as Partial<WorldShipsFile>);
-      const out = fn(file);
-      await client.query(
-        "INSERT INTO world_ships (id, data) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data",
-        [file as unknown as object],
-      );
-      await client.query("COMMIT");
-      return out;
-    } catch (e) {
-      await client.query("ROLLBACK").catch(() => {});
-      throw e;
-    } finally {
-      client.release();
-    }
-  }
-  const file = normalizeWorldShips(readJson<Partial<WorldShipsFile>>(WORLD_SHIPS_PATH, {}));
-  const out = fn(file);
-  writeJson(WORLD_SHIPS_PATH, file);
   return out;
 }
 

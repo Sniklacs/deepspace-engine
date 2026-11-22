@@ -356,8 +356,6 @@ import {
   transactWorldSites,
   loadWorldBelts,
   transactWorldBelts,
-  loadWorldShips,
-  transactWorldShips,
   transactWorldWormhole,
   loadMarket,
   transactMarket,
@@ -413,7 +411,6 @@ import { planetDefById } from "./system-view";
 import { beltsOfWorld, holdCapacity, troopLift, unloadHold, type MiningHold } from "./space-belts";
 import type { ShipClass } from "./worldmap";
 import { applyClaimFight, beltReadFor, claimOf, mergeRockLives, releaseClaim } from "./belt-ledger";
-import { presenceGradeFor, pruneShipPositions, type ShipFrame } from "./ship-positions";
 import { sanitizePocketShip } from "./wormhole";
 import { shipMassOf } from "./ship-mass";
 import { judgePass, mergePocketLives, settleWormhole, wormholeReadFor } from "./wormhole-ledger";
@@ -446,7 +443,6 @@ import {
   modifierDef,
   prospectorFitted,
   rollModifierDrop,
-  shipCloaked,
   shipMassMult,
   unfitModifierPart,
   type ModifierHostKind,
@@ -1652,81 +1648,6 @@ const beltLivesSyncFn = createServerFn({ method: "POST" }).validator(
       }
     }
     return { ok: true, value: { merged, modifierDrop } };
-  })
-);
-
-// ---- the ship positions (space stitch, Nov 21 2026) ------------------
-// The scan intel law's doors (game/ship-positions.ts): a flying
-// session POSTS its own hull's stand (frame + position in it) on
-// a heartbeat; a scanner READS every foreign hull in his sector
-// as PRESENCE-GRADE only — bearing point + distance band, judged
-// server-side off the world record. The cloak is judged at the
-// post from the colony's REAL fit records (shipCloaked) and a
-// cloaked hull is filtered inside presenceGradeFor: she never
-// reaches the wire at all. Coordinates of another player's ship
-// are never a response this API gives.
-
-/** THE POST: my hull's stand, or null to strike it (parked,
- *  landed, left the seat). The record is the truth for exactly
- *  SHIP_POSITION_TTL_MS past the last post. */
-const shipPositionPostFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    position: z.object({
-      frame: z.enum(["planet", "belt", "pocket"]),
-      beltIndex: z.number().int().min(0).max(2).nullable(),
-      x: z.number().min(-1_000_000).max(1_000_000),
-      z: z.number().min(-1_000_000).max(1_000_000),
-      altitudeM: z.number().min(0).max(10_000),
-    }).nullable(),
-  })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st, ctx) => {
-    await transactWorldShips((file) => {
-      pruneShipPositions(file, ctx.now);
-      if (!data.position) {
-        delete file.ships[ctx.colonyId];
-      } else {
-        file.ships[ctx.colonyId] = {
-          colonyId: ctx.colonyId,
-          frame: data.position.frame as ShipFrame,
-          beltIndex: data.position.frame === "belt" ? data.position.beltIndex : null,
-          x: data.position.x,
-          z: data.position.z,
-          altitudeM: data.position.altitudeM,
-          cloaked: shipCloaked(st, "command"),
-          updatedAt: ctx.now,
-        };
-      }
-    });
-    return { ok: true };
-  })
-);
-
-/** THE FOREIGN READ: presence-grade contacts for the caller's
- *  sector — the caller's own stand prices the grades; the answer
- *  carries bearing points and bands, nothing else (the law). */
-const shipScanFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    frame: z.enum(["planet", "belt", "pocket"]),
-    beltIndex: z.number().int().min(0).max(2).nullable(),
-    x: z.number().min(-1_000_000).max(1_000_000),
-    z: z.number().min(-1_000_000).max(1_000_000),
-    rangeM: z.number().min(0).max(10_000),
-  })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (_st, ctx) => {
-    const file = await loadWorldShips();
-    const contacts = presenceGradeFor(file, {
-      colonyId: ctx.colonyId,
-      frame: data.frame as ShipFrame,
-      beltIndex: data.frame === "belt" ? data.beltIndex : null,
-      x: data.x,
-      z: data.z,
-      rangeM: data.rangeM,
-    }, ctx.now);
-    return { ok: true, value: { contacts } };
   })
 );
 
@@ -8455,8 +8376,6 @@ export {
   wormholePocketSyncFn,
   groundColoniesFn,
   beltLivesSyncFn,
-  shipPositionPostFn,
-  shipScanFn,
   victorSettleFn,
   victorRecallFn,
   jumpShipFn,

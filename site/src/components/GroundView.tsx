@@ -187,7 +187,7 @@ import { BurstFlickTracker } from "../game/ground/burst-gesture";
 import { FLAG_STRIPES, flagStripeOffset, flagStripeSrc } from "../game/ground/flag-wave";
 import { trimPalette } from "../game/cosmetic-art";
 import { renderScale } from "../game/graphics-quality";
-import { awardMechSeatXpFn, beltLivesSyncFn, beltUnloadFn, jamTargetFn, jumpShipFn, machineRefuelFn, paintTargetFn, rallyMusterArriveFn, shipPositionPostFn, shipScanFn, sweepFn, wormholePassFn, wormholePocketSyncFn, wormholeReadFn } from "../game/api";
+import { awardMechSeatXpFn, beltLivesSyncFn, beltUnloadFn, jamTargetFn, jumpShipFn, machineRefuelFn, paintTargetFn, rallyMusterArriveFn, sweepFn, wormholePassFn, wormholePocketSyncFn, wormholeReadFn } from "../game/api";
 import type { BeltLedgerRead } from "../game/belt-ledger";
 import { isVictorRockGroundId } from "../game/rock-ground";
 import { KNOWN_SERVERS } from "../game/servers";
@@ -212,7 +212,6 @@ import {
   beltScanContacts,
   berthedShipContacts,
   contactDistance,
-  foreignShipContacts,
   orbitBeltContacts,
   contactsInRange,
   distanceLine,
@@ -221,15 +220,6 @@ import {
   type SectorContact,
 } from "../game/ground/sector-scan";
 import { isPocketBelt, pocketField, WORMHOLE_REACH_M, type PocketShipRecord } from "../game/wormhole";
-import { beltAtPoint, beltHeart, nearestBeltRimM, toPlanetPoint } from "../game/space-stitch";
-import {
-  jumpChargeLeftS,
-  spendJumpDrive,
-  stepJumpDrive,
-  jumpDriveIdle,
-  type JumpDriveState,
-  type JumpTarget,
-} from "../game/jump-drive";
 import { shipMassOf } from "../game/ship-mass";
 import type { WormholeRead } from "../game/wormhole-ledger";
 import { useRegisterControlSurface } from "../game/windows/float-yield";
@@ -486,7 +476,7 @@ import {
   type BuggyState,
   type GroundFigure,
 } from "../game/ground/vehicles";
-import { BELT_ARRIVAL_M, beltApproachDrive, buggyAutopilotDrive, shipAutopilotDrive, spaceApproachDrive } from "../game/ground/autopilot";
+import { BELT_ARRIVAL_M, beltApproachDrive, buggyAutopilotDrive, shipAutopilotDrive } from "../game/ground/autopilot";
 import {
   abortLanding,
   beginLanding,
@@ -656,20 +646,6 @@ import { viewFov, VIEW_SCALE_DEFAULT } from "../game/ground/view-projection";
 // blown past it. game/ground/view-projection.ts owns the law; the
 // band's top (scale 1.0) is this old framing, reachable by pushing
 // in. Cockpit framing is a separate surface and does not read this.
-/** THE JUMP DRIVE'S DISABLE LINES (space stitch, Nov 21 2026):
- *  one plain line per reason, spoken in the helm when the drive
- *  dies and read at the JUMP door when it refuses — the gate is
- *  never a silent button (the Button Law). Keys land in all five
- *  catalogues; the English rides as the fallback, as ever. */
-const JUMP_REASON_LINES: Record<string, { key: string; en: string }> = {
-  "not-flying": { key: "jump.deadParked", en: "Jump drive — she must be flying, in orbit, clear of everything real." },
-  "below-orbit": { key: "jump.deadPlanet", en: "Jump drive is dead — too close to the planet. Climb past 400 m and let her charge." },
-  belt: { key: "jump.deadBelt", en: "Jump drive is dead — a belt is too close. Near anything real, she flies on engines." },
-  wormhole: { key: "jump.deadWormhole", en: "Jump drive is dead — the wormhole's mouth is too close. Near anything real, she flies on engines." },
-  stargate: { key: "jump.deadStargate", en: "Jump drive is dead — the gate is too close. Near anything real, she flies on engines." },
-  pocket: { key: "jump.deadPocket", en: "Jump drive is dead — the pocket is not this system. Her mouth is the only road out." },
-};
-
 const FOV = viewFov(VIEW_SCALE_DEFAULT);
 const FAR = 300; // meters — the ashen haze closes here
 // The stick's travel radius lives in game/ground/ground-stick.ts now
@@ -3049,20 +3025,14 @@ export default function GroundView({
       cutting: boolean;
       lastCut: number;
     } | null;
-    /** THE HOLD ABOARD (space stitch, Nov 21 2026): the mining
-     *  hold is the HULL's, not the belt session's — one hold object
-     *  that every belt/pocket session references, so crossing a
-     *  rim (or passing a wormhole) never strands the ore in a
-     *  dying session. It empties only at the unload door. */
-    aboardHold: MiningHold;
-  }>({ buggy: null, ship: null, mode: "foot", skins: { back: null, backside: null, side: null, frontside: null, front: null }, shipSkin: null, shipSkins: { back: null, backside: null, side: null, frontside: null, front: null }, shipAngleSet: false, exitNudge: false, touchdownDue: false, sync: 0, fitSig: "", machineSig: "", machineSyncS: 0, machineDue: false, pilotLedger: createPilotDeedLedger(), downQueue: [], wasSeated: false, throttleLatch: false, joyWasActive: false, lastFwd: 0, belt: null, aboardHold: emptyHold() });
+  }>({ buggy: null, ship: null, mode: "foot", skins: { back: null, backside: null, side: null, frontside: null, front: null }, shipSkin: null, shipSkins: { back: null, backside: null, side: null, frontside: null, front: null }, shipAngleSet: false, exitNudge: false, touchdownDue: false, sync: 0, fitSig: "", machineSig: "", machineSyncS: 0, machineDue: false, pilotLedger: createPilotDeedLedger(), downQueue: [], wasSeated: false, throttleLatch: false, joyWasActive: false, lastFwd: 0, belt: null });
   // AUTOPILOT (FREE-TRAVEL LAW phase 2, Nov 20 2026): the engagement
   // lives in a ref (the frame loop feeds the judges from it) with a
   // React mirror for the seat toggle's face. tx/tz snapshot the
   // current target point — refreshed from the book's active mark
   // every frame it stands, kept when the seat clears on the final
   // arrival so the buggy rolls the last metres to the mark itself.
-  const apRef = useRef<{ on: boolean; tx: number; tz: number; targetName: string; blockedS: number; scan?: "belt" | "planet" | "space"; altM?: number }>({
+  const apRef = useRef<{ on: boolean; tx: number; tz: number; targetName: string; blockedS: number; scan?: "belt" | "planet"; altM?: number }>({
     on: false, tx: 0, tz: 0, targetName: "", blockedS: 0,
   });
   const [apOn, setApOn] = useState(false);
@@ -3186,17 +3156,6 @@ export default function GroundView({
     return () => window.clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [beltToken]);
-  /** THE BELT LIVES RIDE HOME (space stitch): whenever a belt
-   *  session dissolves — rim crossed, band dropped, frames changed
-   *  — the rocks this session worked are merged into the world's
-   *  ledger, monotonically, server-side (the old Leave door's sync,
-   *  now riding the rim instead of a button). */
-  const syncBeltLivesHome = (beltSession: { lives: Record<string, RockLife> } | null) => {
-    if (!beltToken || !beltSession || Object.keys(beltSession.lives).length === 0) return;
-    const lives: Record<string, number> = {};
-    for (const [rockId, life] of Object.entries(beltSession.lives)) lives[rockId] = life.workedUnits;
-    void beltLivesSyncFn({ data: { token: beltToken, lives } }).catch(() => {});
-  };
   /** THE PASS (the owner's interaction ruling, Nov 21 2026): ONE
    *  tap on the scan read's ENTER door — no form, no confirm, no
    *  picker. The server judges (her mass off the colony's real
@@ -3223,7 +3182,7 @@ export default function GroundView({
     }
     setWormholeBusy(true);
     sound.click();
-    const holdBefore = veh.aboardHold;
+    const holdBefore = veh.belt?.hold ?? emptyHold();
     void wormholePassFn({ data: { token, direction, holdUnits: holdBefore.units, buggyAboard: vehPropsRef.current.aboard } })
       .then((res) => {
         const r = res as { ok?: boolean; error?: string; value?: { closedBehind: boolean } };
@@ -3268,13 +3227,6 @@ export default function GroundView({
           if (out?.frame === "belt") {
             const dest = beltsOfWorld(WORLD_CONFIG_PUBLIC.worldId)[out.beltIndex];
             veh.belt = { belt: dest, x: out.x, z: out.z, hold: holdBefore, lives: { ...(beltLedgerRef.current?.rockLives ?? {}) }, cutting: false, lastCut: 0 };
-            // THE STITCH: her planet position agrees with the
-            // session — she stands at the mouth in the one space.
-            if (veh.ship) {
-              const hp = toPlanetPoint(beltHeart(out.beltIndex), out.x, out.z);
-              veh.ship.x = hp.x;
-              veh.ship.z = hp.z;
-            }
           } else {
             veh.belt = null;
             setBeltHud(null);
@@ -3304,25 +3256,10 @@ export default function GroundView({
   /** A piloted jump in flight (follow-ons F3) — the door locks
    *  while the wire answers, so a double tap can't launch twice. */
   const [jumpBusy, setJumpBusy] = useState(false);
-  /** THE JUMP DRIVE (space stitch, Nov 21 2026): the drive's
-   *  state machine (game/jump-drive.ts) lives in a ref — the 4 Hz
-   *  beat steps it against the sky — with a React mirror for the
-   *  orbit stand's line. (The 5-minute belt TRANSIT that stood
-   *  here before the stitch is retired whole: no timer, no verb —
-   *  a belt is entered by crossing its rim, judged by position.) */
-  const jumpDriveRef = useRef<JumpDriveState>(jumpDriveIdle());
-  const [jumpHud, setJumpHud] = useState<{ phase: JumpDriveState["phase"]; reason: JumpDriveState["reason"]; leftS: number } | null>(null);
-  /** THE ABOARD HOLD'S MIRROR: the belt stand's home face reads
-   *  it (the unload door) when no belt session stands. */
-  const [aboardHud, setAboardHud] = useState<{ units: number; embers: number; alloys: number }>({ units: 0, embers: 0, alloys: 0 });
-  /** THE SHIP-POSITION HEARTBEATS (space stitch, Phase 4): the
-   *  post clock (her own stand home, every few seconds while she
-   *  flies; one null post strikes it when she parks) and the
-   *  foreign read's cache — presence-grade SectorContacts keyed
-   *  by the frame they were read in, refreshed on the same slow
-   *  cadence and merged into the scan mirror while the key fits. */
-  const shipPostRef = useRef({ at: 0, posted: false });
-  const foreignRef = useRef<{ key: string; at: number; contacts: SectorContact[] }>({ key: "", at: 0, contacts: [] });
+  /** THE TRANSIT READ (Phase 2): a jump in progress — destination
+   *  and the honest fraction of the standing travel clock flown. */
+  const [transitHud, setTransitHud] = useState<{ destName: string; pct: number } | null>(null);
+  const transitRef = useRef<{ destBelt: SpaceBelt; startedAt: number; endsAt: number } | null>(null);
   /** Touch pitch hold for the ship (-1 push · 0 · +1 pull), read by
    *  the loop as stick pitch — the panel's Climb/Descend buttons:
    *  since the jet stick (Nov 10 2026) they hold the NOSE, and the
@@ -3757,6 +3694,21 @@ export default function GroundView({
     setVehWheel(vehicle);
     sound.click();
   };
+  // THE SEAT'S RECOVERY DOOR (pilot-recovery fix, Nov 21 2026): the
+  // recovery window serves the machine the pilot is SITTING in — the
+  // seat rides the open so the window's ledger and verbs name her.
+  // Every door to it (the seat stack's standing button, the Machines
+  // window's ship/buggy sections) comes through here: one open, one
+  // window, keyed by the seat.
+  const openSeatRecovery = (seat: VehicleId) => {
+    sound.click();
+    openWindow("seat-recovery", {
+      key: seat,
+      titleKey: "windows.seatRecoveryTitle",
+      titleFallback: "Recovery",
+      props: { seatVehicle: seat },
+    });
+  };
   // The hero's painted skins, loaded async (item 10): the loop reads
   // the ref; the vector figure stands until (and unless) art lands.
   const heroSkinRef = useRef<{ back: FigureSkin; front: FigureSkin } | null>(null);
@@ -3878,7 +3830,7 @@ export default function GroundView({
     if (vehMode !== "ship") closeWindowsOfKind("sector-scan");
   }, [vehMode]);
   const beltOrbitGate =
-    vehMode === "ship" && vehHud.shipMode === "flying" && vehHud.altitude >= 400;
+    vehMode === "ship" && vehHud.shipMode === "flying" && vehHud.altitude >= 400 && !transitHud;
   const beltStayRef = useRef(false);
   useEffect(() => {
     if (beltOrbitGate) {
@@ -7447,12 +7399,11 @@ export default function GroundView({
           if (pocketRestoreRef.current && veh.ship && !veh.belt) {
             const rec = pocketRestoreRef.current;
             pocketRestoreRef.current = null;
-            veh.aboardHold = { ...rec.hold };
             veh.belt = {
               belt: pocketField(WORLD_CONFIG_PUBLIC.worldId),
               x: rec.x,
               z: rec.z,
-              hold: veh.aboardHold,
+              hold: { ...rec.hold },
               lives: { ...(wormholeRef.current?.pocketLives ?? {}) },
               cutting: false,
               lastCut: 0,
@@ -7471,6 +7422,59 @@ export default function GroundView({
             veh.fitSig = vp.fitSig;
             if (veh.buggy) applyBuggyFit(veh.buggy, vp.fits);
             if (veh.ship) applyShipFit(veh.ship, vp.fits);
+          }
+          // HER TANKS, FROM THE DESK (pilot-recovery, Nov 21 2026):
+          // a refuel is a server verb — it lands in the machines
+          // record (and the window's ledger reads it fresh) while
+          // THIS view's machines keep the tanks they spawned with,
+          // and the take-off gate reads this view. A stranded pilot
+          // who loaded his tanks from the seat was still refused at
+          // the lift, in the same session, forever (the desk paths
+          // had the same seam — a keeper refuel never reached the
+          // standing view either). While a machine stands AT REST
+          // the record's tanks are the truth and she adopts them in
+          // place — position, mode and damage untouched. At rest
+          // only: under way the view's own burn runs ahead of the
+          // record's echo, and adopting the echo would refund spent
+          // fuel.
+          if (vp.machines) {
+            const sRec = savedShipFor(vp.machines, vp.groundId);
+            if (sRec?.power && veh.ship && veh.ship.mode === "parked"
+              && (veh.ship.power?.fuel !== sRec.power.fuel || veh.ship.power?.battery !== sRec.power.battery || veh.ship.power?.active !== sRec.power.active)) {
+              veh.ship.power = { ...sRec.power };
+            }
+            const bRec = savedBuggyFor(vp.machines, vp.groundId);
+            if (bRec?.power && veh.buggy && veh.buggy.speed === 0
+              && (veh.buggy.power?.fuel !== bRec.power.fuel || veh.buggy.power?.battery !== bRec.power.battery || veh.buggy.power?.active !== bRec.power.active)) {
+              veh.buggy.power = { ...bRec.power };
+            }
+            // THE CARRIER'S ARRIVAL (same seam, the position half):
+            // a recovery transit settles in the record — the ship
+            // lands beside the buggy she was called to — while this
+            // view's parked ship keeps her old stand, so the pilot
+            // who called her watches an empty field and his ship
+            // "never comes". A parked machine the pilot is NOT
+            // seated in adopts the record's stand when it has
+            // plainly moved (a settle's jump, never a drift: the
+            // view's own flushes echo back equal and pass silent).
+            if (sRec && veh.ship && veh.mode !== "ship" && veh.ship.mode === "parked"
+              && Math.hypot(veh.ship.x - sRec.x, veh.ship.z - sRec.z) > 2) {
+              veh.ship.x = sRec.x;
+              veh.ship.z = sRec.z;
+              veh.ship.heading = sRec.heading;
+              // Her tanks ride with the jump: the flight that moved
+              // her burned what the record says it burned.
+              if (sRec.power) veh.ship.power = { ...sRec.power };
+              veh.machineDue = true;
+            }
+            if (bRec && veh.buggy && veh.mode !== "buggy" && veh.buggy.speed === 0
+              && Math.hypot(veh.buggy.x - bRec.x, veh.buggy.z - bRec.z) > 2) {
+              veh.buggy.x = bRec.x;
+              veh.buggy.z = bRec.z;
+              veh.buggy.heading = bRec.heading;
+              if (bRec.power) veh.buggy.power = { ...bRec.power };
+              veh.machineDue = true;
+            }
           }
           if (veh.exitNudge) {
             veh.exitNudge = false;
@@ -7607,32 +7611,7 @@ export default function GroundView({
                     setVehNote(t("veh.apTakeoff", "Autopilot — taking her up, making for {name}.", { name: ap.targetName }));
                   }
                 } else if (sh.mode === "flying") {
-                  if (ap.scan === "space") {
-                    // THE SPACE APPROACH (space stitch, Nov 21
-                    // 2026): FLY THERE on a belt heart or the
-                    // wormhole's mouth — the orbit-band cruise to
-                    // a point of the one space. Crossing a belt's
-                    // rim mid-flight IS the arrival (the region
-                    // judge stands the session up; its note is the
-                    // arrival read), and the band point itself is
-                    // the other arrival. No landing in space.
-                    if (veh.belt && !isPocketBelt(veh.belt.belt)) {
-                      ap.on = false; setApOn(false);
-                      shipThrottleRef.current = 0;
-                    } else {
-                      const inp = spaceApproachDrive(sh, apTarget);
-                      if (inp.arrived) {
-                        ap.on = false; setApOn(false);
-                        shipThrottleRef.current = 0;
-                        setVehNote(t("veh.apArrived", "⚑ {name} — she's here. Autopilot off.", { name: ap.targetName }));
-                        sound.click();
-                      } else {
-                        shipThrottleRef.current = inp.throttle;
-                        apShipPitch = inp.pitch;
-                        apShipRoll = inp.roll;
-                      }
-                    }
-                  } else if (ap.scan === "belt" && veh.belt) {
+                  if (ap.scan === "belt" && veh.belt) {
                     // THE BELT APPROACH (scan-flight, Nov 21 2026):
                     // the belt frame's own judge flies her to the
                     // contact; arrival inside the band cuts her
@@ -7870,49 +7849,27 @@ export default function GroundView({
             // THE BELT WORK (space chapter Phase 3): while she holds
             // station at a workable rock with the cutter running,
             // the judge cuts — hold fills in the rock's kind, the
-            // rock wears, the read below mirrors it.
-            //
-            // THE STITCH (Nov 21 2026): a belt is a REGION of the
-            // planet frame, not a destination. Her belt session
-            // stands exactly while her planet position stands in a
-            // belt's disc in the orbit band — judged here, every
-            // frame, off the flight judge's own numbers. Crossing
-            // the rim in stands the session at the translated
-            // local position; crossing out (or dropping below the
-            // band) dissolves it: the lives ride home, the hold
-            // rides with the hull. No verb, no timer, no swap.
-            // THE POCKET is exempt — another space, entered by her
-            // ENTER alone; her session integrates locally, as she
-            // always has.
-            if (veh.belt && isPocketBelt(veh.belt.belt)) {
-              const b = veh.belt;
-              const bf = forwardVec(sh.heading);
-              b.x += bf.x * sh.speed * dt;
-              b.z += bf.z * sh.speed * dt;
-            } else {
-              const region = beltAtPoint(WORLD_CONFIG_PUBLIC.worldId, sh.x, sh.z, sh.altitudeM);
-              if (region && (!veh.belt || veh.belt.belt.id !== region.belt.id)) {
-                if (veh.belt) syncBeltLivesHome(veh.belt);
-                veh.belt = { belt: region.belt, x: region.local.x, z: region.local.z, hold: veh.aboardHold, lives: { ...(beltLedgerRef.current?.rockLives ?? {}) }, cutting: false, lastCut: 0 };
-                setVehNote(t("belt.arrived", "You've arrived — {belt}. The field is yours to work.", { belt: region.belt.name }));
-                // THE SCAN STANDS ON ARRIVAL (Nov 21 2026): the
-                // sector she just entered is the first thing a
-                // pilot reads.
-                openWindow("sector-scan");
-              } else if (!region && veh.belt) {
-                const leftName = veh.belt.belt.name;
-                syncBeltLivesHome(veh.belt);
-                veh.belt = null;
-                setBeltHud(null);
-                setVehNote(t("stitch.leftBelt", "Out of {belt} — open sky. The hold rides with her; unload it where she parks.", { belt: leftName }));
-              }
-              if (veh.belt && region) {
-                veh.belt.x = region.local.x;
-                veh.belt.z = region.local.z;
-              }
+            // rock wears, the read below mirrors it. The transit
+            // clock also lands here: a finished jump ARRIVES — the
+            // belt becomes where she is, at its heart.
+            if (transitRef.current && Date.now() >= transitRef.current.endsAt) {
+              const dest = transitRef.current.destBelt;
+              transitRef.current = null;
+              setTransitHud(null);
+              veh.belt = { belt: dest, x: 0, z: 0, hold: veh.belt?.hold ?? emptyHold(), lives: { ...(beltLedgerRef.current?.rockLives ?? {}), ...(veh.belt?.lives ?? {}) }, cutting: false, lastCut: 0 };
+              setVehNote(t("belt.arrived", "You've arrived — {belt}. The field is yours to work.", { belt: dest.name }));
+              // THE SCAN STANDS ON ARRIVAL (Nov 21 2026): the sector
+              // she just entered is the first thing a pilot reads.
+              openWindow("sector-scan");
             }
             if (veh.belt) {
               const b = veh.belt;
+              // Her belt-frame position rides her heading/speed, the
+              // flight judge's own numbers — the belt is flown, not
+              // teleported around.
+              const bf = forwardVec(sh.heading);
+              b.x += bf.x * sh.speed * dt;
+              b.z += bf.z * sh.speed * dt;
               if (b.cutting) {
                 const rock = workableRock(b.belt, b.x, b.z, b.lives);
                 if (rock) {
@@ -8113,12 +8070,6 @@ export default function GroundView({
               if (gravLvl >= 1 && veh.belt) {
                 const b = veh.belt;
                 const contacts = beltScanContacts(b.belt, b.lives, beltLedgerRef.current?.claims);
-                // FOREIGN HULLS (scan intel law): presence-grade
-                // contacts read in this same frame ride along.
-                {
-                  const fKey = isPocketBelt(b.belt) ? "pocket" : `belt:${b.belt.index}`;
-                  if (foreignRef.current.key === fKey) contacts.push(...foreignRef.current.contacts);
-                }
                 if (wCls && isPocketBelt(b.belt)) {
                   if (wIn) contacts.push(wormholeContact(wCls, wIn.x, wIn.z));
                 } else if (wCls && wOut?.frame === "belt" && wOut.beltIndex === b.belt.index) {
@@ -8134,26 +8085,28 @@ export default function GroundView({
                   rangeM: scanRangeFor("belt", gravLvl),
                   contacts,
                 };
+              } else if (gravLvl >= 1 && transitRef.current) {
+                const dest = transitRef.current.destBelt;
+                const contacts = beltScanContacts(dest, beltLedgerRef.current?.rockLives, beltLedgerRef.current?.claims);
+                if (wCls && wOut?.frame === "belt" && wOut.beltIndex === dest.index) {
+                  contacts.push(wormholeContact(wCls, wOut.x, wOut.z));
+                }
+                next = {
+                  frame: "belt",
+                  approach: true,
+                  beltName: dest.name,
+                  sector: null,
+                  cx: 0,
+                  cz: 0,
+                  rangeM: scanRangeFor("belt", gravLvl),
+                  contacts,
+                };
               } else if (gravLvl >= 1 && veh.mode === "ship" && veh.ship) {
                 const anchor = stitchPropsRef.current?.anchorSection ?? null;
                 const sec = anchor ? sectionAtPoint(anchor, pose.x, pose.z) : null;
                 const contacts = berthedShipContacts(beltLedgerRef.current?.visiting);
-                // FOREIGN HULLS (scan intel law): presence-grade
-                // contacts read in the planet frame ride along.
-                if (foreignRef.current.key === "planet") contacts.push(...foreignRef.current.contacts);
                 if (wCls && wOut?.frame === "planet") {
                   contacts.push(wormholeContact(wCls, wOut.x, wOut.z));
-                }
-                // THE STITCH (Nov 21 2026): her mouth in a belt is
-                // a point of the ONE space — from orbit in the
-                // planet frame the scan reads her where she stands
-                // (heart + her belt-local spot), so a pilot can
-                // find her and fly to her without first entering
-                // the field. In the belt the belt read above is
-                // her face, as ever; the pass judges there.
-                if (wCls && wOut?.frame === "belt" && shipInOrbit(veh.ship)) {
-                  const hp = toPlanetPoint(beltHeart(wOut.beltIndex), wOut.x, wOut.z);
-                  contacts.push({ ...wormholeContact(wCls, hp.x, hp.z), space: true });
                 }
                 next = {
                   frame: "planet",
@@ -8187,108 +8140,12 @@ export default function GroundView({
               scanRef.current = next;
               setScanHud(next);
             }
-            // THE ABOARD HOLD'S MIRROR (space stitch): the belt
-            // stand's home face reads the hold off this, same beat.
-            setAboardHud({
-              units: Math.floor(veh.aboardHold.units),
-              embers: Math.floor(veh.aboardHold.embers),
-              alloys: Math.floor(veh.aboardHold.alloys),
-            });
-            // THE JUMP DRIVE (space stitch, Nov 21 2026): stepped
-            // on this beat against the sky she stands in — the
-            // drive dies near anything real and charges whole when
-            // she clears (game/jump-drive.ts judges; the helm
-            // speaks a live drive's death, once, with its reason).
-            {
-              const jShip = veh.mode === "ship" ? veh.ship : null;
-              const jWorm = wormholeRef.current;
-              let mouthDist: number | null = null;
-              if (jShip && jWorm?.open && jWorm.outside) {
-                const out = jWorm.outside;
-                const mp = out.frame === "planet"
-                  ? { x: out.x, z: out.z }
-                  : toPlanetPoint(beltHeart(out.beltIndex), out.x, out.z);
-                mouthDist = Math.hypot(mp.x - jShip.x, mp.z - jShip.z);
-              }
-              const before = jumpDriveRef.current;
-              const stepped = stepJumpDrive(
-                before,
-                {
-                  flying: !!jShip && jShip.mode === "flying",
-                  altitudeM: jShip?.altitudeM ?? 0,
-                  inBelt: !!veh.belt && !isPocketBelt(veh.belt.belt),
-                  inPocket: !!veh.belt && isPocketBelt(veh.belt.belt),
-                  nearestBeltRimM: jShip ? nearestBeltRimM(jShip.x, jShip.z) : Infinity,
-                  mouthDistM: mouthDist,
-                },
-                shipClass,
-                Date.now(),
-              );
-              jumpDriveRef.current = stepped.state;
-              if (stepped.event === "disabled" && before.phase === "ready" && stepped.state.reason) {
-                const line = JUMP_REASON_LINES[stepped.state.reason];
-                if (line) setVehNote(t(line.key, line.en));
-              }
-              setJumpHud({
-                phase: stepped.state.phase,
-                reason: stepped.state.reason,
-                leftS: Math.ceil(jumpChargeLeftS(stepped.state, Date.now())),
+            if (transitRef.current) {
+              const tr = transitRef.current;
+              setTransitHud({
+                destName: tr.destBelt.name,
+                pct: Math.max(0, Math.min(100, Math.round(((Date.now() - tr.startedAt) / (tr.endsAt - tr.startedAt)) * 100))),
               });
-            }
-            // THE SHIP-POSITION HEARTBEATS (space stitch, Phase
-            // 4): her own stand goes home while she flies (the
-            // record every other pilot's scan grades), and the
-            // foreign read refreshes on the same slow cadence —
-            // both fire-and-forget on the colony token, both
-            // silent on failure (a dark wire reads as no
-            // contacts, never as a stuck surface).
-            {
-              const token = vehPropsRef.current.beltToken;
-              const nowMs = Date.now();
-              if (token && veh.mode === "ship" && veh.ship) {
-                const flying = veh.ship.mode === "flying";
-                const post = shipPostRef.current;
-                if (flying && nowMs - post.at >= 4000) {
-                  post.at = nowMs;
-                  post.posted = true;
-                  const b = veh.belt;
-                  void shipPositionPostFn({
-                    data: {
-                      token,
-                      position: b
-                        ? { frame: isPocketBelt(b.belt) ? "pocket" as const : "belt" as const, beltIndex: isPocketBelt(b.belt) ? null : b.belt.index, x: b.x, z: b.z, altitudeM: veh.ship.altitudeM }
-                        : { frame: "planet" as const, beltIndex: null, x: veh.ship.x, z: veh.ship.z, altitudeM: veh.ship.altitudeM },
-                    },
-                  }).catch(() => {});
-                } else if (!flying && post.posted) {
-                  post.posted = false;
-                  post.at = nowMs;
-                  void shipPositionPostFn({ data: { token, position: null } }).catch(() => {});
-                }
-                const grav = vehPropsRef.current.gravLvl;
-                if (grav >= 1 && flying && nowMs - foreignRef.current.at >= 5000) {
-                  foreignRef.current.at = nowMs;
-                  const b = veh.belt;
-                  const frame = b ? (isPocketBelt(b.belt) ? "pocket" as const : "belt" as const) : "planet" as const;
-                  const beltIndex = b && !isPocketBelt(b.belt) ? b.belt.index : null;
-                  const fx = b ? b.x : veh.ship.x;
-                  const fz = b ? b.z : veh.ship.z;
-                  const rangeM = scanRangeFor(frame === "planet" ? "planet" : "belt", grav);
-                  const key = frame === "belt" ? `belt:${beltIndex}` : frame;
-                  void shipScanFn({ data: { token, frame, beltIndex, x: fx, z: fz, rangeM } })
-                    .then((res) => {
-                      const r = res as { ok?: boolean; value?: { contacts?: { bearingIdx: number; bearingPoint: string; band: "close" | "near" | "far" }[] } };
-                      if (!r.ok || !r.value?.contacts) return;
-                      const hudNow = scanRef.current;
-                      foreignRef.current = {
-                        key,
-                        at: foreignRef.current.at,
-                        contacts: foreignShipContacts(r.value.contacts, hudNow?.cx ?? fx, hudNow?.cz ?? fz, rangeM),
-                      };
-                    })
-                    .catch(() => {});
-                }
-              }
             }
           }
         }
@@ -12544,10 +12401,6 @@ export default function GroundView({
       return;
     }
     if (sh.mode !== "parked") return;
-    if (sh.power && !machineCanMove(sh.power)) {
-      setVehNote(t("ground.power.dead", MACHINE_DEAD_LINE));
-      return;
-    }
     // AT HER SIDE, same law as the buggy: the standing-at-her
     // radius (6 m — a hull you stand beside), read live.
     const poseNowS = poseRef.current;
@@ -12556,11 +12409,44 @@ export default function GroundView({
       setVehNote(t("veh.shipTooFar", "She's {m} m away — walk to her.", { m: Math.round(shipDistNow) }));
       return;
     }
-    takeOff(sh);
+    // BOARDING IS NEVER FUEL-GATED (owner ruling, Nov 21 2026:
+    // "I should still be able to get in my own ship"). Fuel gates
+    // FLIGHT, never ENTRY — the fuel refusal that stood here locked
+    // a stranded pilot out of his own seat, with the recovery verbs
+    // unreachable behind it. Powered, boarding lifts her as it
+    // always has. Dry, he still gets IN: she stays parked under
+    // him, the note speaks the gate and its fix, and the Recovery
+    // door stands in the seat stack beside him — from the seat he
+    // loads her tanks from the stores, then lifts with the panel's
+    // Take-her-up verb (vehShipTakeOff), whose gate is the flight
+    // gate, spoken the same way.
+    const dry = !!sh.power && !machineCanMove(sh.power);
+    if (!dry) takeOff(sh);
     shipThrottleRef.current = 0; // a jet starts at idle thrust
-    setVehNote(null);
+    setVehNote(dry ? t("veh.boardedDry", "You're in. She's dry — she can't lift until her tanks are loaded. Recovery, standing in the seat beside you, loads them from the stores.") : null);
     sound.click();
     vehSetMode("ship");
+  };
+  /** The seated lift (pilot-recovery fix, Nov 21 2026): a pilot who
+   *  boarded a dry ship and loaded her tanks from the seat lifts
+   *  from the panel — the flight gate lives HERE, not at the door:
+   *  dry, the refusal speaks the dead line; powered, she rises. */
+  const vehShipTakeOff = () => {
+    const sh = vehRef.current.ship;
+    if (!sh || sh.mode !== "parked") return;
+    if (sh.power && !machineCanMove(sh.power)) {
+      setVehNote(t("ground.power.dead", MACHINE_DEAD_LINE));
+      return;
+    }
+    const r = takeOff(sh);
+    if (!r.ok) {
+      setVehNote(r.error ?? "");
+      return;
+    }
+    shipThrottleRef.current = 0;
+    vehRef.current.machineDue = true;
+    setVehNote(null);
+    sound.click();
   };
   const vehLoadPack = (kind: string) => {
     const b = vehRef.current.buggy;
@@ -12667,16 +12553,13 @@ export default function GroundView({
   };
   // FLY THERE (scan-flight, Nov 21 2026 — the scan is the travel
   // surface now): every scan contact's read carries it, and it
-  // routes through the game's REAL travel — under the SPACE
-  // STITCH (later the same day) a belt field is a place in the
-  // one space, so its FLY THERE is the space approach to its
-  // heart (the crossing verb and its 5-minute timer are retired
-  // whole); a belt anomaly engages the belt approach on the
-  // autopilot's frame; a berthed hull engages the autopilot's
-  // road home to the berth (the frame origin, the colony's
-  // stand). The button never disables and never hides (the
-  // Button Law): a contact she cannot fly to right now answers
-  // in one plain line.
+  // routes through the game's REAL travel — a belt field starts
+  // the standing belt jump (the retired stand list's own verb);
+  // a belt anomaly engages the belt approach on the autopilot's
+  // frame; a berthed hull engages the autopilot's road home to
+  // the berth (the frame origin, the colony's stand). The button
+  // never disables and never hides (the Button Law): a contact
+  // she cannot fly to right now answers in one plain line.
   const scanFlyThere = (c: SectorContact) => {
     sound.click();
     const veh = vehRef.current;
@@ -12685,26 +12568,21 @@ export default function GroundView({
       setVehNote(t("scan.gateSeat", "FLY THERE flies from the ship's seat — board her where she stands first."));
       return;
     }
-    // A FOREIGN HULL (scan intel law): presence is all the scan
-    // ever has of her — there is no point to fly TO. The door
-    // answers with the law's own line, never silence.
-    if (c.presenceOnly) {
-      setVehNote(t("scan.presenceOnly", "Presence only — the scan gives a bearing and a band, never a point. Fly the bearing and close on engines; eyes give the truth."));
+    // A belt field: the jump itself — the same transit the stand
+    // list started, word for word (5-minute crossing, transit
+    // read, the scan standing for the crossing).
+    if (c.beltIndex !== undefined) {
+      const b = beltsOfWorld(WORLD_CONFIG_PUBLIC.worldId).find((x) => x.index === c.beltIndex);
+      if (!b || transitRef.current) return;
+      transitRef.current = { destBelt: b, startedAt: Date.now(), endsAt: Date.now() + 300_000 };
+      setTransitHud({ destName: b.name, pct: 0 });
       return;
     }
-    // A belt field: fly to its heart on the space approach. The
-    // rim crossing on the way in is the arrival (the region
-    // judge stands the session up) — flying is just flying.
-    if (c.beltIndex !== undefined) {
-      if (veh.ship.mode === "landing") {
-        setVehNote(t("scan.gateLanding", "She's coming down — let her settle, then fly."));
-        return;
-      }
-      const heart = beltHeart(c.beltIndex);
-      apRef.current = { on: true, tx: heart.x, tz: heart.z, targetName: c.name, blockedS: 0, scan: "space" };
-      setApOn(true);
-      veh.throttleLatch = false;
-      setVehNote(t("veh.apOn", "Autopilot — making for {name}. Touch the stick and she's yours.", { name: c.name }));
+    if (transitRef.current) {
+      // The approach read: the contact stands in a field she is
+      // still crossing to. The crossing is the road; FLY THERE
+      // flies the last leg once she's in the field.
+      setVehNote(t("scan.gateTransit", "She's in transit — the crossing ends in {belt}. FLY THERE flies her to it once she's in the field.", { belt: transitRef.current.destBelt.name }));
       return;
     }
     if (veh.ship.mode === "landing") {
@@ -12737,95 +12615,11 @@ export default function GroundView({
         setVehNote(t("scan.gateHere", "She's here — {name} is at her nose.", { name: c.name }));
         return;
       }
-      // A contact standing in the orbit band (the wormhole's
-      // mouth read from the planet frame) flies the space
-      // approach; a berth or a planet-frame mouth flies the
-      // ground road, as ever.
-      apRef.current = { on: true, tx: c.x, tz: c.z, targetName: c.name, blockedS: 0, scan: c.space ? "space" : "planet" };
+      apRef.current = { on: true, tx: c.x, tz: c.z, targetName: c.name, blockedS: 0, scan: "planet" };
       setApOn(true);
       veh.throttleLatch = false;
       setVehNote(t("veh.apOn", "Autopilot — making for {name}. Touch the stick and she's yours.", { name: c.name }));
     }
-  };
-
-  /** A scan contact as a JUMP target (space stitch): every
-   *  contact has a planet-frame point under the stitch — a rim
-   *  belt is its heart; a belt-frame contact is its belt's heart
-   *  plus its local stand; a planet contact is itself. */
-  const contactJumpTarget = (c: SectorContact): JumpTarget => {
-    if (c.beltIndex !== undefined) {
-      const h = beltHeart(c.beltIndex);
-      return { kind: "contact", name: c.name, x: h.x, z: h.z };
-    }
-    const veh = vehRef.current;
-    if (scanRef.current?.frame === "belt" && veh.belt && !isPocketBelt(veh.belt.belt)) {
-      const p = toPlanetPoint(beltHeart(veh.belt.belt.index), c.x, c.z);
-      return { kind: "contact", name: c.name, x: p.x, z: p.z };
-    }
-    return { kind: "contact", name: c.name, x: c.x, z: c.z };
-  };
-
-  /** THE JUMP (space stitch): one tap, judged by the drive's own
-   *  state — the button never hides and never disables; a drive
-   *  that cannot jump says why in one line (the Button Law). A
-   *  ready drive moves the ship in the planet frame, keeps her
-   *  altitude and heading, and is SPENT: the charge starts whole
-   *  again (game/jump-drive.ts). */
-  const runJump = (target: JumpTarget | null) => {
-    sound.click();
-    const veh = vehRef.current;
-    if (veh.mode !== "ship" || !veh.ship) {
-      setVehNote(t("scan.gateSeat", "FLY THERE flies from the ship's seat — board her where she stands first."));
-      return;
-    }
-    if (!target) {
-      setVehNote(t("jump.noTarget", "No jump target — tap a scan contact, or set a waypoint in Navigation."));
-      return;
-    }
-    const drive = jumpDriveRef.current;
-    if (drive.phase === "disabled") {
-      const line = drive.reason ? JUMP_REASON_LINES[drive.reason] : null;
-      setVehNote(line ? t(line.key, line.en) : t("jump.deadParked", "Jump drive — she must be flying, in orbit, clear of everything real."));
-      return;
-    }
-    if (drive.phase === "charging") {
-      setVehNote(t("jump.chargingGate", "Jump drive — still charging ({s}s). She jumps when she's ready.", { s: Math.ceil(jumpChargeLeftS(drive, Date.now())) }));
-      return;
-    }
-    veh.ship.x = target.x;
-    veh.ship.z = target.z;
-    veh.machineDue = true;
-    if (apRef.current.on) {
-      apRef.current.on = false;
-      setApOn(false);
-    }
-    jumpDriveRef.current = spendJumpDrive(shipClass, Date.now());
-    setJumpHud({ phase: "charging", reason: null, leftS: Math.ceil(jumpChargeLeftS(jumpDriveRef.current, Date.now())) });
-    setVehNote(t("jump.done", "Jump — {name}. The drive is spent; she charges again.", { name: target.name }));
-  };
-
-  /** The scan read's JUMP THERE: a presence-grade contact has
-   *  no point to jump to (the scan intel law) — the door speaks
-   *  the law's line; every other contact jumps by its point. */
-  const scanJumpThere = (c: SectorContact) => {
-    if (c.presenceOnly) {
-      sound.click();
-      setVehNote(t("scan.presenceOnly", "Presence only — the scan gives a bearing and a band, never a point. Fly the bearing and close on engines; eyes give the truth."));
-      return;
-    }
-    runJump(contactJumpTarget(c));
-  };
-
-  /** The orbit stand's jump target: the scan's selected contact
-   *  when one stands (and has a point — a presence-grade contact
-   *  never becomes a target), else the Navigation book's active
-   *  waypoint, else nothing (the door speaks the no-target line). */
-  const orbitJumpTarget = (): JumpTarget | null => {
-    const hud = scanRef.current;
-    const sel = hud?.contacts.find((c) => c.id === scanSelRef.current) ?? null;
-    if (sel && !sel.presenceOnly) return contactJumpTarget(sel);
-    const aw = activeWaypoint(wpBookRef.current);
-    return aw ? { kind: "waypoint", name: aw.name, x: aw.x, z: aw.z } : null;
   };
 
   return (
@@ -13017,29 +12811,6 @@ export default function GroundView({
           >
             ▼ {t("veh.orbitDescend", "Descend — bring her down")}
           </button>
-          {/* THE JUMP DRIVE (space stitch, Nov 21 2026): its state
-              line + door stand in orbit beside Descend — the state
-              always reads true (ready / charging with its seconds /
-              dead with its reason), and the door jumps to the
-              scan's selected contact or the active waypoint,
-              speaking its gate when it cannot (the Button Law). */}
-          <span data-testid="jump-drive-line" className="text-fuchsia-200/90">
-            {jumpHud?.phase === "ready"
-              ? t("jump.ready", "Jump drive — ready")
-              : jumpHud?.phase === "charging"
-                ? t("jump.charging", "Jump drive — charging · {s}s", { s: jumpHud.leftS })
-                : jumpHud?.reason
-                  ? t(JUMP_REASON_LINES[jumpHud.reason]?.key ?? "jump.deadParked", JUMP_REASON_LINES[jumpHud.reason]?.en ?? "Jump drive — dead.")
-                  : t("jump.deadParked", "Jump drive — she must be flying, in orbit, clear of everything real.")}
-          </span>
-          <button
-            type="button"
-            data-testid="jump-drive-go"
-            className="flex min-h-[44px] items-center whitespace-nowrap rounded-md border border-fuchsia-300/50 bg-fuchsia-400/10 px-3 font-semibold text-fuchsia-100"
-            onClick={() => runJump(orbitJumpTarget())}
-          >
-            ✦ {t("jump.button", "JUMP")}
-          </button>
         </div>
       )}
       {/* THE BELT STAND (space chapter Phases 2–3) — a jump is a
@@ -13051,11 +12822,7 @@ export default function GroundView({
           the header alone. Once she's IN a belt, the stand is
           the work: the rock in range, the cutter, the hold —
           the roster's own capacity over it. */}
-      {/* THE BELT STAND renders in orbit (its stay) — and, since
-          the stitch, ALSO at rest while the hull carries a hold:
-          the unload door lives in this stand, and a parked ship
-          with ore aboard must be able to reach it (Findability). */}
-      {((beltOrbitGate || aboardHud.units > 0) && beltWin && !beltWin.minimized) && (
+      {beltOrbitGate && beltWin && !beltWin.minimized && (
         <div data-hud-chrome="" style={{ display: "contents" }}>
           <WindowFrame
             win={beltWin}
@@ -13086,13 +12853,11 @@ export default function GroundView({
           {/* THE JUMP LIST RETIRED (scan-flight, Nov 21 2026 —
               the owner's ruling: "make scan contacts flyable,
               retire the belt list"). The belts stand in the
-              sector scan's orbit read as rim contacts, and since
-              the SPACE STITCH (later the same day) their FLY
-              THERE is a real flight to the belt's heart in the
-              one continuous space — the crossing timer it once
-              started is retired whole. In orbit this stand shows
-              its header alone; its work is the in-belt body
-              below, and the at-rest unload under it. */}
+              sector scan's orbit read as rim contacts, and their
+              FLY THERE runs the same crossing this list started.
+              In orbit this stand now shows its header alone —
+              empty of function up here, by the ruling; its work
+              is the in-belt body below, untouched. */}
           {beltHud && (
             <>
               <div data-testid="belt-rock-read">
@@ -13282,57 +13047,51 @@ export default function GroundView({
               </>
               )}
               {!beltHud.inPocket && (
-              <div data-testid="belt-fly-out" className="rounded-md border border-white/15 px-3 py-2 text-sky-200/85">
-                {t("belt.flyOut", "The way out is the rim — fly her out across it. Her hold rides with her; unload it where she parks.")}
-              </div>
-              )}
-            </>
-          )}
-          {/* THE HOLD ABOARD, AT REST (space stitch): no belt
-              session stands, but the hull still carries — the
-              unload door stands here, in the stand that owns the
-              hold's reads. Parked only: the server credits the
-              colony's real stores (beltUnloadFn); a flying tap
-              gets the gate line, never a dead button. */}
-          {!beltHud && aboardHud.units > 0 && (
-            <div data-testid="belt-aboard" className="flex flex-col gap-1.5 border-t border-white/10 pt-1.5">
-              <div data-testid="belt-aboard-read" className="font-mono">
-                {t("belt.aboard", "Aboard")} {aboardHud.units.toLocaleString()} · 🔥 {aboardHud.embers.toLocaleString()} · ⚙ {aboardHud.alloys.toLocaleString()}
-              </div>
               <button
                 type="button"
-                data-testid="belt-unload"
-                className="flex min-h-[44px] items-center rounded-md border border-amber-300/50 bg-amber-400/10 px-3 font-semibold text-amber-100"
+                data-testid="belt-leave"
+                className="flex min-h-[44px] items-center rounded-md border border-white/25 px-3 text-left"
                 onClick={() => {
                   const veh = vehRef.current;
+                  // UNLOAD ON LEAVING (Phase 3 wiring): a hold carrying
+                  // ore rides home — the server credits the colony's
+                  // real stores through beltUnloadFn and the hold reads
+                  // empty. Without a token the hold stays aboard and
+                  // the note says so, honestly.
+                  const hold = veh.belt?.hold;
+                  const carrying = !!hold && (hold.embers > 0 || hold.alloys > 0);
+                  if (carrying && beltToken && hold) {
+                    const sent = { embers: hold.embers, alloys: hold.alloys };
+                    void beltUnloadFn({ data: { token: beltToken, embers: sent.embers, alloys: sent.alloys } })
+                      .then((res) => {
+                        const r = res as { ok?: boolean; moved?: { embers: number; alloys: number } };
+                        if (r.ok && r.moved) {
+                          hold.embers = 0;
+                          hold.alloys = 0;
+                          hold.units = 0;
+                          setVehNote(t("belt.unloaded", "Unloaded at home: {e} embers · {a} alloys, in the colony stores.", { e: r.moved.embers, a: r.moved.alloys }));
+                        }
+                      })
+                      .catch(() => setVehNote(t("belt.unloadFailed", "The unload call failed — the ore is still aboard.")));
+                  }
+                  // THE LIVES RIDE HOME TOO (follow-ons F1): the
+                  // rocks this session worked read worked for the
+                  // next session — the persisted ledger is the
+                  // truth, merged monotonically server-side.
+                  if (beltToken && veh.belt && Object.keys(veh.belt.lives).length > 0) {
+                    const lives: Record<string, number> = {};
+                    for (const [rockId, life] of Object.entries(veh.belt.lives)) lives[rockId] = life.workedUnits;
+                    void beltLivesSyncFn({ data: { token: beltToken, lives } }).catch(() => {});
+                  }
+                  veh.belt = null;
+                  setBeltHud(null);
                   sound.click();
-                  if (!veh.ship || veh.ship.mode !== "parked") {
-                    setVehNote(t("belt.unloadGate", "The unload waits on a parked ship — land her, then unload."));
-                    return;
-                  }
-                  const hold = veh.aboardHold;
-                  if (!beltToken) {
-                    setVehNote(t("belt.unloadNoLink", "No standing link to the colony — the ore stays aboard."));
-                    return;
-                  }
-                  const sent = { embers: hold.embers, alloys: hold.alloys };
-                  void beltUnloadFn({ data: { token: beltToken, embers: sent.embers, alloys: sent.alloys } })
-                    .then((res) => {
-                      const r = res as { ok?: boolean; moved?: { embers: number; alloys: number } };
-                      if (r.ok && r.moved) {
-                        hold.embers = 0;
-                        hold.alloys = 0;
-                        hold.units = 0;
-                        setAboardHud({ units: 0, embers: 0, alloys: 0 });
-                        setVehNote(t("belt.unloaded", "Unloaded at home: {e} embers · {a} alloys, in the colony stores.", { e: r.moved.embers, a: r.moved.alloys }));
-                      }
-                    })
-                    .catch(() => setVehNote(t("belt.unloadFailed", "The unload call failed — the ore is still aboard.")));
                 }}
               >
-                {t("belt.unload", "Unload the hold into the colony stores")}
+                {t("belt.leave", "Leave the belt (hold stays aboard)")}
               </button>
-            </div>
+              )}
+            </>
           )}
           </div>
           </WindowFrame>
@@ -13490,19 +13249,6 @@ export default function GroundView({
                     >
                       {t("scan.flyThere", "🚀 FLY THERE")}
                     </button>
-                    {/* JUMP THERE (space stitch, Nov 21 2026): the
-                        jump drive's door on the same read — one tap
-                        when the drive stands ready; a charging or
-                        dead drive answers with its reason in one
-                        line (the Button Law), never a dead button. */}
-                    <button
-                      type="button"
-                      data-testid="scan-jump-there"
-                      className="mt-1 flex min-h-[44px] items-center justify-center rounded-md border border-fuchsia-300/50 bg-fuchsia-400/10 px-3 font-semibold text-fuchsia-100 active:brightness-125"
-                      onClick={() => scanJumpThere(sel)}
-                    >
-                      {t("scan.jumpThere", "✦ JUMP THERE")}
-                    </button>
                     {sel.cls === "wormhole" && (
                       <>
                         {/* THE PASS DOOR (owner, Nov 21 2026):
@@ -13561,10 +13307,16 @@ export default function GroundView({
           />
         </button>
       )}
-      {/* THE TRANSIT READ DIED WITH THE TRANSIT (space stitch,
-          Nov 21 2026): there is no crossing to clock — a belt is
-          entered by crossing its rim, and the belt stand's arrival
-          note is the whole ceremony. */}
+      {transitHud && vehMode === "ship" && (
+        <div
+          data-testid="belt-transit"
+          className="absolute left-1/2 top-[10rem] z-30 -translate-x-1/2 rounded-lg border border-sky-200/40 bg-black/70 px-4 py-2 text-center text-sky-100"
+          style={{ fontSize: "max(12px, calc(0.875rem * var(--hud-ts)))" }}
+        >
+          <div className="font-bold tracking-widest">🚀 {t("belt.transit", "In transit — {dest}", { dest: transitHud.destName })}</div>
+          <div className="font-mono">{transitHud.pct}%</div>
+        </div>
+      )}
       {/* THE SUPPLY COUNT — one count for the seat you're in; it
           survives the hot switch (it is fight-critical chrome, not
           decoration). See supplyChipNow for the ledger rules. */}
@@ -13854,9 +13606,16 @@ export default function GroundView({
         ref={vehPromptRef}
         data-hud-chrome=""
         style={{ display: "none" }}
-        className="absolute bottom-56 left-1/2 z-30 -translate-x-1/2 flex-col items-center"
+        className="absolute bottom-56 left-1/2 z-30 w-full -translate-x-1/2 flex-col items-center px-2"
       >
-        <div className="flex items-center gap-2">
+        {/* The row WRAPS (pilot-recovery proof, Nov 21 2026): with
+            three doors standing — Board / Work / Recovery — the
+            unwrapped row ran wider than a phone screen and clipped
+            the outer buttons' centers off both edges; a door whose
+            center is off-screen is a door a tired man cannot tap.
+            Wrapped, every door stands whole, on its own line if the
+            screen asks for one. */}
+        <div className="flex flex-wrap items-center justify-center gap-2">
           <button
             type="button"
             data-testid="ground-vehicle-board"
@@ -13881,6 +13640,25 @@ export default function GroundView({
             }}
           >
             🛠️ {t("ground.turret.work", "Work the {name}", { name: vehNearName ?? "" })}
+          </button>
+          {/* RECOVERY AT HER SIDE (pilot-recovery fix, strand 3,
+              Nov 21 2026): a stranded pilot stands in TWO places —
+              the seat, and the ground beside her. The seat stack
+              carries the door while seated; THIS button carries it
+              while he stands at the machine, in plain words, no
+              window to open first and no keeper tab to find. It
+              opens the same recovery window for the machine he is
+              standing at. */}
+          <button
+            type="button"
+            data-testid="ground-vehicle-recovery"
+            className="flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-lg border border-amber-300/60 bg-amber-950/85 px-4 text-sm font-bold text-amber-100 shadow-xl"
+            onClick={() => {
+              const v = vehNearRef.current;
+              if (v) openSeatRecovery(v);
+            }}
+          >
+            🆘 {t("seatRecovery.button", "Recovery")}
           </button>
         </div>
         {/* The board door's answer line (Click Law): a refusal at
@@ -14203,6 +13981,19 @@ export default function GroundView({
               >
                 🛠️ {t("vehicle.windowTitle", "Vehicle loadout")}
               </button>
+              {/* RECOVERY, THE PANEL'S TWIN DOOR (pilot-recovery fix,
+                  Nov 21 2026): the seat stack's standing door is the
+                  primary; this twin stands here so the driver who
+                  opened Machines looking for rescue finds the word
+                  RECOVERY spelled out, one tap from the window. */}
+              <button
+                type="button"
+                data-testid="veh-recovery-open-driver"
+                className="min-h-[44px] rounded-md border border-amber-300/50 bg-amber-400/10 px-3 text-left font-semibold text-amber-100"
+                onClick={() => openSeatRecovery("buggy")}
+              >
+                🆘 {t("seatRecovery.button", "Recovery")} — {t("seatRecovery.panelHintBuggy", "refuel, call the ship, tow")}
+              </button>
               {vehHud.carried ? (
                 <>
                   <div className="text-amber-100">
@@ -14318,6 +14109,19 @@ export default function GroundView({
               >
                 🚀 {t("windows.shipLoadoutTitle", "Ship loadout")}
               </button>
+              {/* RECOVERY, THE PANEL'S TWIN DOOR (pilot-recovery fix,
+                  Nov 21 2026): the seat stack's standing door is the
+                  primary; this twin stands here so the pilot who
+                  opened Machines looking for rescue finds the word
+                  RECOVERY spelled out, one tap from the window. */}
+              <button
+                type="button"
+                data-testid="veh-recovery-open-helm"
+                className="min-h-[44px] rounded-md border border-amber-300/50 bg-amber-400/10 px-3 text-left font-semibold text-amber-100"
+                onClick={() => openSeatRecovery("ship")}
+              >
+                🆘 {t("seatRecovery.button", "Recovery")} — {t("seatRecovery.panelHintShip", "refuel, call the carrier, tow")}
+              </button>
               {vehHud.altitude > 45 && (
                 <div className="text-amber-200">
                   {t("veh.tooHigh", "Too high — your guns can't bite down here, and theirs can't reach you. Altitude is safety bought with uselessness.")}
@@ -14353,6 +14157,22 @@ export default function GroundView({
                   onClick={vehShipAbort}
                 >
                   {t("veh.abort", "Abort the landing")} — {vehHud.landingT.toFixed(1)}s
+                </button>
+              ) : vehHud.shipMode === "parked" ? (
+                /* THE SEATED LIFT (pilot-recovery fix, Nov 21 2026):
+                   a parked ship under a seated pilot gets the UP
+                   verb in this slot — "Bring her down" at a parked
+                   ship was a dead word, and a pilot who boarded dry
+                   and refuelled from the seat had no way up but
+                   stepping out and boarding again. Dry, the verb
+                   speaks the flight gate (Button Law). */
+                <button
+                  type="button"
+                  data-testid="veh-takeoff"
+                  className="min-h-[44px] rounded-md border border-sky-300/50 bg-sky-400/10 px-3 text-left font-semibold text-sky-100"
+                  onClick={vehShipTakeOff}
+                >
+                  {t("veh.takeOff", "Take her up")}
                 </button>
               ) : (
                 <button
@@ -15317,6 +15137,23 @@ export default function GroundView({
                 ⚡ {t("veh.autoTag", "AUTO")}
               </span>
             )}
+            {/* RECOVERY — THE SEAT'S OWN RESCUE DOOR (pilot-recovery
+                fix, Nov 21 2026): Refuel / Call carrier / Tow stood
+                only inside the fitting window, two windows deep
+                behind labels that never said rescue — a pilot in a
+                dry ship hunted for them and failed, twice in one day
+                (the owner's own report). This door stands in the seat
+                stack at ALL times while seated, both seats, one tap
+                from the seat to the window: the Findability Law's
+                answer, beside the jump-out it keeps company with. */}
+            <button
+              type="button"
+              data-testid="veh-recovery-open"
+              onClick={() => openSeatRecovery(vehMode === "buggy" ? "buggy" : "ship")}
+              className="pointer-events-auto flex min-h-[48px] items-center justify-center rounded-lg border border-amber-200/60 bg-amber-950/85 px-4 text-sm font-black tracking-wider text-amber-50 shadow-xl"
+            >
+              🆘 {t("seatRecovery.button", "Recovery")}
+            </button>
             {/* AUTOPILOT — the seat's own toggle (FREE-TRAVEL LAW
                 phase 2): one tap and she makes for the waypoint
                 book's active mark; while she flies it the face says

@@ -11,8 +11,6 @@ import {
   beltApproachDrive,
   buggyAutopilotDrive,
   shipAutopilotDrive,
-  spaceApproachDrive,
-  AP_SPACE_CRUISE_ALT_M,
   wrapPi,
 } from "./autopilot";
 import { forwardVec } from "./ground-model";
@@ -160,38 +158,5 @@ describe("beltApproachDrive (scan-flight)", () => {
     }
     const rest = Math.hypot(belt.x - target.x, belt.z - target.z);
     expect(rest).toBeLessThan(120); // MINING_RANGE_M — at work on arrival
-  });
-});
-
-describe("spaceApproachDrive (space stitch)", () => {
-  test("arrives inside the waypoint band and never aims at the ground", () => {
-    const at = spaceApproachDrive({ x: 0, z: 0, heading: 0, altitudeM: 440 }, { x: 10, z: 10 });
-    expect(at.arrived).toBe(true);
-    // Below the band, far out: the pitch errand is UP toward the
-    // orbit-band cruise, never the ship AP's sinking glide.
-    const low = spaceApproachDrive({ x: 0, z: 0, heading: 0, altitudeM: 100 }, { x: 0, z: 5000 });
-    expect(low.arrived).toBe(false);
-    expect(low.pitch).toBeGreaterThan(0);
-    expect(AP_SPACE_CRUISE_ALT_M).toBeGreaterThan(400);
-    // At cruise, on bearing: level pitch, full pace far out.
-    const cruise = spaceApproachDrive({ x: 0, z: 0, heading: 0, altitudeM: AP_SPACE_CRUISE_ALT_M }, { x: 0, z: 5000 });
-    expect(cruise.pitch).toBeCloseTo(0, 6);
-    expect(cruise.throttle).toBe(1);
-  });
-
-  test("a flown space approach converges on a belt heart", () => {
-    const dt = 1 / 30;
-    const s = createShip(0, 0, 0, "pilot");
-    expect(takeOff(s).ok).toBe(true);
-    s.altitudeM = 500;
-    const target = { x: 0, z: 7200 }; // belt 0's heart, the stitch's own number
-    let arrived = false;
-    for (let i = 0; i < 60 * 240 && !arrived; i++) {
-      const inp = spaceApproachDrive(s, target);
-      if (inp.arrived) { arrived = true; break; }
-      stepShip(s, { throttle: inp.throttle, pitch: inp.pitch, roll: inp.roll }, dt, { level: 1, handling: 1, gunnery: 1, speed: 1 });
-    }
-    expect(arrived).toBe(true);
-    expect(s.altitudeM >= 400).toBe(true); // she never left the band (400 is its floor)
   });
 });

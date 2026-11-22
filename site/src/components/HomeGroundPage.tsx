@@ -126,6 +126,27 @@ export default function HomeGroundPage({
   // here. (A record from another colony can never restore: the
   // ground-id match in vehicle-persistence refuses it.)
   const machinesRef = useRef<VehicleMachinesState | null>(null);
+  // THE SETTLE'S WINDOW (pilot-recovery, Nov 21 2026): a recovery
+  // transit settles in the record — the carrier lands beside the
+  // buggy she was called to — but the merge below lets the ref win
+  // position wholesale, so the landing never reached the standing
+  // view and the called ship "never came" (proven at 666 m of
+  // separation in the deep-field drive; at park distances the read
+  // had been too small to convict). The settle's signature is
+  // visible right here: a transit standing in one state snapshot
+  // and gone in the next means a verb just wrote the landing into
+  // THIS state. For a short window after that edge, the state's
+  // record wins whole — stand and tanks — long enough for the
+  // view to adopt the landing and flush it back as its own word,
+  // after which the ref rules again as always.
+  const transitWasRef = useRef(false);
+  const settleUntilRef = useRef<{ ship: number; buggy: number }>({ ship: 0, buggy: 0 });
+  const transitStanding = state.recovery?.transit != null;
+  if (transitWasRef.current && !transitStanding) {
+    const until = Date.now() + 15000;
+    settleUntilRef.current = { ship: until, buggy: until };
+  }
+  transitWasRef.current = transitStanding;
 
   return (
     <div
@@ -287,7 +308,29 @@ export default function HomeGroundPage({
                 const st = state.vehicleMachines ?? null;
                 if (!ref) return st;
                 if (!st) return ref;
-                return { buggy: ref.buggy ?? st.buggy ?? null, ship: ref.ship ?? st.ship ?? null };
+                // TANKS FROM THE STATE AT REST (pilot-recovery,
+                // Nov 21 2026): the ref wins for where a machine
+                // stands (the view drives her), but a server verb —
+                // a refuel from a window — lands in the state while
+                // the view's tanks stand stale, and the whole-record
+                // win shadowed it: the seat refuel that never reached
+                // the take-off gate. When a machine stands at the
+                // SAME spot in both records she has not moved since
+                // the ref's word, so any tank difference is a verb's
+                // work and the state's tanks are the truth. A machine
+                // that moved keeps the ref's tanks whole: her burn
+                // is the view's own business, flushed home on her
+                // heartbeat, and the record catches up at her rest.
+                const mergeMachine = <T extends { x: number; z: number; power?: import("../game/vehicle-power").MachinePower }>(r: T | null | undefined, s: T | null | undefined, kind: "ship" | "buggy"): T | null => {
+                  if (!r) return s ?? null;
+                  if (!s) return r;
+                  // A settle just landed in this state (the window
+                  // above): its record is the truth, stand and all.
+                  if (Date.now() < settleUntilRef.current[kind]) return s;
+                  const sameSpot = Math.abs(r.x - s.x) < 0.001 && Math.abs(r.z - s.z) < 0.001;
+                  return sameSpot && s.power ? { ...r, power: s.power } : r;
+                };
+                return { buggy: mergeMachine(ref.buggy, st.buggy, "buggy"), ship: mergeMachine(ref.ship, st.ship, "ship") };
               })()}
               buggyAboardShip={state.recovery?.buggyAboardShip != null}
               onRecoveryVerb={async (verb) => {

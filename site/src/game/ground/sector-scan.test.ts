@@ -133,16 +133,12 @@ describe("sector scan — the orbit read's belt fields (scan-flight)", () => {
     expect(contactDistance(cs[0].x, cs[0].z, cs[2])).toBeGreaterThan(rim);
   });
 
-  test("the read names the field and the band — the stitch's facts (the crossing is retired)", () => {
+  test("the read names the field and the crossing — the retired list's own facts", () => {
     const cs = orbitBeltContacts(belts, 0, 0, 2400);
     const field = cs[0].lines.find((l) => l.label === "Field");
     expect(field?.value).toContain("24 mining rocks");
     expect(field?.value).toContain("3 Victor rocks");
-    // SPACE STITCH (Nov 21 2026): there is no crossing and no
-    // timer — the read names the band and the way in: fly the
-    // bearing, straight in.
-    expect(cs[0].lines.find((l) => l.label === "Crossing")).toBeUndefined();
-    const band = cs[0].lines.find((l) => l.label === "Band");
-    expect(band?.value).toContain("Orbit");
+    const crossing = cs[0].lines.find((l) => l.label === "Crossing");
+    expect(crossing?.value).toContain("5 minutes");
   });
 });

@@ -37,7 +37,6 @@
 // ============================================================================
 
 import { BELT_RADIUS_M, rockRemaining, type RockLife, type SpaceBelt, type SpaceRock } from "../space-belts";
-import type { PresenceGrade } from "../ship-positions";
 import type { BeltClaimRead } from "../belt-ledger";
 import type { VisitingShipRead } from "../ship-jump";
 import { SECTION_M } from "../world-grid";
@@ -71,22 +70,10 @@ export interface SectorContact {
    *  in the sector — the view reads its Dist as the orbit line
    *  and its Bearing as all around. */
   rim?: boolean;
-  /** The belt this contact stands for, when it is one (the orbit
-   *  read's belt fields): the view's FLY THERE flies her to its
-   *  heart on the space approach (space-stitch — the crossing
-   *  verb is retired; flying is just flying). */
+  /** The belt this contact jumps to, when it is one (the orbit
+   *  read's belt fields): the view's FLY THERE runs the belt
+   *  jump verb for this index. */
   beltIndex?: number;
-  /** A planet-frame point that stands in the ORBIT BAND (the
-   *  wormhole's mouth when she stands in a belt, read from the
-   *  planet frame): FLY THERE flies the space approach to it —
-   *  the orbit-band cruise, no landing — not the ground road. */
-  space?: boolean;
-  /** A FOREIGN hull read presence-grade (the scan intel law):
-   *  the contact's x/z are NOT her position — they are the plot
-   *  placement of her bearing point × distance band around the
-   *  reader. FLY THERE / JUMP THERE refuse her with the law's
-   *  own line: presence is all a scanner ever gets. */
-  presenceOnly?: boolean;
 }
 
 /** The mass-class pencils (owner grades space numbers): a rock's
@@ -134,54 +121,6 @@ export function beltScanContacts(
       z: rock.z,
       standing: "system",
       lines,
-    };
-  });
-}
-
-/** FOREIGN HULLS, PRESENCE-GRADE (the scan intel law, Nov 21
- *  2026): the server's read (ship-positions.ts presenceGradeFor)
- *  answers bearing points + distance bands and nothing else —
- *  this builder places each grade on the plot at its bearing
- *  point's centre angle and its band's radius (PENCIL fractions
- *  of the read's range: close a quarter out, near half, far near
- *  the rim). The contact carries no name but "Ship contact", no
- *  class but the law's own words, and the NEUTRAL stance of an
- *  unknown reader (the radar color law). Her true position is
- *  not in this shape because it was never on the wire. */
-const BAND_PLOT_FRACTION: Record<PresenceGrade["band"], number> = {
-  close: 0.25,
-  near: 0.55,
-  far: 0.85,
-};
-
-const BAND_WORDS: Record<PresenceGrade["band"], string> = {
-  close: "Close — under 500 m",
-  near: "Near — under 1.5 km",
-  far: "Far — beyond 1.5 km",
-};
-
-export function foreignShipContacts(
-  grades: readonly PresenceGrade[],
-  cx: number,
-  cz: number,
-  rangeM: number,
-): SectorContact[] {
-  return grades.map((g, i) => {
-    const rad = (g.bearingIdx * 45 * Math.PI) / 180;
-    const d = rangeM * BAND_PLOT_FRACTION[g.band];
-    return {
-      id: `foreign-${i}`,
-      cls: "ship",
-      name: "Ship contact",
-      classLine: "Ship — presence only",
-      x: cx + Math.sin(rad) * d,
-      z: cz + Math.cos(rad) * d,
-      standing: "neutral",
-      lines: [
-        { label: "Bearing", value: g.bearingPoint },
-        { label: "Dist", value: BAND_WORDS[g.band] },
-      ],
-      presenceOnly: true,
     };
   });
 }
@@ -234,13 +173,10 @@ export function berthedShipContacts(
  *  belt IS the largest mass field in the system, and the scan's
  *  founding law is that anything giving off mass shows. A belt
  *  rings the whole world, so it has no point in the sector: it
- *  stands on the plot's RIM at a bearing by its index. Under the
- *  SPACE STITCH (Nov 21 2026, later the same day) the rim bearing
- *  is also the belt heart's true bearing in the planet frame —
- *  the plot's rim and the sky agree — and its FLY THERE is a
- *  real flight on the space approach, not a verb: the crossing
- *  timer is retired. Its mass class reads off the field's whole
- *  yield body — the economy's own measure, as ever. */
+ *  stands on the plot's RIM at a bearing by its index, and its
+ *  FLY THERE runs the standing belt-jump verb (the crossing the
+ *  retired list started). Its mass class reads off the field's
+ *  whole yield body — the economy's own measure, as ever. */
 export const BELT_RIM_FRACTION = 0.92;
 
 export function orbitBeltContacts(
@@ -265,7 +201,7 @@ export function orbitBeltContacts(
       standing: "system" as const,
       lines: [
         { label: "Field", value: `${mining} mining rocks · ${victors} Victor rocks` },
-        { label: "Band", value: "Orbit — fly the bearing, straight in" },
+        { label: "Crossing", value: "5 minutes" },
       ],
       rim: true,
       beltIndex: belt.index,

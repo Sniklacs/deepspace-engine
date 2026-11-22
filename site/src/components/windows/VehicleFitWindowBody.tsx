@@ -34,6 +34,7 @@ import { SHIP_HP_MAX, SHIP_HULL, SHIP_HULL_MAX_TIER, SHIP_HULL_PER_TIER, SHIP_HU
 import { BUGGY_TANK, SHIP_TANK, createMachinePower, machineSilent } from "../../game/vehicle-power";
 
 import { escortCandidates } from "../../game/escort";
+import { openWindow } from "../../game/windows/window-store";
 import { CrewSeatsPanel } from "./CrewSeatsPanel";
 import { RackContainerPanel } from "./RackContainerPanel";
 import { savedCrewAssignment, simulateFitChanges, stageCrewPick } from "../../game/crew-seats";
@@ -205,6 +206,33 @@ export function VehicleFitWindowBody({ state, vehicle, initialSection, atBase, m
           </div>
           <div className="mt-0.5 text-[11px] text-text-3">{atBase ? t("vehicle.baseNote") : t("vehicle.fieldNote")}</div>
         </div>
+      </div>
+
+      {/* RECOVERY — THE PLAINLY-LABELED DOOR AT THE WINDOW'S TOP
+          (pilot-recovery fix, strand 3, Nov 21 2026): this body's
+          power ledger, refuel buttons and recovery block live in
+          the KEEPER tab — a crew-readiness word — and a stranded
+          pilot who opened her window on the ground found gun
+          fittings and no Refuel anywhere (the owner's own report,
+          twice in one day). This door stands above the tabs, on
+          every tab, in plain words, and opens the seat-recovery
+          window for THIS machine: Refuel / Call carrier / Tow, the
+          same judges, unburied. The keeper tab's blocks stand as
+          they were — one truth, more doors. */}
+      <div className="border-b border-white/10 px-3 py-2">
+        <button
+          type="button"
+          data-testid="vehicle-recovery-open"
+          onClick={() => openWindow("seat-recovery", {
+            key: vehicle,
+            titleKey: "windows.seatRecoveryTitle",
+            titleFallback: "Recovery",
+            props: { seatVehicle: vehicle },
+          })}
+          className="flex min-h-[44px] w-full items-center rounded-lg border border-amber-300/50 bg-amber-400/10 px-3 text-left text-sm font-bold text-amber-100"
+        >
+          🆘 {t("seatRecovery.button", "Recovery")} — {vehicle === "ship" ? t("seatRecovery.panelHintShip", "refuel, call the carrier, tow") : t("seatRecovery.panelHintBuggy", "refuel, call the ship, tow")}
+        </button>
       </div>
 
       {/* section tabs */}
