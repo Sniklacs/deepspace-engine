@@ -5053,11 +5053,6 @@ export default function GroundView({
         vz: fwd.z * veh.buggy.speed,
         hullUnits: buggyJudgeHullUnits(veh.buggy),
         armorMult: hostEffectOfParts(modifierParts, { kind: "vehicle", ref: "buggy" }).armorMult,
-        // ARMOR KINDS (weapons & armor wave): the fitted kind, its
-        // remnant flag, and the live soak pool ride into the judge.
-        armorKind: veh.buggy.platingKind ?? "plate",
-        armorRemnant: veh.buggy.platingRemnant === true,
-        armorPoolUnits: (veh.buggy.armorPoolPts ?? 0) / 100,
         holder: "mine",
         seated: veh.mode === "buggy",
       });
@@ -5078,9 +5073,6 @@ export default function GroundView({
         altitudeM: veh.ship.altitudeM,
         hullUnits: shipJudgeHullUnits(veh.ship),
         armorMult: hostEffectOfParts(modifierParts, { kind: "vehicle", ref: "ship" }).armorMult,
-        armorKind: veh.ship.platingKind ?? "plate",
-        armorRemnant: veh.ship.platingRemnant === true,
-        armorPoolUnits: (veh.ship.armorPoolPts ?? 0) / 100,
         holder: "mine",
         seated: veh.mode === "ship",
       });
@@ -9075,13 +9067,6 @@ export default function GroundView({
             else if (ev.vehicleId === "ship" && veh.ship) shipSetJudgeHull(veh.ship, ev.vehicleHullUnits ?? 0);
             else if (veh.mode === "buggy" && veh.buggy) buggySetJudgeHull(veh.buggy, ev.vehicleHullUnits ?? 0);
             else if (veh.mode === "ship" && veh.ship) shipSetJudgeHull(veh.ship, ev.vehicleHullUnits ?? 0);
-            // ARMOR KINDS: the pool spend rides the same verdict home
-            // — the judge ate pool points; the live pool pays them.
-            if (ev.poolAbsorbedUnits && ev.poolAbsorbedUnits > 0) {
-              const spentPts = ev.poolAbsorbedUnits * 100;
-              const named = ev.vehicleId === "buggy" ? veh.buggy : ev.vehicleId === "ship" ? veh.ship : veh.mode === "buggy" ? veh.buggy : veh.mode === "ship" ? veh.ship : null;
-              if (named) named.armorPoolPts = Math.max(0, (named.armorPoolPts ?? 0) - spentPts);
-            }
             const e = groundEventXY(ev.x ?? pose.x, ev.z ?? pose.z);
             battleSfx.impact(e.x, e.y, false);
           } else if (ev.type === "vehicle-down") {
@@ -9519,7 +9504,7 @@ export default function GroundView({
               : unlockedMountHitFactor(sDist, sSpeed);
             const r = shipFireAtFigure(veh.ship, fig,
               shipSeatMultipliers(vehPropsRef.current.fits, vehPropsRef.current.pilotLevel),
-              fight.rng(), sFactor, vehPropsRef.current.machineRace);
+              fight.rng(), sFactor);
             if (!r.fired && r.reason && r.reason.startsWith(GUN_FEED_MARK)) setVehNote(r.reason);
             if (r.fired) {
               battleSfx.shot("turret", he.x, he.y);

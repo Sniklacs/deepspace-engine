@@ -106,8 +106,6 @@ import {
 import { groundHeightAt } from "./ground-height";
 import { STAND_TARGET_HEIGHT } from "./ground-posture";
 import { BUILD_JUNK_HITS } from "../turret-packs";
-import { armorKindTakenMult, armorPoolAbsorb, type ArmorKind } from "../armor";
-import { damageKindOf, type DamageKind } from "../weapons";
 import {
   trackingClassForKind,
   trackingDisplacedPos,
@@ -383,11 +381,6 @@ export interface FightEvent {
   /** TURRET DEATH: the scene box id of the turret that fell
    *  (turret-down events) — the view maps it back to its record. */
   turretId?: string;
-  /** ARMOR KINDS (weapons & armor wave, Nov 22 2026): the soak-pool
-   *  points this vehicle-hit ate, in judge units (vehicle-hit only)
-   *  — the view spends the machine's live pool by it, the same
-   *  judge-prices / view-applies pattern as vehicleHullUnits. */
-  poolAbsorbedUnits?: number;
   kind?: TroopType;
   x?: number;
   z?: number;
@@ -505,21 +498,6 @@ export interface FightVehicle {
    *  strike against the machine — direct or splash — prices
    *  through it in strikeVehicle. */
   armorMult?: number;
-  /** THE ARMOR'S KIND (weapons & armor wave — spec §3): the fitted
-   *  plating's kind, stamped by the view from the machine's live
-   *  state. Absent = no kind read (the strike prices as before).
-   *  strikeVehicle prices the firing weapon's damage word against
-   *  it: the soak pool eats its own word first, the remainder
-   *  prices through armorKindTakenMult, composed with armorMult. */
-  armorKind?: ArmorKind;
-  /** The fitted plating is a REMNANT (salvage law): its kind
-   *  answer bends at half in the strike's pricing. */
-  armorRemnant?: boolean;
-  /** THE SOAK POOL, in judge units (100 pool points = 1 unit, the
-   *  machines' shared line): stamped by the view from the live
-   *  state's armorPoolPts; spent here; the spend rides the
-   *  vehicle-hit verdict home (poolAbsorbedUnits). */
-  armorPoolUnits?: number;
   /** Whose machine this is, in holder words. The target picker's
    *  stance gates read it exactly as they read a turret's: only
    *  chorus / enemy machines are ever engaged; ALIGNED is a hard
@@ -888,32 +866,9 @@ function strikeVehicle(
   dmg: number,
   sx?: number,
   sz?: number,
-  dmgKind?: DamageKind,
 ): number {
   if (dmg <= 0 || v.hullUnits <= 0) return 0;
-  // THE KIND READ (weapons & armor wave — spec §3): when the firing
-  // weapon's damage word is named and the machine wears a kind, the
-  // soak pool eats its own word first (priced in points at the
-  // shared 100-points-per-unit line), and the remainder prices
-  // through the kind's taken multiplier — a full answer (plate vs
-  // kinetic) prices 1.0, so unkinded fire and answered fire both
-  // read EXACTLY the standing line.
-  let rest = dmg;
-  let poolAbsorbedUnits = 0;
-  if (dmgKind && v.armorKind) {
-    const poolUnits = Math.max(0, v.armorPoolUnits ?? 0);
-    const eat = armorPoolAbsorb(v.armorKind, poolUnits * 100, dmgKind, rest * 100);
-    if (eat.absorbed > 0) {
-      poolAbsorbedUnits = eat.absorbed / 100;
-      v.armorPoolUnits = poolUnits - poolAbsorbedUnits;
-      rest = eat.through / 100;
-    }
-    if (rest > 0) {
-      rest = rest * armorKindTakenMult(v.armorKind, dmgKind, { remnant: v.armorRemnant === true });
-    }
-  }
-  const taken = rest * (v.armorMult ?? 1);
-  if (taken <= 0 && poolAbsorbedUnits <= 0) return 0;
+  const taken = dmg * (v.armorMult ?? 1);
   v.hullUnits = Math.max(0, v.hullUnits - taken);
   f.events.push({
     type: "vehicle-hit",
@@ -922,7 +877,6 @@ function strikeVehicle(
     x: v.x,
     z: v.z,
     dmg: taken,
-    ...(poolAbsorbedUnits > 0 ? { poolAbsorbedUnits } : {}),
     sx,
     sz,
   });
@@ -958,7 +912,6 @@ function splashVehicles(
   shotDistM: number,
   sx: number,
   sz: number,
-  dmgKind?: DamageKind,
 ): number {
   let total = 0;
   for (const v of f.vehicles ?? []) {
@@ -969,7 +922,7 @@ function splashVehicles(
       : { x: v.x, z: v.z };
     const fall = siegeFalloff(Math.hypot(eff.x - px, eff.z - pz));
     if (fall <= 0) continue;
-    total += strikeVehicle(f, v, centerDmg(fall), sx, sz, dmgKind);
+    total += strikeVehicle(f, v, centerDmg(fall), sx, sz);
   }
   return total;
 }
@@ -1072,7 +1025,7 @@ export function turretShoot(
     // mover. Shells never did discriminate; tonight the machines
     // finally stand where the shells land. The hero's OWN machines
     // are priced too: a blast is a blast.
-    total += splashVehicles(f, aimX, aimZ, turretDmg, trackCls, shotDistM, shooter.x, shooter.z, damageKindOf(shooter.kind) ?? undefined);
+    total += splashVehicles(f, aimX, aimZ, turretDmg, trackCls, shotDistM, shooter.x, shooter.z);
     return total;
   }
   // Direct fire must SEE — from the gun, not from the hero. The
@@ -1113,7 +1066,7 @@ export function turretShoot(
         if (f.rng() > factor) return 0;
       }
     }
-    return strikeVehicle(f, vehLive, spec.power * GROUND_TURRET_DMG_PER_POWER, shooter.x, shooter.z, damageKindOf(shooter.kind) ?? undefined);
+    return strikeVehicle(f, vehLive, spec.power * GROUND_TURRET_DMG_PER_POWER, shooter.x, shooter.z);
   }
   const losBoxes = losBoxesForShooter(boxes, shooter.x, shooter.z, shooter.bunkerId);
   if (!losClear(shooter.x, shooter.z, live.x, live.z, losBoxes)) return 0;
@@ -1295,9 +1248,7 @@ export function flakFire(
   }
   const ship = flakTargetFor(f, gun);
   if (!ship) return 0;
-  // Flak's word is explosive (the catalogue's card) — Reactive
-  // answers her in the strike's kind pricing.
-  return strikeVehicle(f, ship, FLAK_BURST_DAMAGE * FLAK_CLOUD_FACTOR, gun.x, gun.z, "explosive");
+  return strikeVehicle(f, ship, FLAK_BURST_DAMAGE * FLAK_CLOUD_FACTOR, gun.x, gun.z);
 }
 
 // ---- THE TARGET PICKER — "turrets target the closest thing" ----------------

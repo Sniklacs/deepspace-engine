@@ -15,7 +15,6 @@ import { useT } from "../i18n/I18n";
 import {
   applyVehicleFit,
   ensureVehicleFits,
-  holderShipClass,
   integralGunKind,
   keeperOf,
   mountBacked,
@@ -35,8 +34,6 @@ import { SHIP_HP_MAX, SHIP_HULL, SHIP_HULL_MAX_TIER, SHIP_HULL_PER_TIER, SHIP_HU
 import { BUGGY_TANK, SHIP_TANK, createMachinePower, machineSilent } from "../../game/vehicle-power";
 
 import { ensureSalvage, salvageItemName, salvageItemStateLine } from "../../game/salvage";
-import { gunClassAllowed, gunClassGateLine, weaponDef } from "../../game/weapons";
-import { ARMOR_KINDS, armorPoolMax } from "../../game/armor";
 import { SHIP_TOOL_KINDS } from "../../game/ship-tool-seam";
 import { escortCandidates } from "../../game/escort";
 import { openWindow } from "../../game/windows/window-store";
@@ -84,10 +81,6 @@ function dryRunFit(state: GameState, vehicle: VehicleId, change: VehicleFitChang
     pilotSkills: state.pilotSkills,
     mechSkills: state.mechSkills,
     salvage: state.salvage,
-    // The yard record rides the dry-run too (weapons & armor wave):
-    // the gun-class gate must judge the same hull here as the
-    // server will, or a frigate's lawful fit reads refused.
-    worldMap: state.worldMap,
   };
   const clone = structuredClone(slice) as VehicleFitHolder;
   return applyVehicleFit(clone, vehicle, change, ctx);
@@ -140,10 +133,6 @@ export function VehicleFitWindowBody({ state, vehicle, initialSection, atBase, m
   const ctx: FitContext = useMemo(() => ({ atBase: atBase === true, moving: moving === true }), [atBase, moving]);
   const fits = useMemo(() => ensureVehicleFits(state), [state]);
   const fit = vehicle === "buggy" ? fits.buggy : fits.ship;
-  /** The command ship's hull class (weapons & armor wave): the gun
-   *  rows read their class gate off it — a lawful fit and a gated
-   *  one are both shown, the gate in one line (the Button Law). */
-  const shipCls = useMemo(() => holderShipClass(state), [state]);
   const packs = useMemo(() => turretPackStateOf(state), [state]);
   const readiness = useMemo(() => rackReadiness(state, vehicle), [state, vehicle]);
   const backed = useMemo(() => mountBacked(state, vehicle), [state, vehicle]);
@@ -327,25 +316,16 @@ export function VehicleFitWindowBody({ state, vehicle, initialSection, atBase, m
               const shipProfile = vehicle === "ship" ? shipGunProfileFor(kind) : null;
               const onRack = rackCount(fit, "pack", kind);
               const held = packCount(packs, kind);
-              // THE CATALOGUE CARD (weapons & armor wave): class +
-              // damage word lead the row; a gun this hull may not
-              // carry keeps its Fit button and speaks its gate in
-              // one line (the Button Law) — the dry-run and the
-              // server refuse with the same words.
-              const def = weaponDef(kind);
-              const card = def ? `${t(`vehicle.cls.${def.cls}`)} · ${t(`vehicle.dmg.${def.kind}`)} · ` : "";
-              const gate = vehicle === "ship" && def && !gunClassAllowed(shipCls, kind) ? gunClassGateLine(shipCls, kind) : null;
               return (
                 <GunRow
                   key={kind}
                   name={spec?.name ?? kind}
                   sub={
-                    gate ??
-                    (buggyProfile
-                      ? `${card}${t("vehicle.profileLine", { dmg: buggyProfile.dmg.toFixed(3), range: String(buggyProfile.rangeM) })} · ${t("vehicle.onRack", { n: String(onRack) })} · ${t("vehicle.packsHeld", { n: String(held) })}`
+                    buggyProfile
+                      ? `${t("vehicle.profileLine", { dmg: buggyProfile.dmg.toFixed(3), range: String(buggyProfile.rangeM) })} · ${t("vehicle.onRack", { n: String(onRack) })} · ${t("vehicle.packsHeld", { n: String(held) })}`
                       : shipProfile
-                        ? `${card}${t("vehicle.profileShipLine", { dmg: shipProfile.dmg.toFixed(3) })} · ${t("vehicle.onRack", { n: String(onRack) })} · ${t("vehicle.packsHeld", { n: String(held) })}`
-                        : t("vehicle.noGunForFigures"))
+                        ? `${t("vehicle.profileShipLine", { dmg: shipProfile.dmg.toFixed(3) })} · ${t("vehicle.onRack", { n: String(onRack) })} · ${t("vehicle.packsHeld", { n: String(held) })}`
+                        : t("vehicle.noGunForFigures")
                   }
                   fitted={fit.gunKind === kind}
                   fittedLabel={t("vehicle.fitted")}
@@ -374,54 +354,24 @@ export function VehicleFitWindowBody({ state, vehicle, initialSection, atBase, m
                 </button>
               </div>
             ) : null}
-            {locker.filter((i) => i.kind === "gun").map((item) => {
-              const def = weaponDef(item.ref);
-              const card = def ? `${t(`vehicle.cls.${def.cls}`)} · ${t(`vehicle.dmg.${def.kind}`)} · ` : "";
-              const gate = vehicle === "ship" && def && !gunClassAllowed(shipCls, item.ref) ? gunClassGateLine(shipCls, item.ref) : null;
-              return (
-                <GunRow
-                  key={item.id}
-                  name={salvageItemName(item)}
-                  sub={gate ?? `${card}${salvageItemStateLine(item)} · ${t("vehicle.fromSalvage")}`}
-                  fitted={false}
-                  fittedLabel={t("vehicle.fitted")}
-                  fitLabel={t("vehicle.fit")}
-                  testId={`vehicle-gun-gear-${item.id}`}
-                  onFit={() => doChange({ type: "fit-gear-gun", itemId: item.id })}
-                />
-              );
-            })}
+            {locker.filter((i) => i.kind === "gun").map((item) => (
+              <GunRow
+                key={item.id}
+                name={salvageItemName(item)}
+                sub={`${salvageItemStateLine(item)} · ${t("vehicle.fromSalvage")}`}
+                fitted={false}
+                fittedLabel={t("vehicle.fitted")}
+                fitLabel={t("vehicle.fit")}
+                testId={`vehicle-gun-gear-${item.id}`}
+                onFit={() => doChange({ type: "fit-gear-gun", itemId: item.id })}
+              />
+            ))}
           </div>
         ) : null}
 
         {section === "armor" ? (
           <div className="space-y-1.5">
             <h4 className="text-xs font-semibold uppercase tracking-wider text-text-3">{t(vehicle === "buggy" ? "vehicle.armorName.buggy" : "vehicle.armorName.ship")}</h4>
-            {/* THE KIND (weapons & armor wave — spec §3): one kind
-                per fit, each answering one damage word. A salvaged
-                piece wears its own skin (plate) — the kind rows
-                stand down while one is fitted. Kind changes are
-                yard work: the verb refuses in the field, in place. */}
-            {!fit.platingInstance ? (
-              <div className="space-y-1.5" data-testid="vehicle-armor-kinds">
-                <h5 className="text-[11px] font-semibold uppercase tracking-wider text-text-3">{t("vehicle.kindTitle")}</h5>
-                {ARMOR_KINDS.map((kind) => {
-                  const pool = armorPoolMax(kind, fit.tier);
-                  return (
-                    <GunRow
-                      key={kind}
-                      name={t(`vehicle.kind.${kind}`)}
-                      sub={`${t(`vehicle.kindLine.${kind}`)}${pool > 0 ? ` · ${t("vehicle.poolLine", { pool: String(pool) })}` : ""}`}
-                      fitted={fit.platingKind === kind}
-                      fittedLabel={t("vehicle.fitted")}
-                      fitLabel={t("vehicle.fit")}
-                      testId={`vehicle-kind-${kind}`}
-                      onFit={() => doChange({ type: "fit-plating", tier: fit.tier, kind })}
-                    />
-                  );
-                })}
-              </div>
-            ) : null}
             {Array.from({ length: maxTier + 1 }, (_, tier) => {
               const speedPct = Math.round((1 - (vehicle === "buggy" ? BUGGY_PLATING_SPEED_PER_TIER : SHIP_HULL_SPEED_PER_TIER) * tier) * 100);
               const sub =

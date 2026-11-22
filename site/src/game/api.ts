@@ -72,11 +72,11 @@ import {
   keeperFeed,
   keeperFuel,
   mountBacked,
+  scoutGunAllowed,
   type ShipFit,
   type VehicleFitChange,
   type VehicleId,
 } from "./vehicle-loadouts";
-import { gunClassAllowed } from "./weapons";
 // CREW LINES (Nov 9 2026): the gunner line + the ship-kill XP split,
 // the logistics line + its one bends read, painted fire control, and
 // EW jamming — the command ship's stations, built on the pilot
@@ -1809,7 +1809,7 @@ const wormholePassFn = createServerFn({ method: "POST" }).validator(
     const mass = Math.round(
       shipMassOf({
         cls,
-        fitGun: fit?.gunKind && mountBacked(st, "ship") && gunClassAllowed(cls, fit.gunKind) ? fit.gunKind : null,
+        fitGun: fit?.gunKind && mountBacked(st, "ship") && scoutGunAllowed(fit.gunKind) ? fit.gunKind : null,
         fitTier: fit?.tier ?? 0,
         holdUnits,
         buggyAboard: data.buggyAboard,
@@ -1972,7 +1972,7 @@ const scuttleShipFn = createServerFn({ method: "POST" }).validator(
     const mass = Math.round(
       shipMassOf({
         cls,
-        fitGun: fit?.gunKind && mountBacked(st, "ship") && gunClassAllowed(cls, fit.gunKind) ? fit.gunKind : null,
+        fitGun: fit?.gunKind && mountBacked(st, "ship") && scoutGunAllowed(fit.gunKind) ? fit.gunKind : null,
         fitTier: fit?.tier ?? 0,
         holdUnits: 0,
         buggyAboard: false,
@@ -2333,7 +2333,7 @@ const jumpShipFn = createServerFn({ method: "POST" }).validator(
     takeVisitingShip(st, visiting.jumpId);
   } else {
     machines.ship = null;
-    fits.ship = { gunKind: null, tier: 0, rack: [], hazardDuty: null, gunInstance: null, platingInstance: null, platingKind: "plate", armorPoolPts: 0, pilotId: null, engineerId: null, gunnerId: null, logisticsId: null, toolKind: null, toolInstance: null, presets: savedShipFit.presets };
+    fits.ship = { gunKind: null, tier: 0, rack: [], hazardDuty: null, gunInstance: null, platingInstance: null, pilotId: null, engineerId: null, gunnerId: null, logisticsId: null, toolKind: null, toolInstance: null, presets: savedShipFit.presets };
   }
   st.resources.gas = savedGas - RAID_JUMP_FUEL_PER_SHIP;
   st.resources.supplies = savedSupplies - RAID_JUMP_SUPPLIES_PER_SHIP;
@@ -3138,7 +3138,7 @@ const assignFieldHeroFn = createServerFn({ method: "POST" }).validator(
 // refusal is answered with its plain line and nothing is saved.
 const vehicleFitChangeSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("fit-gun"), kind: z.string().nullable() }),
-  z.object({ type: z.literal("fit-plating"), tier: z.number(), kind: z.enum(["plate", "ablative", "reactive"]).optional() }),
+  z.object({ type: z.literal("fit-plating"), tier: z.number() }),
   z.object({ type: z.literal("fit-tool"), kind: z.enum(["mining", "salvage"]).nullable() }),
   z.object({ type: z.literal("fit-gear-gun"), itemId: z.string().nullable() }),
   z.object({ type: z.literal("fit-gear-plating"), itemId: z.string().nullable() }),

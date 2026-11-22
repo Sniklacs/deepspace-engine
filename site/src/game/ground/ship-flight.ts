@@ -37,9 +37,6 @@ import { ROCK_STEP_OVER_M, forwardVec, type GroundBox } from "./ground-model";
 import { aegisAbsorb } from "../war/troop-xp";
 import { TURRETS } from "../war/beachheads";
 import { remnantIntervalS } from "../modifiers";
-import { armorKindTakenMult, armorPoolAbsorb, type ArmorKind } from "../armor";
-import { weaponDef, type DamageKind } from "../weapons";
-import { raceBendOf } from "../race-hulls";
 import {
   GUN_FEED_FACTORY,
   GUN_FEED_PER_SHOT,
@@ -223,23 +220,11 @@ export function shipGunProfileFor(kind: string | null | undefined): ShipGunProfi
 
 /** The profile the ship's guns fire with RIGHT NOW. A REMNANT gun
  *  (salvage law) fires at half rate — interval doubled, damage
- *  untouched (remnantIntervalS, game/modifiers.ts).
- *
- *  THE RACE BEND (weapons & armor wave — race-hulls.ts is the one
- *  table): when the caller names the colony's race, a KINETIC gun
- *  deals the bend's kineticDmgMult (Draconians ×1.15) — read from
- *  the fitted weapon's catalogue kind; her hull gun (kind null) is
- *  a kinetic gun by every standing read. No race named = the
- *  standing profile, exactly. */
-export function shipGunProfile(s: ShipState, race?: string | null): ShipGunProfile {
+ *  untouched (remnantIntervalS, game/modifiers.ts). */
+export function shipGunProfile(s: ShipState): ShipGunProfile {
   const p = shipGunProfileFor(s.gunKind) ?? { dmg: SHIP_GUN_DMG, intervalS: SHIP_GUN_INTERVAL_S };
-  let dmg = p.dmg;
-  if (race) {
-    const kind = s.gunKind ? weaponDef(s.gunKind)?.kind : "kinetic";
-    if (kind === "kinetic") dmg = dmg * raceBendOf(race).kineticDmgMult;
-  }
-  if (s.gunRemnant) return { dmg, intervalS: remnantIntervalS(p.intervalS, true) };
-  return { dmg, intervalS: p.intervalS };
+  if (s.gunRemnant) return { dmg: p.dmg, intervalS: remnantIntervalS(p.intervalS, true) };
+  return p;
 }
 
 // HULL PLATING: tiers of armorkit on the hull — armor bought with
@@ -324,18 +309,6 @@ export interface ShipState {
   /** The whole-hull as fitted (loadout build): SHIP_HULL grown by
    *  the hull tiers. Absent = derived from hullTier (shipHullMax). */
   hullMax01?: number;
-  /** THE PLATING'S KIND (weapons & armor wave — spec §3): plate /
-   *  ablative / reactive, written by applyShipFit. Absent = plate.
-   *  shipTakeHit prices the kind against the firing weapon's word. */
-  platingKind?: ArmorKind;
-  /** THE FITTED PLATING IS A REMNANT (salvage law): a salvaged
-   *  piece — its kind answer bends at half in shipTakeHit (the
-   *  tier's hull bonus already halves in applyShipFit). */
-  platingRemnant?: boolean;
-  /** THE SOAK POOL (spec §3): tier × 150 points of her pool word,
-   *  eaten before the hull. Spent by hits; restored only by a
-   *  refit (applyShipFit, on a kind/tier change). Absent = 0. */
-  armorPoolPts?: number;
   /** Flight minutes banked toward the next whole-minute pilot XP
    *  award (the view awards; this is only the accumulator's home). */
   airMinutes: number;
@@ -573,10 +546,6 @@ export function shipFireAtFigure(
   // price for this target (ground/target-lock.ts — the ladder
   // unlocked, the lock's factor locked). Absent = 1, the old price.
   hitFactor = 1,
-  // THE RACE BEND (weapons & armor wave): the firing colony's race —
-  // a kinetic gun deals its bend (shipGunProfile prices it). Absent
-  // = unbent, the standing price.
-  race?: string | null,
 ): { fired: boolean; hit?: boolean; event?: ShipGunEvent; reason?: string } {
   const refusal = shipGunRefusal(s);
   if (refusal) return { fired: false, reason: refusal };
@@ -594,7 +563,7 @@ export function shipFireAtFigure(
     };
   }
   if (target.dead || target.hp01 <= 0) return { fired: false, reason: "That one's already down." };
-  const profile = shipGunProfile(s, race);
+  const profile = shipGunProfile(s);
   s.gunCooldownS = profile.intervalS;
   s.feedSupplies = feed - GUN_FEED_PER_SHOT;
   if (roll > SHIP_GUN_HIT_CHANCE * hitFactor) return { fired: true, hit: false };
@@ -676,15 +645,15 @@ export function shipJudgeHullUnits(s: ShipState): number {
 
 /** One landed hit priced in HIT POINTS (a Thunder shell is 100).
  *  The ceiling gate and the DOWN law ride shipTakeHit. */
-export function shipTakePointsHit(s: ShipState, points: number, dmgKind?: DamageKind): { down: boolean } {
-  return shipTakeHit(s, Math.max(0, points) / SHIP_HP_MAX, dmgKind);
+export function shipTakePointsHit(s: ShipState, points: number): { down: boolean } {
+  return shipTakeHit(s, Math.max(0, points) / SHIP_HP_MAX);
 }
 
 /** One landed hit priced in the judge's designated units (a Thunder
  *  shell is 1.00) — the door the ground judge's own damage walks
  *  through. */
-export function shipTakeJudgeHit(s: ShipState, dmgJudgeUnits: number, dmgKind?: DamageKind): { down: boolean } {
-  return shipTakeHit(s, Math.max(0, dmgJudgeUnits) / SHIP_JUDGE_WHOLE, dmgKind);
+export function shipTakeJudgeHit(s: ShipState, dmgJudgeUnits: number): { down: boolean } {
+  return shipTakeHit(s, Math.max(0, dmgJudgeUnits) / SHIP_JUDGE_WHOLE);
 }
 
 /** Apply the ground judge's hull VERDICT (the run-over pattern: the
@@ -705,25 +674,9 @@ export function shipSetJudgeHull(s: ShipState, units: number): { down: boolean }
 /** Ground fire reaching UP: one landed round against the ship. Only
  *  inside the ceiling (the same law, the other direction); the ship's
  *  hull spends like any hull. At 0 she is DOWN. */
-export function shipTakeHit(s: ShipState, dmg: number, dmgKind?: DamageKind): { down: boolean } {
+export function shipTakeHit(s: ShipState, dmg: number): { down: boolean } {
   if (!shipInGroundFight(s)) return { down: false };
-  let rest = Math.max(0, dmg);
-  // THE KIND READ (weapons & armor wave, Nov 22 2026 — spec §3): when
-  // the caller names the hit's damage word, the soak pool eats its
-  // own word first (in points, at the SHIP_HP_MAX line) and the
-  // remainder prices through armorKindTakenMult — plate under
-  // kinetic fire (mult 1.0), or any hit with no word named, prices
-  // EXACTLY the standing line below.
-  if (dmgKind) {
-    const kind = s.platingKind ?? "plate";
-    const eat = armorPoolAbsorb(kind, s.armorPoolPts ?? 0, dmgKind, rest * SHIP_HP_MAX);
-    if (eat.absorbed > 0) {
-      s.armorPoolPts = (s.armorPoolPts ?? 0) - eat.absorbed;
-      rest = eat.through / SHIP_HP_MAX;
-    }
-    if (rest > 0) rest = rest * armorKindTakenMult(kind, dmgKind, { remnant: s.platingRemnant === true });
-  }
-  s.hull01 = Math.max(0, s.hull01 - rest);
+  s.hull01 = Math.max(0, s.hull01 - Math.max(0, dmg));
   // The points door divides by 500: five ruled Thunder hits must
   // land EXACTLY on the down, not on binary residue (the buggy's
   // snap, vehicles.ts — one truth for both machines).

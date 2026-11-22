@@ -73,8 +73,6 @@ import {
 import { aegisAbsorb } from "../war/troop-xp";
 import { TURRETS } from "../war/beachheads";
 import { remnantIntervalS } from "../modifiers";
-import { armorEffectiveness, armorPoolAbsorb, type ArmorKind } from "../armor";
-import type { DamageKind } from "../weapons";
 import type { BuggyAngle } from "./buggy-skins";
 
 // ---- dimensions & pace (PENCIL — the owner's hands settle the feel) -------
@@ -268,16 +266,6 @@ export interface BuggyState {
    *  plating piece — it protects at HALF (buggyPlatingSoak halves);
    *  its pace tax stands whole (the piece weighs what it weighs). */
   platingRemnant?: boolean;
-  /** THE PLATING'S KIND (weapons & armor wave, Nov 22 2026 — spec
-   *  §3): plate / ablative / reactive, written by applyBuggyFit.
-   *  Absent = plate, the standing skin. buggyTakeHit prices the
-   *  kind against the firing weapon's damage word. */
-  platingKind?: ArmorKind;
-  /** THE SOAK POOL (spec §3): ablative/reactive fits carry a pool
-   *  (tier × 150) that eats its own damage word before the hull.
-   *  Spent by hits here; restored only by a refit (applyBuggyFit
-   *  restores it when the kind or tier changed). Absent = 0. */
-  armorPoolPts?: number;
   /** THE SEATED ENGINEER'S SPEED RUNG (crew-lines build, Nov 9
    *  2026): the top-speed multiplier the seat seam writes from
    *  mech-skills' engineerSeatBends (1 = no rung; ×1.25 at L10,
@@ -363,29 +351,10 @@ export function buggyTargetable(b: BuggyState): boolean {
  *  fraction first (buggyPlatingSoak — the read that waited for this
  *  consumer). At 0 she is DESTROYED: pace zeroes, the wreck stands.
  *  Fire at a wreck is refused by the read itself (no-op, not a
- *  re-kill).
- *
- *  THE KIND READ (weapons & armor wave, Nov 22 2026 — spec §3): when
- *  the caller names the hit's damage word, the soak pool eats its
- *  own word first (in points, at the BUGGY_HP_MAX line) and the
- *  plating's effectiveness against that word scales the standing
- *  soak fraction — so plate under kinetic fire, or any hit with no
- *  word named, prices EXACTLY the standing numbers above. */
-export function buggyTakeHit(b: BuggyState, dmg: number, dmgKind?: DamageKind): { destroyed: boolean } {
+ *  re-kill). */
+export function buggyTakeHit(b: BuggyState, dmg: number): { destroyed: boolean } {
   if (buggyDestroyed(b)) return { destroyed: false };
-  let rest = Math.max(0, dmg);
-  let soakFrac = buggyPlatingSoak(b);
-  if (dmgKind) {
-    const kind = b.platingKind ?? "plate";
-    const eat = armorPoolAbsorb(kind, b.armorPoolPts ?? 0, dmgKind, rest * BUGGY_HP_MAX);
-    if (eat.absorbed > 0) {
-      b.armorPoolPts = (b.armorPoolPts ?? 0) - eat.absorbed;
-      rest = eat.through / BUGGY_HP_MAX;
-    }
-    if (rest <= 0) return { destroyed: false };
-    soakFrac = soakFrac * armorEffectiveness(kind, dmgKind, { remnant: b.platingRemnant === true });
-  }
-  const soaked = rest * (1 - soakFrac);
+  const soaked = Math.max(0, dmg) * (1 - buggyPlatingSoak(b));
   const hull = buggyHull01(b) - soaked;
   // The points doors divide by 300 (a repeating binary fraction):
   // three ruled Thunder hits must land EXACTLY on the wreck, not on
@@ -439,15 +408,15 @@ export function buggyJudgeHullUnits(b: BuggyState): number {
 
 /** One landed hit priced in HIT POINTS (the ledger's face: a
  *  Thunder shell is 100). The wreck law rides buggyTakeHit. */
-export function buggyTakePointsHit(b: BuggyState, points: number, dmgKind?: DamageKind): { destroyed: boolean } {
-  return buggyTakeHit(b, Math.max(0, points) / BUGGY_HP_MAX, dmgKind);
+export function buggyTakePointsHit(b: BuggyState, points: number): { destroyed: boolean } {
+  return buggyTakeHit(b, Math.max(0, points) / BUGGY_HP_MAX);
 }
 
 /** One landed hit priced in the judge's designated units (a Thunder
  *  shell is 1.00) — the door the ground judge's own damage walks
  *  through, so a turret means the same thing to a buggy as to a man. */
-export function buggyTakeJudgeHit(b: BuggyState, dmgJudgeUnits: number, dmgKind?: DamageKind): { destroyed: boolean } {
-  return buggyTakeHit(b, Math.max(0, dmgJudgeUnits) / BUGGY_JUDGE_WHOLE, dmgKind);
+export function buggyTakeJudgeHit(b: BuggyState, dmgJudgeUnits: number): { destroyed: boolean } {
+  return buggyTakeHit(b, Math.max(0, dmgJudgeUnits) / BUGGY_JUDGE_WHOLE);
 }
 
 /** Apply the ground judge's hull VERDICT (the run-over pattern: the

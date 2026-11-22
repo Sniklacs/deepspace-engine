@@ -225,7 +225,7 @@ describe("hauling it whole — the second door", () => {
     const c = packedCrate(s);
     haulCrate(s, c.id, "buggy", T0);
     const fit = fitOf(s, "buggy");
-    fit.presets["Hauler"] = { gunKind: null, tier: 0, rack: [], hazardDuty: null, gunInstance: null, platingInstance: null, platingKind: "plate", armorPoolPts: 0 };
+    fit.presets["Hauler"] = { gunKind: null, tier: 0, rack: [], hazardDuty: null, gunInstance: null, platingInstance: null };
     const r = applyPreset(s, "buggy", "Hauler", { atBase: true });
     expect(r.ok).toBe(false);
     expect((r.error ?? '').includes("sealed crate")).toBe(true);

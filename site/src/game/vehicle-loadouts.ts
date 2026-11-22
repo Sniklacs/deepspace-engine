@@ -99,9 +99,6 @@ import {
 import { ensureVehicleMachines, type VehicleMachinesHolder } from "./vehicle-persistence";
 import { ensureSalvage, saneSalvageItem, type SalvageItem, type SalvageState } from "./salvage";
 import type { ShipToolKind } from "./ship-tool-seam";
-import { gunClassAllowed, gunClassGateLine } from "./weapons";
-import { armorPoolMax, saneArmorKind, type ArmorKind } from "./armor";
-import type { ShipClass } from "./worldmap";
 
 // ---- constants (PENCIL — one place, the owner's pen settles them) ----------
 
@@ -163,17 +160,6 @@ export interface VehicleFitCore {
    *  tiers, this record is the piece. Null = kit-built plating
    *  (armorkits committed by fitPlating), exactly as before. */
   platingInstance: SalvageItem | null;
-  /** THE ARMOR'S KIND (weapons & armor wave, Nov 22 2026 — spec §3):
-   *  plate / ablative / reactive. A fit wears ONE kind (mixing is an
-   *  open pencil). Legacy records name none and read plate — the
-   *  standing skin, so every old fit judges exactly as it did. */
-  platingKind: ArmorKind;
-  /** THE SOAK POOL'S REFIT VALUE (spec §3): the pool a fresh fit of
-   *  this kind+tier carries (armorPoolMax). The LIVE machine's pool
-   *  is spent by hits on its own state; applyFit restores this value
-   *  only when the kind or tier actually changed (a refit IS the
-   *  repair — pools never refill in flight). */
-  armorPoolPts: number;
 }
 
 export interface BuggyFit extends VehicleFitCore {
@@ -236,7 +222,7 @@ export interface VehicleLoadoutsState {
 }
 
 function emptyCore(): VehicleFitCore {
-  return { gunKind: null, tier: 0, rack: [], hazardDuty: null, gunInstance: null, platingInstance: null, platingKind: "plate", armorPoolPts: 0 };
+  return { gunKind: null, tier: 0, rack: [], hazardDuty: null, gunInstance: null, platingInstance: null };
 }
 
 export function emptyVehicleLoadouts(): VehicleLoadoutsState {
@@ -272,10 +258,6 @@ export interface VehicleFitHolder {
   prologue?: { heroes?: { id: string; fate?: string | null }[] } | null;
   pilotSkills?: Record<string, { xp: number }>;
   mechSkills?: Record<string, { xp: number }>;
-  /** The yard record (weapons & armor wave): holderShipClass reads
-   *  the command ship's class from it structurally — the gun-class
-   *  gate's input. Absent = scout, the standing class. */
-  worldMap?: { shipyard?: { ships?: readonly { class?: string }[] } } | null;
 }
 
 function res(holder: VehicleFitHolder, id: RackResourceId): number {
@@ -322,14 +304,6 @@ function sanitizeCore(raw: Partial<VehicleFitCore> | undefined): VehicleFitCore 
   core.gunInstance = gi && gi.kind === "gun" ? gi : null;
   const pi = saneSalvageItem(raw.platingInstance);
   core.platingInstance = pi && pi.kind === "armor" ? pi : null;
-  core.platingKind = saneArmorKind(raw.platingKind);
-  core.armorPoolPts = Math.max(
-    0,
-    Math.min(
-      armorPoolMax(core.platingKind, core.tier),
-      typeof raw.armorPoolPts === "number" && Number.isFinite(raw.armorPoolPts) ? Math.floor(raw.armorPoolPts) : armorPoolMax(core.platingKind, core.tier),
-    ),
-  );
   if (Array.isArray(raw.rack)) {
     for (const e of raw.rack) {
       if (!e || typeof e !== "object") continue;
@@ -632,29 +606,6 @@ export interface FitContext {
   atBase: boolean;
   /** The vehicle is under way — no field work happens at speed. */
   moving?: boolean;
-  /** THE SHIP'S HULL CLASS (weapons & armor wave): the gun-class
-   *  gate reads it (spec §1 fit shape). Absent = scout — the
-   *  command ship's standing class, so every caller that never
-   *  learned classes judges exactly as before. The fit doors pass
-   *  the class the yard record names (commandShipClassOf). */
-  shipClass?: ShipClass;
-}
-
-/** The hull class a holder's yard record names for its command ship
- *  — read STRUCTURALLY from worldMap (this module cannot import the
- *  ship-loadout read: it imports this one). An absent or bent record
- *  reads scout, the standing class. */
-const SHIP_CLASS_WORDS: readonly string[] = ["scout", "herald", "frigate", "vanguard", "bulwark", "fatcat", "tender"];
-export function holderShipClass(holder: VehicleFitHolder): ShipClass {
-  const wm = (holder as { worldMap?: unknown }).worldMap;
-  if (wm && typeof wm === "object") {
-    const ships = (wm as { shipyard?: { ships?: unknown } }).shipyard?.ships;
-    if (Array.isArray(ships) && ships.length > 0) {
-      const cls = (ships[0] as { class?: unknown } | null)?.class;
-      if (typeof cls === "string" && SHIP_CLASS_WORDS.includes(cls)) return cls as ShipClass;
-    }
-  }
-  return "scout";
 }
 
 /** The field-refit gate: returns a refusal, or null when the work may
@@ -708,15 +659,12 @@ export function fitGun(
   const fit = coreOf(holder, vehicle);
   const integral = integralGunKind(vehicle);
   const target = kind === integral ? null : kind;
-  if (vehicle === "ship" && target !== null) {
-    // THE GUN-CLASS GATE (weapons & armor wave — spec §1 fit shape):
-    // the scout's one-gun law, extended per hull class. The class
-    // comes from the caller's context (the doors read the yard
-    // record); absent, she is the Scout and the standing law stands.
-    const cls = ctx.shipClass ?? "scout";
-    if (!gunClassAllowed(cls, target)) {
-      return { ok: false, error: gunClassGateLine(cls, target) ?? "That gun can't ride this hull." };
-    }
+  if (vehicle === "ship" && target !== null && !scoutGunAllowed(target)) {
+    const spec = turretPackSpec(target)?.name ?? target;
+    return {
+      ok: false,
+      error: `The ${spec} can't ride the Scout — she carries ONE gun, chaingun class, and nothing heavier. She's a paper bag with eyes: her radar is her weapon. Fit the Chaingun, or keep her own hull gun.`,
+    };
   }
   if (target !== null) {
     const profile = vehicle === "buggy" ? mountProfileFor(target) : shipGunProfileFor(target);
@@ -762,7 +710,6 @@ export function fitPlating(
   vehicle: VehicleId,
   tier: number,
   ctx: FitContext,
-  kind?: ArmorKind | null,
 ): FitResult {
   const fit = coreOf(holder, vehicle);
   // Kit work and instance plating never mix on one hull: a salvaged
@@ -773,18 +720,7 @@ export function fitPlating(
   const max = vehicle === "buggy" ? BUGGY_PLATING_MAX_TIER : SHIP_HULL_MAX_TIER;
   const want = Math.max(0, Math.min(max, Math.floor(tier) || 0));
   const cur = Math.max(0, Math.min(max, Math.floor(fit.tier) || 0));
-  // THE KIND (weapons & armor wave — spec §3): a fit wears ONE kind.
-  // Changing the kind is yard work (the tier's kits are re-laid, not
-  // re-bought — the fit keeps the standing armorkit price; wave 3's
-  // line prices the kinds' own bills). The pool refills on any
-  // refit: fresh plate IS the repair (spec §3: pools restore by
-  // repair, never in flight — and a refit never happens in flight).
-  const wantKind: ArmorKind = kind ? saneArmorKind(kind) : fit.platingKind;
-  const kindChange = wantKind !== fit.platingKind;
-  if (kindChange && !ctx.atBase) {
-    return { ok: false, error: "Armor kind is yard work — she wears one kind at a time. Change it at base, where the cranes are." };
-  }
-  if (want === cur && !kindChange) return { ok: true, note: "Already wearing that." };
+  if (want === cur) return { ok: true, note: "Already wearing that." };
   if (!ctx.atBase) {
     const gate = fieldRefitGate(holder, vehicle, "plating", ctx);
     if (gate) return gate;
@@ -807,15 +743,8 @@ export function fitPlating(
     else rackAdd(fit, "resource", "armorkit", -delta);
   }
   fit.tier = want;
-  fit.platingKind = wantKind;
-  fit.armorPoolPts = armorPoolMax(wantKind, want);
   if (!ctx.atBase) seasonDriver(holder, vehicle);
-  return {
-    ok: true,
-    note: want === 0
-      ? "Plate stripped — bare and fast."
-      : `Tier ${want} ${wantKind} on.${armorPoolMax(wantKind, want) > 0 ? ` Soak pool full: ${armorPoolMax(wantKind, want)}.` : ""}`,
-  };
+  return { ok: true, note: want === 0 ? "Plate stripped — bare and fast." : `Tier ${want} plate on.` };
 }
 
 // ---- the tool seat + the gear-locker instances (salvage build, Nov 22 2026) ---------
@@ -901,12 +830,12 @@ export function fitGearGun(
   const idx = st.gear.findIndex((i) => i.id === itemId && i.kind === "gun");
   if (idx < 0) return { ok: false, error: "That piece isn't in the gear locker." };
   const item = st.gear[idx];
-  if (vehicle === "ship") {
-    // The same gun-class gate as fitGun (weapons & armor wave).
-    const cls = ctx.shipClass ?? "scout";
-    if (!gunClassAllowed(cls, item.ref)) {
-      return { ok: false, error: gunClassGateLine(cls, item.ref) ?? "That gun can't ride this hull." };
-    }
+  if (vehicle === "ship" && !scoutGunAllowed(item.ref)) {
+    const spec = turretPackSpec(item.ref)?.name ?? item.ref;
+    return {
+      ok: false,
+      error: `The ${spec} can't ride the Scout — she carries ONE gun, chaingun class, and nothing heavier. She's a paper bag with eyes: her radar is her weapon.`,
+    };
   }
   const profile = vehicle === "buggy" ? mountProfileFor(item.ref) : shipGunProfileFor(item.ref);
   if (!profile) {
@@ -949,7 +878,6 @@ export function fitGearPlating(
     }
     returnInstances(holder, fit, { plating: true });
     fit.tier = 0;
-    fit.armorPoolPts = 0;
     if (!ctx.atBase) seasonDriver(holder, vehicle);
     return { ok: true, note: "Salvaged plating off — back in the gear locker. Bare hull." };
   }
@@ -971,11 +899,6 @@ export function fitGearPlating(
   st.gear.splice(idx, 1);
   fit.platingInstance = item;
   fit.tier = tier;
-  // A salvaged piece wears PLATE (weapons & armor wave): the salvage
-  // record names no armor kind — the scuttle's kind roll is the
-  // salvage module's own pencil, not this wave's. Plate = no pool.
-  fit.platingKind = "plate";
-  fit.armorPoolPts = 0;
   if (!ctx.atBase) seasonDriver(holder, vehicle);
   return { ok: true, note: item.remnant ? `Tier ${tier} plating on — a REMNANT: protects at half.` : `Tier ${tier} plating on — whole.` };
 }
@@ -1073,8 +996,6 @@ export function savePreset(holder: VehicleFitHolder, vehicle: VehicleId, name: s
     hazardDuty: fit.hazardDuty,
     gunInstance: null,
     platingInstance: null,
-    platingKind: fit.platingKind,
-    armorPoolPts: fit.armorPoolPts,
   };
   return { ok: true, note: `Preset “${clean}” saved.` };
 }
@@ -1139,11 +1060,6 @@ export function applyPreset(holder: VehicleFitHolder, vehicle: VehicleId, name: 
   fit.tier = presetTier;
   fit.gunKind = preset.gunKind;
   fit.hazardDuty = preset.hazardDuty;
-  // The preset's armor kind rides the swap (weapons & armor wave):
-  // a preset is a whole fit, kind included — and a swap is a refit,
-  // so the pool stands at the preset's recorded value.
-  fit.platingKind = preset.platingKind;
-  fit.armorPoolPts = Math.min(preset.armorPoolPts, armorPoolMax(preset.platingKind, presetTier));
   return { ok: true, note: `Preset “${name}” on her.` };
 }
 
@@ -1151,7 +1067,7 @@ export function applyPreset(holder: VehicleFitHolder, vehicle: VehicleId, name: 
 
 export type VehicleFitChange =
   | { type: "fit-gun"; kind: string | null }
-  | { type: "fit-plating"; tier: number; kind?: ArmorKind }
+  | { type: "fit-plating"; tier: number }
   | { type: "fit-tool"; kind: ShipToolKind | null }
   | { type: "fit-gear-gun"; itemId: string | null }
   | { type: "fit-gear-plating"; itemId: string | null }
@@ -1170,21 +1086,16 @@ export function applyVehicleFit(
   change: VehicleFitChange,
   ctx: FitContext,
 ): FitResult {
-  // The gun-class gate reads the hull's class: the caller's context
-  // may name it; else it reads the holder's own yard record (the
-  // server's state IS the holder — its worldMap names the class).
-  const ctx2: FitContext =
-    vehicle === "ship" && !ctx.shipClass ? { ...ctx, shipClass: holderShipClass(holder) } : ctx;
   switch (change.type) {
-    case "fit-gun": return fitGun(holder, vehicle, change.kind, ctx2);
-    case "fit-plating": return fitPlating(holder, vehicle, change.tier, ctx2, change.kind);
+    case "fit-gun": return fitGun(holder, vehicle, change.kind, ctx);
+    case "fit-plating": return fitPlating(holder, vehicle, change.tier, ctx);
     case "fit-tool":
       // The tool seat is the command ship's alone.
       return vehicle === "ship"
         ? fitTool(holder, change.kind, ctx)
         : { ok: false, error: "The tool seat is the command ship's — the buggy has no tool seat." };
-    case "fit-gear-gun": return fitGearGun(holder, vehicle, change.itemId, ctx2);
-    case "fit-gear-plating": return fitGearPlating(holder, vehicle, change.itemId, ctx2);
+    case "fit-gear-gun": return fitGearGun(holder, vehicle, change.itemId, ctx);
+    case "fit-gear-plating": return fitGearPlating(holder, vehicle, change.itemId, ctx);
     case "load-rack": return loadRack(holder, vehicle, change.item, change.qty);
     case "unload-rack": return unloadRack(holder, vehicle, change.item, change.qty);
     case "seat": return seatPerson(holder, vehicle, change.heroId);
@@ -1486,15 +1397,7 @@ export function applyBuggyFit(b: BuggyState, holder: VehicleFitHolder): void {
   const namedKind = fit.gunKind ?? fit.gunInstance?.ref ?? null;
   b.mountKind = backed && namedKind && namedKind !== BUGGY_GUN_KIND ? namedKind : null;
   b.mountRemnant = fit.gunInstance?.remnant === true;
-  const newTier = Math.max(0, Math.min(BUGGY_PLATING_MAX_TIER, Math.floor(fit.tier) || 0));
-  // THE KIND + POOL (weapons & armor wave): the live pool is spent by
-  // hits on the state itself; it restores only when the fit's kind
-  // or tier actually changed (a refit is the repair).
-  if (b.platingKind !== fit.platingKind || b.platingTier !== newTier) {
-    b.armorPoolPts = armorPoolMax(fit.platingKind, newTier);
-  }
-  b.platingTier = newTier;
-  b.platingKind = fit.platingKind;
+  b.platingTier = Math.max(0, Math.min(BUGGY_PLATING_MAX_TIER, Math.floor(fit.tier) || 0));
   b.platingRemnant = fit.platingInstance?.remnant === true;
   const firstPack = fit.rack.find((e) => e.type === "pack");
   b.carriedKind = firstPack ? firstPack.id : null;
@@ -1509,22 +1412,12 @@ export function applyShipFit(s: ShipState, holder: VehicleFitHolder): void {
   const fit = fitOf(holder, "ship") as ShipFit;
   const oldMax = s.hullMax01 ?? SHIP_HULL * (1 + SHIP_HULL_PER_TIER * (s.hullTier ?? 0));
   const backed = mountBacked(holder, "ship");
-  // THE GUN-CLASS GATE (weapons & armor wave; the scout's one-gun law
-  // of Nov 12 2026 is its floor): a record naming a kind this hull
-  // may not carry (a legacy fit from before the table) falls back to
-  // her hull gun — the judge fires what's lawful, the record keeps
-  // its words. The class reads the holder's yard record structurally.
-  const cls = holderShipClass(holder);
-  s.gunKind = backed && gunClassAllowed(cls, fit.gunKind) ? fit.gunKind : null;
+  // THE SCOUT'S ONE GUN (Nov 12 2026): a record naming a heavier kind
+  // (a legacy fit from before the law) falls back to her hull gun —
+  // the judge fires what's lawful, the record keeps its words.
+  s.gunKind = backed && scoutGunAllowed(fit.gunKind) ? fit.gunKind : null;
   s.gunRemnant = fit.gunInstance?.remnant === true;
-  const newHullTier = Math.max(0, Math.min(SHIP_HULL_MAX_TIER, Math.floor(fit.tier) || 0));
-  // THE KIND + POOL ride the same refit rule as the buggy's.
-  if (s.platingKind !== fit.platingKind || (s.hullTier ?? 0) !== newHullTier) {
-    s.armorPoolPts = armorPoolMax(fit.platingKind, newHullTier);
-  }
-  s.platingKind = fit.platingKind;
-  s.platingRemnant = fit.platingInstance?.remnant === true;
-  s.hullTier = newHullTier;
+  s.hullTier = Math.max(0, Math.min(SHIP_HULL_MAX_TIER, Math.floor(fit.tier) || 0));
   // A REMNANT plating piece (salvage law) protects at half: its
   // per-tier hull bonus halves. Its pace tax stands whole — the
   // piece weighs what it weighs (stepShip reads hullTier as ever).

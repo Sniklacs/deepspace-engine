@@ -25,6 +25,7 @@ import {
   rackCapacityFor,
   rackItems,
   rackReadiness,
+  scoutGunAllowed,
   stationHeroOf,
   SHIP_STATIONS,
   type ShipFit,
@@ -39,8 +40,6 @@ import { shipMassOf, type ShipMassBreakdown } from "./ship-mass";
 import { shipToolOf, type ShipToolKind } from "./ship-tool-seam";
 import { raceBendOf, raceHoldCapacity } from "./race-hulls";
 import { shipName, type ShipClass } from "./worldmap";
-import { gunClassAllowed, weaponDef, type DamageKind, type WeaponClass } from "./weapons";
-import { armorPoolMax, type ArmorKind } from "./armor";
 
 /** The colony shape this read works on — structural, the
  *  vehicle-loadouts pattern: this module never imports GameState. */
@@ -77,23 +76,8 @@ export interface ShipLoadoutRead {
    *  its backing pack is gone or the Scout law falls it back). */
   fitGunKind: string | null;
   gunBacked: boolean;
-  /** The fitted gun's damage per shot, when a profile stands —
-   *  BENT by her race's kinetic bend when the gun's word is kinetic
-   *  (the judge's own number: shipGunProfile prices the same). */
+  /** The fitted gun's damage per shot, when a profile stands. */
   gunDmg: number | null;
-  /** THE CATALOGUE CARD (weapons & armor wave — game/weapons.ts):
-   *  the effective gun's size class, damage word, and range — the
-   *  range bent by her race's weapon-range bend (Watchers ×1.15).
-   *  Null when she fights with her own hull gun (no fitted card). */
-  gunClass: WeaponClass | null;
-  gunDamageKind: DamageKind | null;
-  gunRangeM: number | null;
-  /** THE ARMOR'S KIND (spec §3) and the soak-pool capacity her fit
-   *  carries (tier × 150 for ablative/reactive; 0 for plate). The
-   *  pool's live remainder is session truth on the machine state;
-   *  this is the capacity the fit record stands behind. */
-  armorKind: ArmorKind;
-  armorPoolMax: number;
   hullTier: number;
   mass: ShipMassBreakdown;
   /** Fitted top speed, mph — base 300 × pilot × hull factor. */
@@ -139,9 +123,7 @@ export function shipLoadoutRead(holder: ShipLoadoutHolder, opts: ShipLoadoutRead
   const tier = Math.max(0, Math.floor(fit.tier) || 0);
 
   const backed = mountBacked(holder, "ship");
-  // The gun-class gate (weapons & armor wave): lawful for HER class,
-  // not only for the Scout — the applyShipFit truth, one gate.
-  const effectiveGun = backed && gunClassAllowed(cls, fit.gunKind) ? fit.gunKind : null;
+  const effectiveGun = backed && scoutGunAllowed(fit.gunKind) ? fit.gunKind : null;
 
   const machines = ensureVehicleMachines(holder);
   const rec = machines.ship ?? null;
@@ -168,10 +150,7 @@ export function shipLoadoutRead(holder: ShipLoadoutHolder, opts: ShipLoadoutRead
   const pilot = fittedShipPilotMultipliers(holder);
   const topSpeedMph = SHIP_TOP_SPEED_MS * pilot.speed * (1 - SHIP_HULL_SPEED_PER_TIER * tier) * MPH_PER_MS;
 
-  // A remnant plating piece's per-tier bonus halves (applyShipFit's
-  // own arithmetic — the desk reads the judge's truth).
-  const perTier = fit.platingInstance?.remnant ? SHIP_HULL_PER_TIER / 2 : SHIP_HULL_PER_TIER;
-  const hullMaxPts = Math.round(SHIP_HP_MAX * (1 + perTier * tier));
+  const hullMaxPts = Math.round(SHIP_HP_MAX * (1 + SHIP_HULL_PER_TIER * tier));
   const hullNowPts = rec ? Math.round(Math.max(0, Math.min(rec.hull01 ?? SHIP_HULL, SHIP_HULL * (1 + SHIP_HULL_PER_TIER * tier))) * SHIP_HP_MAX) : null;
 
   return {
@@ -181,20 +160,7 @@ export function shipLoadoutRead(holder: ShipLoadoutHolder, opts: ShipLoadoutRead
     gunKind: effectiveGun,
     fitGunKind: fit.gunKind,
     gunBacked: backed,
-    gunDmg: (() => {
-      if (!effectiveGun) return null;
-      const prof = shipGunProfileFor(effectiveGun);
-      if (!prof) return null;
-      const word = weaponDef(effectiveGun)?.kind;
-      return word === "kinetic" ? prof.dmg * bend.kineticDmgMult : prof.dmg;
-    })(),
-    gunClass: effectiveGun ? (weaponDef(effectiveGun)?.cls ?? null) : null,
-    gunDamageKind: effectiveGun ? (weaponDef(effectiveGun)?.kind ?? null) : null,
-    gunRangeM: effectiveGun
-      ? Math.round((weaponDef(effectiveGun)?.rangeM ?? 0) * bend.weaponRangeMult)
-      : null,
-    armorKind: fit.platingKind,
-    armorPoolMax: armorPoolMax(fit.platingKind, tier),
+    gunDmg: effectiveGun ? (shipGunProfileFor(effectiveGun)?.dmg ?? null) : null,
     hullTier: tier,
     mass,
     topSpeedMph,

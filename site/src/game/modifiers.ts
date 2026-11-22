@@ -84,15 +84,6 @@ export interface ModifierEffect {
   antiLock?: boolean;
   /** ANTI (ship only): the carrier is absent from enemy hull contacts. */
   cloak?: boolean;
-  /** COUNTER (weapons wave, Nov 22 2026): damping — a Resonator's
-   *  song dies on this carrier; her guns keep their rate (the
-   *  resonatorRateMult judge, game/weapons.ts). */
-  hush?: boolean;
-  /** COUNTER (weapons wave): a hardened signal spine — an Eclipse
-   *  cannot put this carrier's lights out (the eclipseBlinds judge,
-   *  game/weapons.ts). Its reachMult stands in the read beside it;
-   *  the sensor judges land with their waves (the race-hull pattern). */
-  signal?: boolean;
   // The extractor slice (site-extractors.ts consumes these by id):
   emberYieldMult?: number;
   pullMult?: number;
@@ -150,11 +141,6 @@ export const MODIFIER_CATALOGUE: readonly ModifierDef[] = [
   { id: "mod-prospector", name: "Prospector Rig", line: "A nose for the good stuff: salvage comes up richer, never more.", hosts: ["ship"], tier: 2, effect: { prospector: true } },
   { id: "mod-fine-controls", name: "Fine Controls", line: "Controls tuned to a hair: she turns and climbs a fifth keener.", hosts: ["ship"], tier: 1, effect: { handlingMult: 1.2 } },
   { id: "mod-lightening", name: "Lightening", line: "Stripped and shaved: the hull masses a fifth less.", hosts: ["ship"], tier: 2, effect: { massMult: 0.8 } },
-
-  // ---- COUNTERS (weapons wave, Nov 22 2026 — the exotics' named answers,
-  // spec §2: every exotic carries a counter, and two of them are lines) ----
-  { id: "mod-hush", name: "Hush", line: "A damping weave in her skin: a Resonator's song dies on it — her guns keep their rate.", hosts: ["ship", "vehicle"], tier: 2, effect: { hush: true } },
-  { id: "mod-signal", name: "Signal", line: "A hardened signal spine: her reach runs a quarter further, and an Eclipse cannot put her lights out.", hosts: ["ship"], tier: 1, effect: { signal: true, reachMult: 1.25 } },
 ];
 
 export function modifierDef(id: string): ModifierDef | null {
@@ -254,7 +240,6 @@ const NEUTRAL: Required<ModifierEffect> = {
   damageMult: 1, rateOfFireMult: 1, rangeMult: 1, accuracyMult: 1, speedMult: 1,
   regenPerMin: 0, armorMult: 1, capacityAdd: 0, reachMult: 1, burnMult: 1,
   handlingMult: 1, massMult: 1, prospector: false, antiLock: false, cloak: false,
-  hush: false, signal: false,
   emberYieldMult: 1, pullMult: 1, cellMult: 1, wearMult: 1,
 };
 
@@ -302,8 +287,6 @@ export function partEffect(part: ModifierPart | null): Required<ModifierEffect> 
     out.prospector = out.prospector || (e.prospector ?? false);
     out.antiLock = out.antiLock || (e.antiLock ?? false);
     out.cloak = out.cloak || (e.cloak ?? false);
-    out.hush = out.hush || (e.hush ?? false);
-    out.signal = out.signal || (e.signal ?? false);
     out.emberYieldMult *= bend(e.emberYieldMult ?? 1);
     out.pullMult *= bend(e.pullMult ?? 1);
     out.cellMult *= bend(e.cellMult ?? 1);
@@ -373,18 +356,6 @@ export function shipScrambled(state: GameState, shipId: string): boolean {
 /** Does this fleet hull carry a cloak? (The contact read's input.) */
 export function shipCloaked(state: GameState, shipId: string): boolean {
   return hostEffect(state, { kind: "ship", ref: shipId }).cloak;
-}
-
-/** Does this carrier wear the Hush? (The Resonator judge's input —
- *  ships and machines both get sung at; the host decides the ref.) */
-export function carrierHushed(state: GameState, host: ModifierHostRef): boolean {
-  return hostEffect(state, host).hush;
-}
-
-/** Does this fleet hull carry the Signal line? (The Eclipse judge's
- *  input: her lights stay on inside the circle.) */
-export function shipSignalLined(state: GameState, shipId: string): boolean {
-  return hostEffect(state, { kind: "ship", ref: shipId }).signal;
 }
 
 /** Hull mass multiplier for a ship (1 = unbent). The wormhole build's

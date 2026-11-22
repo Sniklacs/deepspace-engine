@@ -115,28 +115,6 @@ export function ShipLoadoutBody({ state, moving, atBase, initialSection, onVehic
               {t("shiploadout.gunUnbacked", "The fitted gun's pack is gone — she fights on her own gun.")}
             </p>
           ) : null}
-          {/* THE CATALOGUE CARD + THE ARMOR KIND (weapons & armor
-              wave): the fitted gun's class / word / bent range, and
-              the skin she wears — the same numbers the judges price. */}
-          {read.gunKind && read.gunClass ? (
-            <Row
-              label={t("shiploadout.gunCard", "Gun card")}
-              value={`${t(`vehicle.cls.${read.gunClass}`)} · ${t(`vehicle.dmg.${read.gunDamageKind}`)} · ${read.gunRangeM} m${read.gunDmg !== null ? ` · ${read.gunDmg.toFixed(3)}` : ""}`}
-              testId="ship-loadout-gun-card"
-            />
-          ) : null}
-          <Row
-            label={t("shiploadout.armor", "Armor")}
-            value={t("shiploadout.armorLine", "{kind} · Tier {tier}", { kind: t(`vehicle.kind.${read.armorKind}`), tier: String(read.hullTier) })}
-            testId="ship-loadout-armor"
-          />
-          {read.armorPoolMax > 0 ? (
-            <Row
-              label={t("shiploadout.pool", "Soak pool")}
-              value={t("shiploadout.poolLine", "{n} pts", { n: String(read.armorPoolMax) })}
-              testId="ship-loadout-pool"
-            />
-          ) : null}
           <Row label={t("shiploadout.hullTier", "Hull tier")} value={String(read.hullTier)} />
           <Row
             label={t("shiploadout.hull", "Hull")}
