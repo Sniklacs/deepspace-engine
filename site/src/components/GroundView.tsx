@@ -3917,6 +3917,11 @@ export default function GroundView({
   // verb by kind — Drive for the buggy, Take up for the ship).
   const [vehNearKind, setVehNearKind] = useState<VehicleId | null>(null);
   const vehNearKindRef = useRef<VehicleId | null>(null);
+  /** The near ship is DOWN (stranded-recovery fix, Nov 22 2026):
+   *  the prompt then stands the Recovery door alone — no Board, no
+   *  Work on a wreck, but the rescue door never leaves her side. */
+  const [vehNearDown, setVehNearDown] = useState(false);
+  const vehNearDownRef = useRef(false);
   // BUGGY LOAD (Nov 14 2026): the standing LOAD / UNLOAD door at the
   // machines themselves — driven by the same loop contract as the
   // prompts above. The offer names the verb the ground can honestly
@@ -12447,21 +12452,34 @@ export default function GroundView({
       // the machine's radial wheel — the same loop-driven prompt
       // contract as the turret door above. Foot mode only: seated,
       // the Machines panel carries the door. A downed ship is a
-      // wreck — no wheel. Radii read as "at the machine": the buggy
-      // is a car, the ship is a hull you stand beside.
+      // wreck — no wheel (stranded-recovery fix, Nov 22 2026: but
+      // her RECOVERY door stands at her side all the same — the tow
+      // that fetches a wreck home is called from that window, and a
+      // man standing at his wreck with no door to it is stranded
+      // by the prompt, not by the ship). Radii read as "at the
+      // machine": the buggy is a car, the ship is a hull you stand
+      // beside.
       {
         let nearVeh: VehicleId | null = null;
+        let nearDown = false;
         const vehNow = vehRef.current;
         if (vehPropsRef.current.enableVehicles && vehNow.mode === "foot") {
           const b = vehNow.buggy;
           const sh = vehNow.ship;
           if (b && Math.hypot(pose.x - b.x, pose.z - b.z) <= 4) nearVeh = "buggy";
-          if (sh && sh.mode === "parked" && Math.hypot(pose.x - sh.x, pose.z - sh.z) <= 6) nearVeh = "ship";
+          if (sh && Math.hypot(pose.x - sh.x, pose.z - sh.z) <= 6) {
+            if (sh.mode === "parked") nearVeh = "ship";
+            else if (sh.mode === "down") { nearVeh = "ship"; nearDown = true; }
+          }
         }
         vehNearRef.current = nearVeh;
         if (nearVeh !== vehNearKindRef.current) {
           vehNearKindRef.current = nearVeh;
           setVehNearKind(nearVeh);
+        }
+        if (nearDown !== vehNearDownRef.current) {
+          vehNearDownRef.current = nearDown;
+          setVehNearDown(nearDown);
         }
         const el = vehPromptRef.current;
         if (el) el.style.display = nearVeh ? "flex" : "none";
@@ -13100,12 +13118,16 @@ export default function GroundView({
   /** The seated lift (pilot-recovery fix, Nov 21 2026): a pilot who
    *  boarded a dry ship and loaded her tanks from the seat lifts
    *  from the panel — the flight gate lives HERE, not at the door:
-   *  dry, the refusal speaks the dead line; powered, she rises. */
+   *  dry, the refusal speaks the dead line; powered, she rises.
+   *  (Stranded-recovery fix, Nov 22 2026: the refusal now names the
+   *  true gate and the door that fixes it — the panel's own Recovery
+   *  door, which calls a refuel ship to her. The in-flight death
+   *  line keeps the standing MACHINE_DEAD_LINE words.) */
   const vehShipTakeOff = () => {
     const sh = vehRef.current.ship;
     if (!sh || sh.mode !== "parked") return;
     if (sh.power && !machineCanMove(sh.power)) {
-      setVehNote(t("ground.power.dead", MACHINE_DEAD_LINE));
+      setVehNote(t("veh.takeoffDry", "No fuel — she cannot lift. Recovery, in this panel, calls a refuel ship to her."));
       return;
     }
     const r = takeOff(sh);
@@ -14473,6 +14495,12 @@ export default function GroundView({
             Wrapped, every door stands whole, on its own line if the
             screen asks for one. */}
         <div className="flex flex-wrap items-center justify-center gap-2">
+          {/* A WRECK OFFERS NO BOARD AND NO WORK (stranded-recovery
+              fix, Nov 22 2026): the two doors below judge a machine
+              that can fly or be fitted; a down ship can do neither.
+              The Recovery door after them stands for her regardless —
+              it is the door that brings her home. */}
+          {!vehNearDown && (
           <button
             type="button"
             data-testid="ground-vehicle-board"
@@ -14487,6 +14515,8 @@ export default function GroundView({
               ? `🚀 ${t("veh.takeShip", "Take {name} up", { name: vehNearName ?? "" })}`
               : `🛻 ${t("veh.driveNamed", "Drive the {name}", { name: vehNearName ?? "" })}`}
           </button>
+          )}
+          {!vehNearDown && (
           <button
             type="button"
             data-testid="ground-vehicle-prompt"
@@ -14498,6 +14528,7 @@ export default function GroundView({
           >
             🛠️ {t("ground.turret.work", "Work the {name}", { name: vehNearName ?? "" })}
           </button>
+          )}
           {/* RECOVERY AT HER SIDE (pilot-recovery fix, strand 3,
               Nov 21 2026): a stranded pilot stands in TWO places —
               the seat, and the ground beside her. The seat stack
@@ -15178,7 +15209,15 @@ export default function GroundView({
           lean-right ENTIRELY at phone width (a dead control). The
           stack (5 × 48px + gaps ≈ 264px, its foot 160px off the
           bottom) stands clear of the thumb-rest below and the
-          compass chip above; nothing overlaps anything. */}
+          compass chip above; nothing overlaps anything.
+          ON FOOT ONLY (Hans conviction, Nov 22 2026, live screenshot
+          from the Ashen's helm, the cluster crossed out with a big
+          red X): these are the AVATAR's stances — while seated (ship
+          or buggy) they must not stand. A seated surface carrying
+          foot controls is a defect of the stranded family: the man
+          in the helm is flying a ship, not kneeling. The cluster
+          rendered ungated before this fix — it stood on every helm. */}
+      {vehMode === "foot" && (
       <div data-hud-chrome="" className="absolute bottom-40 left-3 z-30 flex flex-col items-start gap-1.5">
         <button type="button" data-testid="ground-posture-lean-l"
           aria-label={t("ground.posture.leanLeft", "Lean left")}
@@ -15210,6 +15249,7 @@ export default function GroundView({
           <span aria-hidden="true" className="leading-tight" style={{ fontSize: "max(9px, calc(0.5625rem * var(--hud-ts)))" }}>{t("ground.posture.leanWord", "Lean")}</span>
         </button>
       </div>
+      )}
       {/* THE SIDE-TAB RAIL (Window Law + the owner's side-tab demand):
           every ground panel opens from this rail, mid-field, mid-fight
           — comms, command (supplies/ships/stores), radar, build. Each

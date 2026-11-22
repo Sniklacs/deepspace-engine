@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import StarMap from "~/components/StarMap";
 import BetaSignupPanel from "~/components/BetaSignupPanel";
@@ -12,7 +12,6 @@ import { commsDuckFactor, subscribeCommsDuck } from "~/game/audio/comms-duck";
 import type { KnownServer } from "~/game/servers";
 import { resolveDoorTarget } from "~/game/portal-doors";
 import { IS_PORTAL_BUILD } from "~/game/site-origin";
-import { introServedThisSession, markIntroServed } from "~/game/intro-served";
 
 /**
  * Hans's intro sequence (owner-directed, Oct 11 2026; front door rebuilt
@@ -279,34 +278,12 @@ onMusicSilenceChange((claimed) => {
   else resumeIntroMusic();
 });
 
-// The served-memory check runs before the first paint on the client
-// (a layout effect), so a returning arrival never flashes the gate;
-// on the server it is a plain effect and the gate renders as before.
-const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
-
 export default function IntroSequence() {
   const t = useT();
   const navigate = useNavigate();
-  // Hans's standing design: the intro serves at every login. His
-  // Nov 22 2026 order kills only the REPEAT: within one session the
-  // opening serves at most once — every later arrival at the landing
-  // (back out of the game, a reload, the home doors) goes straight to
-  // the StarMap. The memory is session-scoped (game/intro-served.ts),
-  // so a fresh session serves it again.
+  // Hans: the intro plays EVERY time the game opens. No session skip.
   const [phase, setPhase] = useState<Phase>("gate");
   const [fadedIn, setFadedIn] = useState(false);
-
-  // The session memory, read + written at mount: if the opening has
-  // already served this session, stand the StarMap up immediately
-  // (faded in, no gate, no film); either way, this mount is a serve —
-  // remember it so no later arrival in the session repeats it.
-  useIsomorphicLayoutEffect(() => {
-    if (introServedThisSession()) {
-      setFadedIn(true);
-      setPhase("done");
-    }
-    markIntroServed();
-  }, []);
   // The persisted device mute, tracked live: a player whose device
   // record says "muted" gets a silent game with the cause stated at
   // the door (see the gate render) instead of silence with no surface.

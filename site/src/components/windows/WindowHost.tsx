@@ -77,7 +77,7 @@ export interface WindowCtx {
   onVehicleFit?: (vehicle: VehicleId, change: VehicleFitChange, ctx: FitContext) => void;
   onKeeperAttend?: (vehicle: VehicleId) => void;
   onMachineRefuel?: (vehicle: VehicleId, fuel: number, battery: number) => void;
-  onRecoveryVerb?: (verb: "call-carrier" | "tow" | "load-buggy" | "unload-buggy") => void;
+  onRecoveryVerb?: (verb: "call-carrier" | "call-refuel" | "tow" | "load-buggy" | "unload-buggy", vehicle?: VehicleId) => void;
   /** UNLOAD THE SALVAGE HOLD (salvage build, Nov 22 2026): the
    *  keeping door in the ship's fitting surfaces. */
   onUnloadSalvage?: () => void;

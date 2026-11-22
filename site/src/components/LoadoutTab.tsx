@@ -88,7 +88,7 @@ interface Props {
   onVehicleFit?: (vehicle: VehicleId, change: VehicleFitChange, ctx: FitContext) => void;
   onKeeperAttend?: (vehicle: VehicleId) => void;
   onMachineRefuel?: (vehicle: VehicleId, fuel: number, battery: number) => void;
-  onRecoveryVerb?: (verb: "call-carrier" | "tow" | "load-buggy" | "unload-buggy") => void;
+  onRecoveryVerb?: (verb: "call-carrier" | "call-refuel" | "tow" | "load-buggy" | "unload-buggy", vehicle?: "ship" | "buggy") => void;
   onUnloadSalvage?: () => void;
   // MODIFIER LINES (Nov 21 2026, game/modifiers.ts): the bench where
   // modifier parts are kept and fitted. Optional like the rest.
@@ -627,7 +627,7 @@ function VehicleDesk({
   onVehicleFit?: (vehicle: VehicleId, change: VehicleFitChange, ctx: FitContext) => void;
   onKeeperAttend?: (vehicle: VehicleId) => void;
   onMachineRefuel?: (vehicle: VehicleId, fuel: number, battery: number) => void;
-  onRecoveryVerb?: (verb: "call-carrier" | "tow" | "load-buggy" | "unload-buggy") => void;
+  onRecoveryVerb?: (verb: "call-carrier" | "call-refuel" | "tow" | "load-buggy" | "unload-buggy", vehicle?: "ship" | "buggy") => void;
   onUnloadSalvage?: () => void;
 }) {
   const t = useT();

@@ -99,6 +99,7 @@ import { applyJudgedDowns, type JudgedDownFact } from "./down-accrual";
 import {
   beginExtraction,
   callCarrier,
+  callRefuel,
   callTow,
   carrierLoadBuggy,
   carrierUnloadBuggy,
@@ -3466,7 +3467,8 @@ const machineRefuelFn = createServerFn({ method: "POST" }).validator(
 const recoveryVerbFn = createServerFn({ method: "POST" }).validator(
   z.object({
     token: z.string(),
-    verb: z.enum(["call-carrier", "tow", "load-buggy", "unload-buggy", "fell"]),
+    verb: z.enum(["call-carrier", "call-refuel", "tow", "load-buggy", "unload-buggy", "fell"]),
+    vehicle: z.enum(["ship", "buggy"]).optional(),
     groundId: z.string().optional(),
     x: z.number().optional(),
     z: z.number().optional(),
@@ -3479,7 +3481,8 @@ const recoveryVerbFn = createServerFn({ method: "POST" }).validator(
   const now = Date.now();
   const res =
     data.verb === "call-carrier" ? callCarrier(st, now)
-    : data.verb === "tow" ? callTow(st, now)
+    : data.verb === "call-refuel" ? callRefuel(st, data.vehicle ?? "ship", now)
+    : data.verb === "tow" ? callTow(st, now, data.vehicle ?? "buggy")
     : data.verb === "load-buggy" ? carrierLoadBuggy(st, now)
     : data.verb === "unload-buggy" ? carrierUnloadBuggy(st, now)
     : beginExtraction(st, { groundId: data.groundId ?? "", x: data.x ?? 0, z: data.z ?? 0 }, now);

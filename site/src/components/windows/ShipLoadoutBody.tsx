@@ -167,11 +167,16 @@ export function ShipLoadoutBody({ state, moving, atBase, initialSection, onVehic
             label={t("shiploadout.power", "Power")}
             value={
               read.power
-                ? t("shiploadout.powerLine", "Fuel {fuel} / {tankFuel} · Battery {battery} / {tankBattery}", {
+                ? t("shiploadout.powerLine", "Fuel {fuel} / {tankFuel}{fuelEmpty} · Battery {battery} / {tankBattery}{batteryEmpty}", {
                     fuel: fmtNum(read.power.fuel),
                     tankFuel: String(read.tankFuel),
+                    // The word EMPTY stands at zero (stranded-recovery
+                    // fix, Nov 22 2026) — the ledger never leaves a
+                    // man to guess whether 0 means empty or unread.
+                    fuelEmpty: read.power.fuel <= 0 ? ` — ${t("tank.empty", "EMPTY")}` : "",
                     battery: fmtNum(read.power.battery),
                     tankBattery: String(read.tankBattery),
+                    batteryEmpty: read.power.battery <= 0 ? ` — ${t("tank.empty", "EMPTY")}` : "",
                   })
                 : t("shiploadout.powerNotStanding", "No tanks read until she stands")
             }

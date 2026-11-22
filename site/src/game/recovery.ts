@@ -34,6 +34,18 @@
 //  4. Server-held truth throughout: transits, the extraction, the
 //     aboard snapshot and the ground crates all live on the colony
 //     record (GameState.recovery + GameState.crates), judged here.
+//  5. SOMEBODY ALWAYS ANSWERS (stranded-recovery fix, Nov 22 2026 —
+//     Hans, stranded live in his own Tender with dry tanks: "I can't
+//     get a tow because I am the tow ship… you're telling me I can't
+//     even get my own logistics to answer for a refuel?"). CALL A
+//     REFUEL SHIP is a verb of its own: his logistics answers first —
+//     the command ship for the buggy, his roster Tender for the
+//     ship — and when his fleet cannot answer (the stranded ship IS
+//     his logistics), THE COLONY'S LOGISTICS answers from the Cradle,
+//     priced in supplies, the price spoken before the tap. The TOW
+//     takes any machine that cannot move: a buggy wreck as always,
+//     and the ship herself, dry or down — "not a wreck" is never a
+//     refusal again. The player is never stuck.
 //
 // EVERY NUMBER IS A PENCIL — one table below, the owner's pen
 // settles the true rates.
@@ -57,7 +69,7 @@ import {
   type VehicleMachinesState,
 } from "./vehicle-persistence";
 import { fitOf, type VehicleId } from "./vehicle-loadouts";
-import { createMachinePower, machineCanMove, type MachinePower } from "./vehicle-power";
+import { BUGGY_TANK, SHIP_TANK, createMachinePower, machineCanMove, sanitizeMachinePower, settleActiveSource, type MachinePower } from "./vehicle-power";
 import { SHIP_TOP_SPEED_MS } from "./ground/ship-flight";
 import { DOOR_Z } from "./ground/ground-model";
 
@@ -84,6 +96,17 @@ export const CARRIER_LOAD_RADIUS_M = 25;
 export const TOW_COST_SUPPLIES = 0;
 /** Winching a wreck aboard, priced into the tow's clock (PENCIL). */
 export const TOW_LOAD_MS = 30_000;
+/** The colony's price for a refuel run (PENCIL): when his own
+ *  logistics cannot answer, the Cradle's logistics flies fuel out
+ *  for this many supplies — the fuel is the colony's own stock, so
+ *  the run answers even with his stores bare. */
+export const REFUEL_RUN_COST_SUPPLIES = 25;
+/** The colony's price for a tow (PENCIL): his own hull tows at the
+ *  standing TOW_COST_SUPPLIES (0); the Cradle's logistics charges
+ *  this when she hauls instead. */
+export const COLONY_TOW_COST_SUPPLIES = 40;
+/** The refuel ship settled beside her target, loading (PENCIL). */
+export const REFUEL_LOAD_MS = 20_000;
 /** Extraction's roll time (PENCIL): dispatched at the fall, home in
  *  five minutes — the raid clock's beat. */
 export const EXTRACTION_ETA_MS = 5 * 60_000;
@@ -106,11 +129,15 @@ export const GROUND_CRATE_REACH_M = 14;
  *  (−9, 6), the spawn being the door threshold). A tow delivers the
  *  wreck to the buggy's park. */
 export const HOME_PARK_BUGGY = { x: 6, z: DOOR_Z + 6 } as const;
+/** The ship's own home park — the same no-record park the ground
+ *  view spawns her at (spawn + (−9, 6)). A ship tow delivers her
+ *  here; a colony run launches from here. */
+export const HOME_PARK_SHIP = { x: -9, z: DOOR_Z + 6 } as const;
 
 // ---- the record ------------------------------------------------------------------
 
 export interface CarrierTransit {
-  kind: "carrier" | "tow";
+  kind: "carrier" | "tow" | "refuel";
   startedAt: number;
   /** Carrier: the landing moment. Tow: arrival at the wreck. */
   arriveAt: number;
@@ -124,6 +151,24 @@ export interface CarrierTransit {
   z: number;
   /** Tow only: the wreck has been winched aboard. */
   pickedUp: boolean;
+  /** Refuel / ship-tow (stranded-recovery fix): the machine being
+   *  served. Absent on legacy transits = the buggy tow's shape. */
+  targetVehicle?: "ship" | "buggy";
+  /** Who flies the run: his own command hull ("own"), his roster
+   *  Tender ("tender"), or the colony's logistics ("colony"). */
+  answerer?: "own" | "tender" | "colony";
+  /** The answering hull's name, for the receipt (her roster name,
+   *  or the colony's own words). */
+  answererName?: string;
+  /** Refuel: the packs that land in her tanks at settle. */
+  payloadFuel?: number;
+  payloadBattery?: number;
+  /** Supplies debited at dispatch (colony runs). */
+  costSupplies?: number;
+  /** Ship tow: the ship's own record while she rides under tow —
+   *  she is rebuilt from it at the home park, hull and tanks as
+   *  they were. */
+  shipSnapshot?: ParkedShipRecord | null;
 }
 
 export interface ExtractionRecord {
@@ -159,6 +204,14 @@ export interface RecoveryHolder extends CrateHolder, PresenceHolder {
   vehicleMachines?: VehicleMachinesState | null;
   recovery?: RecoveryState | null;
   homeGround?: { id: string } | null;
+  /** The fleet roster (worldmap's shipyard) — read structurally and
+   *  tolerantly for ONE thing: whether a Tender of his own stands
+   *  ready to answer a recovery run. */
+  worldMap?: {
+    shipyard?: {
+      ships?: ReadonlyArray<{ id?: string; class?: string; status?: string; name?: string }>;
+    };
+  } | null;
 }
 
 export interface RecoveryResult {
@@ -179,10 +232,35 @@ function finiteOr(v: unknown, fallback: number): number {
   return typeof v === "number" && Number.isFinite(v) ? v : fallback;
 }
 
+/** A ship-tow snapshot, tolerated field-wise: anything untrue
+ *  reads as NO snapshot, and a tow without one clears itself at the
+ *  pickup rather than inventing a ship. */
+function sanitizeShipSnapshot(raw: unknown): ParkedShipRecord | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Partial<ParkedShipRecord>;
+  if (typeof r.groundId !== "string" || r.groundId.length === 0) return null;
+  if (typeof r.x !== "number" || !Number.isFinite(r.x)) return null;
+  if (typeof r.z !== "number" || !Number.isFinite(r.z)) return null;
+  return {
+    groundId: r.groundId,
+    x: r.x,
+    z: r.z,
+    heading: finiteOr(r.heading, 0),
+    mode: r.mode === "down" ? "down" : "parked",
+    hull01: Math.max(0, finiteOr(r.hull01, 1)),
+    pilotHeroId: typeof r.pilotHeroId === "string" ? r.pilotHeroId : null,
+    airMinutes: Math.max(0, finiteOr(r.airMinutes, 0)),
+    ...(r.power && typeof r.power === "object" && sanitizeMachinePower(r.power, SHIP_TANK, null)
+      ? { power: sanitizeMachinePower(r.power, SHIP_TANK, null)! }
+      : {}),
+    ...(typeof r.feed === "number" && Number.isFinite(r.feed) ? { feed: r.feed } : {}),
+  };
+}
+
 function sanitizeTransit(raw: unknown): CarrierTransit | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Partial<CarrierTransit>;
-  if (r.kind !== "carrier" && r.kind !== "tow") return null;
+  if (r.kind !== "carrier" && r.kind !== "tow" && r.kind !== "refuel") return null;
   if (typeof r.groundId !== "string" || r.groundId.length === 0) return null;
   if (typeof r.x !== "number" || !Number.isFinite(r.x)) return null;
   if (typeof r.z !== "number" || !Number.isFinite(r.z)) return null;
@@ -195,6 +273,13 @@ function sanitizeTransit(raw: unknown): CarrierTransit | null {
     x: r.x,
     z: r.z,
     pickedUp: r.pickedUp === true,
+    ...(r.targetVehicle === "ship" || r.targetVehicle === "buggy" ? { targetVehicle: r.targetVehicle } : {}),
+    ...(r.answerer === "own" || r.answerer === "tender" || r.answerer === "colony" ? { answerer: r.answerer } : {}),
+    ...(typeof r.answererName === "string" && r.answererName.length > 0 ? { answererName: r.answererName } : {}),
+    ...(typeof r.payloadFuel === "number" && Number.isFinite(r.payloadFuel) ? { payloadFuel: Math.max(0, Math.floor(r.payloadFuel)) } : {}),
+    ...(typeof r.payloadBattery === "number" && Number.isFinite(r.payloadBattery) ? { payloadBattery: Math.max(0, Math.floor(r.payloadBattery)) } : {}),
+    ...(typeof r.costSupplies === "number" && Number.isFinite(r.costSupplies) ? { costSupplies: Math.max(0, Math.floor(r.costSupplies)) } : {}),
+    ...(r.kind === "tow" && r.targetVehicle === "ship" ? { shipSnapshot: sanitizeShipSnapshot(r.shipSnapshot) } : {}),
   };
 }
 
@@ -314,10 +399,10 @@ function shipGate(holder: RecoveryHolder): { ship: ParkedShipRecord } | { error:
     return { error: "No command ship stands in the record — fly her out once and park her, and she can be called from where she stands." };
   }
   if (ship.mode === "down") {
-    return { error: "The command ship is down — a wreck can't answer a call. Her own recovery is a salvage crew's work (not yet in the game)." };
+    return { error: "The command ship is down — a wreck can't answer a call. Tow her home from her own Recovery door; the colony's logistics will fetch her." };
   }
   if (!machineCanMove(shipPower(holder, ship))) {
-    return { error: "She's dry where she stands — no fuel, no charge. Load her tanks first (Machines → Load packs), then call her." };
+    return { error: "She's dry where she stands — no fuel, no charge. Load her tanks first (Machines → Load packs), or call a refuel ship to her, then call her." };
   }
   return { ship };
 }
@@ -325,6 +410,53 @@ function shipGate(holder: RecoveryHolder): { ship: ParkedShipRecord } | { error:
 function homeGroundId(holder: RecoveryHolder): string | null {
   const id = holder.homeGround?.id;
   return typeof id === "string" && id.length > 0 ? id : null;
+}
+
+/** Where a colony run launches from and a ship tow aims for: the
+ *  ship's home park on the home ground. */
+function homeLaunch(holder: RecoveryHolder): { groundId: string; x: number; z: number } | null {
+  const home = homeGroundId(holder);
+  return home ? { groundId: home, x: HOME_PARK_SHIP.x, z: HOME_PARK_SHIP.z } : null;
+}
+
+function suppliesOf(holder: RecoveryHolder): number {
+  const s = holder.resources?.supplies;
+  return typeof s === "number" && Number.isFinite(s) ? Math.max(0, Math.floor(s)) : 0;
+}
+
+/** A stores ledger line (gas / battery), read as a whole count —
+ *  the resources record is a loose map, so anything untrue is 0. */
+function ledgerOf(holder: RecoveryHolder, key: "gas" | "battery"): number {
+  const v = holder.resources?.[key];
+  return typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
+}
+
+/** The fleet roster, read tolerantly (a legacy save's roster is
+ *  whatever it is; anything untrue reads as no hull). */
+function rosterShips(holder: RecoveryHolder): ReadonlyArray<{ id?: unknown; class?: unknown; status?: unknown; name?: unknown }> {
+  const ships = holder.worldMap?.shipyard?.ships;
+  return Array.isArray(ships) ? ships : [];
+}
+
+/** His own logistics, ready to answer: a Tender on the roster
+ *  BEYOND the command hull (ships[0] IS the standing ship — a
+ *  Tender in that seat is the stranded hull herself, and she
+ *  cannot answer her own call). Berthed and ready only: a deployed
+ *  or building Tender is not at the Cradle to launch. */
+function rosterTender(holder: RecoveryHolder): { name: string } | null {
+  const ships = rosterShips(holder);
+  for (let i = 1; i < ships.length; i++) {
+    const s = ships[i];
+    if (s && s.class === "tender" && s.status === "ready") {
+      return { name: typeof s.name === "string" && s.name.length > 0 ? s.name : "Your Tender" };
+    }
+  }
+  return null;
+}
+
+function commandShipName(holder: RecoveryHolder): string {
+  const s = rosterShips(holder)[0];
+  return s && typeof s.name === "string" && s.name.length > 0 ? s.name : "The command ship";
 }
 
 // ---- the settle (lazy, the engine's offline shape) ---------------------------------
@@ -350,21 +482,53 @@ export function refreshRecovery(holder: RecoveryHolder, now = Date.now()): strin
   }
 
   const tw = rec.transit;
-  if (tw && tw.kind === "tow") {
+  if (tw && tw.kind === "tow" && tw.targetVehicle === "ship") {
     if (!tw.pickedUp && now >= tw.arriveAt) {
+      if (tw.shipSnapshot) {
+        // At the stranded ship: she goes under tow — her record
+        // rides in the transit's snapshot until the home park.
+        machines.ship = null;
+        tw.pickedUp = true;
+        logLine(holder, "🚁 The tow is at your ship — winching her aboard.");
+        settled.push("tow-ship-pickup");
+      } else {
+        // A transit whose snapshot didn't survive the sanitizer can
+        // never honestly move her — clear it, leave her standing.
+        rec.transit = null;
+      }
+    }
+    if (rec.transit === tw && tw.pickedUp && now >= tw.settleAt) {
+      const snap = tw.shipSnapshot!;
+      machines.ship = { ...snap, groundId: tw.groundId, x: tw.x, z: tw.z, heading: 0 };
+      // Machine and driver together: his stand comes home too.
+      if (ensurePresence(holder).stand) recordStand(holder, null, now);
+      logLine(
+        holder,
+        snap.mode === "down"
+          ? "🚁 The tow is home — the wreck stands by the door, waiting on the repair question."
+          : "🚁 The tow is home — she stands by the door, dry tanks and all. Load her at the desk and she flies again.",
+      );
+      settled.push("tow-ship-home");
+      rec.transit = null;
+    }
+  }
+
+  const twb = rec.transit;
+  if (twb && twb.kind === "tow" && twb.targetVehicle !== "ship") {
+    if (!twb.pickedUp && now >= twb.arriveAt) {
       // At the wreck: winch her aboard. The buggy record goes aboard
       // (null standing) — her snapshot already rides in the transit's
       // delivery, rebuilt at the home park on settle.
       machines.buggy = null;
-      tw.pickedUp = true;
+      twb.pickedUp = true;
       logLine(holder, "🚁 The ship is at the wreck — winching the buggy aboard.");
       settled.push("tow-pickup");
     }
-    if (tw.pickedUp && now >= tw.settleAt) {
+    if (twb.pickedUp && now >= twb.settleAt) {
       machines.buggy = {
-        groundId: tw.groundId,
-        x: tw.x,
-        z: tw.z,
+        groundId: twb.groundId,
+        x: twb.x,
+        z: twb.z,
         heading: 0,
         hull01: 0,
         destroyed: true,
@@ -373,10 +537,49 @@ export function refreshRecovery(holder: RecoveryHolder, now = Date.now()): strin
       // field stand clears, and drop-back-in starts at the door (the
       // Fall's own pattern).
       if (ensurePresence(holder).stand) recordStand(holder, null, now);
-      logLine(holder, "🚁 The tow is home — the wreck stands by the door, waiting on the repair question.");
+      logLine(
+        holder,
+        twb.answerer === "colony"
+          ? "🚁 The colony's tow is home — the wreck stands by the door, waiting on the repair question."
+          : "🚁 The tow is home — the wreck stands by the door, waiting on the repair question.",
+      );
       settled.push("tow-home");
       rec.transit = null;
     }
+  }
+
+  const rf = rec.transit;
+  if (rf && rf.kind === "refuel" && now >= rf.settleAt) {
+    // THE REFUEL LANDS: the payload goes into her tanks (room-
+    // capped again at the settle — the record is the truth, not
+    // the dispatch's memory of it), and when his own command ship
+    // flew the run to the buggy, she ends the run standing by her.
+    const target = rf.targetVehicle === "buggy" ? machines.buggy : machines.ship;
+    let landedF = 0;
+    let landedB = 0;
+    if (target) {
+      const tank = rf.targetVehicle === "buggy" ? BUGGY_TANK : SHIP_TANK;
+      const power = target.power ?? createMachinePower(holder.race);
+      landedF = Math.min(rf.payloadFuel ?? 0, Math.max(0, Math.floor(tank.fuel - power.fuel)));
+      landedB = Math.min(rf.payloadBattery ?? 0, Math.max(0, Math.floor(tank.battery - power.battery)));
+      power.fuel += landedF;
+      power.battery += landedB;
+      settleActiveSource(power, holder.race);
+      target.power = power;
+    }
+    if (rf.answerer === "own" && rf.targetVehicle === "buggy") {
+      const ship = machines.ship;
+      if (ship) machines.ship = { ...ship, groundId: rf.groundId, x: rf.x, z: rf.z, mode: "parked" };
+    }
+    const who = rf.answererName ?? "The refuel ship";
+    logLine(
+      holder,
+      landedF + landedB > 0
+        ? `⛽ ${who} answers the refuel call — ${landedF} fuel ${landedF === 1 ? "pack" : "packs"} and ${landedB} battery ${landedB === 1 ? "cell" : "cells"} in her tanks. She can fly.`
+        : `⛽ ${who} reached her — but her tanks had no room left to fill.`,
+    );
+    settled.push("refuel");
+    rec.transit = null;
   }
 
   const ex = rec.extraction;
@@ -449,16 +652,253 @@ export function callCarrier(holder: RecoveryHolder, now = Date.now()): RecoveryR
   return { ok: true, note: `She's coming — ${recoveryEtaWords(eta)} out.`, etaMs: eta };
 }
 
+// ---- CALL A REFUEL SHIP ----------------------------------------------------------------
+
+/** THE REFUEL RUN (stranded-recovery fix, Nov 22 2026): a ship
+ *  flies OUT to the machine that cannot move and fills her tanks
+ *  where she stands. Who answers is judged, never assumed:
+ *    · the buggy's call → his command ship flies out with packs;
+ *    · the ship's call → his own roster Tender, berthed at the
+ *      Cradle, flies out (field refuel is her designed work);
+ *    · when his fleet cannot answer — the stranded ship IS his
+ *      logistics, or no Tender stands ready — THE COLONY'S
+ *      LOGISTICS answers from the Cradle.
+ *  His own hulls carry the colony stores' packs (debited at
+ *  dispatch — they ride aboard the answerer); the colony carries
+ *  its own stock, priced in supplies (REFUEL_RUN_COST_SUPPLIES),
+ *  so the run answers even with his stores bare. The payload is
+ *  decided at dispatch and lands at the settle, room-capped; the
+ *  receipt names the answerer and what landed. */
+export function callRefuel(holder: RecoveryHolder, target: "ship" | "buggy", now = Date.now()): RecoveryResult {
+  refreshRecovery(holder, now);
+  const rec = ensureRecovery(holder);
+  if (rec.transit) {
+    const left = rec.transit.kind === "carrier" ? rec.transit.arriveAt - now : rec.transit.settleAt - now;
+    return { ok: false, error: `A run is already rolling — ${recoveryEtaWords(Math.max(0, left))} out. One run at a time.` };
+  }
+  const machines = ensureVehicleMachines(holder);
+  const mrec = target === "ship" ? machines.ship : machines.buggy;
+  if (!mrec) {
+    return {
+      ok: false,
+      error:
+        target === "ship"
+          ? "No command ship stands in the record — fly her out once and park her, and a refuel ship can find her."
+          : "No buggy stands in the record — there is nothing to bring fuel to.",
+    };
+  }
+  if (target === "ship" && (mrec as ParkedShipRecord).mode === "down") {
+    return { ok: false, error: "She's down — a wreck. Fuel won't lift a wreck; call the tow and bring her home first." };
+  }
+  if (target === "buggy" && buggyDestroyed(mrec as ParkedBuggyRecord)) {
+    return { ok: false, error: "She's a wreck — fuel won't fix a wreck. Call the tow and bring her home." };
+  }
+  const tank = target === "ship" ? SHIP_TANK : BUGGY_TANK;
+  const power = mrec.power ?? createMachinePower(holder.race);
+  const roomF = Math.max(0, Math.floor(tank.fuel - power.fuel));
+  const roomB = Math.max(0, Math.floor(tank.battery - power.battery));
+  if (roomF + roomB <= 0) {
+    return { ok: false, error: "Her tanks are already full — she can fly. Take her up." };
+  }
+
+  // WHO ANSWERS — his logistics first, the colony when his fleet can't.
+  let answerer: "own" | "tender" | "colony";
+  let answererName: string;
+  let from: { groundId: string; x: number; z: number };
+  const launch = homeLaunch(holder);
+  if (target === "buggy") {
+    const ship = machines.ship;
+    if (ship && ship.mode !== "down" && machineCanMove(shipPower(holder, ship))) {
+      answerer = "own";
+      answererName = commandShipName(holder);
+      from = ship;
+    } else {
+      if (!launch) return { ok: false, error: "No home ground on record — the colony has nowhere to launch the refuel run from." };
+      answerer = "colony";
+      answererName = "The colony's logistics";
+      from = launch;
+    }
+  } else {
+    if (!launch) return { ok: false, error: "No home ground on record — the colony has nowhere to launch the refuel run from." };
+    const tender = rosterTender(holder);
+    if (tender) {
+      answerer = "tender";
+      answererName = tender.name;
+    } else {
+      answerer = "colony";
+      answererName = "The colony's logistics";
+    }
+    from = launch;
+  }
+
+  // THE LOAD + THE PRICE.
+  let payloadF = 0;
+  let payloadB = 0;
+  let cost = 0;
+  if (answerer !== "colony") {
+    payloadF = Math.min(roomF, ledgerOf(holder, "gas"));
+    payloadB = Math.min(roomB, ledgerOf(holder, "battery"));
+    if (payloadF + payloadB <= 0) {
+      // His hull can fly, but the stores are bare — the colony's
+      // run is the one that can still answer.
+      answerer = "colony";
+      answererName = "The colony's logistics";
+    }
+  }
+  if (answerer === "colony") {
+    cost = REFUEL_RUN_COST_SUPPLIES;
+    const have = suppliesOf(holder);
+    if (have < cost) {
+      return {
+        ok: false,
+        error: `Nobody can carry fuel out: your stores hold no packs to load, and the colony's logistics answers a refuel run for ${cost} supplies — the stores hold ${have}. Sell goods at the Trading Post or finish a contract, then call again.`,
+      };
+    }
+    payloadF = roomF;
+    payloadB = roomB;
+    holder.resources.supplies = have - cost;
+  } else {
+    holder.resources.gas = ledgerOf(holder, "gas") - payloadF;
+    holder.resources.battery = ledgerOf(holder, "battery") - payloadB;
+  }
+
+  const dest = { groundId: mrec.groundId, x: mrec.x + CARRIER_LANDING_OFFSET_M, z: mrec.z };
+  const eta = carrierFlightMs(from, dest);
+  rec.transit = {
+    kind: "refuel",
+    startedAt: now,
+    arriveAt: now + eta,
+    settleAt: now + eta + REFUEL_LOAD_MS,
+    groundId: dest.groundId,
+    x: dest.x,
+    z: dest.z,
+    pickedUp: false,
+    targetVehicle: target,
+    answerer,
+    answererName,
+    payloadFuel: payloadF,
+    payloadBattery: payloadB,
+    costSupplies: cost,
+  };
+  logLine(holder, `⛽ ${answererName} answers the refuel call — rolling to her now, ${recoveryEtaWords(eta + REFUEL_LOAD_MS)} out.`);
+  return { ok: true, note: `${answererName} is rolling — fuel in ${recoveryEtaWords(eta + REFUEL_LOAD_MS)}.`, etaMs: eta + REFUEL_LOAD_MS };
+}
+
 // ---- THE TOW ---------------------------------------------------------------------------
 
 function buggyDestroyed(rec: ParkedBuggyRecord): boolean {
   return rec.destroyed === true || (typeof rec.hull01 === "number" && rec.hull01 <= 0);
 }
 
-export function callTow(holder: RecoveryHolder, now = Date.now()): RecoveryResult {
+/** THE SHIP'S OWN TOW (stranded-recovery fix): the ship herself is
+ *  fetched home when she cannot fly — DRY or DOWN, "not a wreck" is
+ *  never a refusal. His fleet cannot fetch her (she is the only
+ *  standing hull), so his roster Tender hauls if one stands ready,
+ *  and the colony's logistics hauls otherwise, priced in supplies.
+ *  She rides under tow as a snapshot and is rebuilt at her home
+ *  park, hull and tanks exactly as they were; his stand rides home
+ *  with her (the buggy tow's own pattern). */
+function callTowShip(holder: RecoveryHolder, rec: RecoveryState, machines: VehicleMachinesState, now: number): RecoveryResult {
+  const ship = machines.ship;
+  if (!ship) {
+    return { ok: false, error: "No command ship stands in the record — nothing to tow." };
+  }
+  if (rec.transit) {
+    return { ok: false, error: "The ship is already rolling — one run at a time." };
+  }
+  if (ship.mode !== "down" && machineCanMove(shipPower(holder, ship))) {
+    return { ok: false, error: "She can fly — a tow is for a ship that can't. Take her up and fly her home; if her tanks run low, call a refuel ship." };
+  }
+  const launch = homeLaunch(holder);
+  if (!launch) {
+    return { ok: false, error: "No home ground on record — the tow has nowhere to bring her." };
+  }
+  if (ship.groundId === launch.groundId && dist(ship.x, ship.z, launch.x, launch.z) < CARRIER_LANDING_OFFSET_M) {
+    return { ok: false, error: "She's already home — standing by the door." };
+  }
+  const tender = rosterTender(holder);
+  const answerer: "tender" | "colony" = tender ? "tender" : "colony";
+  const answererName = tender ? tender.name : "The colony's logistics";
+  let cost = 0;
+  if (answerer === "colony") {
+    cost = COLONY_TOW_COST_SUPPLIES;
+    const have = suppliesOf(holder);
+    if (have < cost) {
+      return { ok: false, error: `The colony's logistics tows her home for ${cost} supplies — the stores hold ${have}. Sell goods at the Trading Post or finish a contract, then call again.` };
+    }
+    holder.resources.supplies = have - cost;
+  }
+  const snapshot: ParkedShipRecord = { ...ship, ...(ship.power ? { power: { ...ship.power } } : {}) };
+  const out = carrierFlightMs(launch, ship);
+  const back = carrierFlightMs(ship, launch);
+  const arriveAt = now + out;
+  const settleAt = arriveAt + TOW_LOAD_MS + back;
+  rec.transit = {
+    kind: "tow",
+    startedAt: now,
+    arriveAt,
+    settleAt,
+    groundId: launch.groundId,
+    x: launch.x,
+    z: launch.z,
+    pickedUp: false,
+    targetVehicle: "ship",
+    answerer,
+    answererName,
+    costSupplies: cost,
+    shipSnapshot: snapshot,
+  };
+  logLine(holder, `🚁 ${answererName} rolls for the tow — your ship comes home in ${recoveryEtaWords(settleAt - now)}.`);
+  return { ok: true, note: `The tow is rolling — she is home in ${recoveryEtaWords(settleAt - now)}.`, etaMs: settleAt - now };
+}
+
+/** THE COLONY ANSWERS THE BUGGY TOW (stranded-recovery fix): his
+ *  own hull cannot fetch the wreck — dry, down, or gone — so the
+ *  Cradle's logistics hauls her instead, priced in supplies. The
+ *  transit is the buggy tow's own shape; only the answerer (and
+ *  the price) differs, and the settle's words name her. */
+function colonyTowBuggy(holder: RecoveryHolder, rec: RecoveryState, buggy: ParkedBuggyRecord, now: number): RecoveryResult {
+  const home = homeGroundId(holder);
+  if (!home) {
+    return { ok: false, error: "No home ground on record — the tow has nowhere to bring her." };
+  }
+  const cost = COLONY_TOW_COST_SUPPLIES;
+  const have = suppliesOf(holder);
+  if (have < cost) {
+    return { ok: false, error: `Your ship can't fetch her, and the colony's logistics tows for ${cost} supplies — the stores hold ${have}. Sell goods at the Trading Post or finish a contract, then call again.` };
+  }
+  holder.resources.supplies = have - cost;
+  const launch = homeLaunch(holder)!;
+  const out = carrierFlightMs(launch, buggy);
+  const back = carrierFlightMs(
+    { groundId: buggy.groundId, x: buggy.x, z: buggy.z },
+    { groundId: home, x: HOME_PARK_BUGGY.x, z: HOME_PARK_BUGGY.z },
+  );
+  const arriveAt = now + out;
+  const settleAt = arriveAt + TOW_LOAD_MS + back;
+  rec.transit = {
+    kind: "tow",
+    startedAt: now,
+    arriveAt,
+    settleAt,
+    groundId: home,
+    x: HOME_PARK_BUGGY.x,
+    z: HOME_PARK_BUGGY.z,
+    pickedUp: false,
+    targetVehicle: "buggy",
+    answerer: "colony",
+    answererName: "The colony's logistics",
+    costSupplies: cost,
+  };
+  logLine(holder, `🚁 The colony's logistics answers the tow — she goes for the wreck, home in ${recoveryEtaWords(settleAt - now)}.`);
+  return { ok: true, note: `The colony's tow is rolling — home in ${recoveryEtaWords(settleAt - now)}.`, etaMs: settleAt - now };
+}
+
+export function callTow(holder: RecoveryHolder, now = Date.now(), target: "buggy" | "ship" = "buggy"): RecoveryResult {
   refreshRecovery(holder, now);
   const rec = ensureRecovery(holder);
   const machines = ensureVehicleMachines(holder);
+  if (target === "ship") return callTowShip(holder, rec, machines, now);
   const buggy = machines.buggy;
   if (!buggy) {
     return rec.buggyAboardShip
@@ -468,11 +908,28 @@ export function callTow(holder: RecoveryHolder, now = Date.now()): RecoveryResul
   if (!buggyDestroyed(buggy)) {
     return { ok: false, error: "She isn't a wreck — a tow is for a destroyed machine. Drive her home, or call the ship and load her aboard." };
   }
+  // ALREADY HOME (found on glass, Nov 22 2026): a wreck that
+  // already stands by the Cradle door has nowhere to be towed TO —
+  // without this gate, a second tap on Tow re-dispatched the
+  // colony's run and charged the 40 supplies again for a tow to
+  // nowhere. The ship tow always carried this refusal; the buggy
+  // tow carries it now too.
+  if (
+    buggy.groundId === homeGroundId(holder) &&
+    Math.hypot(buggy.x - 0, buggy.z - DOOR_Z) <= 12
+  ) {
+    return { ok: false, error: "She already stands by the door — there is nowhere to tow her to." };
+  }
   if (rec.transit) {
     return { ok: false, error: "The ship is already rolling — one run at a time." };
   }
   const gate = shipGate(holder);
-  if ("error" in gate) return { ok: false, error: gate.error };
+  if ("error" in gate) {
+    // SOMEBODY ALWAYS ANSWERS: his own hull can't fetch her — the
+    // colony's logistics answers the tow instead of the old
+    // circular refusal ("load her tanks first, then call her").
+    return colonyTowBuggy(holder, rec, buggy, now);
+  }
   const ship = gate.ship;
   const home = homeGroundId(holder);
   if (!home) {
@@ -501,6 +958,9 @@ export function callTow(holder: RecoveryHolder, now = Date.now()): RecoveryResul
     x: HOME_PARK_BUGGY.x,
     z: HOME_PARK_BUGGY.z,
     pickedUp: false,
+    targetVehicle: "buggy",
+    answerer: "own",
+    answererName: commandShipName(holder),
   };
   logLine(holder, `🚁 The tow is rolling — the ship goes for the wreck, home in ${recoveryEtaWords(settleAt - now)}.`);
   return { ok: true, note: `The tow is rolling — home in ${recoveryEtaWords(settleAt - now)}.`, etaMs: settleAt - now };
@@ -742,7 +1202,7 @@ export function recoveryStatus(holder: RecoveryHolder, now = Date.now()): Recove
   const rec = ensureRecovery(holder);
   return {
     transit: rec.transit
-      ? { ...rec.transit, remainingMs: Math.max(0, (rec.transit.kind === "tow" ? rec.transit.settleAt : rec.transit.arriveAt) - now) }
+      ? { ...rec.transit, remainingMs: Math.max(0, (rec.transit.kind === "carrier" ? rec.transit.arriveAt : rec.transit.settleAt) - now) }
       : null,
     extraction: rec.extraction ? { ...rec.extraction, remainingMs: Math.max(0, rec.extraction.arriveAt - now) } : null,
     buggyAboardShip: rec.buggyAboardShip !== null,
@@ -754,7 +1214,9 @@ export function recoveryStatus(holder: RecoveryHolder, now = Date.now()): Recove
 //  - REPAIR / SALVAGE of a towed wreck: she comes home destroyed and
 //    stands by the door; whether she is repaired (and at what cost)
 //    or salvaged for parts is the owner's pencil — no verb exists.
-//  - SALVAGE of a down command ship (and a buggy stuck aboard her).
+//  - SALVAGE / REPAIR of a down command ship once the tow brings
+//    her home (and a buggy stuck aboard her): the tow now fetches
+//    her — what the door does with the wreck is still unbuilt.
 //  - The live ground view's carrier FLIGHT — the record moves here;
 //    the view renders the settled record on entry. Flying her in
 //    mid-session, in view, is the ground view's own build to make.

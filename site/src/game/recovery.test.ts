@@ -8,6 +8,7 @@ import { describe, expect, test } from "bun:test";
 import {
   beginExtraction,
   callCarrier,
+  callRefuel,
   callTow,
   carrierLoadBuggy,
   carrierUnloadBuggy,
@@ -17,7 +18,10 @@ import {
   snatchGroundCrate,
   spillBuggyCargo,
   CARRIER_MIN_FLIGHT_MS,
+  COLONY_TOW_COST_SUPPLIES,
   EXTRACTION_ETA_MS,
+  HOME_PARK_SHIP,
+  REFUEL_RUN_COST_SUPPLIES,
   type RecoveryHolder,
 } from "./recovery";
 import { crateOf, ensureCrates, haulCrate, lockCrate, packCrate, crateManifestFor } from "./crates";
@@ -425,5 +429,232 @@ describe("the record tolerates ruin", () => {
     expect(rec.extraction).toBeNull();
     expect(rec.buggyAboardShip).toBeNull();
     expect(recoveryStatus(h, T0).groundCrates).toBe(0);
+  });
+});
+
+describe("STRANDED-RECOVERY — the refuel run and the ship's own tow (Nov 22 2026)", () => {
+  const DRY = { battery: 0, fuel: 0, active: "fuel" as const };
+  const roster = (h: RecoveryHolder, ships: unknown[]) => {
+    (h as unknown as { worldMap: unknown }).worldMap = { shipyard: { ships } };
+  };
+  const SCOUT = { id: "c1", class: "scout", name: "Ashen Eye", status: "ready" };
+  const TENDER = { id: "t1", class: "tender", name: "Ashen Tender", status: "ready" };
+
+  test("his own Tender answers the refuel call — stores ride out, her tanks land full, supplies untouched", () => {
+    const h = holder();
+    parkShip(h, 2100, 2225, "home-1", { power: { ...DRY } });
+    roster(h, [SCOUT, TENDER]);
+    const r = callRefuel(h, "ship", T0);
+    expect(r.ok).toBe(true);
+    const st = recoveryStatus(h, T0);
+    expect(st.transit?.kind).toBe("refuel");
+    expect(st.transit?.answerer).toBe("tender");
+    expect(st.transit?.answererName).toBe("Ashen Tender");
+    expect(h.resources.gas).toBe(2); // 10 in store − 8 of room, carried out at dispatch
+    expect(h.resources.battery).toBe(2);
+    expect(h.resources.supplies).toBe(100); // his own logistics flies on the stores, not supplies
+    refreshRecovery(h, (st.transit?.settleAt ?? 0) + 1);
+    const ship = ensureVehicleMachines(h).ship!;
+    expect(ship.power?.fuel).toBe(8);
+    expect(ship.power?.battery).toBe(8);
+    expect(h.log!.at(0)).toContain("Ashen Tender answers the refuel call");
+    expect(h.log!.at(0)).toContain("8 fuel packs and 8 battery cells");
+    expect(h.log!.at(0)).toContain("She can fly.");
+  });
+
+  test("Hans's shape: the stranded ship IS his only hull, a Tender — the colony's logistics answers with its own stock", () => {
+    const h = holder({ resources: { supplies: 500000, gas: 0, battery: 0, hazmat: 0, mechkit: 0, skmech: 0, armorkit: 0 } });
+    parkShip(h, 2100, 2225, "home-1", { power: { ...DRY } });
+    roster(h, [TENDER]); // she is ships[0] — the standing hull herself, never her own answerer
+    const r = callRefuel(h, "ship", T0);
+    expect(r.ok).toBe(true);
+    const st = recoveryStatus(h, T0);
+    expect(st.transit?.answerer).toBe("colony");
+    expect(h.resources.supplies).toBe(500000 - REFUEL_RUN_COST_SUPPLIES);
+    refreshRecovery(h, (st.transit?.settleAt ?? 0) + 1);
+    const ship = ensureVehicleMachines(h).ship!;
+    expect(ship.power?.fuel).toBe(8); // the colony carries its own stock — bare stores don't starve the run
+    expect(ship.power?.battery).toBe(8);
+    expect(h.log!.at(0)).toContain("The colony's logistics answers the refuel call");
+  });
+
+  test("stores bare with a ready Tender: the colony's run answers instead of a dead end", () => {
+    const h = holder({ resources: { supplies: 100, gas: 0, battery: 0, hazmat: 0, mechkit: 0, skmech: 0, armorkit: 0 } });
+    parkShip(h, 2100, 2225, "home-1", { power: { ...DRY } });
+    roster(h, [SCOUT, TENDER]);
+    const r = callRefuel(h, "ship", T0);
+    expect(r.ok).toBe(true);
+    expect(recoveryStatus(h, T0).transit?.answerer).toBe("colony");
+    expect(h.resources.supplies).toBe(100 - REFUEL_RUN_COST_SUPPLIES);
+  });
+
+  test("nobody can pay: the verb stands and speaks the true gate with the price and the fix", () => {
+    const h = holder({ resources: { supplies: 10, gas: 0, battery: 0, hazmat: 0, mechkit: 0, skmech: 0, armorkit: 0 } });
+    parkShip(h, 2100, 2225, "home-1", { power: { ...DRY } });
+    roster(h, [TENDER]);
+    const r = callRefuel(h, "ship", T0);
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain(`${REFUEL_RUN_COST_SUPPLIES} supplies`);
+    expect(r.error).toContain("stores hold 10");
+    expect(r.error).toContain("Trading Post");
+    expect(recoveryStatus(h, T0).transit).toBeNull();
+    expect(h.resources.supplies).toBe(10); // a refused call spends nothing
+  });
+
+  test("a wreck takes no fuel: the refuel call names the tow", () => {
+    const h = holder();
+    parkShip(h, 2100, 2225, "home-1", { mode: "down", power: { ...DRY } });
+    const r = callRefuel(h, "ship", T0);
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain("down — a wreck");
+    expect(r.error).toContain("call the tow");
+  });
+
+  test("full tanks: the call speaks the truth — she can fly", () => {
+    const h = holder();
+    parkShip(h, 2100, 2225, "home-1", { power: { battery: 8, fuel: 8, active: "fuel" } });
+    const r = callRefuel(h, "ship", T0);
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain("already full");
+    expect(r.error).toContain("Take her up");
+  });
+
+  test("the buggy's refuel: his command ship flies out, fills her, and sets down beside her", () => {
+    const h = holder();
+    parkShip(h, -15, 131, "home-1", { power: { battery: 2, fuel: 2, active: "fuel" } });
+    parkBuggy(h, 900, 900, "home-1", { power: { battery: 0, fuel: 0, active: "fuel" } });
+    roster(h, [SCOUT]);
+    const r = callRefuel(h, "buggy", T0);
+    expect(r.ok).toBe(true);
+    const st = recoveryStatus(h, T0);
+    expect(st.transit?.answerer).toBe("own");
+    refreshRecovery(h, (st.transit?.settleAt ?? 0) + 1);
+    const m = ensureVehicleMachines(h);
+    expect(m.buggy!.power?.fuel).toBe(4);
+    expect(m.buggy!.power?.battery).toBe(4);
+    expect(Math.hypot(m.ship!.x - 900, m.ship!.z - 900)).toBeLessThan(30); // she set down beside the buggy
+    expect(h.log!.at(0)).toContain("answers the refuel call");
+  });
+
+  test("the ship's tow takes an INTACT dry ship home — 'not a wreck' is never a refusal", () => {
+    const h = holder();
+    parkShip(h, 2100, 2225, "home-1", { power: { ...DRY } });
+    roster(h, [TENDER]);
+    const r = callTow(h, T0, "ship");
+    expect(r.ok).toBe(true);
+    const st = recoveryStatus(h, T0);
+    expect(st.transit?.kind).toBe("tow");
+    expect(st.transit?.targetVehicle).toBe("ship");
+    expect(st.transit?.answerer).toBe("colony");
+    expect(h.resources.supplies).toBe(100 - COLONY_TOW_COST_SUPPLIES);
+    refreshRecovery(h, st.transit!.arriveAt + 1);
+    expect(ensureVehicleMachines(h).ship).toBeNull(); // she rides under tow
+    refreshRecovery(h, st.transit!.settleAt + 1);
+    const ship = ensureVehicleMachines(h).ship!;
+    expect(ship.x).toBe(HOME_PARK_SHIP.x);
+    expect(ship.z).toBe(HOME_PARK_SHIP.z);
+    expect(ship.mode).toBe("parked"); // intact stays intact
+    expect(ship.power?.fuel).toBe(0); // a tow moves her; it does not fuel her
+    expect(h.log!.at(0)).toContain("tow is home");
+  });
+
+  test("a berthed Tender hauls the ship home free — his logistics does her designed work", () => {
+    const h = holder();
+    parkShip(h, 2100, 2225, "home-1", { power: { ...DRY } });
+    roster(h, [SCOUT, TENDER]);
+    const r = callTow(h, T0, "ship");
+    expect(r.ok).toBe(true);
+    expect(recoveryStatus(h, T0).transit?.answerer).toBe("tender");
+    expect(h.resources.supplies).toBe(100);
+  });
+
+  test("the tow fetches a DOWN ship home too — she lands still down", () => {
+    const h = holder();
+    parkShip(h, 2100, 2225, "home-1", { mode: "down", power: { ...DRY } });
+    roster(h, [TENDER]);
+    const r = callTow(h, T0, "ship");
+    expect(r.ok).toBe(true);
+    const st = recoveryStatus(h, T0);
+    refreshRecovery(h, st.transit!.settleAt + 1);
+    const ship = ensureVehicleMachines(h).ship!;
+    expect(ship.x).toBe(HOME_PARK_SHIP.x);
+    expect(ship.mode).toBe("down");
+    expect(h.log!.at(0)).toContain("tow is home");
+    expect(h.log!.at(0)).toContain("wreck stands by the door");
+  });
+
+  test("a ship that can fly is refused the tow — with the way home named", () => {
+    const h = holder();
+    parkShip(h, 2100, 2225, "home-1", { power: { battery: 2, fuel: 2, active: "fuel" } });
+    const r = callTow(h, T0, "ship");
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain("She can fly");
+    expect(r.error).toContain("call a refuel ship");
+  });
+
+  test("the colony's tow gate speaks its price when the stores can't pay", () => {
+    const h = holder({ resources: { supplies: 30, gas: 10, battery: 10, hazmat: 0, mechkit: 0, skmech: 0, armorkit: 0 } });
+    parkShip(h, 2100, 2225, "home-1", { power: { ...DRY } });
+    roster(h, [TENDER]);
+    const r = callTow(h, T0, "ship");
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain(`${COLONY_TOW_COST_SUPPLIES} supplies`);
+    expect(r.error).toContain("stores hold 30");
+    expect(h.resources.supplies).toBe(30);
+  });
+
+  test("the buggy tow: his ship dry in the field, the colony answers — the old circular refusal is gone", () => {
+    const h = holder();
+    parkShip(h, -15, 131, "home-1", { power: { ...DRY } }); // dry where she stands
+    parkBuggy(h, 900, 900, "home-1", { destroyed: true, power: { battery: 0, fuel: 0, active: "fuel" } });
+    const r = callTow(h, T0);
+    expect(r.ok).toBe(true);
+    const st = recoveryStatus(h, T0);
+    expect(st.transit?.answerer).toBe("colony");
+    expect(h.resources.supplies).toBe(100 - COLONY_TOW_COST_SUPPLIES);
+    refreshRecovery(h, st.transit!.settleAt + 1);
+    const buggy = ensureVehicleMachines(h).buggy!;
+    expect(buggy.groundId).toBe("home-1");
+    expect(buggy.destroyed).toBe(true); // home, still a wreck
+    expect(h.log!.at(0)).toContain("The colony's tow is home");
+  });
+
+  test("the buggy tow's colony gate: short stores speak the price, nothing is spent", () => {
+    const h = holder({ resources: { supplies: 5, gas: 10, battery: 10, hazmat: 0, mechkit: 0, skmech: 0, armorkit: 0 } });
+    parkShip(h, -15, 131, "home-1", { power: { ...DRY } });
+    parkBuggy(h, 900, 900, "home-1", { destroyed: true, power: { battery: 0, fuel: 0, active: "fuel" } });
+    const r = callTow(h, T0);
+    expect(r.ok).toBe(false);
+    expect(r.error).not.toContain("Load her tanks first");
+    expect(r.error).toContain(`${COLONY_TOW_COST_SUPPLIES} supplies`);
+    expect(h.resources.supplies).toBe(5);
+  });
+
+  test("the buggy tow refuses a wreck already home — no double charge", () => {
+    const h = holder();
+    parkShip(h, -15, 131, "home-1", { power: { ...DRY } }); // dry where she stands
+    parkBuggy(h, 900, 900, "home-1", { destroyed: true, power: { battery: 0, fuel: 0, active: "fuel" } });
+    const r1 = callTow(h, T0);
+    expect(r1.ok).toBe(true); // the colony answers (40 supplies)
+    const st = recoveryStatus(h, T0);
+    refreshRecovery(h, st.transit!.settleAt + 1);
+    const buggy = ensureVehicleMachines(h).buggy!;
+    expect(Math.hypot(buggy.x - 0, buggy.z - 125)).toBeLessThan(10); // home by the door
+    const before = h.resources.supplies;
+    const r2 = callTow(h, T0 + 60_000);
+    expect(r2.ok).toBe(false);
+    expect(r2.error).toContain("already stands by the door");
+    expect(h.resources.supplies).toBe(before); // nothing spent on the refusal
+    expect(recoveryStatus(h, T0 + 60_000).transit).toBeNull();
+  });
+
+  test("one run at a time: a rolling refuel run refuses a second call in plain words", () => {
+    const h = holder();
+    parkShip(h, 2100, 2225, "home-1", { power: { ...DRY } });
+    roster(h, [TENDER]);
+    expect(callRefuel(h, "ship", T0).ok).toBe(true);
+    const r2 = callTow(h, T0, "ship");
+    expect(r2.ok).toBe(false);
+    expect(r2.error).toContain("already rolling");
   });
 });
