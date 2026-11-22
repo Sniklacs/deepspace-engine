@@ -502,11 +502,6 @@ export interface GameState {
    *  ensureModifiers; absent = the colony holds no parts. Ships whole
    *  in publicState — the player's own holdings, the crates precedent. */
   modifiers?: import("./modifiers").ModifierState;
-  /** SALVAGE (owner, Nov 21 2026; game/salvage.ts): the ship's
-   *  salvage hold (worked wrecks/fields, not yet home) and the
-   *  gear locker at home (fittable recovered instances). Optional
-   *  + backfilled by ensureSalvage; absent = nothing salvaged. */
-  salvage?: import("./salvage").SalvageState;
   /** RECOVERY (owner doctrine Nov 6–8 2026, built Nov 9 2026;
    *  game/recovery.ts): the carrier/tow transit in flight, the
    *  standing extraction for a fallen hero, and the snapshot of a

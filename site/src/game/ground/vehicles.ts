@@ -72,7 +72,6 @@ import {
 } from "../turret-packs";
 import { aegisAbsorb } from "../war/troop-xp";
 import { TURRETS } from "../war/beachheads";
-import { remnantIntervalS } from "../modifiers";
 import type { BuggyAngle } from "./buggy-skins";
 
 // ---- dimensions & pace (PENCIL — the owner's hands settle the feel) -------
@@ -178,20 +177,13 @@ export function mountProfileFor(kind: string): MountProfile | null {
 }
 
 /** The profile the mounted gun fires with RIGHT NOW — the fitted
- *  kind's, or the factory chaingun's when nothing (valid) is fitted.
- *  A REMNANT mount (salvage law) fires at half rate: the interval
- *  doubles, the damage is untouched — remnantIntervalS is the one
- *  arithmetic (game/salvage.ts). */
+ *  kind's, or the factory chaingun's when nothing (valid) is fitted. */
 export function buggyMountProfile(b: BuggyState): MountProfile {
-  const base = (() => {
-    if (b.mountKind) {
-      const p = mountProfileFor(b.mountKind);
-      if (p) return p;
-    }
-    return { dmg: BUGGY_GUN_DMG, intervalS: BUGGY_GUN_INTERVAL_S, rangeM: BUGGY_GUN_RANGE_M, dispersion: BUGGY_GUN_DISPERSION };
-  })();
-  if (b.mountRemnant) return { ...base, intervalS: remnantIntervalS(base.intervalS, true) };
-  return base;
+  if (b.mountKind) {
+    const p = mountProfileFor(b.mountKind);
+    if (p) return p;
+  }
+  return { dmg: BUGGY_GUN_DMG, intervalS: BUGGY_GUN_INTERVAL_S, rangeM: BUGGY_GUN_RANGE_M, dispersion: BUGGY_GUN_DISPERSION };
 }
 
 // ---- plating (the loadout build, Nov 6 2026) -------------------------------
@@ -230,10 +222,9 @@ export function buggyTopSpeedMs(b: BuggyState): number {
 }
 
 /** Damage soak (fraction) the fitted plating turns aside — the read
- *  for whoever resolves fire against the buggy. A REMNANT plating
- *  piece (salvage law) protects at half. */
+ *  for whoever resolves fire against the buggy. */
 export function buggyPlatingSoak(b: BuggyState): number {
-  return BUGGY_PLATING_SOAK_PER_TIER * buggyPlatingTier(b) * (b.platingRemnant ? 0.5 : 1);
+  return BUGGY_PLATING_SOAK_PER_TIER * buggyPlatingTier(b);
 }
 
 // ---- state ------------------------------------------------------------------
@@ -254,18 +245,9 @@ export interface BuggyState {
    *  buggyGunFire fires THIS kind's profile — the fit is read here,
    *  in the judge, never painted on by a view. */
   mountKind?: string | null;
-  /** THE FITTED MOUNT IS A REMNANT (salvage law, Nov 21 2026):
-   *  the fitted gun is a salvaged piece — it fires at HALF rate of
-   *  fire (its interval doubles), damage untouched. Written by
-   *  applyBuggyFit from the fit record's gun instance. */
-  mountRemnant?: boolean;
   /** THE FITTED PLATING tier (loadout build): armorkit tiers on the
    *  hull, written by applyBuggyFit. Taxes pace in stepBuggy. */
   platingTier?: number;
-  /** THE FITTED PLATING IS A REMNANT (salvage law): a salvaged
-   *  plating piece — it protects at HALF (buggyPlatingSoak halves);
-   *  its pace tax stands whole (the piece weighs what it weighs). */
-  platingRemnant?: boolean;
   /** THE SEATED ENGINEER'S SPEED RUNG (crew-lines build, Nov 9
    *  2026): the top-speed multiplier the seat seam writes from
    *  mech-skills' engineerSeatBends (1 = no rung; ×1.25 at L10,

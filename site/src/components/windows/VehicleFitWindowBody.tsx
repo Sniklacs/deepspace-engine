@@ -33,8 +33,6 @@ import { buggyArtSrcFor } from "../../game/ground/buggy-skins";
 import { SHIP_HP_MAX, SHIP_HULL, SHIP_HULL_MAX_TIER, SHIP_HULL_PER_TIER, SHIP_HULL_SPEED_PER_TIER, shipGunProfileFor } from "../../game/ground/ship-flight";
 import { BUGGY_TANK, SHIP_TANK, createMachinePower, machineSilent } from "../../game/vehicle-power";
 
-import { ensureSalvage, salvageItemName, salvageItemStateLine } from "../../game/salvage";
-import { SHIP_TOOL_KINDS } from "../../game/ship-tool-seam";
 import { escortCandidates } from "../../game/escort";
 import { openWindow } from "../../game/windows/window-store";
 import { CrewSeatsPanel } from "./CrewSeatsPanel";
@@ -60,12 +58,9 @@ function noteRackForSchool(vehicle: VehicleId, change: VehicleFitChange): void {
   }
 }
 
-export type VehicleFitSection = "gun" | "armor" | "rack" | "crew" | "keeper" | "presets" | "tool";
+export type VehicleFitSection = "gun" | "armor" | "rack" | "crew" | "keeper" | "presets";
 
 const SECTIONS: VehicleFitSection[] = ["gun", "armor", "rack", "crew", "keeper", "presets"];
-/** The ship's sections carry the TOOL seat too (salvage build,
- *  Nov 22 2026) — the buggy has no tool seat and never shows it. */
-const SHIP_SECTIONS: VehicleFitSection[] = [...SECTIONS, "tool"];
 
 /** Dry-run a change against a clone of the colony's fitting-relevant
  *  state: the verb is deterministic, so the verdict (and its ledger)
@@ -80,7 +75,6 @@ function dryRunFit(state: GameState, vehicle: VehicleId, change: VehicleFitChang
     prologue: state.prologue,
     pilotSkills: state.pilotSkills,
     mechSkills: state.mechSkills,
-    salvage: state.salvage,
   };
   const clone = structuredClone(slice) as VehicleFitHolder;
   return applyVehicleFit(clone, vehicle, change, ctx);
@@ -113,18 +107,14 @@ export interface VehicleFitWindowBodyProps {
    *  call, the tow, and the buggy's load/unload aboard the ship. The
    *  server judges every gate; a shut door answers in plain words. */
   onRecoveryVerb?: (verb: RecoveryDoorVerb) => void;
-  /** UNLOAD THE SALVAGE HOLD (salvage build, Nov 22 2026): the
-   *  keeping door — stands in the ship's Tool section at base and
-   *  posts through unloadSalvageFn at the host. */
-  onUnloadSalvage?: () => void;
 }
 
 export type RecoveryDoorVerb = "call-carrier" | "tow" | "load-buggy" | "unload-buggy";
 
-export function VehicleFitWindowBody({ state, vehicle, initialSection, atBase, moving, onVehicleFit, onKeeperAttend, onMachineRefuel, onRecoveryVerb, onUnloadSalvage }: VehicleFitWindowBodyProps) {
+export function VehicleFitWindowBody({ state, vehicle, initialSection, atBase, moving, onVehicleFit, onKeeperAttend, onMachineRefuel, onRecoveryVerb }: VehicleFitWindowBodyProps) {
   const t = useT();
   const [section, setSection] = useState<VehicleFitSection>(
-    SHIP_SECTIONS.includes(initialSection as VehicleFitSection) ? (initialSection as VehicleFitSection) : "gun",
+    SECTIONS.includes(initialSection as VehicleFitSection) ? (initialSection as VehicleFitSection) : "gun",
   );
   const [result, setResult] = useState<FitResult | null>(null);
   const [presetName, setPresetName] = useState("");
@@ -137,10 +127,6 @@ export function VehicleFitWindowBody({ state, vehicle, initialSection, atBase, m
   const readiness = useMemo(() => rackReadiness(state, vehicle), [state, vehicle]);
   const backed = useMemo(() => mountBacked(state, vehicle), [state, vehicle]);
   const keeperId = keeperOf(state, vehicle);
-  /** The gear locker (salvage build): recovered instances that fit
-   *  as themselves — guns, plating, tool modules. */
-  const locker = useMemo(() => ensureSalvage(state).gear, [state]);
-  const sections = vehicle === "ship" ? SHIP_SECTIONS : SECTIONS;
 
   const doChange = (change: VehicleFitChange) => {
     if (!onVehicleFit) {
@@ -251,7 +237,7 @@ export function VehicleFitWindowBody({ state, vehicle, initialSection, atBase, m
 
       {/* section tabs */}
       <div className="flex flex-wrap gap-1 border-b border-white/10 px-3 py-2" role="tablist" aria-label={t("vehicle.windowTitle")}>
-        {sections.map((s) => (
+        {SECTIONS.map((s) => (
           <button
             key={s}
             role="tab"
@@ -338,37 +324,6 @@ export function VehicleFitWindowBody({ state, vehicle, initialSection, atBase, m
           </div>
         ) : null}
 
-        {section === "gun" ? (
-          <div className="mt-1.5 space-y-1.5">
-            {/* SALVAGED GUNS (salvage build, Nov 22 2026): locker
-                instances fit as themselves — a remnant fires at
-                half rate, full damage (the judge prices it). */}
-            {fit.gunInstance ? (
-              <div className="flex items-center gap-2 rounded-lg border border-amber-400/60 bg-amber-400/10 px-2.5 py-2" data-testid="vehicle-gun-instance">
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-xs font-medium text-text-1">{salvageItemName(fit.gunInstance)}</span>
-                  <span className="block text-[11px] text-text-3">{salvageItemStateLine(fit.gunInstance)} · {t("vehicle.fromSalvage")}</span>
-                </span>
-                <button data-testid="vehicle-gun-instance-unfit" onClick={() => doChange({ type: "fit-gear-gun", itemId: null })} className="min-h-[36px] shrink-0 rounded-lg border border-cyan-300/40 bg-cyan-400/15 px-2.5 text-xs font-semibold text-cyan-100">
-                  {t("vehicle.unfit")}
-                </button>
-              </div>
-            ) : null}
-            {locker.filter((i) => i.kind === "gun").map((item) => (
-              <GunRow
-                key={item.id}
-                name={salvageItemName(item)}
-                sub={`${salvageItemStateLine(item)} · ${t("vehicle.fromSalvage")}`}
-                fitted={false}
-                fittedLabel={t("vehicle.fitted")}
-                fitLabel={t("vehicle.fit")}
-                testId={`vehicle-gun-gear-${item.id}`}
-                onFit={() => doChange({ type: "fit-gear-gun", itemId: item.id })}
-              />
-            ))}
-          </div>
-        ) : null}
-
         {section === "armor" ? (
           <div className="space-y-1.5">
             <h4 className="text-xs font-semibold uppercase tracking-wider text-text-3">{t(vehicle === "buggy" ? "vehicle.armorName.buggy" : "vehicle.armorName.ship")}</h4>
@@ -391,87 +346,6 @@ export function VehicleFitWindowBody({ state, vehicle, initialSection, atBase, m
                 />
               );
             })}
-          </div>
-        ) : null}
-
-        {section === "armor" ? (
-          <div className="mt-1.5 space-y-1.5">
-            {/* SALVAGED PLATING (salvage build): locker armor
-                instances fit as themselves — a remnant protects
-                at half (the judges price it). */}
-            {fit.platingInstance ? (
-              <div className="flex items-center gap-2 rounded-lg border border-amber-400/60 bg-amber-400/10 px-2.5 py-2" data-testid="vehicle-plating-instance">
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-xs font-medium text-text-1">{salvageItemName(fit.platingInstance)}</span>
-                  <span className="block text-[11px] text-text-3">{salvageItemStateLine(fit.platingInstance)} · {t("vehicle.fromSalvage")}</span>
-                </span>
-                <button data-testid="vehicle-plating-instance-unfit" onClick={() => doChange({ type: "fit-gear-plating", itemId: null })} className="min-h-[36px] shrink-0 rounded-lg border border-cyan-300/40 bg-cyan-400/15 px-2.5 text-xs font-semibold text-cyan-100">
-                  {t("vehicle.unfit")}
-                </button>
-              </div>
-            ) : null}
-            {locker.filter((i) => i.kind === "armor").map((item) => (
-              <GunRow
-                key={item.id}
-                name={salvageItemName(item)}
-                sub={`${salvageItemStateLine(item)} · ${t("vehicle.fromSalvage")}`}
-                fitted={false}
-                fittedLabel={t("vehicle.fitted")}
-                fitLabel={t("vehicle.fit")}
-                testId={`vehicle-plating-gear-${item.id}`}
-                onFit={() => doChange({ type: "fit-gear-plating", itemId: item.id })}
-              />
-            ))}
-          </div>
-        ) : null}
-
-        {section === "tool" && vehicle === "ship" ? (
-          <div className="space-y-1.5" data-testid="vehicle-tool-seat">
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-text-3">{t("vehicle.toolTitle")}</h4>
-            <p className="text-[11px] text-text-3">{t("vehicle.toolLine")}</p>
-            {SHIP_TOOL_KINDS.map((kind) => {
-              const held = locker.filter((i) => i.kind === "tool" && i.ref === kind);
-              const fitted = fits.ship.toolKind === kind;
-              const name = kind === "salvage" ? t("vehicle.tool.salvage") : t("vehicle.tool.mining");
-              return (
-                <div key={kind} className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 ${fitted ? "border-amber-400/60 bg-amber-400/10" : "border-white/10 bg-black/20"}`}>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-xs font-medium text-text-1">{name}</span>
-                    <span className="block text-[11px] text-text-3">
-                      {fitted
-                        ? `${t("vehicle.fitted")}${fits.ship.toolInstance?.remnant ? ` · ${t("vehicle.remnantTool")}` : ""}`
-                        : held.length > 0
-                          ? t("vehicle.toolHeld", { n: String(held.length) })
-                          : t("vehicle.toolNone")}
-                    </span>
-                  </span>
-                  {fitted ? (
-                    <button data-testid={`vehicle-tool-unfit-${kind}`} onClick={() => doChange({ type: "fit-tool", kind: null })} className="min-h-[36px] shrink-0 rounded-lg border border-cyan-300/40 bg-cyan-400/15 px-2.5 text-xs font-semibold text-cyan-100">
-                      {t("vehicle.unfit")}
-                    </button>
-                  ) : (
-                    <button data-testid={`vehicle-tool-fit-${kind}`} onClick={() => doChange({ type: "fit-tool", kind })} className="min-h-[36px] shrink-0 rounded-lg border border-cyan-300/40 bg-cyan-400/15 px-2.5 text-xs font-semibold text-cyan-100">
-                      {t("vehicle.fit")}
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-            {/* THE KEEPING (salvage build): at base, the salvage
-                hold unloads into the colony's ledgers from this
-                same desk. The door stands always at base; an empty
-                hold answers in plain words from the server. */}
-            {atBase ? (
-              <button
-                type="button"
-                data-testid="vehicle-unload-salvage"
-                disabled={!onUnloadSalvage}
-                onClick={() => onUnloadSalvage?.()}
-                className="flex min-h-[44px] w-full items-center justify-center rounded-md border border-emerald-300/50 bg-emerald-400/10 px-3 font-semibold text-emerald-100 disabled:opacity-50"
-              >
-                {t("vehicle.unloadSalvage", "Unload salvage hold")}
-              </button>
-            ) : null}
           </div>
         ) : null}
 

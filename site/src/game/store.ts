@@ -75,7 +75,6 @@ const WORLD_SITES_PATH = path.join(DATA_DIR, "world-sites.json");
 const WORLD_BELTS_PATH = path.join(DATA_DIR, "world-belts.json");
 const WORLD_SHIPS_PATH = path.join(DATA_DIR, "world-ships.json");
 const WORLD_WORMHOLE_PATH = path.join(DATA_DIR, "world-wormhole.json");
-const WORLD_WRECKS_PATH = path.join(DATA_DIR, "world-wrecks.json");
 const MARKET_PATH = path.join(DATA_DIR, "market.json");
 const BETA_SIGNUPS_PATH = path.join(DATA_DIR, "beta-signups.json");
 const HITS_PATH = path.join(DATA_DIR, "hits.json");
@@ -145,10 +144,6 @@ function ensureTables(): Promise<void> {
         data JSONB NOT NULL
       )`);
       await db().query(`CREATE TABLE IF NOT EXISTS world_wormhole (
-        id INTEGER PRIMARY KEY CHECK (id = 1),
-        data JSONB NOT NULL
-      )`);
-      await db().query(`CREATE TABLE IF NOT EXISTS world_wrecks (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         data JSONB NOT NULL
       )`);
@@ -1421,90 +1416,6 @@ export async function transactWorldWormhole<T>(fn: (file: WorldWormholeFile) => 
   const file = normalizeWorldWormhole(readJson<Partial<WorldWormholeFile>>(WORLD_WORMHOLE_PATH, {}));
   const out = fn(file);
   writeJson(WORLD_WORMHOLE_PATH, file);
-  return out;
-}
-
-// ------- the wrecks: the world's salvage file -------
-//
-// Wrecks + battlefield gear (Nov 21 2026, game/wreck-ledger.ts):
-// world objects any salvager may work — one versioned document,
-// persisted exactly like the wormhole above, with work going
-// through transactWorldWrecks so two ships working the same wreck
-// still produce exactly one verdict each, in order. The 48-hour
-// settle runs inside load and transact alike (lazy, server UTC).
-
-import { normalizeWorldWrecks, settleWorldWrecks, type WorldWrecksFile } from "./wreck-ledger";
-
-export async function loadWorldWrecks(): Promise<WorldWrecksFile> {
-  if (USE_DB) {
-    try {
-      await ensureTables();
-      const res = await db().query("SELECT data FROM world_wrecks WHERE id = 1");
-      if (!res.rows.length) return normalizeWorldWrecks(null);
-      const file = normalizeWorldWrecks(res.rows[0].data as Partial<WorldWrecksFile>);
-      settleWorldWrecks(file, Date.now());
-      return file;
-    } catch (e) {
-      console.error("Failed to load world wrecks (db):", e);
-      return normalizeWorldWrecks(null);
-    }
-  }
-  const file = normalizeWorldWrecks(readJson<Partial<WorldWrecksFile>>(WORLD_WRECKS_PATH, {}));
-  settleWorldWrecks(file, Date.now());
-  return file;
-}
-
-export async function saveWorldWrecks(file: WorldWrecksFile): Promise<void> {
-  if (USE_DB) {
-    try {
-      await ensureTables();
-      await db().query(
-        "INSERT INTO world_wrecks (id, data) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data",
-        [file as unknown as object],
-      );
-    } catch (e) {
-      console.error("Failed to save world wrecks (db):", e);
-    }
-    return;
-  }
-  writeJson(WORLD_WRECKS_PATH, file);
-}
-
-/** Run `fn` against the world's wrecks file and persist the
- *  result, atomically (the transactWorldWormhole discipline,
- *  mirrored). The 48-hour settle runs first, inside the lock. */
-export async function transactWorldWrecks<T>(fn: (file: WorldWrecksFile) => T): Promise<T> {
-  if (USE_DB) {
-    await ensureTables();
-    const client = await db().connect();
-    try {
-      await client.query("BEGIN");
-      const empty = normalizeWorldWrecks(null) as unknown as object;
-      await client.query(
-        "INSERT INTO world_wrecks (id, data) VALUES (1, $1) ON CONFLICT (id) DO NOTHING",
-        [empty],
-      );
-      const res = await client.query("SELECT data FROM world_wrecks WHERE id = 1 FOR UPDATE");
-      const file = normalizeWorldWrecks(res.rows[0]?.data as Partial<WorldWrecksFile>);
-      settleWorldWrecks(file, Date.now());
-      const out = fn(file);
-      await client.query(
-        "INSERT INTO world_wrecks (id, data) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data",
-        [file as unknown as object],
-      );
-      await client.query("COMMIT");
-      return out;
-    } catch (e) {
-      await client.query("ROLLBACK").catch(() => {});
-      throw e;
-    } finally {
-      client.release();
-    }
-  }
-  const file = normalizeWorldWrecks(readJson<Partial<WorldWrecksFile>>(WORLD_WRECKS_PATH, {}));
-  settleWorldWrecks(file, Date.now());
-  const out = fn(file);
-  writeJson(WORLD_WRECKS_PATH, file);
   return out;
 }
 

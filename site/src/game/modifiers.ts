@@ -172,13 +172,6 @@ export interface ModifierPart {
   lines: string[];
   /** Null = loose in cargo (lootable). Set = fitted (equipped, safe). */
   fittedTo: ModifierHostRef | null;
-  /** A REMNANT (salvage law, Nov 21 2026): the part came off a
-   *  wreck damaged. It fits and works, but every numeric bend is
-   *  at clean HALF strength (partEffect halves it); the boolean
-   *  lines (cloak / anti-lock / prospector) cannot halve and stand
-   *  whole — a pencil, named in the salvage checkpoint. Absent =
-   *  a whole part (every pre-salvage record). */
-  remnant?: boolean;
 }
 
 export interface ModifierState {
@@ -221,14 +214,12 @@ export function partFittedOn(state: GameState, host: ModifierHostRef): ModifierP
 export function grantModifierPart(
   state: GameState,
   lines: readonly string[],
-  opts?: { remnant?: boolean },
 ): ModifierPart | null {
   const clean = lines.filter((id) => modifierDef(id) !== null);
   if (clean.length === 0 || clean.length > 2) return null;
   if (new Set(clean).size !== clean.length) return null;
   const ms = ensureModifiers(state);
   const part: ModifierPart = { id: `modpart-${ms.seq}`, lines: [...clean], fittedTo: null };
-  if (opts?.remnant) part.remnant = true;
   ms.seq += 1;
   ms.parts.push(part);
   return part;
@@ -243,54 +234,34 @@ const NEUTRAL: Required<ModifierEffect> = {
   emberYieldMult: 1, pullMult: 1, cellMult: 1, wearMult: 1,
 };
 
-/** A remnant weapon's rate of fire at clean half (the salvage
- *  law): the interval doubles, the damage is untouched. THE one
- *  definition — the ground judges consume it from here (a leaf
- *  module) so no import cycle forms around salvage.ts. */
-export function remnantIntervalS(intervalS: number, remnant: boolean): number {
-  return remnant ? intervalS * 2 : intervalS;
-}
-
-/** A remnant's bend at clean half (the salvage law): a multiplier
- *  moves halfway to neutral — 1.25 reads 1.125, 0.85 reads 0.925.
- *  THE one definition — salvage.ts consumes it too. */
-export function halfBend(mult: number): number {
-  return 1 + (mult - 1) / 2;
-}
-
 /** The summed effect of every line on a part (multipliers multiply,
- *  flats add, flags OR). A null part reads neutral. A REMNANT part
- *  bends at half: multipliers halfway to 1, flats halved, flags
- *  whole (they cannot halve — the salvage pencil). */
+ *  flats add, flags OR). A null part reads neutral. */
 export function partEffect(part: ModifierPart | null): Required<ModifierEffect> {
   const out = { ...NEUTRAL };
   if (!part) return out;
-  const remnant = part.remnant === true;
-  const bend = (m: number) => (remnant ? halfBend(m) : m);
-  const flat = (n: number) => (remnant ? n / 2 : n);
   for (const id of part.lines) {
     const def = modifierDef(id);
     if (!def) continue;
     const e = def.effect;
-    out.damageMult *= bend(e.damageMult ?? 1);
-    out.rateOfFireMult *= bend(e.rateOfFireMult ?? 1);
-    out.rangeMult *= bend(e.rangeMult ?? 1);
-    out.accuracyMult *= bend(e.accuracyMult ?? 1);
-    out.speedMult *= bend(e.speedMult ?? 1);
-    out.regenPerMin += flat(e.regenPerMin ?? 0);
-    out.armorMult *= bend(e.armorMult ?? 1);
-    out.capacityAdd += flat(e.capacityAdd ?? 0);
-    out.reachMult *= bend(e.reachMult ?? 1);
-    out.burnMult *= bend(e.burnMult ?? 1);
-    out.handlingMult *= bend(e.handlingMult ?? 1);
-    out.massMult *= bend(e.massMult ?? 1);
+    out.damageMult *= e.damageMult ?? 1;
+    out.rateOfFireMult *= e.rateOfFireMult ?? 1;
+    out.rangeMult *= e.rangeMult ?? 1;
+    out.accuracyMult *= e.accuracyMult ?? 1;
+    out.speedMult *= e.speedMult ?? 1;
+    out.regenPerMin += e.regenPerMin ?? 0;
+    out.armorMult *= e.armorMult ?? 1;
+    out.capacityAdd += e.capacityAdd ?? 0;
+    out.reachMult *= e.reachMult ?? 1;
+    out.burnMult *= e.burnMult ?? 1;
+    out.handlingMult *= e.handlingMult ?? 1;
+    out.massMult *= e.massMult ?? 1;
     out.prospector = out.prospector || (e.prospector ?? false);
     out.antiLock = out.antiLock || (e.antiLock ?? false);
     out.cloak = out.cloak || (e.cloak ?? false);
-    out.emberYieldMult *= bend(e.emberYieldMult ?? 1);
-    out.pullMult *= bend(e.pullMult ?? 1);
-    out.cellMult *= bend(e.cellMult ?? 1);
-    out.wearMult *= bend(e.wearMult ?? 1);
+    out.emberYieldMult *= e.emberYieldMult ?? 1;
+    out.pullMult *= e.pullMult ?? 1;
+    out.cellMult *= e.cellMult ?? 1;
+    out.wearMult *= e.wearMult ?? 1;
   }
   return out;
 }

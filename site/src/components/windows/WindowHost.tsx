@@ -78,9 +78,6 @@ export interface WindowCtx {
   onKeeperAttend?: (vehicle: VehicleId) => void;
   onMachineRefuel?: (vehicle: VehicleId, fuel: number, battery: number) => void;
   onRecoveryVerb?: (verb: "call-carrier" | "tow" | "load-buggy" | "unload-buggy") => void;
-  /** UNLOAD THE SALVAGE HOLD (salvage build, Nov 22 2026): the
-   *  keeping door in the ship's fitting surfaces. */
-  onUnloadSalvage?: () => void;
   /** THE BATTLE DOOR (owner 2026-11-12): the Battles window's Join —
    *  play.tsx switches to the Battles tab, whose list consumes the
    *  entry request (game/battle-entry.ts) and raises the battle's
@@ -157,7 +154,6 @@ function WindowContent({ win, ctx }: { win: WindowInstance; ctx: WindowCtx | nul
           onKeeperAttend={ctx.onKeeperAttend}
           onMachineRefuel={ctx.onMachineRefuel}
           onRecoveryVerb={ctx.onRecoveryVerb}
-          onUnloadSalvage={ctx.onUnloadSalvage}
         />
       );
     }
@@ -171,12 +167,10 @@ function WindowContent({ win, ctx }: { win: WindowInstance; ctx: WindowCtx | nul
           state={ctx.state}
           moving={win.props.vehicleMoving}
           atBase={win.props.atBase === true}
-          initialSection={win.props.vehicleSection}
           onVehicleFit={ctx.onVehicleFit}
           onKeeperAttend={ctx.onKeeperAttend}
           onMachineRefuel={ctx.onMachineRefuel}
           onRecoveryVerb={ctx.onRecoveryVerb}
-          onUnloadSalvage={ctx.onUnloadSalvage}
         />
       );
     }

@@ -97,8 +97,6 @@ import {
   settleActiveSource,
 } from "./vehicle-power";
 import { ensureVehicleMachines, type VehicleMachinesHolder } from "./vehicle-persistence";
-import { ensureSalvage, saneSalvageItem, type SalvageItem, type SalvageState } from "./salvage";
-import type { ShipToolKind } from "./ship-tool-seam";
 
 // ---- constants (PENCIL — one place, the owner's pen settles them) ----------
 
@@ -147,19 +145,6 @@ export interface VehicleFitCore {
   tier: number;
   rack: RackEntry[];
   hazardDuty: "radiation" | null;
-  /** THE FITTED GUN IS A GEAR-LOCKER INSTANCE (salvage build,
-   *  Nov 22 2026): the salvaged piece the mount IS — gunKind names
-   *  its kind (null when the piece is the machine's integral kind,
-   *  the record's standing convention), and this record IS the
-   *  piece: it left the locker when fitted and returns when the
-   *  mount changes hands or it is unfitted. Null = the gun is
-   *  pack-backed or integral, exactly as before. */
-  gunInstance: SalvageItem | null;
-  /** THE FITTED PLATING IS A GEAR-LOCKER INSTANCE (salvage build):
-   *  the salvaged plating piece on the hull — tier names its
-   *  tiers, this record is the piece. Null = kit-built plating
-   *  (armorkits committed by fitPlating), exactly as before. */
-  platingInstance: SalvageItem | null;
 }
 
 export interface BuggyFit extends VehicleFitCore {
@@ -186,12 +171,6 @@ export interface ShipFit extends VehicleFitCore {
   engineerId: string | null;
   gunnerId: string | null;
   logisticsId: string | null;
-  /** THE TOOL SEAT (game/ship-tool-seam.ts — its contract, landed
-   *  by the salvage build): the fitted tool module's kind, and the
-   *  gear-locker instance it is (modules are instances — fitting
-   *  moves the piece from the locker to the seat). */
-  toolKind: ShipToolKind | null;
-  toolInstance: SalvageItem | null;
   presets: Record<string, VehicleFitCore>;
 }
 
@@ -222,13 +201,13 @@ export interface VehicleLoadoutsState {
 }
 
 function emptyCore(): VehicleFitCore {
-  return { gunKind: null, tier: 0, rack: [], hazardDuty: null, gunInstance: null, platingInstance: null };
+  return { gunKind: null, tier: 0, rack: [], hazardDuty: null };
 }
 
 export function emptyVehicleLoadouts(): VehicleLoadoutsState {
   return {
     buggy: { ...emptyCore(), driverId: null, presets: {} },
-    ship: { ...emptyCore(), pilotId: null, engineerId: null, gunnerId: null, logisticsId: null, toolKind: null, toolInstance: null, presets: {} },
+    ship: { ...emptyCore(), pilotId: null, engineerId: null, gunnerId: null, logisticsId: null, presets: {} },
     keeperAsks: { buggy: 0, ship: 0 },
     keeperLog: [],
   };
@@ -250,9 +229,6 @@ export interface VehicleFitHolder {
   turretPacks?: TurretPackState | Partial<TurretPackState> | null;
   /** The modifier parts ledger (modifiers.ts) — read for rack lines. */
   modifiers?: import("./modifiers").ModifierState | null;
-  /** The salvage ledger (salvage.ts) — the gear locker the
-   *  instance-fitting verbs draw from and return to. */
-  salvage?: SalvageState | null;
   leaders?: { id: string; specialty?: string | null }[];
   earnedHeroes?: { id: string }[];
   prologue?: { heroes?: { id: string; fate?: string | null }[] } | null;
@@ -297,13 +273,6 @@ function sanitizeCore(raw: Partial<VehicleFitCore> | undefined): VehicleFitCore 
   core.gunKind = typeof raw.gunKind === "string" ? raw.gunKind : null;
   core.tier = typeof raw.tier === "number" && Number.isFinite(raw.tier) ? Math.max(0, Math.floor(raw.tier)) : 0;
   core.hazardDuty = raw.hazardDuty === "radiation" ? "radiation" : null;
-  // Locker instances ride the fit only in their own slots — a gun
-  // instance that isn't a gun, or a plating instance that isn't
-  // armor, is a bent record and drops (never resurrected bent).
-  const gi = saneSalvageItem(raw.gunInstance);
-  core.gunInstance = gi && gi.kind === "gun" ? gi : null;
-  const pi = saneSalvageItem(raw.platingInstance);
-  core.platingInstance = pi && pi.kind === "armor" ? pi : null;
   if (Array.isArray(raw.rack)) {
     for (const e of raw.rack) {
       if (!e || typeof e !== "object") continue;
@@ -319,14 +288,7 @@ function sanitizeCore(raw: Partial<VehicleFitCore> | undefined): VehicleFitCore 
 function sanitizePresets(raw: Record<string, Partial<VehicleFitCore>> | undefined): Record<string, VehicleFitCore> {
   const out: Record<string, VehicleFitCore> = {};
   if (!raw || typeof raw !== "object") return out;
-  for (const [name, core] of Object.entries(raw)) {
-    const clean = sanitizeCore(core);
-    // A preset never carries a locker instance (savePreset refuses
-    // to record one) — a bent legacy record reads instance-free.
-    clean.gunInstance = null;
-    clean.platingInstance = null;
-    out[name] = clean;
-  }
+  for (const [name, core] of Object.entries(raw)) out[name] = sanitizeCore(core);
   return out;
 }
 
@@ -346,15 +308,12 @@ export function ensureVehicleFits(holder: VehicleFitHolder): VehicleLoadoutsStat
   if (sanitizedFits.has(raw)) return raw;
   const fits = emptyVehicleLoadouts();
   fits.buggy = { ...sanitizeCore(raw.buggy), driverId: typeof raw.buggy?.driverId === "string" ? raw.buggy.driverId : null, presets: sanitizePresets(raw.buggy?.presets) };
-  const shipToolInstance = saneSalvageItem(raw.ship?.toolInstance);
   fits.ship = {
     ...sanitizeCore(raw.ship),
     pilotId: typeof raw.ship?.pilotId === "string" ? raw.ship.pilotId : null,
     engineerId: typeof raw.ship?.engineerId === "string" ? raw.ship.engineerId : null,
     gunnerId: typeof raw.ship?.gunnerId === "string" ? raw.ship.gunnerId : null,
     logisticsId: typeof raw.ship?.logisticsId === "string" ? raw.ship.logisticsId : null,
-    toolKind: raw.ship?.toolKind === "mining" || raw.ship?.toolKind === "salvage" ? raw.ship.toolKind : null,
-    toolInstance: shipToolInstance && shipToolInstance.kind === "tool" ? shipToolInstance : null,
     presets: sanitizePresets(raw.ship?.presets),
   };
   fits.keeperAsks = {
@@ -537,27 +496,9 @@ export function scoutGunAllowed(kind: string | null | undefined): boolean {
 
 export function mountBacked(holder: VehicleFitHolder, vehicle: VehicleId): boolean {
   const fit = coreOf(holder, vehicle);
-  // A locker instance IS its own backing — the piece is bolted on,
-  // no pack stands behind it.
-  if (fit.gunInstance) return true;
   if (!fit.gunKind || fit.gunKind === integralGunKind(vehicle)) return true;
   if (rackCount(fit, "pack", fit.gunKind) < 1) return false;
   return packCount(packsOf(holder), fit.gunKind) >= 1;
-}
-
-/** Return a fit's standing locker instances to the gear locker —
- *  the one motion every gun/plating change makes first, so a piece
- *  is never in two places and never eaten by a swap. */
-function returnInstances(holder: VehicleFitHolder, fit: VehicleFitCore, which: { gun?: boolean; plating?: boolean }): void {
-  const st = ensureSalvage(holder);
-  if (which.gun && fit.gunInstance) {
-    st.gear.push(fit.gunInstance);
-    fit.gunInstance = null;
-  }
-  if (which.plating && fit.platingInstance) {
-    st.gear.push(fit.platingInstance);
-    fit.platingInstance = null;
-  }
 }
 
 // ---- the field-refit gate -----------------------------------------------------------------
@@ -692,9 +633,6 @@ export function fitGun(
   // chaingun, the ship's hull gun) — a fitted kind is always a
   // pack-backed kind. (The `integral` binding documents the mapping.)
   void integral;
-  // A standing locker-instance gun comes off first — back to the
-  // locker, never eaten by the swap.
-  returnInstances(holder, fit, { gun: true });
   fit.gunKind = target;
   if (!ctx.atBase) seasonDriver(holder, vehicle);
   return { ok: true, note: target === null ? "Back to her own gun." : `${turretPackSpec(target)?.name ?? target} fitted.` };
@@ -712,11 +650,6 @@ export function fitPlating(
   ctx: FitContext,
 ): FitResult {
   const fit = coreOf(holder, vehicle);
-  // Kit work and instance plating never mix on one hull: a salvaged
-  // piece comes off through its own door first.
-  if (fit.platingInstance) {
-    return { ok: false, error: `Her plating is a salvaged piece (Tier ${Math.floor(fit.tier) || 0}) — unfit it before kit work.` };
-  }
   const max = vehicle === "buggy" ? BUGGY_PLATING_MAX_TIER : SHIP_HULL_MAX_TIER;
   const want = Math.max(0, Math.min(max, Math.floor(tier) || 0));
   const cur = Math.max(0, Math.min(max, Math.floor(fit.tier) || 0));
@@ -745,162 +678,6 @@ export function fitPlating(
   fit.tier = want;
   if (!ctx.atBase) seasonDriver(holder, vehicle);
   return { ok: true, note: want === 0 ? "Plate stripped — bare and fast." : `Tier ${want} plate on.` };
-}
-
-// ---- the tool seat + the gear-locker instances (salvage build, Nov 22 2026) ---------
-
-/** The tool module's plain name for the fitting lines. */
-function toolName(kind: ShipToolKind): string {
-  return kind === "salvage" ? "Salvage module" : "Mining module";
-}
-
-/** FIT THE TOOL (the command ship's tool seat — ship-tool-seam.ts's
- *  contract): a module is a gear-locker INSTANCE; fitting moves the
- *  piece from the locker to the seat, unfitting returns it. Whole
- *  pieces are fitted before remnants when the locker holds both.
- *  NO field-refit gate stands here (a crew call, named in the
- *  salvage checkpoint): a tool module is a plug-in the seated
- *  pilot swaps from his own chair — the recovery verbs' class of
- *  work, not a mount refit — so the scan gate's GO door can land
- *  a seated pilot on a working seat without sending him through
- *  the crew tab first. Gun/plating instance fits keep the
- *  standing field-refit law; the module's OWN gate is judged at
- *  work time, where it belongs. */
-export function fitTool(
-  holder: VehicleFitHolder,
-  kind: ShipToolKind | null,
-  ctx: FitContext,
-): FitResult {
-  const fit = fitOf(holder, "ship") as ShipFit;
-  if (kind === null) {
-    if (!fit.toolInstance && !fit.toolKind) return { ok: true, note: "The tool seat stands empty." };
-    if (fit.toolInstance) ensureSalvage(holder).gear.push(fit.toolInstance);
-    fit.toolInstance = null;
-    fit.toolKind = null;
-    return { ok: true, note: "Tool seat emptied — the module is back in the gear locker." };
-  }
-  if (fit.toolKind === kind && fit.toolInstance) return { ok: true, note: `${toolName(kind)} already fitted.` };
-  const st = ensureSalvage(holder);
-  const candidates = st.gear
-    .map((item, idx) => ({ item, idx }))
-    .filter(({ item }) => item.kind === "tool" && item.ref === kind);
-  if (candidates.length === 0) {
-    return {
-      ok: false,
-      error: `No ${toolName(kind)} in the gear locker — modules come off wrecks and the production line.`,
-      ledger: [ledgerLine(`${toolName(kind)} in the gear locker`, 1, 0)],
-    };
-  }
-  void ctx;
-  // Whole before remnant — a commander fits his best piece first.
-  const pick = candidates.find(({ item }) => !item.remnant) ?? candidates[0];
-  st.gear.splice(pick.idx, 1);
-  if (fit.toolInstance) st.gear.push(fit.toolInstance);
-  fit.toolInstance = pick.item;
-  fit.toolKind = kind;
-  if (!ctx.atBase) seasonDriver(holder, "ship");
-  return { ok: true, note: `${toolName(kind)} fitted in the tool seat${pick.item.remnant ? " (a remnant piece — she works whole; the remnant law does not name tools)" : ""}.` };
-}
-
-/** FIT A GEAR-LOCKER GUN — a salvaged weapon as an INSTANCE: the
- *  piece itself bolts to the mount (no pack stands behind it), and
- *  a remnant piece fires at half rate in the judge (applyFit writes
- *  the flag; the profile readers price it). itemId null unfits the
- *  standing instance gun back to the locker. The same lawfulness
- *  gates as fitGun stand: the Scout's one gun, a real profile. */
-export function fitGearGun(
-  holder: VehicleFitHolder,
-  vehicle: VehicleId,
-  itemId: string | null,
-  ctx: FitContext,
-): FitResult {
-  const fit = coreOf(holder, vehicle);
-  if (itemId === null) {
-    if (!fit.gunInstance) return { ok: true, note: "No salvaged gun stands fitted." };
-    if (!ctx.atBase) {
-      const gate = fieldRefitGate(holder, vehicle, "mount", ctx);
-      if (gate) return gate;
-    }
-    returnInstances(holder, fit, { gun: true });
-    fit.gunKind = null;
-    if (!ctx.atBase) seasonDriver(holder, vehicle);
-    return { ok: true, note: "Salvaged gun off — back in the gear locker. Her own gun stands." };
-  }
-  const st = ensureSalvage(holder);
-  const idx = st.gear.findIndex((i) => i.id === itemId && i.kind === "gun");
-  if (idx < 0) return { ok: false, error: "That piece isn't in the gear locker." };
-  const item = st.gear[idx];
-  if (vehicle === "ship" && !scoutGunAllowed(item.ref)) {
-    const spec = turretPackSpec(item.ref)?.name ?? item.ref;
-    return {
-      ok: false,
-      error: `The ${spec} can't ride the Scout — she carries ONE gun, chaingun class, and nothing heavier. She's a paper bag with eyes: her radar is her weapon.`,
-    };
-  }
-  const profile = vehicle === "buggy" ? mountProfileFor(item.ref) : shipGunProfileFor(item.ref);
-  if (!profile) {
-    const spec = turretPackSpec(item.ref)?.name ?? item.ref;
-    return { ok: false, error: `${spec} has no gun that shoots at figures — it can't ride ${vehicle === "buggy" ? "the mount" : "the mounts"}.` };
-  }
-  if (!ctx.atBase) {
-    const gate = fieldRefitGate(holder, vehicle, "mount", ctx);
-    if (gate) return gate;
-  }
-  returnInstances(holder, fit, { gun: true });
-  st.gear.splice(idx, 1);
-  fit.gunInstance = item;
-  // The record's convention: the integral kind stores as null —
-  // the instance record itself names the piece.
-  fit.gunKind = item.ref === integralGunKind(vehicle) ? null : item.ref;
-  if (!ctx.atBase) seasonDriver(holder, vehicle);
-  const spec = turretPackSpec(item.ref)?.name ?? item.ref;
-  return { ok: true, note: item.remnant ? `${spec} fitted — a REMNANT: half rate of fire, full damage.` : `${spec} fitted — whole.` };
-}
-
-/** FIT A GEAR-LOCKER PLATING PIECE — a salvaged armor instance:
- *  its tier goes on whole (a remnant protects at half in the
- *  judges). Kit-built plating and an instance never mix: kit work
- *  strips first (its own door), and fitting an instance over
- *  standing kits is refused in plain words. itemId null unfits. */
-export function fitGearPlating(
-  holder: VehicleFitHolder,
-  vehicle: VehicleId,
-  itemId: string | null,
-  ctx: FitContext,
-): FitResult {
-  const fit = coreOf(holder, vehicle);
-  const max = vehicle === "buggy" ? BUGGY_PLATING_MAX_TIER : SHIP_HULL_MAX_TIER;
-  if (itemId === null) {
-    if (!fit.platingInstance) return { ok: true, note: "No salvaged plating stands fitted." };
-    if (!ctx.atBase) {
-      const gate = fieldRefitGate(holder, vehicle, "plating", ctx);
-      if (gate) return gate;
-    }
-    returnInstances(holder, fit, { plating: true });
-    fit.tier = 0;
-    if (!ctx.atBase) seasonDriver(holder, vehicle);
-    return { ok: true, note: "Salvaged plating off — back in the gear locker. Bare hull." };
-  }
-  const st = ensureSalvage(holder);
-  const idx = st.gear.findIndex((i) => i.id === itemId && i.kind === "armor");
-  if (idx < 0) return { ok: false, error: "That piece isn't in the gear locker." };
-  const item = st.gear[idx];
-  const tier = Math.max(0, Math.floor(item.tier ?? 0));
-  if (tier < 1) return { ok: false, error: "That piece carries no plating tier." };
-  if (tier > max) return { ok: false, error: `Tier ${tier} plating is more than ${vehicle === "buggy" ? "the cage" : "her frame"} can wear (max Tier ${max}).` };
-  if (!fit.platingInstance && fit.tier > 0) {
-    return { ok: false, error: "Kit plating stands on her — strip it before a salvaged piece goes on." };
-  }
-  if (!ctx.atBase) {
-    const gate = fieldRefitGate(holder, vehicle, "plating", ctx);
-    if (gate) return gate;
-  }
-  returnInstances(holder, fit, { plating: true });
-  st.gear.splice(idx, 1);
-  fit.platingInstance = item;
-  fit.tier = tier;
-  if (!ctx.atBase) seasonDriver(holder, vehicle);
-  return { ok: true, note: item.remnant ? `Tier ${tier} plating on — a REMNANT: protects at half.` : `Tier ${tier} plating on — whole.` };
 }
 
 /** SEAT THE PILOT / APPOINT THE DRIVER — the person is part of the
@@ -983,19 +760,11 @@ export function savePreset(holder: VehicleFitHolder, vehicle: VehicleId, name: s
   const fit = fitOf(holder, vehicle);
   const clean = name.trim();
   if (!clean) return { ok: false, error: "Name the preset first." };
-  // A preset is a paper fit — gun kind, tiers, rack. A locker
-  // INSTANCE is a physical piece; a preset cannot hold it (the
-  // same piece would stand in two fits at once).
-  if (fit.gunInstance || fit.platingInstance) {
-    return { ok: false, error: "A salvaged piece stands fitted — presets can't hold salvaged pieces. Unfit it first." };
-  }
   fit.presets[clean] = {
     gunKind: fit.gunKind,
     tier: fit.tier,
     rack: fit.rack.map((e) => ({ ...e })),
     hazardDuty: fit.hazardDuty,
-    gunInstance: null,
-    platingInstance: null,
   };
   return { ok: true, note: `Preset “${clean}” saved.` };
 }
@@ -1037,9 +806,6 @@ export function applyPreset(holder: VehicleFitHolder, vehicle: VehicleId, name: 
   const presetTier = Math.max(0, Math.min(max, Math.floor(preset.tier) || 0));
   if (presetTier > (avail.get("armorkit") ?? 0)) lines.push(ledgerLine("Armor kits (plate tiers)", presetTier, avail.get("armorkit") ?? 0));
   if (lines.length > 0) return { ok: false, error: "The preset can't be made whole from what you hold — nothing was swapped.", ledger: lines };
-  // Standing locker instances return to the locker first — the
-  // swap rebuilds the fit from the preset and must not eat a piece.
-  returnInstances(holder, fit, { gun: true, plating: true });
   // Execute: current rack gear returns to stores, plate kits return,
   // then the preset is built from stores.
   for (const e of [...fit.rack]) {
@@ -1068,9 +834,6 @@ export function applyPreset(holder: VehicleFitHolder, vehicle: VehicleId, name: 
 export type VehicleFitChange =
   | { type: "fit-gun"; kind: string | null }
   | { type: "fit-plating"; tier: number }
-  | { type: "fit-tool"; kind: ShipToolKind | null }
-  | { type: "fit-gear-gun"; itemId: string | null }
-  | { type: "fit-gear-plating"; itemId: string | null }
   | { type: "load-rack"; item: { type: "pack" | "resource"; id: string }; qty: number }
   | { type: "unload-rack"; item: { type: "pack" | "resource"; id: string }; qty: number }
   | { type: "seat"; heroId: string | null }
@@ -1089,13 +852,6 @@ export function applyVehicleFit(
   switch (change.type) {
     case "fit-gun": return fitGun(holder, vehicle, change.kind, ctx);
     case "fit-plating": return fitPlating(holder, vehicle, change.tier, ctx);
-    case "fit-tool":
-      // The tool seat is the command ship's alone.
-      return vehicle === "ship"
-        ? fitTool(holder, change.kind, ctx)
-        : { ok: false, error: "The tool seat is the command ship's — the buggy has no tool seat." };
-    case "fit-gear-gun": return fitGearGun(holder, vehicle, change.itemId, ctx);
-    case "fit-gear-plating": return fitGearPlating(holder, vehicle, change.itemId, ctx);
     case "load-rack": return loadRack(holder, vehicle, change.item, change.qty);
     case "unload-rack": return unloadRack(holder, vehicle, change.item, change.qty);
     case "seat": return seatPerson(holder, vehicle, change.heroId);
@@ -1391,14 +1147,8 @@ export function unbackedFittedKind(holder: VehicleFitHolder, vehicle: VehicleId)
 export function applyBuggyFit(b: BuggyState, holder: VehicleFitHolder): void {
   const fit = coreOf(holder, "buggy");
   const backed = mountBacked(holder, "buggy");
-  // The mount's kind: the record's gunKind, or — when the fitted
-  // gun is a locker instance of the integral kind (gunKind stores
-  // null by convention) — the instance's own ref.
-  const namedKind = fit.gunKind ?? fit.gunInstance?.ref ?? null;
-  b.mountKind = backed && namedKind && namedKind !== BUGGY_GUN_KIND ? namedKind : null;
-  b.mountRemnant = fit.gunInstance?.remnant === true;
+  b.mountKind = backed && fit.gunKind && fit.gunKind !== BUGGY_GUN_KIND ? fit.gunKind : null;
   b.platingTier = Math.max(0, Math.min(BUGGY_PLATING_MAX_TIER, Math.floor(fit.tier) || 0));
-  b.platingRemnant = fit.platingInstance?.remnant === true;
   const firstPack = fit.rack.find((e) => e.type === "pack");
   b.carriedKind = firstPack ? firstPack.id : null;
 }
@@ -1416,13 +1166,8 @@ export function applyShipFit(s: ShipState, holder: VehicleFitHolder): void {
   // (a legacy fit from before the law) falls back to her hull gun —
   // the judge fires what's lawful, the record keeps its words.
   s.gunKind = backed && scoutGunAllowed(fit.gunKind) ? fit.gunKind : null;
-  s.gunRemnant = fit.gunInstance?.remnant === true;
   s.hullTier = Math.max(0, Math.min(SHIP_HULL_MAX_TIER, Math.floor(fit.tier) || 0));
-  // A REMNANT plating piece (salvage law) protects at half: its
-  // per-tier hull bonus halves. Its pace tax stands whole — the
-  // piece weighs what it weighs (stepShip reads hullTier as ever).
-  const perTier = fit.platingInstance?.remnant ? SHIP_HULL_PER_TIER / 2 : SHIP_HULL_PER_TIER;
-  s.hullMax01 = SHIP_HULL * (1 + perTier * s.hullTier);
+  s.hullMax01 = SHIP_HULL * (1 + SHIP_HULL_PER_TIER * s.hullTier);
   if (s.mode === "parked" && s.hull01 >= oldMax) s.hull01 = s.hullMax01;
   if (s.hull01 > s.hullMax01) s.hull01 = s.hullMax01;
   if (fit.pilotId) s.pilotHeroId = fit.pilotId;

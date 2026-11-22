@@ -359,8 +359,6 @@ import {
   loadWorldShips,
   transactWorldShips,
   transactWorldWormhole,
-  loadWorldWrecks,
-  transactWorldWrecks,
   loadMarket,
   transactMarket,
   upsertPoolShare,
@@ -413,20 +411,6 @@ import { claimSectionSeat, releaseSectionSeat, sectionSeatUntil, sectionSetupUnt
 import { beginSiteVisit, endSiteVisit, haulSitePool, siteVisitSetupUntil, stockSitePool, type SiteVisitWhere } from "./site-works";
 import { planetDefById } from "./system-view";
 import { beltsOfWorld, holdCapacity, troopLift, unloadHold, type MiningHold } from "./space-belts";
-import { orbitalLevel } from "./research";
-import {
-  buildWreck,
-  ensureSalvage,
-  fieldManifestLines,
-  salvageItemLine,
-  unloadSalvageHold,
-  workFieldGear,
-  workWreck,
-  wreckManifestLines,
-  type SalvageItem,
-  type ShipSalvageSnapshot,
-} from "./salvage";
-import { shipToolOf } from "./ship-tool-seam";
 import type { ShipClass } from "./worldmap";
 import { applyClaimFight, beltReadFor, claimOf, mergeRockLives, releaseClaim } from "./belt-ledger";
 import { presenceGradeFor, pruneShipPositions, type ShipFrame } from "./ship-positions";
@@ -458,7 +442,6 @@ import {
 } from "./site-extractors";
 import {
   BELT_ROCK_MODIFIER_TABLE,
-  ensureModifiers,
   fitModifierPart,
   modifierDef,
   prospectorFitted,
@@ -1823,228 +1806,6 @@ const wormholePassFn = createServerFn({ method: "POST" }).validator(
   })
 );
 
-// ---- salvage (Nov 22 2026) --------------------------------------
-// Wrecks + battlefield gear (game/salvage.ts, game/wreck-ledger.ts):
-// WORLD objects — any pilot may work them with a fitted SALVAGE
-// module, no ownership gate (the owner's law). The doors judge
-// from the caller's REAL records: the module from his own fit, the
-// hold from his own ship class, range from his own posted stand
-// (the shipScanFn trust pattern — his session's truth, clamped).
-// The fates were rolled when she fell; the manifest read carries
-// what survived, one fact per line, and nothing else.
-
-const salvageReadFn = createServerFn({ method: "POST" }).validator(
-  z.object({ token: z.string() }),
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async () => {
-    const file = await loadWorldWrecks();
-    return {
-      ok: true,
-      value: {
-        wrecks: file.wrecks.map((w) => ({ ...w, manifest: wreckManifestLines(w) })),
-        fields: file.fields.map((f) => ({ ...f, manifest: fieldManifestLines(f) })),
-      },
-    };
-  }),
-);
-
-const workWreckFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    wreckId: z.string().max(128),
-    frame: z.enum(["planet", "belt", "pocket"]),
-    beltIndex: z.number().int().min(0).max(2).nullable(),
-    x: z.number().min(-1_000_000).max(1_000_000),
-    z: z.number().min(-1_000_000).max(1_000_000),
-  }),
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st, ctx) => {
-    const wm = ensureWorldMap(st);
-    const cls = (wm.shipyard?.ships?.[0]?.class ?? "scout") as ShipClass;
-    const toolKind = shipToolOf(st);
-    const lvl = orbitalLevel(st.techsResearched ?? []);
-    const result = await transactWorldWrecks((file) => {
-      const wreck = file.wrecks.find((w) => w.id === data.wreckId);
-      if (!wreck) {
-        return { ok: false, stop: "expired" as const, moved: [] as SalvageItem[], note: "She's gone — the field cleared. Nothing left to work." };
-      }
-      const sameFrame = wreck.frame === data.frame && (wreck.frame !== "belt" || wreck.beltIndex === data.beltIndex);
-      const distanceM = sameFrame ? Math.hypot(wreck.x - data.x, wreck.z - data.z) : Number.POSITIVE_INFINITY;
-      return workWreck(st, wreck, { toolKind, distanceM, cls, orbitalLvl: lvl, now: ctx.now });
-    });
-    // THE RECEIPT RIDES HOME WHOLE (the Button Law): a work door's
-    // refusal is its answer, not a failure — the gate's line AND
-    // its kind (the client's GO door keys off the kind) travel in
-    // the value, so the door can speak and point in one breath.
-    return {
-      ok: true,
-      value: {
-        note: result.note,
-        stop: result.stop ?? null,
-        moved: result.moved.map((i) => salvageItemLine(i)),
-      },
-    };
-  }),
-);
-
-const workFieldFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    fieldId: z.string().max(128),
-    x: z.number().min(-1_000_000).max(1_000_000),
-    z: z.number().min(-1_000_000).max(1_000_000),
-    altitudeM: z.number().min(0).max(10_000),
-  }),
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st, ctx) => {
-    const wm = ensureWorldMap(st);
-    const cls = (wm.shipyard?.ships?.[0]?.class ?? "scout") as ShipClass;
-    const toolKind = shipToolOf(st);
-    const lvl = orbitalLevel(st.techsResearched ?? []);
-    const result = await transactWorldWrecks((file) => {
-      const field = file.fields.find((f) => f.id === data.fieldId);
-      if (!field) {
-        return { ok: false, stop: "expired" as const, moved: [] as SalvageItem[], note: "The field has cleared — the dead are gone." };
-      }
-      const distanceM = Math.hypot(field.x - data.x, field.z - data.z);
-      return workFieldGear(st, field, { toolKind, distanceM, altitudeM: data.altitudeM, cls, orbitalLvl: lvl, now: ctx.now });
-    });
-    // The receipt rides home whole — same law as the wreck door.
-    return {
-      ok: true,
-      value: {
-        note: result.note,
-        stop: result.stop ?? null,
-        moved: result.moved.map((i) => salvageItemLine(i)),
-      },
-    };
-  }),
-);
-
-/** THE SCUTTLE SEAM: where a ship death with her pilot killed is
- *  judged, she becomes a wreck. NO live space-combat kill exists
- *  yet (the Chorus line is a grade, not bodies), so this door is
- *  the seam the kill judge will call — it builds the manifest
- *  SERVER-SIDE from the caller's own colony record (his fit, his
- *  rack, his fitted parts, his shipyard hull), never from
- *  client-passed gear. The belt hold's embers/alloys ride as
- *  numbers (the wormholePassFn trust pattern, clamped by the
- *  hold's own capacity). On scuttle her fit is consumed into the
- *  wreck, her shipyard record reads destroyed, and her machine
- *  record comes off the world — what stands at her fall point is
- *  the wreck. Relics/artifacts are never in a snapshot: they keep
- *  their own law and the fate roll never touches them. */
-const scuttleShipFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    frame: z.enum(["planet", "belt", "pocket"]),
-    beltIndex: z.number().int().min(0).max(2).nullable(),
-    x: z.number().min(-1_000_000).max(1_000_000),
-    z: z.number().min(-1_000_000).max(1_000_000),
-    holdEmbers: z.number().min(0).max(1_000_000),
-    holdAlloys: z.number().min(0).max(1_000_000),
-  }),
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st, ctx) => {
-    const wm = ensureWorldMap(st);
-    const shipRec = wm.shipyard?.ships?.[0];
-    if (!shipRec) return { ok: false, error: "No command ship stands to scuttle." };
-    const cls = shipRec.class as ShipClass;
-    const fit = st.vehicleFits?.ship;
-    const ms = ensureModifiers(st);
-    const shipParts = ms.parts.filter(
-      (p) =>
-        p.fittedTo !== null &&
-        (p.fittedTo.kind === "ship" || (p.fittedTo.kind === "vehicle" && p.fittedTo.ref === "ship")),
-    );
-    const rack = (fit?.rack ?? []).map((e) => {
-      if (e.type === "crate") {
-        const crate = (st.crates ?? []).find((c) => c.id === e.id);
-        return { type: "crate" as const, id: e.id, qty: 1, contents: crate?.contents };
-      }
-      return { type: e.type as "pack" | "resource", id: e.id, qty: e.qty };
-    });
-    const mass = Math.round(
-      shipMassOf({
-        cls,
-        fitGun: fit?.gunKind && mountBacked(st, "ship") && scoutGunAllowed(fit.gunKind) ? fit.gunKind : null,
-        fitTier: fit?.tier ?? 0,
-        holdUnits: 0,
-        buggyAboard: false,
-        massMult: shipMassMult(st, "command"),
-      }).total,
-    );
-    const snap: ShipSalvageSnapshot = {
-      shipName: shipRec.name,
-      cls,
-      chorus: false,
-      mass,
-      gunKind: fit?.gunKind && mountBacked(st, "ship") ? fit.gunKind : null,
-      tier: fit?.tier ?? 0,
-      toolKind: fit?.toolKind ?? null,
-      rack,
-      modifierLines: shipParts.map((p) => [...p.lines]),
-      holdEmbers: Math.min(data.holdEmbers, holdCapacity(cls, orbitalLevel(st.techsResearched ?? []))),
-      holdAlloys: Math.min(data.holdAlloys, holdCapacity(cls, orbitalLevel(st.techsResearched ?? []))),
-      gunInstance: fit?.gunInstance ? { ref: fit.gunInstance.ref, remnant: fit.gunInstance.remnant } : null,
-      platingInstance: fit?.platingInstance
-        ? { tier: fit.platingInstance.tier ?? fit.tier ?? 0, remnant: fit.platingInstance.remnant }
-        : null,
-      toolInstance: fit?.toolInstance ? { ref: fit.toolInstance.ref, remnant: fit.toolInstance.remnant } : null,
-    };
-    const wreckId = `wreck-${ctx.colonyId}-${ctx.now}`;
-    const wreck = buildWreck(
-      wreckId,
-      snap,
-      {
-        frame: data.frame as ShipFrame,
-        beltIndex: data.frame === "belt" ? data.beltIndex : null,
-        x: data.x,
-        z: data.z,
-        ownerId: ctx.colonyId,
-      },
-      ctx.now,
-    );
-    await transactWorldWrecks((file) => {
-      file.wrecks.push(wreck);
-    });
-    // SHE IS DOWN: her fit is consumed into the wreck, her fitted
-    // parts leave the ledger (they ride the manifest now), her
-    // shipyard record reads destroyed, and her machine record
-    // comes off the world.
-    if (fit) {
-      fit.gunKind = null;
-      fit.gunInstance = null;
-      fit.tier = 0;
-      fit.platingInstance = null;
-      fit.toolKind = null;
-      fit.toolInstance = null;
-      fit.rack = [];
-    }
-    if (shipParts.length) {
-      const gone = new Set(shipParts.map((p) => p.id));
-      ms.parts = ms.parts.filter((p) => !gone.has(p.id));
-    }
-    shipRec.status = "destroyed";
-    ensureVehicleMachines(st).ship = null;
-    return { ok: true, value: { wreckId, manifest: wreckManifestLines(wreck) } };
-  }),
-);
-
-/** UNLOAD THE SALVAGE HOLD AT HOME: the keeping — the hold's
- *  contents land in the colony's real ledgers (packs, kits,
- *  resources, sealed crates, the gear locker). */
-const unloadSalvageFn = createServerFn({ method: "POST" }).validator(
-  z.object({ token: z.string(), atBase: z.boolean() }),
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st, ctx) => {
-    if (!data.atBase) return { ok: false, error: "Bring her home to unload the salvage hold." };
-    if (ensureSalvage(st).hold.length === 0) return { ok: false, error: "The salvage hold stands empty." };
-    const receipt = unloadSalvageHold(st, ctx.now);
-    return { ok: true, value: { lines: receipt.lines, moved: receipt.moved } };
-  }),
-);
-
 /** THE POCKET RECORD: his ship's stand inside the pocket — a
  *  record, not an action (the vehicleMachines discipline):
  *  wormhole.ts sanitizes it before anything is stored, and a
@@ -2327,7 +2088,7 @@ const jumpShipFn = createServerFn({ method: "POST" }).validator(
     takeVisitingShip(st, visiting.jumpId);
   } else {
     machines.ship = null;
-    fits.ship = { gunKind: null, tier: 0, rack: [], hazardDuty: null, gunInstance: null, platingInstance: null, pilotId: null, engineerId: null, gunnerId: null, logisticsId: null, toolKind: null, toolInstance: null, presets: savedShipFit.presets };
+    fits.ship = { gunKind: null, tier: 0, rack: [], hazardDuty: null, pilotId: null, engineerId: null, gunnerId: null, logisticsId: null, presets: savedShipFit.presets };
   }
   st.resources.gas = savedGas - RAID_JUMP_FUEL_PER_SHIP;
   st.resources.supplies = savedSupplies - RAID_JUMP_SUPPLIES_PER_SHIP;
@@ -3133,9 +2894,6 @@ const assignFieldHeroFn = createServerFn({ method: "POST" }).validator(
 const vehicleFitChangeSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("fit-gun"), kind: z.string().nullable() }),
   z.object({ type: z.literal("fit-plating"), tier: z.number() }),
-  z.object({ type: z.literal("fit-tool"), kind: z.enum(["mining", "salvage"]).nullable() }),
-  z.object({ type: z.literal("fit-gear-gun"), itemId: z.string().nullable() }),
-  z.object({ type: z.literal("fit-gear-plating"), itemId: z.string().nullable() }),
   z.object({ type: z.literal("load-rack"), item: z.object({ type: z.enum(["pack", "resource"]), id: z.string() }), qty: z.number() }),
   z.object({ type: z.literal("unload-rack"), item: z.object({ type: z.enum(["pack", "resource"]), id: z.string() }), qty: z.number() }),
   z.object({ type: z.literal("seat"), heroId: z.string().nullable() }),
@@ -8695,11 +8453,6 @@ export {
   wormholeReadFn,
   wormholePassFn,
   wormholePocketSyncFn,
-  salvageReadFn,
-  workWreckFn,
-  workFieldFn,
-  scuttleShipFn,
-  unloadSalvageFn,
   groundColoniesFn,
   beltLivesSyncFn,
   shipPositionPostFn,

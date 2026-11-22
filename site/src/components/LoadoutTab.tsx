@@ -89,7 +89,6 @@ interface Props {
   onKeeperAttend?: (vehicle: VehicleId) => void;
   onMachineRefuel?: (vehicle: VehicleId, fuel: number, battery: number) => void;
   onRecoveryVerb?: (verb: "call-carrier" | "tow" | "load-buggy" | "unload-buggy") => void;
-  onUnloadSalvage?: () => void;
   // MODIFIER LINES (Nov 21 2026, game/modifiers.ts): the bench where
   // modifier parts are kept and fitted. Optional like the rest.
   onModifierFit?: (partId: string, hostKind: import("../game/modifiers").ModifierHostKind, hostRef: string) => void;
@@ -104,7 +103,7 @@ const SLOTS: { id: LoadoutSlot; fits: "assault" | "defence" | null; lockedKey: s
   { id: "relic", fits: null, lockedKey: "loadout.lockedRelic" },
 ];
 
-export default function LoadoutTab({ state, busy, onEquip, onUnequip, onCraftGear, onEquipGear, onUnequipGear, onAssignField, onVehicleFit, onKeeperAttend, onMachineRefuel, onRecoveryVerb, onUnloadSalvage, onModifierFit, onModifierUnfit }: Props) {
+export default function LoadoutTab({ state, busy, onEquip, onUnequip, onCraftGear, onEquipGear, onUnequipGear, onAssignField, onVehicleFit, onKeeperAttend, onMachineRefuel, onRecoveryVerb, onModifierFit, onModifierUnfit }: Props) {
   const t = useT();
   const playerRace = state.race ?? null;
   // Armory scene skin — per-race convention /art/armory/{race}-skin.webp,
@@ -392,7 +391,7 @@ export default function LoadoutTab({ state, busy, onEquip, onUnequip, onCraftGea
           on this page too — the SAME fitting body the radial wheel
           opens at the machine, here at base where the cranes lift.
           One truth, two doors. */}
-      <VehicleDesk state={state} onVehicleFit={onVehicleFit} onKeeperAttend={onKeeperAttend} onMachineRefuel={onMachineRefuel} onRecoveryVerb={onRecoveryVerb} onUnloadSalvage={onUnloadSalvage} />
+      <VehicleDesk state={state} onVehicleFit={onVehicleFit} onKeeperAttend={onKeeperAttend} onMachineRefuel={onMachineRefuel} onRecoveryVerb={onRecoveryVerb} />
       {onModifierFit && onModifierUnfit && (
         <ModifierBench state={state} busy={busy} onFit={onModifierFit} onUnfit={onModifierUnfit} />
       )}
@@ -621,14 +620,12 @@ function VehicleDesk({
   onKeeperAttend,
   onMachineRefuel,
   onRecoveryVerb,
-  onUnloadSalvage,
 }: {
   state: GameState;
   onVehicleFit?: (vehicle: VehicleId, change: VehicleFitChange, ctx: FitContext) => void;
   onKeeperAttend?: (vehicle: VehicleId) => void;
   onMachineRefuel?: (vehicle: VehicleId, fuel: number, battery: number) => void;
   onRecoveryVerb?: (verb: "call-carrier" | "tow" | "load-buggy" | "unload-buggy") => void;
-  onUnloadSalvage?: () => void;
 }) {
   const t = useT();
   return (
@@ -657,7 +654,7 @@ function VehicleDesk({
       <div className="mt-3 grid gap-4 lg:grid-cols-2">
         {(["buggy", "ship"] as VehicleId[]).map((vehicle) => (
           <div key={vehicle} className="flex h-[540px] flex-col overflow-hidden rounded-xl border border-white/10 bg-black/25">
-            <VehicleFitWindowBody state={state} vehicle={vehicle} atBase onVehicleFit={onVehicleFit} onKeeperAttend={onKeeperAttend} onMachineRefuel={onMachineRefuel} onRecoveryVerb={onRecoveryVerb} onUnloadSalvage={onUnloadSalvage} />
+            <VehicleFitWindowBody state={state} vehicle={vehicle} atBase onVehicleFit={onVehicleFit} onKeeperAttend={onKeeperAttend} onMachineRefuel={onMachineRefuel} onRecoveryVerb={onRecoveryVerb} />
           </div>
         ))}
       </div>

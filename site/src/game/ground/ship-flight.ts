@@ -36,7 +36,6 @@
 import { ROCK_STEP_OVER_M, forwardVec, type GroundBox } from "./ground-model";
 import { aegisAbsorb } from "../war/troop-xp";
 import { TURRETS } from "../war/beachheads";
-import { remnantIntervalS } from "../modifiers";
 import {
   GUN_FEED_FACTORY,
   GUN_FEED_PER_SHOT,
@@ -218,13 +217,9 @@ export function shipGunProfileFor(kind: string | null | undefined): ShipGunProfi
   };
 }
 
-/** The profile the ship's guns fire with RIGHT NOW. A REMNANT gun
- *  (salvage law) fires at half rate — interval doubled, damage
- *  untouched (remnantIntervalS, game/modifiers.ts). */
+/** The profile the ship's guns fire with RIGHT NOW. */
 export function shipGunProfile(s: ShipState): ShipGunProfile {
-  const p = shipGunProfileFor(s.gunKind) ?? { dmg: SHIP_GUN_DMG, intervalS: SHIP_GUN_INTERVAL_S };
-  if (s.gunRemnant) return { dmg: p.dmg, intervalS: remnantIntervalS(p.intervalS, true) };
-  return p;
+  return shipGunProfileFor(s.gunKind) ?? { dmg: SHIP_GUN_DMG, intervalS: SHIP_GUN_INTERVAL_S };
 }
 
 // HULL PLATING: tiers of armorkit on the hull — armor bought with
@@ -298,11 +293,6 @@ export interface ShipState {
    *  = the hull's integral gun at baseline. shipFireAtFigure fires
    *  THIS kind's profile — the fit is read in the judge. */
   gunKind?: string | null;
-  /** THE FITTED GUN IS A REMNANT (salvage law, Nov 21 2026): a
-   *  salvaged piece in the mounts — she fires at HALF rate of fire
-   *  (interval doubles), damage untouched. Written by applyShipFit
-   *  from the fit record's gun instance. */
-  gunRemnant?: boolean;
   /** THE FITTED HULL tier (loadout build): armorkit tiers on the
    *  hull, written by applyShipFit. Raises hullMax01, taxes pace. */
   hullTier?: number;

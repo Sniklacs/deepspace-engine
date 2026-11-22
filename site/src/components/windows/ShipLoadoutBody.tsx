@@ -18,7 +18,6 @@ import { useMemo } from "react";
 import type { GameState } from "../../game/types";
 import { useT } from "../i18n/I18n";
 import { shipLoadoutRead } from "../../game/ship-loadout-read";
-import { ensureSalvage, holdUnitsOf, salvageItemLine } from "../../game/salvage";
 import { shipModifierLinesOf, shipMassMultOf } from "../../game/ship-modifier-seam";
 import { turretPackSpec } from "../../game/turret-packs";
 import { VehicleFitWindowBody, type RecoveryDoorVerb } from "./VehicleFitWindowBody";
@@ -33,16 +32,10 @@ export interface ShipLoadoutBodyProps {
    *  Cradle's cranes); the ground and helm doors open her in the
    *  field. Handed through to the fitting body unchanged. */
   atBase?: boolean;
-  /** Which fitting section stands open first (a GO door lands on
-   *  its seat — the salvage gate's GO lands on the tool seat). */
-  initialSection?: string;
   onVehicleFit?: (vehicle: VehicleId, change: VehicleFitChange, ctx: FitContext) => void;
   onKeeperAttend?: (vehicle: VehicleId) => void;
   onMachineRefuel?: (vehicle: VehicleId, fuel: number, battery: number) => void;
   onRecoveryVerb?: (verb: RecoveryDoorVerb) => void;
-  /** UNLOAD THE SALVAGE HOLD — handed through to the fitting
-   *  body's Tool section (the keeping door stands there at base). */
-  onUnloadSalvage?: () => void;
 }
 
 /** Mass and speed read in whole numbers unless a fraction is real
@@ -61,16 +54,13 @@ function Row({ label, value, testId }: { label: string; value: string; testId?: 
   );
 }
 
-export function ShipLoadoutBody({ state, moving, atBase, initialSection, onVehicleFit, onKeeperAttend, onMachineRefuel, onRecoveryVerb, onUnloadSalvage }: ShipLoadoutBodyProps) {
+export function ShipLoadoutBody({ state, moving, atBase, onVehicleFit, onKeeperAttend, onMachineRefuel, onRecoveryVerb }: ShipLoadoutBodyProps) {
   const t = useT();
   const read = useMemo(
     () => shipLoadoutRead(state, { massMult: shipMassMultOf(state) }),
     [state],
   );
   const modLines = useMemo(() => shipModifierLinesOf(state), [state]);
-  /** SALVAGE (Nov 22 2026): the hold she carries home + the gear
-   *  locker at home — read from the colony's salvage ledger. */
-  const salvage = useMemo(() => ensureSalvage(state), [state]);
 
   const heroName = useMemo(() => {
     const map = new Map<string, string>();
@@ -162,18 +152,16 @@ export function ShipLoadoutBody({ state, moving, atBase, initialSection, onVehic
             value={t("shiploadout.rackLine", "{items} / {cap} aboard", { items: String(read.rackItems), cap: String(read.rackCapacity) })}
           />
           {/* THE TOOL SEAT (Hans's ruling, Nov 21 2026): tool/utility
-              modules sit HERE, not in the gun seat and not as rack
-              cargo. The fitting verb lives in the fitting body
-              below (its Tool section — the seam's contract, landed
-              by the salvage build). */}
+              modules — the mining module first — sit HERE, not in the
+              gun seat and not as rack cargo. Display only in this
+              build; the fitting verb is the belt build's (the seam:
+              game/ship-tool-seam.ts). */}
           <Row
             label={t("shiploadout.tool", "Tool module")}
             value={
-              read.toolKind === "salvage"
-                ? t("shiploadout.toolSalvage", "Salvage module fitted")
-                : read.toolKind === "mining"
-                  ? t("shiploadout.toolMining", "Mining module fitted")
-                  : t("shiploadout.toolNone", "None fitted")
+              read.toolKind === "mining"
+                ? t("shiploadout.toolMining", "Mining module fitted")
+                : t("shiploadout.toolNone", "None fitted")
             }
             testId="ship-loadout-tool"
           />
@@ -212,33 +200,6 @@ export function ShipLoadoutBody({ state, moving, atBase, initialSection, onVehic
         )}
       </div>
 
-      {/* SALVAGE — the hold she carries + the locker at home
-          (Nov 22 2026). One fact per line: what she worked off the
-          wrecks and fields, and what already came home. The unload
-          door itself stands in the fitting body's Tool section at
-          base (the keeping is fitting-desk work). */}
-      <div className="border-b border-white/10 px-3 py-2" data-testid="ship-loadout-salvage">
-        <h4 className="text-xs font-semibold uppercase tracking-wider text-text-3">
-          {t("shiploadout.salvageTitle", "Salvage")}
-        </h4>
-        <Row
-          label={t("shiploadout.salvageHold", "Salvage hold")}
-          value={t("shiploadout.salvageHoldLine", "{n} / {cap} units aboard", { n: String(holdUnitsOf(state)), cap: String(read.holdCapacity) })}
-          testId="ship-loadout-salvage-hold"
-        />
-        {salvage.hold.map((item) => (
-          <p key={item.id} className="py-0.5 text-[11px] text-text-2">{salvageItemLine(item)}</p>
-        ))}
-        <Row
-          label={t("shiploadout.gearLocker", "Gear locker")}
-          value={t("shiploadout.gearLockerLine", "{n} pieces at home", { n: String(salvage.gear.length) })}
-          testId="ship-loadout-gear-locker"
-        />
-        {salvage.gear.map((item) => (
-          <p key={item.id} className="py-0.5 text-[11px] text-text-2">{salvageItemLine(item)}</p>
-        ))}
-      </div>
-
       {/* THE FITTING — the standing body, the same verbs and ledgers.
           CONTEXT IS THE DOOR'S TRUTH: the Loadout desk's door passes
           atBase (the Cradle's cranes — stores draw, gates sleep);
@@ -248,14 +209,12 @@ export function ShipLoadoutBody({ state, moving, atBase, initialSection, onVehic
       <VehicleFitWindowBody
         state={state}
         vehicle="ship"
-        initialSection={initialSection}
         atBase={atBase}
         moving={moving}
         onVehicleFit={onVehicleFit}
         onKeeperAttend={onKeeperAttend}
         onMachineRefuel={onMachineRefuel}
         onRecoveryVerb={onRecoveryVerb}
-        onUnloadSalvage={onUnloadSalvage}
       />
     </div>
   );

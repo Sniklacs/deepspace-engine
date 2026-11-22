@@ -14,46 +14,34 @@
 //   · the CREW STATIONS seat heroes, not hardware.
 // So the taxonomy gains ONE named seat of its own: the TOOL slot.
 //
-// THE RULED KINDS (Hans, Nov 21 2026): "mining" first — small
-// asteroids are mined directly from the ship with a mining module
-// fitted; the big Victor-class rocks take landed extractors. The
-// SALVAGE build (same day) registered the second kind: "salvage" —
-// the module the wreck law requires in this seat before a ship may
-// work a wreck or a battlefield's dead (game/salvage.ts).
+// THE RULED FIRST KIND (Hans, Nov 21 2026): "mining" — the mining
+// module. Small asteroids are mined directly from the ship with a
+// mining module fitted to her; the big Victor-class rocks take
+// landed extractors instead (a separate coming build). The module's
+// mechanics are THAT build's — this seam is only its seat.
 //
-// THE CONTRACT, LANDED (salvage build, Nov 22 2026):
-//   1. The fit record (game/vehicle-loadouts.ts ShipFit) carries
-//      `toolKind: ShipToolKind | null` (+ the locker instance it
-//      is), server-authoritative through applyVehicleFitFn like
-//      every other fit field.
-//   2. shipToolOf below reads that field — the loadout's read
-//      (game/ship-loadout-read.ts) consumes it, and the loadout
-//      window displays the seat.
-//   3. Fitting lives in the fitting body as its own "tool" section
-//      (VehicleFitWindowBody) with the usual gates — never a second
-//      fitting surface. The verb is fitTool (vehicle-loadouts.ts):
-//      a module is an INSTANCE in the gear locker (game/salvage.ts)
-//      — fitting moves it from the locker to the seat; unfitting
-//      returns it. Until the production line lands, modules reach
-//      the locker as loot and grants (a dead ship's fitted module
-//      is in her salvage manifest).
+// THE CONTRACT for the belt/mining build that lands it:
+//   1. The fit record (game/vehicle-loadouts.ts ShipFit) gains
+//      `toolKind: ShipToolKind | null`, server-authoritative through
+//      applyVehicleFitFn like every other fit field.
+//   2. shipToolOf below reads that field (replacing the null here) —
+//      the loadout's read (game/ship-loadout-read.ts) already
+//      consumes it, and the loadout window already displays the seat.
+//   3. Fitting joins the fitting body as its own "tool" section
+//      (VehicleFitWindowBody's sections) with the usual gates —
+//      never a second fitting surface.
+// Until then the seat stands EMPTY and the read says so plainly.
 // ============================================================================
 
-import { ensureVehicleFits, type VehicleFitHolder } from "./vehicle-loadouts";
+import type { VehicleFitHolder } from "./vehicle-loadouts";
 
 /** The ruled tool-module kinds. "mining" is Hans's first (Nov 21
- *  2026); "salvage" registered with the wreck law the same day.
- *  New kinds register HERE, nowhere else. */
-export type ShipToolKind = "mining" | "salvage";
-
-export const SHIP_TOOL_KINDS: readonly ShipToolKind[] = ["mining", "salvage"];
-
-export function isShipToolKind(v: unknown): v is ShipToolKind {
-  return v === "mining" || v === "salvage";
-}
+ *  2026); new kinds register HERE, nowhere else. */
+export type ShipToolKind = "mining";
 
 /** The ship's fitted tool module, or null when the seat stands
- *  empty — read off the fit record, the one truth. */
-export function shipToolOf(holder: VehicleFitHolder): ShipToolKind | null {
-  return ensureVehicleFits(holder).ship.toolKind ?? null;
+ *  empty. In this tree the seat is always empty — the fit record
+ *  carries no tool field yet (see the contract above). */
+export function shipToolOf(_holder: VehicleFitHolder): ShipToolKind | null {
+  return null;
 }

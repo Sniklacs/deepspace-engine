@@ -54,7 +54,7 @@ export interface ScanLine {
 export interface SectorContact {
   /** Stable id within the frame (rock id / ship id). */
   id: string;
-  cls: "anomaly" | "ship" | "wormhole" | "wreck";
+  cls: "anomaly" | "ship" | "wormhole";
   /** Display name (the rock's designation / the hull's name). */
   name: string;
   /** The class line: mass class for an anomaly, ship class for a hull. */
@@ -87,11 +87,6 @@ export interface SectorContact {
    *  reader. FLY THERE / JUMP THERE refuse her with the law's
    *  own line: presence is all a scanner ever gets. */
   presenceOnly?: boolean;
-  /** A WRECK contact's world-record id (salvage build, Nov 22
-   *  2026): the view's WORK IT door and manifest read key off it.
-   *  Wrecks are not ships — the scan intel law governs ships only,
-   *  so a wreck reads by name, in the open. */
-  wreckId?: string;
 }
 
 /** The mass-class pencils (owner grades space numbers): a rock's
@@ -287,40 +282,6 @@ export function orbitBeltContacts(
  *  her is left, never how long she has. The view places this
  *  contact in whichever frame her mouth stands in (her belt,
  *  the planet frame, or the pocket from inside). */
-/** WRECK CONTACTS (salvage build, Nov 22 2026): a scuttled ship
- *  stands in the sector read as a NAMED wreck contact — she is a
- *  world object, not a ship, so the scan intel law does not veil
- *  her: her name, her class, and how much of her still stands are
- *  the read. Frame-matched like every contact (belt wrecks carry
- *  their belt's index; pocket wrecks stand in the pocket frame,
- *  which the belt read serves under frame "pocket"). */
-export function wreckScanContacts(
-  wrecks: readonly import("../salvage").WreckRecord[],
-  frame: "planet" | "belt" | "pocket",
-  beltIndex?: number | null,
-): SectorContact[] {
-  const out: SectorContact[] = [];
-  for (const w of wrecks) {
-    if (w.frame !== frame) continue;
-    if (frame === "belt" && beltIndex != null && w.beltIndex !== beltIndex) continue;
-    out.push({
-      id: `wreck-${w.id}`,
-      cls: "wreck",
-      name: `Wreck — ${w.shipName}`,
-      classLine: w.chorus ? `Chorus wreck · ${w.cls}` : `${w.cls} wreck`,
-      x: w.x,
-      z: w.z,
-      standing: "system",
-      wreckId: w.id,
-      lines: [
-        { label: "Salvage", value: `${w.items.length} piece${w.items.length === 1 ? "" : "s"} stand` },
-        { label: "Lost", value: `${w.destroyedCount} destroyed in the fall` },
-      ],
-    });
-  }
-  return out;
-}
-
 export function wormholeContact(cls: "Light" | "Heavy" | "Great", x: number, z: number): SectorContact {
   return {
     id: "wormhole",

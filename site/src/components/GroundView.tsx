@@ -187,8 +187,7 @@ import { BurstFlickTracker } from "../game/ground/burst-gesture";
 import { FLAG_STRIPES, flagStripeOffset, flagStripeSrc } from "../game/ground/flag-wave";
 import { trimPalette } from "../game/cosmetic-art";
 import { renderScale } from "../game/graphics-quality";
-import { awardMechSeatXpFn, beltLivesSyncFn, beltUnloadFn, jamTargetFn, jumpShipFn, machineRefuelFn, paintTargetFn, rallyMusterArriveFn, salvageReadFn, shipPositionPostFn, shipScanFn, sweepFn, workFieldFn, workWreckFn, wormholePassFn, wormholePocketSyncFn, wormholeReadFn } from "../game/api";
-import { GROUND_SALVAGE_MAX_ALT_M, GROUND_SALVAGE_RANGE_M, type FieldGearRecord, type WreckRecord } from "../game/salvage";
+import { awardMechSeatXpFn, beltLivesSyncFn, beltUnloadFn, jamTargetFn, jumpShipFn, machineRefuelFn, paintTargetFn, rallyMusterArriveFn, shipPositionPostFn, shipScanFn, sweepFn, wormholePassFn, wormholePocketSyncFn, wormholeReadFn } from "../game/api";
 import type { BeltLedgerRead } from "../game/belt-ledger";
 import { isVictorRockGroundId } from "../game/rock-ground";
 import { KNOWN_SERVERS } from "../game/servers";
@@ -219,7 +218,6 @@ import {
   distanceLine,
   scanRangeFor,
   wormholeContact,
-  wreckScanContacts,
   type SectorContact,
 } from "../game/ground/sector-scan";
 import { isPocketBelt, pocketField, WORMHOLE_REACH_M, type PocketShipRecord } from "../game/wormhole";
@@ -3246,126 +3244,6 @@ export default function GroundView({
     return () => window.clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [beltToken]);
-  // ---------- SALVAGE (Nov 22 2026) ------------------------------
-  // Wrecks + battlefield gear are WORLD objects: the read carries
-  // every live wreck (with her manifest composed server-side, one
-  // fact per line) and every standing field. The ref feeds the
-  // scan mirror (wreck contacts) and the ground field prompt; the
-  // work doors judge server-side (module, range, hold) and answer
-  // in plain lines. Refreshed on the wormhole's slow beat and
-  // after every work.
-  type SalvageClientRead = {
-    wrecks: (WreckRecord & { manifest: { label: string; value: string }[] })[];
-    fields: (FieldGearRecord & { manifest: { label: string; value: string }[] })[];
-  };
-  const salvageRef = useRef<SalvageClientRead | null>(null);
-  const [salvageNote, setSalvageNote] = useState<string | null>(null);
-  const [salvageStop, setSalvageStop] = useState<string | null>(null);
-  const [salvageBusy, setSalvageBusy] = useState(false);
-  const refreshSalvage = () => {
-    const token = beltToken;
-    if (!token) return;
-    void salvageReadFn({ data: { token } })
-      .then((res) => {
-        const r = res as { ok?: boolean; value?: SalvageClientRead };
-        if (r.ok && r.value) salvageRef.current = r.value;
-      })
-      .catch(() => {});
-  };
-  useEffect(() => {
-    refreshSalvage();
-    const id = window.setInterval(refreshSalvage, 30_000);
-    return () => window.clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [beltToken]);
-  /** WORK A WRECK from her scan read: the tap posts the pilot's
-   *  own stand (the scan mirror's centre — his session truth);
-   *  the server judges the module, the range and the hold, and
-   *  its line stands under the read either way. */
-  const workWreckFromScan = (wreckId: string) => {
-    const token = beltToken;
-    const hud = scanRef.current;
-    if (!token || !hud || salvageBusy) return;
-    const veh = vehRef.current;
-    const inBelt = hud.frame === "belt" && veh.belt;
-    const frame = inBelt ? (isPocketBelt(veh.belt!.belt) ? "pocket" : "belt") : "planet";
-    setSalvageBusy(true);
-    void workWreckFn({
-      data: {
-        token,
-        wreckId,
-        frame,
-        beltIndex: frame === "belt" ? veh.belt!.belt.index : null,
-        x: hud.cx,
-        z: hud.cz,
-      },
-    })
-      .then((res) => {
-        const r = res as { ok?: boolean; error?: string; value?: { note: string; stop: string | null } };
-        if (r.ok && r.value) {
-          setSalvageNote(r.value.note);
-          setSalvageStop(r.value.stop);
-        } else {
-          setSalvageNote(r.error ?? null);
-          setSalvageStop(null);
-        }
-        refreshSalvage();
-      })
-      .catch(() => setSalvageNote(null))
-      .finally(() => setSalvageBusy(false));
-  };
-  /** THE GROUND FIELD PROMPT (salvage build): flying the field
-   *  LOW in the ship, a standing field within reach offers its
-   *  WORK door — the ground vulture is visible, no cloak stands
-   *  here, and the server judges altitude + range + hold. Polled
-   *  on a slow beat off the refs (the frame loop is not taxed). */
-  const [fieldNear, setFieldNear] = useState<(FieldGearRecord & { manifest: { label: string; value: string }[] }) | null>(null);
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      const veh = vehRef.current;
-      const read = salvageRef.current;
-      if (!read || veh.mode !== "ship" || !veh.ship || veh.belt || veh.ship.mode !== "flying" || veh.ship.altitudeM > GROUND_SALVAGE_MAX_ALT_M) {
-        setFieldNear((prev) => (prev ? null : prev));
-        return;
-      }
-      let best: (FieldGearRecord & { manifest: { label: string; value: string }[] }) | null = null;
-      let bestD = Number.POSITIVE_INFINITY;
-      for (const f of read.fields) {
-        const d = Math.hypot(f.x - veh.ship.x, f.z - veh.ship.z);
-        if (d <= GROUND_SALVAGE_RANGE_M && d < bestD) {
-          best = f;
-          bestD = d;
-        }
-      }
-      setFieldNear((prev) => (prev?.id === best?.id ? prev : best));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, []);
-  const [fieldNote, setFieldNote] = useState<string | null>(null);
-  const workFieldFromPrompt = () => {
-    const token = beltToken;
-    const veh = vehRef.current;
-    const field = fieldNear;
-    if (!token || !veh.ship || !field || salvageBusy) return;
-    setSalvageBusy(true);
-    void workFieldFn({
-      data: { token, fieldId: field.id, x: veh.ship.x, z: veh.ship.z, altitudeM: veh.ship.altitudeM },
-    })
-      .then((res) => {
-        const r = res as { ok?: boolean; error?: string; value?: { note: string; stop: string | null } };
-        if (r.ok && r.value) {
-          setFieldNote(r.value.note);
-          setSalvageStop(r.value.stop);
-        } else {
-          setFieldNote(r.error ?? null);
-          setSalvageStop(null);
-        }
-        refreshSalvage();
-      })
-      .catch(() => setFieldNote(null))
-      .finally(() => setSalvageBusy(false));
-  };
-
   /** THE BELT LIVES RIDE HOME (space stitch): whenever a belt
    *  session dissolves — rim crossed, band dropped, frames changed
    *  — the rocks this session worked are merged into the world's
@@ -8499,16 +8377,6 @@ export default function GroundView({
                   const fKey = isPocketBelt(b.belt) ? "pocket" : `belt:${b.belt.index}`;
                   if (foreignRef.current.key === fKey) contacts.push(...foreignRef.current.contacts);
                 }
-                // WRECKS (salvage build): named wreck contacts —
-                // world objects, read in the open (the scan intel
-                // law governs ships only).
-                contacts.push(
-                  ...wreckScanContacts(
-                    salvageRef.current?.wrecks ?? [],
-                    isPocketBelt(b.belt) ? "pocket" : "belt",
-                    b.belt.index,
-                  ),
-                );
                 if (wCls && isPocketBelt(b.belt)) {
                   if (wIn) contacts.push(wormholeContact(wCls, wIn.x, wIn.z));
                 } else if (wCls && wOut?.frame === "belt" && wOut.beltIndex === b.belt.index) {
@@ -8531,9 +8399,6 @@ export default function GroundView({
                 // FOREIGN HULLS (scan intel law): presence-grade
                 // contacts read in the planet frame ride along.
                 if (foreignRef.current.key === "planet") contacts.push(...foreignRef.current.contacts);
-                // WRECKS (salvage build): planet-frame wrecks stand
-                // as named contacts, same law as the belt read.
-                contacts.push(...wreckScanContacts(salvageRef.current?.wrecks ?? [], "planet"));
                 if (wCls && wOut?.frame === "planet") {
                   contacts.push(wormholeContact(wCls, wOut.x, wOut.z));
                 }
@@ -13977,9 +13842,9 @@ export default function GroundView({
                         <span
                           aria-hidden="true"
                           className="text-lg leading-none"
-                          style={{ color: c.cls === "anomaly" ? "#fbbf24" : c.cls === "wormhole" ? "#a78bfa" : c.cls === "wreck" ? "#d6d3d1" : (SHIP_FILL[c.standing] ?? "#60a5fa"), textShadow: "0 0 6px rgba(0,0,0,0.9)" }}
+                          style={{ color: c.cls === "anomaly" ? "#fbbf24" : c.cls === "wormhole" ? "#a78bfa" : (SHIP_FILL[c.standing] ?? "#60a5fa"), textShadow: "0 0 6px rgba(0,0,0,0.9)" }}
                         >
-                          {c.cls === "anomaly" ? "◆" : c.cls === "wormhole" ? "◎" : c.cls === "wreck" ? "▽" : "▲"}
+                          {c.cls === "anomaly" ? "◆" : c.cls === "wormhole" ? "◎" : "▲"}
                         </span>
                       </button>
                     );
@@ -14062,58 +13927,6 @@ export default function GroundView({
                             ? t("wormhole.atMouth", "You stand at her mouth — one tap and you're through.")
                             : t("wormhole.flyTo", "Fly her to the mouth — the door answers when you stand at it.")}
                         </div>
-                      </>
-                    )}
-                    {sel.cls === "wreck" && sel.wreckId && (
-                      <>
-                        {/* THE SALVAGE MANIFEST + WORK IT (salvage
-                            build, Nov 22 2026): what survived her
-                            fall, by fate, one fact per line — then
-                            the work door. The door stands always;
-                            the server judges the module, the range
-                            and the hold, and answers in plain words
-                            (the Button Law). A no-module answer
-                            carries the GO door to the tool seat. */}
-                        {(() => {
-                          const w = salvageRef.current?.wrecks.find((r) => r.id === sel.wreckId);
-                          return w ? (
-                            <div data-testid="scan-wreck-manifest" className="mt-1 flex flex-col gap-0.5">
-                              {w.manifest.map((l) => (
-                                <div key={l.label}><span className="text-sky-300">{l.label}</span> — {l.value}</div>
-                              ))}
-                            </div>
-                          ) : null;
-                        })()}
-                        <button
-                          type="button"
-                          data-testid="scan-wreck-work"
-                          disabled={salvageBusy}
-                          className="mt-1 flex min-h-[44px] w-full items-center justify-center rounded-md border border-amber-300/60 bg-amber-400/15 px-3 font-bold text-amber-100 disabled:opacity-50"
-                          onClick={() => workWreckFromScan(sel.wreckId!)}
-                        >
-                          {t("salvage.workIt", "⚒ WORK IT")}
-                        </button>
-                        {salvageNote && (
-                          <div data-testid="scan-wreck-note" className="text-amber-100/90">{salvageNote}</div>
-                        )}
-                        {salvageStop === "no-module" && (
-                          <button
-                            type="button"
-                            data-testid="scan-wreck-go-loadout"
-                            className="mt-1 flex min-h-[44px] w-full items-center justify-center rounded-md border border-violet-300/60 bg-violet-400/15 px-3 font-bold text-violet-100"
-                            onClick={() => {
-                              sound.click();
-                              openWindow("ship-loadout", {
-                                key: "ship",
-                                titleKey: "windows.shipLoadoutTitle",
-                                titleFallback: "Ship loadout",
-                                props: { atBase: false, vehicleSection: "tool" },
-                              });
-                            }}
-                          >
-                            {t("salvage.goLoadout", "Go to the tool seat")}
-                          </button>
-                        )}
                       </>
                     )}
                   </div>
@@ -14570,52 +14383,6 @@ export default function GroundView({
             : `🚚 ${t("ground.loadBuggy.prompt", "Load the buggy aboard")}`}
         </button>
       </div>
-      {/* GROUND SALVAGE (salvage build, Nov 22 2026): flying the
-          field LOW in the ship, the fallen gear within reach
-          offers its WORK door. The ship is visible doing it — no
-          cloak stands on the ground, ever. The receipt chip below
-          it speaks the server's line (take, hold-full, or gate). */}
-      {fieldNear && (
-        <div data-hud-chrome="" className="absolute bottom-[24.5rem] left-1/2 z-30 flex w-max max-w-[92vw] -translate-x-1/2 flex-col items-center gap-1">
-          <button
-            type="button"
-            data-testid="ground-salvage-work"
-            disabled={salvageBusy}
-            className="min-h-[48px] rounded-lg border border-amber-300/60 bg-black/85 px-4 py-2 text-sm font-bold text-amber-100 shadow-xl disabled:opacity-50"
-            onClick={() => { sound.click(); workFieldFromPrompt(); }}
-          >
-            {`⚒ ${t("salvage.workField", "Work the fallen gear")} — ${fieldNear.label}`}
-          </button>
-          {fieldNote && (
-            <button
-              type="button"
-              data-testid="ground-salvage-note"
-              className="whitespace-normal rounded-lg border border-white/25 bg-black/85 px-4 py-2 text-center text-sm font-semibold text-amber-100 shadow-xl"
-              onClick={() => setFieldNote(null)}
-            >
-              {fieldNote}
-            </button>
-          )}
-          {salvageStop === "no-module" && (
-            <button
-              type="button"
-              data-testid="ground-salvage-go-loadout"
-              className="min-h-[44px] rounded-lg border border-violet-300/60 bg-violet-400/20 px-4 py-2 text-sm font-bold text-violet-100 shadow-xl"
-              onClick={() => {
-                sound.click();
-                openWindow("ship-loadout", {
-                  key: "ship",
-                  titleKey: "windows.shipLoadoutTitle",
-                  titleFallback: "Ship loadout",
-                  props: { atBase: false, vehicleSection: "tool" },
-                });
-              }}
-            >
-              {t("salvage.goLoadout", "Go to the tool seat")}
-            </button>
-          )}
-        </div>
-      )}
       {/* The load receipt line — the visual half of the Click-Law
           answer. Tapping it dismisses; it fades on its own (longer
           for a refusal, which carries the fix). */}
