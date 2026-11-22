@@ -164,16 +164,13 @@ export const POCKET_SALVAGE_TIER = "rarest" as const;
 /** THE POCKET'S CHORUS (owner, Nov 21 2026 ~12:22 EST): the
  *  strongest the game's Chorus roster supports — the top grade
  *  of CHORUS_GRADES (war/chorus-sites.ts), the devil's price for
- *  the devil's playground. GAP RETIRED (ships-program wave 1,
- *  Nov 22 2026): the pocket's defense now stands as BODIES —
- *  game/chorus-ships.ts composes the guard (Verse / Chant /
- *  Requiem / the Cantor) from this grade and the pocket's scan
- *  reads them as named contacts. This constant remains the grade
- *  anchor the composition scales from. What still does not exist
- *  is space COMBAT against them (the standing gap) — the balance
- *  shape is already the owner's: the riches are NOT thinned — the
- *  balance is the danger itself (this grade), the mass capacity,
- *  the 48 h close, and marooning. */
+ *  the devil's playground. NAMED GAP: this build spawns no pocket
+ *  defenders — the pocket today is a derelict field flown on the
+ *  belt machinery, with no combat in it. Chorus defense of the
+ *  pocket is a follow-on build; it reads this constant, and the
+ *  balance shape is already the owner's: the riches are NOT
+ *  thinned — the balance is the danger itself (this grade), the
+ *  mass capacity, the 48 h close, and marooning. */
 export const POCKET_CHORUS_GRADE: ChorusGradeId = 5;
 
 export const POCKET_FIELD_SPEC = {

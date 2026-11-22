@@ -12,7 +12,8 @@
 import { useState } from "react";
 import { SHIP_BUILD_MS, SHIP_CLASSES, shipName, type ShipClass } from "../game/worldmap";
 import { SHIP_COST } from "../game/shipyard";
-import { raceHullOf } from "../game/race-hulls";
+import { SHIP_FIREPOWER, SHIP_HULL, SHIP_LOOT_CAP, SHIP_TROOP_CAP } from "../game/raids";
+import { SHIP_MASS } from "../game/ship-mass";
 import { classTurret } from "../game/turrets";
 import { ShipArt } from "./StackedShips";
 import { TurretThumb } from "./TurretThumb";
@@ -154,24 +155,6 @@ const SHIP_GUIDE: Record<ShipClass, ShipGuideEntry> = {
     ],
     call: "Build a herald when your fleets are big enough that coordination is the bottleneck. One per fleet is doctrine; two is showing off.",
   },
-  tender: {
-    tagline: "She keeps the fleet flying.",
-    role: "Logistics — field refuel and repair, recovery, supply runs.",
-    body: [
-      "The tender is not a fighter and doesn't pretend to be. Her mend array is a workshop, not a weapon: repair rigs, recovery winches, a stocked surgery. She is the hull built to answer when the call goes out — the carrier run, the tow, the ship stranded dark and dry three thousand kilometres from home. The fleet's help, arriving in person.",
-      "Ten thousand units of hold — supplies, parts, salvage — make her the anchor of any long operation. She refuels the line, patches what the fight broke, deploys the staging posts, and hauls a worked field's fallen gear home. Without her, a fleet fights where it stands and walks home. With her, it stays out.",
-    ],
-    strengths: [
-      "The recovery hull — she answers call-carrier and tow",
-      "10,000 hold: second only to the fatcat, and hers works for a living",
-      "Repair and recovery benches — the fleet heals where it stands",
-    ],
-    watchOut: [
-      "Light guns only — 20 firepower is a warning shot, not a plan",
-      "150 mass: a Light wormhole feels every pound of her — plan pocket runs around it",
-    ],
-    call: "Build a tender when your fleet starts limping home — ships stranded, buggies dead in the field, salvage too rich to leave. She is how a fleet stays out.",
-  },
 };
 
 /** The Ship Guide — every class, field-manual prose, live stats. */
@@ -181,10 +164,6 @@ export function ShipGuide({ raceId }: { raceId: string }) {
   const entry = SHIP_GUIDE[sel];
   const turret = classTurret(sel);
   const name = shipName(raceId, sel);
-  // RACE-DESIGNED HULLS (ships-program wave 1): the stats below are THIS
-  // race's design — her bend applied to the shared spine (race-hulls.ts).
-  // Another race reading the same class sees their own numbers.
-  const hull = raceHullOf(raceId, sel);
 
   return (
     <div>
@@ -194,7 +173,7 @@ export function ShipGuide({ raceId }: { raceId: string }) {
       <p className="mb-3 text-xs text-text-2">
         {t(
           "shipGuide.intro",
-          "Ships are the engine's chassis. Troops win ground; ships decide whether your troops arrive, how much they carry home, and whether anything shoots back from orbit. Seven classes, seven jobs — learn them like your own hands.",
+          "Ships are the engine's chassis. Troops win ground; ships decide whether your troops arrive, how much they carry home, and whether anything shoots back from orbit. Six classes, six jobs — learn them like your own hands.",
         )}
       </p>
 
@@ -228,9 +207,6 @@ export function ShipGuide({ raceId }: { raceId: string }) {
             <p className="mt-0.5 text-xs font-semibold uppercase tracking-wide text-text-3">
               {t(`shipGuide.${sel}.role`, entry.role)}
             </p>
-            <p className="mt-0.5 text-xs italic text-text-2">
-              {t("shipGuide.bend", "Her bend: {line}", { line: hull.bendLine })}
-            </p>
           </div>
         </div>
 
@@ -240,13 +216,13 @@ export function ShipGuide({ raceId }: { raceId: string }) {
           ))}
         </div>
 
-        {/* Live stat strip — this race's design (bend applied) */}
+        {/* Live stat strip */}
         <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-text-2">
-          <span>⚔ {hull.firepower}</span>
-          <span>🛡 {hull.soak}</span>
-          <span>{t("shipGuide.mass", "⚖ {n} mass", { n: hull.mass.toLocaleString() })}</span>
-          <span>{t("shipGuide.troops", "{n} troops", { n: hull.troops.toLocaleString() })}</span>
-          <span>{t("shipGuide.loot", "{n} loot", { n: hull.hold.toLocaleString() })}</span>
+          <span>⚔ {SHIP_FIREPOWER[sel]}</span>
+          <span>🛡 {SHIP_HULL[sel]}</span>
+          <span>{t("shipGuide.mass", "⚖ {n} mass", { n: SHIP_MASS[sel].toLocaleString() })}</span>
+          <span>{t("shipGuide.troops", "{n} troops", { n: SHIP_TROOP_CAP[sel].toLocaleString() })}</span>
+          <span>{t("shipGuide.loot", "{n} loot", { n: SHIP_LOOT_CAP[sel].toLocaleString() })}</span>
           <span>{t("shipGuide.build", "Build: {cost} · ~{time}", { cost: costLine(sel), time: fmtBuild(SHIP_BUILD_MS[sel]) })}</span>
         </div>
 

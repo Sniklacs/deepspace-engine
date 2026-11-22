@@ -37,7 +37,6 @@
 // ============================================================================
 
 import { BELT_RADIUS_M, rockRemaining, type RockLife, type SpaceBelt, type SpaceRock } from "../space-belts";
-import { chorusHullOf, pocketDefenseFor } from "../chorus-ships";
 import type { PresenceGrade } from "../ship-positions";
 import type { BeltClaimRead } from "../belt-ledger";
 import type { VisitingShipRead } from "../ship-jump";
@@ -55,7 +54,7 @@ export interface ScanLine {
 export interface SectorContact {
   /** Stable id within the frame (rock id / ship id). */
   id: string;
-  cls: "anomaly" | "ship" | "wormhole" | "wreck" | "chorus";
+  cls: "anomaly" | "ship" | "wormhole" | "wreck";
   /** Display name (the rock's designation / the hull's name). */
   name: string;
   /** The class line: mass class for an anomaly, ship class for a hull. */
@@ -320,35 +319,6 @@ export function wreckScanContacts(
     });
   }
   return out;
-}
-
-/** CHORUS CONTACTS (ships-program wave 1, Nov 22 2026): the pocket's
- *  defense stands as BODIES — named Chorus hulls on the pocket's own
- *  scan (chorus-ships.ts pocketDefenseFor). They are world objects,
- *  not player ships: the scan intel law governs scans of PLAYER
- *  hulls, so a Chorus guard reads by name and grade, in the open —
- *  the same law the wreck contacts stand on. Standing "enemy" (the
- *  radar color law: enemies red). No door rides a Chorus contact in
- *  this build — there is no space combat to open one with; the read
- *  is the warning: the riches are guarded, and here is the guard. */
-export function chorusScanContacts(worldId: string): SectorContact[] {
-  return pocketDefenseFor(worldId).map((s, i) => {
-    const hull = chorusHullOf(s.hullId);
-    return {
-      id: `chorus-${s.hullId}-${i}`,
-      cls: "chorus" as const,
-      name: s.name,
-      classLine: `Chorus · ${hull.name}`,
-      x: s.x,
-      z: s.z,
-      standing: "enemy" as const,
-      lines: [
-        { label: "Grade", value: hull.line },
-        { label: "Crew", value: "None — grown, not built" },
-        { label: "Retreat", value: "Never" },
-      ],
-    };
-  });
 }
 
 export function wormholeContact(cls: "Light" | "Heavy" | "Great", x: number, z: number): SectorContact {

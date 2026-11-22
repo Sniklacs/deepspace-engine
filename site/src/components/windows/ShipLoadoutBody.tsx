@@ -93,14 +93,7 @@ export function ShipLoadoutBody({ state, moving, atBase, initialSection, onVehic
           🚀 {t("shiploadout.title", "As she stands")} — {clsName}
         </h4>
         <div className="mt-1 divide-y divide-white/5">
-          <Row
-            label={t("shiploadout.class", "Class")}
-            value={read.hullName !== clsName ? `${read.hullName} (${clsName})` : clsName}
-            testId="ship-loadout-class"
-          />
-          {read.bendLine ? (
-            <Row label={t("shiploadout.bend", "Bend")} value={read.bendLine} testId="ship-loadout-bend" />
-          ) : null}
+          <Row label={t("shiploadout.class", "Class")} value={clsName} />
           <Row
             label={t("shiploadout.gun", "Gun")}
             value={

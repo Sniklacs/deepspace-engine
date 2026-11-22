@@ -37,15 +37,8 @@ describe("turrets", () => {
 
   test("herald carries a system, not a weapon (no guns by design)", () => {
     expect(TURRET_BY_CLASS.herald.kind).toBe("system");
-    // THE TENDER (owner, Nov 21 2026 — ships-program wave 1): the second
-    // system carrier. Her signature mount is the Mend Array — repair and
-    // recovery benches, not a gun ("light guns only — she is not a
-    // fighter"; her hull gun is her only gun). Every OTHER class carries
-    // a weapon, as before.
-    expect(TURRET_BY_CLASS.tender.kind).toBe("system");
-    expect(TURRET_BY_CLASS.tender.id).toBe("mend-array");
     for (const c of SHIP_CLASSES) {
-      if (c === "herald" || c === "tender") continue;
+      if (c === "herald") continue;
       expect(TURRET_BY_CLASS[c].kind).toBe("weapon");
     }
   });

@@ -19,7 +19,6 @@ const SHIP_CLASS_LABEL: Record<ShipClass, string> = {
   vanguard: "Vanguard",
   fatcat: "Fat Cat",
   herald: "Herald",
-  tender: "Tender",
 };
 
 function fmtCountdown(ms: number): string {

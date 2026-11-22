@@ -37,7 +37,7 @@
 // doors in api.ts; the faces in GroundView + the loadout window.
 // ============================================================================
 
-import { raceHoldCapacity } from "./race-hulls";
+import { holdCapacity } from "./space-belts";
 import { turretPackSpec, turretPackStateOf, type TurretPackState } from "./turret-packs";
 import { grantModifierPart, halfBend, modifierDef, remnantIntervalS, type ModifierState } from "./modifiers";
 import { ensureCrates, type Crate, type CrateContentsEntry } from "./crates";
@@ -463,12 +463,9 @@ export function holdUnitsOf(holder: SalvageHolder): number {
 
 /** The hold's room for a ship class — the mining hold's own number
  *  (space-belts holdCapacity: the fatcat hauls because she was
- *  built to), with her race's capacity bend when the caller's race
- *  rides along (ships-program wave 1: raceHoldCapacity — an Annunaki
- *  hull's deep hold is real room here). Salvage rides the same hold
- *  truth. */
-export function salvageHoldRoom(holder: SalvageHolder, cls: ShipClass, orbitalLvl = 0, raceId?: string | null): number {
-  return Math.max(0, raceHoldCapacity(raceId, cls, orbitalLvl) - holdUnitsOf(holder));
+ *  built to). Salvage rides the same hold truth. */
+export function salvageHoldRoom(holder: SalvageHolder, cls: ShipClass, orbitalLvl = 0): number {
+  return Math.max(0, holdCapacity(cls, orbitalLvl) - holdUnitsOf(holder));
 }
 
 // ---- the work verbs ------------------------------------------------------------------
@@ -507,7 +504,7 @@ export function salvageModuleFitted(toolKind: ShipToolKind | null | undefined): 
 export function workWreck(
   holder: SalvageHolder,
   wreck: WreckRecord,
-  opts: { toolKind: ShipToolKind | null; distanceM: number; cls: ShipClass; orbitalLvl?: number; raceId?: string | null; now: number },
+  opts: { toolKind: ShipToolKind | null; distanceM: number; cls: ShipClass; orbitalLvl?: number; now: number },
 ): SalvageWorkResult {
   if (!salvageModuleFitted(opts.toolKind)) return { ok: false, stop: "no-module", moved: [], note: NO_MODULE_NOTE };
   if (!wreckLive(wreck, opts.now)) return { ok: false, stop: "expired", moved: [], note: "She's gone — the field cleared. Nothing left to work." };
@@ -516,7 +513,7 @@ export function workWreck(
   const st = ensureSalvage(holder);
   const moved: SalvageItem[] = [];
   while (wreck.items.length > 0) {
-    if (salvageHoldRoom(holder, opts.cls, opts.orbitalLvl, opts.raceId) < salvageItemUnits(wreck.items[0])) break;
+    if (salvageHoldRoom(holder, opts.cls, opts.orbitalLvl) < salvageItemUnits(wreck.items[0])) break;
     const item = wreck.items.shift()!;
     st.hold.push(item);
     moved.push(item);
@@ -542,7 +539,7 @@ export function workWreck(
 export function workFieldGear(
   holder: SalvageHolder,
   field: FieldGearRecord,
-  opts: { toolKind: ShipToolKind | null; distanceM: number; altitudeM: number; cls: ShipClass; orbitalLvl?: number; raceId?: string | null; now: number },
+  opts: { toolKind: ShipToolKind | null; distanceM: number; altitudeM: number; cls: ShipClass; orbitalLvl?: number; now: number },
 ): SalvageWorkResult {
   if (!salvageModuleFitted(opts.toolKind)) return { ok: false, stop: "no-module", moved: [], note: NO_MODULE_NOTE };
   if (!fieldLive(field, opts.now)) return { ok: false, stop: "expired", moved: [], note: "The field has cleared — the dead are gone." };
@@ -554,7 +551,7 @@ export function workFieldGear(
   const st = ensureSalvage(holder);
   const moved: SalvageItem[] = [];
   while (field.items.length > 0) {
-    if (salvageHoldRoom(holder, opts.cls, opts.orbitalLvl, opts.raceId) < salvageItemUnits(field.items[0])) break;
+    if (salvageHoldRoom(holder, opts.cls, opts.orbitalLvl) < salvageItemUnits(field.items[0])) break;
     const item = field.items.shift()!;
     st.hold.push(item);
     moved.push(item);

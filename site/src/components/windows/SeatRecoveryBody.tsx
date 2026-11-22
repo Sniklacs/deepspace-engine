@@ -24,7 +24,6 @@ import type { GameState } from "../../game/types";
 import { useT } from "../i18n/I18n";
 import { BUGGY_TANK, SHIP_TANK, createMachinePower } from "../../game/vehicle-power";
 import type { VehicleId } from "../../game/vehicle-loadouts";
-import { shipName } from "../../game/worldmap";
 
 export interface SeatRecoveryBodyProps {
   state: GameState;
@@ -122,23 +121,6 @@ export function SeatRecoveryBody({ state, seat, onMachineRefuel, onRecoveryVerb 
           {t("recovery.aboard", "The buggy rides aboard the command ship.")}
         </p>
       )}
-
-      {/* WHO ANSWERS (ships-program wave 1, Nov 22 2026): the recovery
-          verbs move the command hull — she stands here by her own race
-          name and class, so the pilot knows who is coming. A Tender on
-          the answering end is doing the job she was designed for, and
-          the line says so. */}
-      {(() => {
-        const cmdCls = state.worldMap?.shipyard?.ships?.[0]?.class ?? "scout";
-        const cmdName = shipName(state.race ?? "", cmdCls);
-        return (
-          <p className="mt-3 text-[11px] text-text-2" data-testid="seat-recovery-answering">
-            {cmdCls === "tender"
-              ? t("seatRecovery.answeringTender", "The {name} answers — a Tender: recovery is her designed work.", { name: cmdName })
-              : t("seatRecovery.answering", "The {name} answers the call.", { name: cmdName })}
-          </p>
-        );
-      })()}
 
       {/* THE THREE DOORS — plain words a tired man reads at a glance */}
       <div className="mt-3 flex flex-col gap-2">

@@ -51,7 +51,6 @@ export const SHIP_TROOP_CAP: Record<ShipClass, number> = {
   vanguard: 1200,
   fatcat: 500,
   herald: 300,
-  tender: 400, // PENCIL (ships-program wave 1): a working crew, not an army
 };
 
 /** Loot capacity per ship class (loot units). The Fat Cat earns its name —
@@ -63,10 +62,6 @@ export const SHIP_LOOT_CAP: Record<ShipClass, number> = {
   vanguard: 6_000,
   fatcat: 25_000,
   herald: 2_000,
-  // PENCIL (ships-program wave 1): the spec's "deep hold for supplies and
-  // parts" — under the fatcat (the freight hull), above the bulwark. This
-  // is what makes her the fleet's salvage anchor: hold is the limit.
-  tender: 10_000,
 };
 
 /** Ship combat stats (owner 2026-10-03): firepower = damage output in power
@@ -79,7 +74,6 @@ export const SHIP_FIREPOWER: Record<ShipClass, number> = {
   vanguard: 140, // the heavy hitter
   fatcat: 10, // a loot truck with a peashooter
   herald: 40, // support guns for the fleet
-  tender: 20, // PENCIL (ships-program wave 1): light guns only — she is not a fighter
 };
 
 /** Ship combat stats (owner 2026-10-03): hull = armor that soaks ground
@@ -91,7 +85,6 @@ export const SHIP_HULL: Record<ShipClass, number> = {
   vanguard: 220,
   fatcat: 200, // thick-skinned hauler
   herald: 120,
-  tender: 180, // PENCIL (ships-program wave 1): built to survive the work, not the duel
 };
 
 /** Ship MASS (owner, Nov 21 2026: "we have to give our ships

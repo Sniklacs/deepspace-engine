@@ -689,12 +689,10 @@ export const SCOUT_TECH_DURATION_MS = 60_000;
 
 /* ── Jump ships (design/abandoned-colonies-world-map.md §10) ── */
 
-/** Seven ship classes. Each race builds their own variant with a unique name.
- *  The seventh — the Tender — joined the line Nov 21 2026 (owner ruling,
- *  spec addendum): the logistics hull that works the fleet. */
-export type ShipClass = "scout" | "frigate" | "bulwark" | "vanguard" | "fatcat" | "herald" | "tender";
+/** Six ship classes. Each race builds their own variant with a unique name. */
+export type ShipClass = "scout" | "frigate" | "bulwark" | "vanguard" | "fatcat" | "herald";
 
-export const SHIP_CLASSES: ShipClass[] = ["scout", "frigate", "bulwark", "vanguard", "fatcat", "herald", "tender"];
+export const SHIP_CLASSES: ShipClass[] = ["scout", "frigate", "bulwark", "vanguard", "fatcat", "herald"];
 
 /** Race-specific ship names. Key: `${raceId}:${shipClass}`. */
 export const SHIP_RACE_NAMES: Record<string, string> = {
@@ -722,10 +720,6 @@ export const SHIP_RACE_NAMES: Record<string, string> = {
   "grays:herald": "Array Herald", "draconians:herald": "War-Drum", "watchers:herald": "Trumpet Herald",
   "ashtar:herald": "Concord Herald", "anunnaki:herald": "Royal Signal", "nephilim:herald": "Thunder Call",
   "unbound:herald": "Dawn Herald",
-  // Tender (the seventh hull — logistics; she answers call-carrier / tow)
-  "grays:tender": "Triage Array", "draconians:tender": "Ashen Tender", "watchers:tender": "Seraph Mercy",
-  "ashtar:tender": "Accord Mercy", "anunnaki:tender": "Golden Mercy", "nephilim:tender": "Stone Bearer",
-  "unbound:tender": "Dawn Mercy",
 };
 
 /** Get the race-specific name for a ship class. Falls back to class id. */
@@ -739,11 +733,6 @@ export function shipName(raceId: string, shipClass: ShipClass): string {
  *  celestial). Races without a set yet return null; callers render no
  *  image then. */
 export function shipArtUrl(raceId: string, shipClass: ShipClass): string | null {
-  // TENDER ART IS OWED for every race (ships-program wave 1, Nov 22 2026):
-  // no tender portrait exists on disk yet, so the pattern paths below would
-  // invent 404s. Null until the art lands — callers render no image then.
-  // (Art debt named in SHIPS-PROGRAM-CHECKPOINT.md.)
-  if (shipClass === "tender") return null;
   if (raceId === "draconians") return `/art/ships/${shipClass}-v3.webp`;
   if (raceId === "annunaki" || raceId === "ashtar" || raceId === "watchers")
     return `/art/ships/${raceId}-${shipClass}.webp`;
@@ -758,7 +747,6 @@ export const SHIP_BUILD_MS: Record<ShipClass, number> = {
   vanguard: 6 * 3600_000,   // 6 hours (tunable — between frigate and bulwark)
   fatcat: 10 * 3600_000,   // 10 hours (big, heavy, slow to print)
   herald: 5 * 3600_000,    // 5 hours (complex systems, no weapons)
-  tender: 5 * 3600_000,    // 5 hours (PENCIL — support systems, deep hold)
 };
 
 /** Ship build cost: supplies + race material + alloys (tunable). */
@@ -770,9 +758,6 @@ export const SHIP_COST: Record<ShipClass, ShipCost> = {
   vanguard: { supplies: 1500, raceMaterial: 30, alloys: 3 },
   fatcat: { supplies: 3000, raceMaterial: 50, alloys: 8 },
   herald: { supplies: 1200, raceMaterial: 25, alloys: 2 },
-  // PENCIL (ships-program wave 1): between frigate and vanguard — the race
-  // material line is KEPT (spec ruling: race material in hull costs stands).
-  tender: { supplies: 1400, raceMaterial: 28, alloys: 3 },
 };
 
 /** True if the ship class requires alliance membership (all except scout). */

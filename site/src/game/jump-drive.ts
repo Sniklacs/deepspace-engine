@@ -43,7 +43,6 @@ export const JUMP_CHARGE_S: Record<ShipClass, number> = {
   scout: 2,
   herald: 5,
   frigate: 7,
-  tender: 9,
   vanguard: 11,
   bulwark: 15,
   fatcat: 20,

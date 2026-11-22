@@ -28,9 +28,6 @@ export const SHIP_MASS: Record<ShipClass, number> = {
   bulwark: 260,
   fatcat: 320,
   herald: 90,
-  /** The Tender (7th hull, owner Nov 21 2026): PENCIL 150 — between
-   *  frigate 120 and vanguard 180, as the spec's addendum seats her. */
-  tender: 150,
 };
 
 /** A fitted gun's mass (her own integral hull gun is part of the
@@ -59,11 +56,6 @@ export interface ShipMassParts {
    *  no lines fitted, or the modifier system not yet merged. Applied
    *  to the WHOLE ship, the way the wormhole judge debits her. */
   massMult?: number;
-  /** THE RACE-BEND SEAM (ships-program wave 1, Nov 22 2026): her
-   *  race's design tilt on the HULL line only (game/race-hulls.ts —
-   *  Grays hulls are built light, Nephilim heavy; her cargo is just
-   *  cargo, her gun is just a gun). Default 1: the spine itself. */
-  hullMult?: number;
 }
 
 export interface ShipMassBreakdown {
@@ -80,11 +72,7 @@ export interface ShipMassBreakdown {
 /** The ship's mass, spelled out part by part — the loadout read and
  *  the wormhole judge both take their number from here. */
 export function shipMassOf(parts: ShipMassParts): ShipMassBreakdown {
-  const hullMult =
-    typeof parts.hullMult === "number" && Number.isFinite(parts.hullMult) && parts.hullMult > 0
-      ? parts.hullMult
-      : 1;
-  const hull = (SHIP_MASS[parts.cls] ?? SHIP_MASS.scout) * hullMult;
+  const hull = SHIP_MASS[parts.cls] ?? SHIP_MASS.scout;
   const gun = parts.fitGun ? SHIP_FIT_GUN_MASS : 0;
   const tier = Math.max(0, Math.floor(Number.isFinite(parts.fitTier) ? parts.fitTier : 0));
   const plating = tier * SHIP_PLATING_MASS_PER_TIER;

@@ -35,11 +35,11 @@ import {
 import { SHIP_HP_MAX, SHIP_HULL, SHIP_HULL_PER_TIER, SHIP_HULL_SPEED_PER_TIER, SHIP_TOP_SPEED_MS, shipGunProfileFor } from "./ground/ship-flight";
 import { SHIP_TANK, createMachinePower, type MachinePower } from "./vehicle-power";
 import { ensureVehicleMachines, type VehicleMachinesHolder } from "./vehicle-persistence";
+import { holdCapacity } from "./space-belts";
 import { orbitalLevel } from "./research";
 import { shipMassOf, type ShipMassBreakdown } from "./ship-mass";
 import { shipToolOf, type ShipToolKind } from "./ship-tool-seam";
-import { raceBendOf, raceHoldCapacity } from "./race-hulls";
-import { shipName, type ShipClass } from "./worldmap";
+import type { ShipClass } from "./worldmap";
 
 /** The colony shape this read works on — structural, the
  *  vehicle-loadouts pattern: this module never imports GameState. */
@@ -61,13 +61,6 @@ export interface ShipLoadoutReadOpts {
 
 export interface ShipLoadoutRead {
   cls: ShipClass;
-  /** Her race's own name for the class (SHIP_RACE_NAMES — a Watchers
-   *  frigate and a Draconian frigate are different ships on one spine). */
-  hullName: string;
-  /** Her race's bend in one plain line (race-hulls.ts), or null when
-   *  no race stands on the record — the surface shows the design she
-   *  actually is: her mass and hold below already carry the bend. */
-  bendLine: string | null;
   /** The gun she actually fights with: the fitted kind when it
    *  stands backed and lawful, else null = her own hull gun (the
    *  applyShipFit truth — the judge fires what's true). */
@@ -134,7 +127,6 @@ export function shipLoadoutRead(holder: ShipLoadoutHolder, opts: ShipLoadoutRead
       ? Math.max(0, Math.floor(opts.holdUnits))
       : null;
 
-  const bend = raceBendOf(holder.race);
   const mass = shipMassOf({
     cls,
     fitGun: effectiveGun,
@@ -142,9 +134,6 @@ export function shipLoadoutRead(holder: ShipLoadoutHolder, opts: ShipLoadoutRead
     holdUnits: holdUnits ?? 0,
     buggyAboard,
     massMult: opts.massMult,
-    // Her race's design tilt on the hull line (race-hulls.ts) — the
-    // same number the wormhole judge debits (api.ts pass judge).
-    hullMult: bend.massMult,
   });
 
   const pilot = fittedShipPilotMultipliers(holder);
@@ -155,8 +144,6 @@ export function shipLoadoutRead(holder: ShipLoadoutHolder, opts: ShipLoadoutRead
 
   return {
     cls,
-    hullName: shipName(holder.race ?? "", cls),
-    bendLine: holder.race ? bend.line : null,
     gunKind: effectiveGun,
     fitGunKind: fit.gunKind,
     gunBacked: backed,
@@ -172,7 +159,7 @@ export function shipLoadoutRead(holder: ShipLoadoutHolder, opts: ShipLoadoutRead
     power: rec ? (rec.power ?? createMachinePower(holder.race)) : null,
     tankFuel: SHIP_TANK.fuel,
     tankBattery: SHIP_TANK.battery,
-    holdCapacity: raceHoldCapacity(holder.race, cls, orbitalLevel(holder.techsResearched ?? [])),
+    holdCapacity: holdCapacity(cls, orbitalLevel(holder.techsResearched ?? [])),
     holdUnits,
     rackItems: rackItems(fit),
     rackCapacity: rackCapacityFor("ship"),

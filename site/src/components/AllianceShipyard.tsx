@@ -24,7 +24,8 @@ import {
 } from "../game/shipyard";
 import { startAllianceTierFn } from "../game/api";
 import { AllianceTierCard } from "./BuildingTierCard";
-import { raceHullOf } from "../game/race-hulls";
+import { SHIP_FIREPOWER, SHIP_HULL } from "../game/raids";
+import { SHIP_MASS } from "../game/ship-mass";
 import { openMaterialSheet } from "../game/material-sheet";
 import { classTurret } from "../game/turrets";
 import { TurretThumb } from "./TurretThumb";
@@ -77,16 +78,12 @@ function ArmamentStrip({ cls, t }: { cls: ShipClass; t: T }) {
 
 /** Combat stat line for a ship class (owner 2026-10-03): ⚔ firepower · 🛡 hull.
  *  Mass joined the specs Nov 21 2026 (the wormhole's law: a ship's mass is
- *  part of her specs — hull here; fit and cargo stack on it as she stands).
- *  RACE-DESIGNED (ships-program wave 1, Nov 22 2026): the numbers are the
- *  READER's race design — her bend on the spine (race-hulls.ts), so two
- *  races pricing the same class see their own ships. */
-function combatLine(t: T, cls: ShipClass, raceId: string): string {
-  const hull = raceHullOf(raceId, cls);
+ *  part of her specs — hull here; fit and cargo stack on it as she stands). */
+function combatLine(t: T, cls: ShipClass): string {
   return t(
     "shipyard.combatStats",
     "⚔ {fp} · 🛡 {hull} · ⚖ {mass} mass",
-    { fp: hull.firepower, hull: hull.soak, mass: hull.mass },
+    { fp: SHIP_FIREPOWER[cls], hull: SHIP_HULL[cls], mass: SHIP_MASS[cls] },
   );
 }
 
@@ -181,7 +178,7 @@ export function AllianceShipyardSection({
 
       {tab === "factory" && (
         <>
-      {/* Build controls — the warship classes (owner 2026-10-03; the Tender joined the line Nov 21 2026). */}
+      {/* Build controls — the five warship classes (owner 2026-10-03). */}
       <div className="mb-3 grid grid-cols-1 gap-1.5">
         {warships.map((cls) => {
           const time = fmtLeft(shipBuildDurationMs(cls, 0, sy.level));
@@ -197,7 +194,7 @@ export function AllianceShipyardSection({
                     <span>{t("shipyard.buildShip", "Build {ship}", { ship: shipName(raceId, cls) })}</span>
                   </span>
                 }
-                sub={`${costLine(t, cls)} · ~${time} · ${combatLine(t, cls, raceId)}`}
+                sub={`${costLine(t, cls)} · ~${time} · ${combatLine(t, cls)}`}
                 onClick={() => order(cls)}
                 testid={`shipyard-build-${cls}`}
               />
@@ -282,7 +279,7 @@ export function AllianceShipyardSection({
               <TurretThumb shipClass={s.class} size={24} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm text-text-1">{s.name}</span>
-                <span className="block text-[10px] text-text-3">{combatLine(t, s.class, s.raceId)}</span>
+                <span className="block text-[10px] text-text-3">{combatLine(t, s.class)}</span>
               </span>
               <span className="shrink-0 text-[11px] text-text-2">
                 {t(`shipyard.status.${s.status}`, s.status)}
@@ -470,7 +467,7 @@ export function PersonalShipyardSection({
             <span>{t("shipyard.buildShip", "Build {ship}", { ship: shipName(raceId, cls) })}</span>
           </span>
         }
-        sub={`${costLine(t, cls)} · ~${fmtLeft(shipBuildDurationMs(cls, 0, 1))} · ${combatLine(t, cls, raceId)}`}
+        sub={`${costLine(t, cls)} · ~${fmtLeft(shipBuildDurationMs(cls, 0, 1))} · ${combatLine(t, cls)}`}
         onClick={order}
         testid="shipyard-build-scout"
       />

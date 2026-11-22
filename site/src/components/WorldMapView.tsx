@@ -156,7 +156,6 @@ const RAID_SHIP_CLASS_LABEL: Record<ShipClass, string> = {
   vanguard: "Vanguard",
   fatcat: "Fat Cat",
   herald: "Herald",
-  tender: "Tender",
 };
 
 /** Status dot color: green = active/sub_colony, amber = abandoned/setting_up, gray = husk. */

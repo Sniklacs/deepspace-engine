@@ -212,7 +212,6 @@ import {
   bearingOf,
   beltScanContacts,
   berthedShipContacts,
-  chorusScanContacts,
   contactDistance,
   foreignShipContacts,
   orbitBeltContacts,
@@ -8510,14 +8509,6 @@ export default function GroundView({
                     b.belt.index,
                   ),
                 );
-                // THE POCKET'S GUARD (ships-program wave 1): in the
-                // pocket frame the Chorus defense stands as named
-                // bodies on the same read — Verse / Chant / Requiem /
-                // the Cantor (chorus-ships.ts). World objects, read
-                // in the open; the warning is the point.
-                if (isPocketBelt(b.belt)) {
-                  contacts.push(...chorusScanContacts(WORLD_CONFIG_PUBLIC.worldId));
-                }
                 if (wCls && isPocketBelt(b.belt)) {
                   if (wIn) contacts.push(wormholeContact(wCls, wIn.x, wIn.z));
                 } else if (wCls && wOut?.frame === "belt" && wOut.beltIndex === b.belt.index) {
@@ -13260,7 +13251,7 @@ export default function GroundView({
     // wormhole class in these two branches the button would
     // stand silent on her contact — a dead button, which the
     // Click Law forbids.
-    if ((c.cls === "anomaly" || c.cls === "wormhole" || c.cls === "chorus") && veh.belt) {
+    if ((c.cls === "anomaly" || c.cls === "wormhole") && veh.belt) {
       const dist = Math.hypot(c.x - veh.belt.x, c.z - veh.belt.z);
       if (dist <= BELT_ARRIVAL_M) {
         setVehNote(t("scan.gateHere", "She's here — {name} is at her nose.", { name: c.name }));
@@ -13988,7 +13979,7 @@ export default function GroundView({
                           className="text-lg leading-none"
                           style={{ color: c.cls === "anomaly" ? "#fbbf24" : c.cls === "wormhole" ? "#a78bfa" : c.cls === "wreck" ? "#d6d3d1" : (SHIP_FILL[c.standing] ?? "#60a5fa"), textShadow: "0 0 6px rgba(0,0,0,0.9)" }}
                         >
-                          {c.cls === "anomaly" ? "◆" : c.cls === "wormhole" ? "◎" : c.cls === "wreck" ? "▽" : c.cls === "chorus" ? "▼" : "▲"}
+                          {c.cls === "anomaly" ? "◆" : c.cls === "wormhole" ? "◎" : c.cls === "wreck" ? "▽" : "▲"}
                         </span>
                       </button>
                     );

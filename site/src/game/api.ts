@@ -412,7 +412,7 @@ import { siteHazardRead } from "./site-hazard";
 import { claimSectionSeat, releaseSectionSeat, sectionSeatUntil, sectionSetupUntil } from "./site-sections";
 import { beginSiteVisit, endSiteVisit, haulSitePool, siteVisitSetupUntil, stockSitePool, type SiteVisitWhere } from "./site-works";
 import { planetDefById } from "./system-view";
-import { beltsOfWorld, troopLift, unloadHold, type MiningHold } from "./space-belts";
+import { beltsOfWorld, holdCapacity, troopLift, unloadHold, type MiningHold } from "./space-belts";
 import { orbitalLevel } from "./research";
 import {
   buildWreck,
@@ -432,7 +432,6 @@ import { applyClaimFight, beltReadFor, claimOf, mergeRockLives, releaseClaim } f
 import { presenceGradeFor, pruneShipPositions, type ShipFrame } from "./ship-positions";
 import { sanitizePocketShip } from "./wormhole";
 import { shipMassOf } from "./ship-mass";
-import { raceBendOf, raceHoldCapacity } from "./race-hulls";
 import { judgePass, mergePocketLives, settleWormhole, wormholeReadFor } from "./wormhole-ledger";
 import { judgeVictorFight, type VictorFightOutcome } from "./victor-fight";
 import {
@@ -1799,7 +1798,7 @@ const wormholePassFn = createServerFn({ method: "POST" }).validator(
     const wm = ensureWorldMap(st);
     const cls = (wm.shipyard?.ships?.[0]?.class ?? "scout") as ShipClass;
     const fit = st.vehicleFits?.ship;
-    const holdUnits = Math.min(Math.max(0, data.holdUnits), raceHoldCapacity(st.race, cls, 4));
+    const holdUnits = Math.min(Math.max(0, data.holdUnits), holdCapacity(cls, 4));
     // MASS CONVERGENCE (merge wave 2): the debit reads THE one mass
     // source (game/ship-mass.ts) with the as-fitted read's own truth —
     // the gun masses only when her fitted kind stands backed and
@@ -1814,10 +1813,6 @@ const wormholePassFn = createServerFn({ method: "POST" }).validator(
         holdUnits,
         buggyAboard: data.buggyAboard,
         massMult: shipMassMult(st, "command"),
-        // Her race's design tilt on the hull line (race-hulls.ts):
-        // a Grays hull crosses lighter, a Nephilim heavier — the
-        // wormhole judge debits the ship she actually is.
-        hullMult: raceBendOf(st.race).massMult,
       }).total,
     );
     const verdict = await transactWorldWormhole((file) => judgePass(file, WORLD_CONFIG.worldId, mass, ctx.now));
@@ -1875,7 +1870,7 @@ const workWreckFn = createServerFn({ method: "POST" }).validator(
       }
       const sameFrame = wreck.frame === data.frame && (wreck.frame !== "belt" || wreck.beltIndex === data.beltIndex);
       const distanceM = sameFrame ? Math.hypot(wreck.x - data.x, wreck.z - data.z) : Number.POSITIVE_INFINITY;
-      return workWreck(st, wreck, { toolKind, distanceM, cls, orbitalLvl: lvl, raceId: st.race, now: ctx.now });
+      return workWreck(st, wreck, { toolKind, distanceM, cls, orbitalLvl: lvl, now: ctx.now });
     });
     // THE RECEIPT RIDES HOME WHOLE (the Button Law): a work door's
     // refusal is its answer, not a failure — the gate's line AND
@@ -1912,7 +1907,7 @@ const workFieldFn = createServerFn({ method: "POST" }).validator(
         return { ok: false, stop: "expired" as const, moved: [] as SalvageItem[], note: "The field has cleared — the dead are gone." };
       }
       const distanceM = Math.hypot(field.x - data.x, field.z - data.z);
-      return workFieldGear(st, field, { toolKind, distanceM, altitudeM: data.altitudeM, cls, orbitalLvl: lvl, raceId: st.race, now: ctx.now });
+      return workFieldGear(st, field, { toolKind, distanceM, altitudeM: data.altitudeM, cls, orbitalLvl: lvl, now: ctx.now });
     });
     // The receipt rides home whole — same law as the wreck door.
     return {
@@ -1977,7 +1972,6 @@ const scuttleShipFn = createServerFn({ method: "POST" }).validator(
         holdUnits: 0,
         buggyAboard: false,
         massMult: shipMassMult(st, "command"),
-        hullMult: raceBendOf(st.race).massMult,
       }).total,
     );
     const snap: ShipSalvageSnapshot = {
@@ -1990,8 +1984,8 @@ const scuttleShipFn = createServerFn({ method: "POST" }).validator(
       toolKind: fit?.toolKind ?? null,
       rack,
       modifierLines: shipParts.map((p) => [...p.lines]),
-      holdEmbers: Math.min(data.holdEmbers, raceHoldCapacity(st.race, cls, orbitalLevel(st.techsResearched ?? []))),
-      holdAlloys: Math.min(data.holdAlloys, raceHoldCapacity(st.race, cls, orbitalLevel(st.techsResearched ?? []))),
+      holdEmbers: Math.min(data.holdEmbers, holdCapacity(cls, orbitalLevel(st.techsResearched ?? []))),
+      holdAlloys: Math.min(data.holdAlloys, holdCapacity(cls, orbitalLevel(st.techsResearched ?? []))),
       gunInstance: fit?.gunInstance ? { ref: fit.gunInstance.ref, remnant: fit.gunInstance.remnant } : null,
       platingInstance: fit?.platingInstance
         ? { tier: fit.platingInstance.tier ?? fit.tier ?? 0, remnant: fit.platingInstance.remnant }
@@ -4771,7 +4765,7 @@ token: z.string(),
 // SHIP FACTORY (owner 2026-10-03): Hans's shipyard with donations + tithe.
 // Warships are ordered on the alliance factory. Scouts are solo-built.
 // Donations (manual) + tithe (auto % of raid/glean loot) fund the stockpile.
-const SHIP_CLASS_VALUES = ["scout", "frigate", "bulwark", "vanguard", "fatcat", "herald", "tender"] as const;
+const SHIP_CLASS_VALUES = ["scout", "frigate", "bulwark", "vanguard", "fatcat", "herald"] as const;
 
 const orderShipFn = createServerFn({ method: "POST" }).validator(
   z.object({ token: z.string(), allianceId: z.string(), shipClass: z.enum(SHIP_CLASS_VALUES) })
