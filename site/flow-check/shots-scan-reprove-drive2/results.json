@@ -1,0 +1,72 @@
+{
+  "head": "104d73a",
+  "mode": "drive2",
+  "results": [
+    {
+      "name": "login",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "enter-ground",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "board-ship",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B-scan-opens",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B-wreck-stands-far",
+      "ok": true,
+      "detail": "Wreck — Kestrel Dawn at 900 m"
+    },
+    {
+      "name": "B-gate-no-module",
+      "ok": true,
+      "detail": "No salvage module fitted — she can't work a wreck. Fit one in her loadout (the tool seat)."
+    },
+    {
+      "name": "B-module-fitted",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B-scan-reopens",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B-fly-there-engages",
+      "ok": true,
+      "detail": "Wreck — Kestrel Dawn · planet approach · 900 m out"
+    },
+    {
+      "name": "B-fly-there-arrives",
+      "ok": true,
+      "detail": "the wreck stands 36 m off after the flight"
+    },
+    {
+      "name": "B-work-it-after-flight",
+      "ok": true,
+      "detail": "Took 6 — she's worked out."
+    },
+    {
+      "name": "A-climb-to-orbit",
+      "ok": false,
+      "detail": "alt 0 m"
+    },
+    {
+      "name": "B-pocket-wreck-stands",
+      "ok": true,
+      "detail": "NOT REACHED — the pocket was never reached — the belt arm's pocket leg rides the A legs"
+    }
+  ],
+  "exceptions": []
+}

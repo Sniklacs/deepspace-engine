@@ -1,0 +1,52 @@
+{
+  "head": "2da2b75",
+  "mode": "drive3",
+  "results": [
+    {
+      "name": "login",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "enter-ground",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "board-ship",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B-module-fitted-home",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "name": "A-climb-to-orbit",
+      "ok": true,
+      "detail": "alt 400 m"
+    },
+    {
+      "name": "A-scan-opens-orbit",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "A-rim-contacts",
+      "ok": true,
+      "detail": "3 belt fields on the orbit read"
+    },
+    {
+      "name": "A-belt0-contact",
+      "ok": false,
+      "detail": "belt 0's rim contact does not stand"
+    },
+    {
+      "name": "B-pocket-wreck-stands",
+      "ok": true,
+      "detail": "NOT REACHED — the pocket was never reached — the belt arm's pocket leg rides the A legs"
+    }
+  ],
+  "exceptions": []
+}

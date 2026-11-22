@@ -13252,15 +13252,23 @@ export default function GroundView({
       setVehNote(t("scan.gateLanding", "She's coming down — let her settle, then fly."));
       return;
     }
-    // MERGE NOTE (Nov 21, scan-flight × wormhole): the wormhole
-    // contact is a point target with real coordinates in both
-    // frames — FLY THERE flies her to the mouth exactly as it
-    // flies her to a rock (the ENTER door's own out-of-reach line
-    // tells the player to fly her to the mouth). Without the
-    // wormhole class in these two branches the button would
-    // stand silent on her contact — a dead button, which the
-    // Click Law forbids.
-    if ((c.cls === "anomaly" || c.cls === "wormhole" || c.cls === "chorus") && veh.belt) {
+    // A WORLD-OBJECT contact (scan re-prove, Nov 22): a wreck,
+    // the wormhole's mouth, a rock, a Chorus body, a berth —
+    // anything the scan holds an exact point for rides ONE arm,
+    // keyed on the point, never on the class name. The class
+    // lists this arm replaces named anomaly/wormhole/chorus in
+    // the belt frame and ship/wormhole on the ground road — and
+    // a WRECK matched neither list, so her FLY THERE played the
+    // click and nothing else: a dead button (the Click Law),
+    // proven on glass Nov 22 (a seeded wreck 900 m off the park:
+    // 25 s after the tap, no flight book, no movement, no note).
+    // Keyed on the point, a future exact-point class can never
+    // fall through this arm again. (The Nov 21 merge note's
+    // worry — the mouth standing silent — is the same law: the
+    // mouth is a point target with real coordinates in both
+    // frames, and FLY THERE flies her to it exactly as it flies
+    // her to a rock.)
+    if (veh.belt) {
       const dist = Math.hypot(c.x - veh.belt.x, c.z - veh.belt.z);
       if (dist <= BELT_ARRIVAL_M) {
         setVehNote(t("scan.gateHere", "She's here — {name} is at her nose.", { name: c.name }));
@@ -13272,7 +13280,7 @@ export default function GroundView({
       setVehNote(t("veh.apOn", "Autopilot — making for {name}. Touch the stick and she's yours.", { name: c.name }));
       return;
     }
-    if (c.cls === "ship" || c.cls === "wormhole") {
+    {
       const dist = hud ? contactDistance(hud.cx, hud.cz, c) : Math.hypot(c.x - veh.ship.x, c.z - veh.ship.z);
       if (dist <= WAYPOINT_ARRIVAL_M) {
         setVehNote(t("scan.gateHere", "She's here — {name} is at her nose.", { name: c.name }));

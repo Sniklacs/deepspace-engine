@@ -1,0 +1,62 @@
+{
+  "head": "77314aa",
+  "mode": "drive1",
+  "results": [
+    {
+      "name": "login",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "enter-ground",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "board-ship",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B-scan-opens",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B-wreck-stands-far",
+      "ok": true,
+      "detail": "Wreck — Kestrel Dawn at 900 m (seeded 900 m east of the park)"
+    },
+    {
+      "name": "B-fly-there-verdict",
+      "ok": true,
+      "detail": "DEAD — 25 s after the tap: no flight book, the wreck's distance never moved (900 m), no autopilot note (note: \"\")"
+    },
+    {
+      "name": "A-climb-to-orbit",
+      "ok": true,
+      "detail": "alt 400 m"
+    },
+    {
+      "name": "A-scan-opens-orbit",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "A-rim-contacts",
+      "ok": true,
+      "detail": "3 belt fields on the orbit read"
+    },
+    {
+      "name": "A-orbit-read-mouth",
+      "ok": false,
+      "detail": "the mouth never stood in the planet read during the whole approach"
+    },
+    {
+      "name": "A-belt-arrival",
+      "ok": false,
+      "detail": ""
+    }
+  ],
+  "exceptions": []
+}
