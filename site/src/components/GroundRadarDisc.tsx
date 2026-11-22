@@ -84,13 +84,6 @@ const AVATAR_FILL: Record<AvatarRelation, string> = {
   neutral: "#60a5fa",
 };
 
-/** A meter read a man can parse at a glance: rounded, thousands
- *  separated (19,006 — not 19006). The on-plot range labels and the
- *  caption speak this one shape. */
-export function fmtMeters(m: number): string {
-  return `${Math.round(m).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",")} m`;
-}
-
 function conePoints(headingDeg: number, halfDeg: number, r: number): string {
   const pts: string[] = ["0,0"];
   for (const s of [-1, 1]) {
@@ -372,11 +365,6 @@ export function RadarDiscGlass({
     for (const b of model.bases) tapCandidates.push({ x: b.at.x, y: b.at.y, kind: "base", id: b.id });
     for (const w of model.waypoints) tapCandidates.push({ x: w.at.x, y: w.at.y, kind: "waypoint", id: w.id });
     for (const c of model.contacts) tapCandidates.push({ x: c.at.x, y: c.at.y, kind: "contact", id: c.id });
-    // THE DOOR (hud fix, Nov 22 2026): the doorway glyph stood on
-    // the glass like every mark but was never in the tap field —
-    // a visible mark that answered nothing (EVERYTHING IS
-    // CLICKABLE). It designates like his own assets do.
-    if (model.door) tapCandidates.push({ x: model.door.x, y: model.door.y, kind: "door", id: "door" });
   }
   const tapPoint = (e: { clientX: number; clientY: number }): { x: number; y: number } | null => {
     const el = svgRef.current;
@@ -434,43 +422,6 @@ export function RadarDiscGlass({
         {/* the half-rim ring — under range compression (sqrt), half
             the rim's distance plots at sqrt(0.5) of the radius */}
         <circle cx={0} cy={0} r={0.707} fill="none" stroke="rgba(255,255,255,0.13)" strokeWidth={0.008} strokeDasharray="0.04 0.03" />
-        {/* THE RANGE, ON THE PLOT (hud fix, Nov 22 2026 — the owner:
-            he saw a contact's number on the glass but the rim's own
-            range stood only in the caption under it, where a man in
-            a fight never looks). The rim's distance stands AT the
-            rim, and the half-rim ring carries its own — both inside
-            the glass, both in the glass's own units, readable at a
-            glance without leaving the plot. */}
-        <text
-          data-testid="ground-radar-rim-label"
-          x={0}
-          y={0.94}
-          textAnchor="middle"
-          fontSize={0.088}
-          fontWeight={700}
-          fill="rgba(226,244,255,0.85)"
-          stroke="rgba(2,10,18,0.9)"
-          strokeWidth={0.022}
-          style={{ paintOrder: "stroke" }}
-          pointerEvents="none"
-        >
-          {fmtMeters(model.rimM)}
-        </text>
-        <text
-          data-testid="ground-radar-halfrim-label"
-          x={-0.5}
-          y={-0.53}
-          textAnchor="middle"
-          fontSize={0.07}
-          fontWeight={600}
-          fill="rgba(226,244,255,0.55)"
-          stroke="rgba(2,10,18,0.9)"
-          strokeWidth={0.02}
-          style={{ paintOrder: "stroke" }}
-          pointerEvents="none"
-        >
-          {fmtMeters(model.rimM / 2)}
-        </text>
         {/* the selected gun's reach — true meters, clipped by the glass */}
         {ring && (
           <circle
@@ -781,7 +732,6 @@ export default function GroundRadarDisc({
   mini,
   onMiniTap,
   onMarkTap,
-  markRead,
 }: {
   model: RadarDiscModel;
   mode: "full" | "chip";
@@ -813,15 +763,6 @@ export default function GroundRadarDisc({
    *  tap is the way back (restore), and its size cannot honestly
    *  carry a thumb target — named, not faked. */
   onMarkTap?: (mark: { kind: string; id: string }) => void;
-  /** THE MARK READOUT (hud fix, Nov 22 2026): the tapped mark's
-   *  answer, standing as the caption stack's first line — his own
-   *  marks named with their exact distance, enemies presence-grade
-   *  (class, bearing, distance band — never a number). GroundView
-   *  composes it from the standing designation on the disc's own
-   *  tick, so the distance stays live as he walks. Absent = no mark
-   *  tapped (or its designation cleared); the line simply isn't
-   *  there, like every honest caption here. */
-  markRead?: string | null;
 }) {
   const t = useT();
   const ring = model.ring;
@@ -1041,14 +982,6 @@ export default function GroundRadarDisc({
       </div>
       {/* the captions — one fact per line, nothing to decode */}
       <div className="pointer-events-none mt-0.5 flex flex-col items-start gap-0.5">
-        {markRead ? (
-          <span
-            data-testid="ground-radar-markread"
-            className="rounded border border-amber-200/40 bg-black/70 px-1.5 py-0.5 text-[11px] font-bold text-amber-100"
-          >
-            {markRead}
-          </span>
-        ) : null}
         <span className="rounded bg-black/55 px-1.5 py-0.5 text-[10px] font-semibold text-white/85">
           {t("ground.radarDisc.rim", "Rim {m} m — the whole front", { m: Math.round(model.rimM) })}
         </span>

@@ -388,107 +388,6 @@ export function bakeMaterialTiles(): MaterialTiles {
   return { ash: bakeAshTile(), basalt: bakeBasaltTile(), scorch: bakeScorchTile() };
 }
 
-// ---- the star fields (hud fix, Nov 22 2026) ------------------------------
-//
-// Stars are POINTS, not cells. The old sky lit a whole lattice cell
-// per star — at a 512×90 lattice over the 1024×160 bake, one "star"
-// was a ~2×1.8 px flat rectangle, stretched again by the panorama
-// into the white boxes and dashes the owner convicted ("that sky
-// does not look like a starry sky, it looks like ass"). A star here
-// is a jittered point with a gaussian falloff, a size and a
-// brightness of its own, warm or cool, splatted into the band from
-// a bucketed grid so the bake stays one pass. The grid only decides
-// WHERE a star may sit — at most one per cell, jittered anywhere in
-// it, most cells empty — never a pattern the eye can lock onto.
-interface SkyStar {
-  x: number;
-  y: number;
-  /** Peak brightness added at the star's heart (0–255 scale). */
-  b: number;
-  /** Gaussian sigma, px — stars vary in size like real ones read. */
-  s: number;
-  /** 0 cool blue-white · 0.5 neutral · 1 warm ember-white. */
-  warm: number;
-}
-interface StarField {
-  cells: Map<number, SkyStar[]>;
-  cols: number;
-  rows: number;
-  cw: number;
-  ch: number;
-  w: number;
-  /** Vertical sigma factor: the panorama samples the band's rows
-   *  NEAREST over a taller screen span than its columns get, which
-   *  stretches a round star into a dash. Baking the star squashed
-   *  by this factor lands it round on the glass. */
-  syK: number;
-}
-
-function bakeStarField(
-  w: number,
-  h: number,
-  opts: { cols: number; rows: number; vMax: number; occ: number; bMin: number; bMax: number; fade: number; seed: number; syK?: number },
-): StarField {
-  const cw = w / opts.cols;
-  const ch = h / opts.rows;
-  const cells = new Map<number, SkyStar[]>();
-  for (let j = 0; j < opts.rows; j++) {
-    const vC = (j + 0.5) / opts.rows;
-    if (vC > opts.vMax) continue;
-    for (let i = 0; i < opts.cols; i++) {
-      if (latticeHash(i, j, opts.seed) > opts.occ) continue;
-      const bright = Math.pow(latticeHash(i, j, opts.seed + 3), 2.6);
-      const fadeK = Math.pow(Math.max(0, 1 - vC / opts.vMax), opts.fade);
-      const star: SkyStar = {
-        x: (i + latticeHash(i, j, opts.seed + 1)) * cw,
-        y: (j + latticeHash(i, j, opts.seed + 2)) * ch,
-        b: (opts.bMin + (opts.bMax - opts.bMin) * bright) * fadeK,
-        s: 0.8 + 0.9 * latticeHash(i, j, opts.seed + 4),
-        warm: latticeHash(i, j, opts.seed + 5),
-      };
-      const key = j * opts.cols + i;
-      const arr = cells.get(key);
-      if (arr) arr.push(star);
-      else cells.set(key, [star]);
-    }
-  }
-  return { cells, cols: opts.cols, rows: opts.rows, cw, ch, w, syK: opts.syK ?? 1 };
-}
-
-/** The starlight landing on one bake pixel, summed over the field's
- *  neighbouring cells (the band wraps in u — a star at the seam
- *  shines on both sides). Returns additive [r, g, b]. */
-function starLightAt(f: StarField, x: number, y: number): [number, number, number] {
-  const ci = Math.floor(x / f.cw);
-  const cj = Math.floor(y / f.ch);
-  let r = 0;
-  let g = 0;
-  let b = 0;
-  for (let j = cj - 1; j <= cj + 1; j++) {
-    if (j < 0 || j >= f.rows) continue;
-    for (let ii = -1; ii <= 1; ii++) {
-      const i = (((ci + ii) % f.cols) + f.cols) % f.cols;
-      const cell = f.cells.get(j * f.cols + i);
-      if (!cell) continue;
-      for (const s of cell) {
-        let dx = x - s.x;
-        if (dx > f.w / 2) dx -= f.w;
-        else if (dx < -f.w / 2) dx += f.w;
-        const dy = y - s.y;
-        const sy = s.s * f.syK;
-        const qx = dx / (s.s * 3);
-        const qy = dy / (sy * 3);
-        if (qx * qx + qy * qy > 1) continue;
-        const k = s.b * Math.exp(-(dx * dx / (2 * s.s * s.s) + dy * dy / (2 * sy * sy)));
-        r += k;
-        g += k * (s.warm > 0.66 ? 0.86 : s.warm > 0.33 ? 0.95 : 1.0);
-        b += k * (s.warm > 0.66 ? 0.64 : s.warm > 0.33 ? 1.02 : 1.14);
-      }
-    }
-  }
-  return [r, g, b];
-}
-
 // ---- the sky band --------------------------------------------------------
 //
 // THE PAINTED SKY (re-pass, Oct 25 2026 — the owner's grade of the
@@ -537,11 +436,6 @@ export function bakeSkyBand(): SkyBand {
     return d > 0.5 ? 1 - d : d;
   };
   const glowU = SKY_GLOW_AZ / (Math.PI * 2);
-  // THE STARS (hud fix, Nov 22 2026): two point fields — a dim
-  // scatter everywhere up high, and a sparse bright set — replacing
-  // the lattice-cell blocks that read as boxes and dashes.
-  const starsDim = bakeStarField(w, h, { cols: 200, rows: 34, vMax: 0.55, occ: 0.42, bMin: 14, bMax: 120, fade: 0.7, seed: 611, syK: 0.62 });
-  const starsBright = bakeStarField(w, h, { cols: 80, rows: 14, vMax: 0.5, occ: 0.16, bMin: 120, bMax: 250, fade: 0.7, seed: 613, syK: 0.62 });
   for (let y = 0; y < h; y++) {
     const v = y / (h - 1); // 0 zenith → 1 horizon
     // The dusk fall: three melts — violet-black → rust → ember.
@@ -575,16 +469,16 @@ export function bakeSkyBand(): SkyBand {
         g = g * (1 - cloud * 0.52) + (24 + lit * 84) * cloud * 0.52;
         b = b * (1 - cloud * 0.52) + (30 + lit * 30) * cloud * 0.52;
       }
-      // Stars — only up high, only where the decks leave gaps:
-      // point splats with their own sizes and tints, veiled by the
-      // same cloud factor that dims everything else up there.
-      if (v < 0.55) {
-        const veil = 1 - cloud;
-        const [sr1, sg1, sb1] = starLightAt(starsDim, x, y);
-        const [sr2, sg2, sb2] = starLightAt(starsBright, x, y);
-        r += (sr1 + sr2) * veil;
-        g += (sg1 + sg2) * veil;
-        b += (sb1 + sb2) * veil;
+      // Stars — only up high, only where the decks leave gaps.
+      if (v < 0.5) {
+        const cell = latticeHash(Math.floor(u * 512), Math.floor(v * 90), 603);
+        if (cell > 0.992) {
+          const tw = (cell - 0.992) / 0.008;
+          const star = tw * (1 - v / 0.5) * (1 - cloud) * 120;
+          r += star;
+          g += star;
+          b += star * 1.08;
+        }
       }
       // The sister world — a pale ringed disc, south-east, dim.
       {
@@ -649,12 +543,6 @@ export function bakeSpaceBand(): SkyBand {
     const d = Math.abs(a - b) % 1;
     return d > 0.5 ? 1 - d : d;
   };
-  // THE STARS (hud fix, Nov 22 2026): the same point fields as the
-  // dusk band, denser and brighter — orbit's sky is crowded with
-  // light at a distance. The old grain/bright CELL fills shared
-  // the dusk defect: flat rectangles for stars.
-  const starsDim = bakeStarField(w, h, { cols: 240, rows: 40, vMax: 1, occ: 0.5, bMin: 10, bMax: 90, fade: 0.25, seed: 811, syK: 0.62 });
-  const starsBright = bakeStarField(w, h, { cols: 110, rows: 22, vMax: 1, occ: 0.2, bMin: 110, bMax: 255, fade: 0.25, seed: 813, syK: 0.62 });
   for (let y = 0; y < h; y++) {
     const v = y / (h - 1); // 0 zenith → 1 toward the world below
     // The deep: near-black violet at the zenith, breathing a little
@@ -676,15 +564,23 @@ export function bakeSpaceBand(): SkyBand {
         g += nebA * 34;
         b += nebA * 22;
       }
-      // The star fields — point splats, dimmed a little toward
-      // the world below where its air still tints the deep.
-      {
-        const veil = 1 - 0.3 * v * v;
-        const [sr1, sg1, sb1] = starLightAt(starsDim, x, y);
-        const [sr2, sg2, sb2] = starLightAt(starsBright, x, y);
-        r += (sr1 + sr2) * veil;
-        g += (sg1 + sg2) * veil;
-        b += (sb1 + sb2) * veil;
+      // The fine grain of stars — everywhere, faint.
+      const grain = latticeHash(Math.floor(u * 1024), Math.floor(v * 160), 773);
+      if (grain > 0.90) {
+        const s = ((grain - 0.90) / 0.10) * 46;
+        r += s;
+        g += s;
+        b += s * 1.1;
+      }
+      // The bright set — sparse, a few with color in them.
+      const cell = latticeHash(Math.floor(u * 384), Math.floor(v * 120), 774);
+      if (cell > 0.988) {
+        const tw = (cell - 0.988) / 0.012;
+        const s = tw * 210;
+        const warm = latticeHash(Math.floor(u * 384), Math.floor(v * 120), 775) > 0.5;
+        r += s;
+        g += s * (warm ? 0.88 : 0.96);
+        b += s * (warm ? 0.66 : 1.12);
       }
       // The ringed sister — nearer in orbit than she hangs in dusk,
       // still dim: presence, not poster.

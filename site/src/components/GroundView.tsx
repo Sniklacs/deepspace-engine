@@ -425,7 +425,7 @@ import {
 import { ORDNANCE_MEAN_SPEED_MPS, turretMountState, TURRETS, type Beachhead, type ControllerRef, type TurretKind } from "../game/war/beachheads";
 import { sound } from "../game/sound";
 import { useDeviceSettings, useLang, useT } from "./i18n/I18n";
-import { heroBodySkin, heroBodyArtSrc } from "../game/ground/hero-skins";
+import { heroBodySkin } from "../game/ground/hero-skins";
 import { troopBodySkin } from "../game/ground/troop-skins";
 import { chorusBodySkin } from "../game/ground/chorus-skins";
 import {
@@ -2710,55 +2710,36 @@ export default function GroundView({
     /** The camera toggle's rect in root px — fixed corner chrome the
      *  rail may never slide under (see railHomeClamped). */
     cam: { x: number; y: number; w: number; h: number } | null;
-    /** The fire pad's rect in root px — the same standing law
-     *  (hud fix, Nov 22 2026): the open stack is tall, and its tail
-     *  otherwise lands on the pad at phone heights. */
-    fire: { x: number; y: number; w: number; h: number } | null;
   } | null>(null);
   useEffect(() => {
     const el = railRef.current;
     if (!el) return;
     const measure = () => {
       const r = el.getBoundingClientRect();
+      const host = el.offsetParent?.getBoundingClientRect();
       // Measure the rail's FULL content (scroll size), not just the
       // box the last clamp left it in — a clipped rail under-reads
       // its own height and the clamp then lets its buttons spill
       // past the screen's edge (the used-record overflow).
-      // The obstacle hunt runs from the OFFSET PARENT (the ground
-      // root) — the rail's immediate parent is a shallow wrapper
-      // that holds neither the toggle nor the pad (the first fire
-      // measurement read null there and the tail stayed covered).
-      // Positions are read in LAYOUT coordinates (offsetLeft walks)
-      // — never viewport rects: the ground root can sit scrolled
-      // (a scrollIntoView anywhere in the shell shifts its
-      // content), and a viewport-rect read is then off by exactly
-      // the scroll — glass-proven: the pad's layout stand (296)
-      // read as 231 under a 65px container scroll, the de-collision
-      // saw no hit, and the rail's tail stayed on the pad.
-      const hostEl = el.offsetParent as HTMLElement | null;
-      const layoutRectOf = (node: HTMLElement | null): { x: number; y: number; w: number; h: number } | null => {
-        if (!node || !hostEl) return null;
-        let x = 0;
-        let y = 0;
-        let n: HTMLElement | null = node;
-        while (n && n !== hostEl) {
-          x += n.offsetLeft;
-          y += n.offsetTop;
-          n = n.offsetParent as HTMLElement | null;
+      const camEl = el.parentElement?.querySelector('[data-testid="ground-cam-toggle"]');
+      let cam: { x: number; y: number; w: number; h: number } | null = null;
+      if (camEl) {
+        const cr = camEl.getBoundingClientRect();
+        if (cr.width > 0 && cr.height > 0) {
+          cam = {
+            x: Math.round(cr.left - (host ? host.left : 0)),
+            y: Math.round(cr.top - (host ? host.top : 0)),
+            w: Math.round(cr.width),
+            h: Math.round(cr.height),
+          };
         }
-        if (n !== hostEl) return null;
-        if (node.offsetWidth <= 0 || node.offsetHeight <= 0) return null;
-        return { x, y, w: node.offsetWidth, h: node.offsetHeight };
-      };
-      const cam = layoutRectOf(hostEl?.querySelector('[data-testid="ground-cam-toggle"]') as HTMLElement | null);
-      const fire = layoutRectOf(hostEl?.querySelector('[data-testid="ground-fire"]') as HTMLElement | null);
+      }
       const next = {
         w: Math.max(Math.round(r.width), el.scrollWidth),
         h: Math.max(Math.round(r.height), el.scrollHeight),
-        rootW: Math.round(hostEl ? hostEl.offsetWidth : window.innerWidth),
-        rootH: Math.round(hostEl ? hostEl.offsetHeight : window.innerHeight),
+        rootW: Math.round(host ? host.width : window.innerWidth),
+        rootH: Math.round(host ? host.height : window.innerHeight),
         cam,
-        fire,
       };
       // THE LOOP GUARD (fix2 drive conviction, Nov 8 2026): this
       // state feeds the rail's own layout (the clamp), so a changed
@@ -2779,8 +2760,7 @@ export default function GroundView({
         prev.h === next.h &&
         prev.rootW === next.rootW &&
         prev.rootH === next.rootH &&
-        JSON.stringify(prev.cam) === JSON.stringify(next.cam) &&
-        JSON.stringify(prev.fire) === JSON.stringify(next.fire)
+        JSON.stringify(prev.cam) === JSON.stringify(next.cam)
           ? prev
           : next,
       );
@@ -2788,24 +2768,8 @@ export default function GroundView({
     measure();
     const raf = requestAnimationFrame(measure);
     window.addEventListener("resize", measure);
-    // THE FURNITURE MOVES (hud fix, Nov 22 2026): the de-collision
-    // reads the fire pad's and camera toggle's rects, and those
-    // citizens move WITHOUT the rail's content changing — the pad
-    // re-seats when a fight starts, the root's height shifts with
-    // the shell's banners. A measurement taken before such a move
-    // is a stale map: it homed the rail true for a state that no
-    // longer stood, and its tail landed on the pad (glass-proven:
-    // rail homed for fire@293/h508 while the pad stood @231 and
-    // the stack at 620). A slow poll re-measures; the equality
-    // guard above still keeps the state object — and so the
-    // render — untouched whenever nothing actually changed, so
-    // the loop the guard was built against cannot start: the
-    // reads are position-independent (scroll size, obstacle
-    // rects), a real change settles in one extra render.
-    const poll = window.setInterval(measure, 600);
     return () => {
       cancelAnimationFrame(raf);
-      window.clearInterval(poll);
       window.removeEventListener("resize", measure);
     };
     // MERGE COMPOSITION (merge train, Nov 8 2026): railOpen rides
@@ -2837,49 +2801,27 @@ export default function GroundView({
     // left past it, or up past it when left has no room. No ground
     // button's centre may be covered by another button — the rail
     // yields, because the rail is the one that moves.
-    // The de-collision runs against BOTH standing corner citizens
-    // — the camera toggle and (hud fix, Nov 22 2026) the FIRE PAD:
-    // at phone heights the open stack is ~640px tall, and centered
-    // or bottom-homed its tail lands on the pad (the audit's Close
-    // centre hit-tested to the pad — the stack's own exit,
-    // unreachable, the Exit Law's exact shape). The rail yields,
-    // because the rail is the one that moves.
-    const decollide = (ob: { x: number; y: number; w: number; h: number } | null) => {
-      if (!ob) return;
+    const cam = railBox.cam;
+    if (cam) {
       const GAP = 6;
-      const hit = px < ob.x + ob.w && px + railBox.w > ob.x && py < ob.y + ob.h && py + railBox.h > ob.y;
+      const hit = px < cam.x + cam.w && px + railBox.w > cam.x && py < cam.y + cam.h && py + railBox.h > cam.y;
       if (hit) {
-        const leftShift = ob.x - GAP - railBox.w;
+        const leftShift = cam.x - GAP - railBox.w;
         if (leftShift >= 0) px = leftShift;
         else {
-          const upShift = ob.y - GAP - railBox.h;
+          const upShift = cam.y - GAP - railBox.h;
           if (upShift >= 0) py = upShift;
           else px = 0;
         }
       }
-    };
-    decollide(railBox.cam);
-    decollide(railBox.fire);
+    }
     return { x: px / rootW, y: py / rootH };
   };
   const railBtnStyle = {
-    // WIDTH (hud fix, Nov 22 2026): the stack's long words —
-    // Machines, Command, Step away, Settings — run 38–45px at the
-    // label floor, and the old 40px column clipped them ("Machine",
-    // "omman" on the owner's own geometry). The column widens to
-    // 52px so every word stands whole at the lowest dial; the
-    // height keeps the 40px floor the Button Law set.
-    width: "max(52px, calc(3rem * var(--hud-s)))",
+    width: "max(40px, calc(3rem * var(--hud-s)))",
     height: "max(40px, calc(3rem * var(--hud-s)))",
   } as const;
-  const railLblStyle = {
-    fontSize: "max(9px, calc(0.625rem * var(--hud-ts)))",
-    // Two-word labels (Step away, Hide HUD) wrap to two lines in
-    // the 52px column; a tight leading keeps icon + both lines
-    // inside the 40px floor instead of clipping the second line
-    // (hud fix, Nov 22 2026 — the owner's "Step away clipped").
-    lineHeight: 1.05,
-  } as const;
+  const railLblStyle = { fontSize: "max(9px, calc(0.625rem * var(--hud-ts)))" } as const;
   // THE SUPPLY COUNT (owner, Nov 6 2026 — "gotta have a supply
   // count, otherwise you can't shoot shit"): ONE count, for the
   // seat the player is in NOW, read off ledgers that truly exist.
@@ -3645,14 +3587,6 @@ export default function GroundView({
   const cockpitFrameRef = useRef<CockpitFrame>(emptyCockpitFrame());
   const [cockpitCourse, setCockpitCourse] = useState<CockpitCourse | null>(null);
   const cockpitCourseKeyRef = useRef<string>("");
-  // THE MARK READOUT (hud fix, Nov 22 2026): the tapped radar
-  // mark's spoken answer, recomposed on the disc tick beside the
-  // cockpit course (same designation, same live truth) and stood
-  // as the disc caption stack's first line. Own marks: name +
-  // exact distance. Enemies: presence-grade only — class, bearing
-  // word, distance BAND; a number for an enemy never exists here.
-  const [markRead, setMarkRead] = useState<string | null>(null);
-  const markReadKeyRef = useRef<string>("");
   // WAYPOINTS (owner, Nov 9 2026): the player's navigation marks
   // on THIS ground. The view holds the book while it stands; every
   // change rides onWaypoints home (the host posts the sync verb).
@@ -4075,45 +4009,27 @@ export default function GroundView({
   // figure: heroSkinRef simply never fills.
   useEffect(() => {
     let live = true;
-    let retryTimer: number | undefined;
     heroSkinRef.current = null;
     if (!heroId) return;
-    const weather = (s: { canvas: HTMLCanvasElement; aspect: number }, seed: number) => {
-      const g = s.canvas.getContext("2d");
-      if (g) {
-        const id = g.getImageData(0, 0, s.canvas.width, s.canvas.height);
-        texturizeFigure(id.data, s.canvas.width, s.canvas.height, { seed, grime: 0.55, fleck: [216, 110, 40] });
-        g.putImageData(id, 0, 0);
-      }
-      return { canvas: s.canvas, aspect: s.aspect };
-    };
-    const attempt = (isRetry: boolean) => {
-      void (async () => {
-        const [back, front] = await Promise.all([
-          heroBodySkin(heroId, "back"),
-          heroBodySkin(heroId, "front"),
-        ]);
-        if (!live) return;
-        if (back && front) {
-          heroSkinRef.current = { back: weather(back, 601), front: weather(front, 602) };
-          return;
+    void (async () => {
+      const [back, front] = await Promise.all([
+        heroBodySkin(heroId, "back"),
+        heroBodySkin(heroId, "front"),
+      ]);
+      if (!live || !back || !front) return;
+      const weather = (s: { canvas: HTMLCanvasElement; aspect: number }, seed: number) => {
+        const g = s.canvas.getContext("2d");
+        if (g) {
+          const id = g.getImageData(0, 0, s.canvas.width, s.canvas.height);
+          texturizeFigure(id.data, s.canvas.width, s.canvas.height, { seed, grime: 0.55, fleck: [216, 110, 40] });
+          g.putImageData(id, 0, 0);
         }
-        // THE SKIN RETRY (hud fix, Nov 22 2026): the hero HAS art
-        // for both facings but a facing failed to arrive — one
-        // more attempt after a breath before the procedural figure
-        // stands for this ground. A hero with no art at all never
-        // retries: his null is the truth, not a failure. (The
-        // loader itself no longer caches failures — see
-        // hero-skins.ts — so the retry reaches the wire afresh.)
-        if (!isRetry && heroBodyArtSrc(heroId, "back") && heroBodyArtSrc(heroId, "front")) {
-          retryTimer = window.setTimeout(() => { if (live) attempt(true); }, 2500);
-        }
-      })();
-    };
-    attempt(false);
+        return { canvas: s.canvas, aspect: s.aspect };
+      };
+      heroSkinRef.current = { back: weather(back, 601), front: weather(front, 602) };
+    })();
     return () => {
       live = false;
-      if (retryTimer) window.clearTimeout(retryTimer);
     };
   }, [heroId]);
 
@@ -4676,87 +4592,6 @@ export default function GroundView({
       if (courseKey !== cockpitCourseKeyRef.current) {
         cockpitCourseKeyRef.current = courseKey;
         setCockpitCourse(course);
-      }
-      // THE MARK READOUT (hud fix, Nov 22 2026): composed from the
-      // SAME course the binnacle reads — one truth, two mouths.
-      // Only a standing DESIGNATION speaks (the active-waypoint
-      // course fallback never does: he didn't tap that). Own marks
-      // read name + exact distance; a contact or a presence reads
-      // class + bearing word + distance BAND — the scan intel law
-      // holds on this surface exactly as on the glass: an enemy's
-      // exact range is never composed, so it can never be shown.
-      let read: string | null = null;
-      if (d && course) {
-        const fmtM = (m: number) => `${Math.round(m).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",")} m`;
-        const relDeg = ((course.absDeg - (pose.yaw * 180) / Math.PI) % 360 + 360) % 360;
-        const bearingKeys = [
-          "ground.radarDisc.bearingAhead", "ground.radarDisc.bearingAheadRight",
-          "ground.radarDisc.bearingRight", "ground.radarDisc.bearingBehindRight",
-          "ground.radarDisc.bearingBehind", "ground.radarDisc.bearingBehindLeft",
-          "ground.radarDisc.bearingLeft", "ground.radarDisc.bearingAheadLeft",
-        ] as const;
-        const bearingFallbacks = ["ahead", "ahead right", "right", "behind right", "behind", "behind left", "left", "ahead left"];
-        const bi = Math.round(relDeg / 45) % 8;
-        const bearing = t(bearingKeys[bi], bearingFallbacks[bi]);
-        const bandOf = (m: number): string =>
-          m < 150
-            ? t("ground.radarDisc.bandClose", "close")
-            : m < 600
-              ? t("ground.radarDisc.bandMid", "mid range")
-              : t("ground.radarDisc.bandFar", "far off");
-        const distM = course.kind === "point" ? course.distM : null;
-        switch (d.entityKind) {
-          case "presence": {
-            const p = heroPresence.find((h) => h.id === d.entityId);
-            read = t("ground.radarDisc.readPresence", "Enemy presence — {bearing}, {band}", {
-              bearing, band: bandOf(p?.distM ?? Number.POSITIVE_INFINITY),
-            });
-            break;
-          }
-          case "contact":
-            read = t("ground.radarDisc.readContact", "Enemy contact — {bearing}, {band}", {
-              bearing, band: bandOf(distM ?? Number.POSITIVE_INFINITY),
-            });
-            break;
-          case "waypoint": {
-            const w = wpBookRef.current.list.find((x) => x.id === d.entityId);
-            if (distM !== null) read = t("ground.radarDisc.readNamed", "{name} · {m}", { name: w?.name ?? t("ground.radarDisc.kindWaypoint", "waypoint"), m: fmtM(distM) });
-            break;
-          }
-          case "ship":
-            if (distM !== null) read = t("ground.radarDisc.readNamed", "{name} · {m}", { name: shipLabel ?? t("vehicle.ship", "Ship"), m: fmtM(distM) });
-            break;
-          case "buggy":
-            if (distM !== null) read = t("ground.radarDisc.readBuggy", "Buggy · {m}", { m: fmtM(distM) });
-            break;
-          case "turret":
-            if (distM !== null) read = t("ground.radarDisc.readTurret", "Turret · {m}", { m: fmtM(distM) });
-            break;
-          case "squad": {
-            const n = /^squad-(\d+)$/.exec(d.entityId)?.[1];
-            if (distM !== null) read = t("ground.radarDisc.readSquad", "Squad {n} · {m}", { n: n ?? "", m: fmtM(distM) });
-            break;
-          }
-          case "avatar":
-            if (distM !== null) read = t("ground.radarDisc.readAvatar", "Your troop · {m}", { m: fmtM(distM) });
-            break;
-          case "bunker":
-            if (distM !== null) read = t("ground.radarDisc.readBunker", "Bunker · {m}", { m: fmtM(distM) });
-            break;
-          case "base":
-            if (distM !== null) read = t("ground.radarDisc.readBase", "Forward base · {m}", { m: fmtM(distM) });
-            break;
-          case "door":
-            if (distM !== null) read = t("ground.radarDisc.readDoor", "The door — your way out · {m}", { m: fmtM(distM) });
-            break;
-          default:
-            break;
-        }
-      }
-      const readKey = read ?? "";
-      if (readKey !== markReadKeyRef.current) {
-        markReadKeyRef.current = readKey;
-        setMarkRead(read);
       }
     };
     read();
@@ -5691,31 +5526,6 @@ export default function GroundView({
      *  the first re-pass build paid for that lesson in the delta
      *  drive (fight fps 46 → 15 before this form landed). */
     const wrap256 = (v: number) => v - Math.floor(v * 0.00390625) * 256;
-    // TILE VARIATION (hud fix, Nov 22 2026 — the owner's wallpaper
-    // conviction: the cracked earth "visibly repeats in a grid").
-    // The materials are wrap-seamless tiles, and sampling them
-    // identically forever prints the same crack figure every tile
-    // span — a grid the eye locks onto. Each tile CELL now wears
-    // one of the eight dihedral symmetries of its tile (rotations
-    // and reflections of a seamless tile keep its edges seamless),
-    // so no two cells repeat the same figure, and a per-cell shade
-    // jitter (0.95–1.04) breaks the last regularity. Runs on the
-    // continuous texel coordinate BEFORE the wrap; results land in
-    // `varyOut` ([u, v, shade]) — no allocation in the loop.
-    const varyOut = [0, 0, 1];
-    const varyTile = (fx: number, fz: number, seed: number): void => {
-      const cellX = Math.floor(fx * 0.00390625);
-      const cellZ = Math.floor(fz * 0.00390625);
-      let lx = fx - cellX * 256;
-      let lz = fz - cellZ * 256;
-      const v = (latticeHash(cellX, cellZ, seed) * 8) | 0;
-      if (v & 4) { const q = lx; lx = lz; lz = q; }
-      if (v & 1) lx = 256 - lx;
-      if (v & 2) lz = 256 - lz;
-      varyOut[0] = lx;
-      varyOut[1] = lz;
-      varyOut[2] = 0.95 + 0.09 * latticeHash(cellX, cellZ, seed + 1);
-    };
     const floorMap = bakeFloorMap(FIELD_W, FIELD_D, scene.boxes);
     const spriteCanvas = (s: SpritePixels) => {
       const c = document.createElement("canvas");
@@ -9861,10 +9671,6 @@ export default function GroundView({
         let silX = 0;
         let silZ = 0;
         let silShade = 0;
-        // The profile sample that raised the silhouette — the face
-        // fill below walks the profile down from this crest (hud
-        // fix, item 1: the face wears the land, per row).
-        let silIdx = -1;
         {
           let d = 3;
           while (profN < 24 && d < FAR + 90) {
@@ -9882,7 +9688,6 @@ export default function GroundView({
               silX = wxp;
               silZ = wzp;
               silShade = profS[profN];
-              silIdx = profN;
             }
             profN++;
             d *= 1.45;
@@ -10053,42 +9858,36 @@ export default function GroundView({
             if (wA > 0.03) {
               const fxA = wx * (256 / ASH_TILE_M) - 0.5;
               const fzA = wz * (256 / ASH_TILE_M) - 0.5;
-              varyTile(fxA, fzA, 811);
-              const jA = varyOut[2];
               if (nearField) {
-                sampleTileB(ashU, wrap256(varyOut[0]), wrap256(varyOut[1]));
-                r += smp[0] * wA * jA;
-                g += smp[1] * wA * jA;
-                b += smp[2] * wA * jA;
+                sampleTileB(ashU, wrap256(fxA), wrap256(fzA));
+                r += smp[0] * wA;
+                g += smp[1] * wA;
+                b += smp[2] * wA;
               } else {
-                const p = ashU.u[(wrap256(varyOut[1]) | 0) * 256 + (wrap256(varyOut[0]) | 0)];
-                r += (p & 255) * wA * jA;
-                g += ((p >> 8) & 255) * wA * jA;
-                b += ((p >> 16) & 255) * wA * jA;
+                const p = ashU.u[(wrap256(fzA) | 0) * 256 + (wrap256(fxA) | 0)];
+                r += (p & 255) * wA;
+                g += ((p >> 8) & 255) * wA;
+                b += ((p >> 16) & 255) * wA;
               }
             }
             if (wB > 0.03) {
               const fxB = wx * (256 / BASALT_TILE_M) - 0.5;
               const fzB = wz * (256 / BASALT_TILE_M) - 0.5;
-              varyTile(fxB, fzB, 821);
-              const jB = varyOut[2];
               if (nearField) {
-                sampleTileB(basaltU, wrap256(varyOut[0]), wrap256(varyOut[1]));
-                r += smp[0] * wB * jB;
-                g += smp[1] * wB * jB;
-                b += smp[2] * wB * jB;
+                sampleTileB(basaltU, wrap256(fxB), wrap256(fzB));
+                r += smp[0] * wB;
+                g += smp[1] * wB;
+                b += smp[2] * wB;
               } else {
-                const p = basaltU.u[(wrap256(varyOut[1]) | 0) * 256 + (wrap256(varyOut[0]) | 0)];
-                r += (p & 255) * wB * jB;
-                g += ((p >> 8) & 255) * wB * jB;
-                b += ((p >> 16) & 255) * wB * jB;
+                const p = basaltU.u[(wrap256(fzB) | 0) * 256 + (wrap256(fxB) | 0)];
+                r += (p & 255) * wB;
+                g += ((p >> 8) & 255) * wB;
+                b += ((p >> 16) & 255) * wB;
               }
             }
             if (wS > 0.03) {
-              varyTile(wx * (256 / SCORCH_TILE_M) - 0.5, wz * (256 / SCORCH_TILE_M) - 0.5, 831);
-              const sfx = wrap256(varyOut[0]);
-              const sfz = wrap256(varyOut[1]);
-              const jS = varyOut[2];
+              const sfx = wrap256(wx * (256 / SCORCH_TILE_M) - 0.5);
+              const sfz = wrap256(wz * (256 / SCORCH_TILE_M) - 0.5);
               let sr = 0;
               let sg = 0;
               let sb = 0;
@@ -10096,18 +9895,18 @@ export default function GroundView({
               let mTz = 0;
               if (nearField) {
                 sampleTileB(scorchU, sfx, sfz);
-                sr = smp[0] * wS * jS;
-                sg = smp[1] * wS * jS;
-                sb = smp[2] * wS * jS;
+                sr = smp[0] * wS;
+                sg = smp[1] * wS;
+                sb = smp[2] * wS;
                 mTx = Math.round(sfx) % 256;
                 mTz = Math.round(sfz) % 256;
               } else {
                 mTx = sfx | 0;
                 mTz = sfz | 0;
                 const p = scorchU.u[mTz * 256 + mTx];
-                sr = (p & 255) * wS * jS;
-                sg = ((p >> 8) & 255) * wS * jS;
-                sb = ((p >> 16) & 255) * wS * jS;
+                sr = (p & 255) * wS;
+                sg = ((p >> 8) & 255) * wS;
+                sb = ((p >> 16) & 255) * wS;
               }
               // Ember veins breathe — a pulse that travels with the
               // wind (spatial phase), never a uniform blink. The mask
@@ -10276,72 +10075,12 @@ export default function GroundView({
         // --- terrain silhouette: land that rises above the eye line,
         // nearer than any wall in this column, overwrites the sky
         // band down to the horizon — finished with the floor's own
-        // light so a crest reads as GROUND. ---
-        // THE FACE WEARS THE LAND (hud fix, Nov 22 2026 — item 1,
-        // the black slab): this span used to be filled with ONE
-        // texel sampled at the crest, flat down the whole column —
-        // a steep hill face read as a tall black rectangle with no
-        // art, dead ahead of the home spawn (the rear-center hill).
-        // The face now samples the land PER ROW: each row finds its
-        // own point on the marched profile (position, height and
-        // hillshade interpolated between the profile samples),
-        // takes the ash there — varied per tile cell like the floor
-        // — and where the face runs steep, the basalt rock, sampled
-        // by (distance along the ray, height) so its strata ride
-        // the face instead of stretching down it. The crest-only
-        // fill remains as the fallback for a crest raised by the
-        // very first profile sample (no segment to walk).
+        // light (ash tone at the crest point, its hillshade, the same
+        // distance shade and haze) so a crest reads as GROUND. ---
         if (silTop < hy && silPerp < perp) {
           const yA = Math.max(0, Math.ceil(silTop));
           const yB = Math.min(H, Math.floor(hy));
-          if (yB > yA && silIdx > 0) {
-            let seg = silIdx;
-            for (let y = yA; y < yB; y++) {
-              const hRow = cam.height - ((y - hy) * silPerp) / proj;
-              while (seg > 1 && profH[seg - 1] > hRow) seg--;
-              const h0 = profH[seg - 1];
-              const h1 = profH[seg];
-              const tt = h1 !== h0 ? Math.min(1, Math.max(0, (hRow - h0) / (h1 - h0))) : 0;
-              const pRow = profP[seg - 1] + (profP[seg] - profP[seg - 1]) * tt;
-              const sRow = profS[seg - 1] + (profS[seg] - profS[seg - 1]) * tt;
-              const alongRow = pRow / cosOff;
-              const wxr = cam.x + dx * alongRow;
-              const wzr = cam.z + dz * alongRow;
-              varyTile(wxr * (256 / ASH_TILE_M) - 0.5, wzr * (256 / ASH_TILE_M) - 0.5, 811);
-              sampleTileB(ashU, wrap256(varyOut[0]), wrap256(varyOut[1]));
-              let r = smp[0] * varyOut[2];
-              let g = smp[1] * varyOut[2];
-              let b = smp[2] * varyOut[2];
-              const slope = Math.abs(h1 - h0) / Math.max(0.001, profP[seg] - profP[seg - 1]);
-              const steepK = Math.min(1, Math.max(0, (slope - 0.5) / 0.6));
-              if (steepK > 0.03) {
-                const bu = wrap256(pRow * (256 / BASALT_TILE_M));
-                const bv = wrap256(hRow * (256 / BASALT_TILE_M));
-                const pb = basaltU.u[(bv | 0) * 256 + (bu | 0)];
-                r = r * (1 - steepK) + (pb & 255) * steepK;
-                g = g * (1 - steepK) + ((pb >> 8) & 255) * steepK;
-                b = b * (1 - steepK) + ((pb >> 16) & 255) * steepK;
-              }
-              const light = (1 + sRow * 0.9) * 0.94;
-              r *= light;
-              g *= light;
-              b *= light;
-              const dsh = 1 / (1 + pRow * 0.0021);
-              r *= dsh;
-              g *= dsh;
-              b *= dsh;
-              const fogS = Math.min(1, pRow / FAR);
-              if (fogS > 0.02) {
-                r = r * (1 - fogS) + FOG_R * fogS;
-                g = g * (1 - fogS) + FOG_G * fogS;
-                b = b * (1 - fogS) + FOG_B * fogS;
-              }
-              px[y * W + c] = (255 << 24)
-                | ((Math.min(255, Math.max(0, b)) & 255) << 16)
-                | ((Math.min(255, Math.max(0, g)) & 255) << 8)
-                | (Math.min(255, Math.max(0, r)) & 255);
-            }
-          } else if (yB > yA) {
+          if (yB > yA) {
             const fxS = silX * (256 / ASH_TILE_M) - 0.5;
             const fzS = silZ * (256 / ASH_TILE_M) - 0.5;
             const p = ashU.u[(wrap256(fzS) | 0) * 256 + (wrap256(fxS) | 0)];
@@ -11710,22 +11449,14 @@ export default function GroundView({
           bufCtx.restore();
         }
         // THE LASER (crosshair build, Nov 21 2026): the scope's beam,
-        // muzzle to aim point, standing while the reticle stands.
-        // Holo cyan while the gun bears; warm red while the
-        // crosshair holds a body, the reticle's own state language.
-        // Painted here, in the buffer the bolts use, so both engines
-        // carry it (on the GPU path this buffer is the post-figure
-        // overlay).
-        //
-        // HOLOGRAPHIC BODY (hud fix, Nov 22 2026 — the owner: the
-        // beam as it rendered "is not a holographic laser"): two flat
-        // strokes read as a chalk line, not projected light. The beam
-        // now carries a BODY — a wide outer glow, a translucent mid,
-        // and a bright core, each a gradient that breathes down the
-        // beam's length (strong at the muzzle, softening toward the
-        // strike), a gentle shimmer so the light feels projected,
-        // and a soft bloom where it lands. Same state colors, same
-        // seam — the reticle's glass and the beam are one instrument.
+        // muzzle to aim point, standing while the reticle stands. Two
+        // strokes — a wide translucent halo and a thin bright core —
+        // plus a dot where the beam lands. Holo cyan while the gun
+        // bears; warm red while the crosshair holds a body, the
+        // reticle's own state language. Painted here, in the buffer
+        // the bolts use, so both engines carry it (on the GPU path
+        // this buffer is the post-figure overlay). Two projections
+        // and two strokes a frame — the beam costs nothing.
         if (laserSeg.live) {
           const la = projectPt(laserSeg.x1, laserSeg.z1, laserSeg.h1);
           const lb = projectPt(laserSeg.x2, laserSeg.z2, laserSeg.h2);
@@ -11735,57 +11466,26 @@ export default function GroundView({
             // foot — the beam still lands where the gun bears.
             const sx = la ? la.x : W / 2;
             const sy = la ? la.y : H + 4;
-            const beamLen = Math.hypot(lb.x - sx, lb.y - sy);
-            if (beamLen > 2) {
-              const core = laserSeg.hot ? "254,202,202" : "207,250,254";
-              const mid = laserSeg.hot ? "248,113,113" : "103,232,249";
-              const shimmer = 0.9 + 0.1 * Math.sin(Date.now() / 90);
-              const bctx = bufCtx;
-              const beamPath = () => {
-                bctx.beginPath();
-                bctx.moveTo(sx, sy);
-                bctx.lineTo(lb.x, lb.y);
-              };
-              const beamGrad = (a0: number, a1: number, a2: number, rgb: string) => {
-                const gr = bctx.createLinearGradient(sx, sy, lb.x, lb.y);
-                gr.addColorStop(0, `rgba(${rgb},${a0})`);
-                gr.addColorStop(0.7, `rgba(${rgb},${a1})`);
-                gr.addColorStop(1, `rgba(${rgb},${a2})`);
-                return gr;
-              };
-              bufCtx.save();
-              bufCtx.globalCompositeOperation = "lighter";
-              bufCtx.lineCap = "round";
-              // The outer glow — wide, faint, projected light's halo.
-              bufCtx.strokeStyle = beamGrad(0.30 * shimmer, 0.17, 0.08, mid);
-              bufCtx.lineWidth = Math.max(7, 11 * uiScale);
-              beamPath();
-              bufCtx.stroke();
-              // The mid body — the beam's translucent substance.
-              bufCtx.strokeStyle = beamGrad(0.5 * shimmer, 0.34, 0.2, mid);
-              bufCtx.lineWidth = Math.max(3.5, 5.5 * uiScale);
-              beamPath();
-              bufCtx.stroke();
-              // The core — near-solid at the muzzle, soft at the tip.
-              bufCtx.strokeStyle = beamGrad(0.95, 0.85, 0.7, core);
-              bufCtx.lineWidth = Math.max(1.4, 2 * uiScale);
-              beamPath();
-              bufCtx.stroke();
-              // The strike bloom — light pooling where the beam lands.
-              const bloomR = Math.max(6, 10 * uiScale);
-              const rg = bufCtx.createRadialGradient(lb.x, lb.y, 0, lb.x, lb.y, bloomR);
-              rg.addColorStop(0, `rgba(${core},0.5)`);
-              rg.addColorStop(1, `rgba(${mid},0)`);
-              bufCtx.fillStyle = rg;
-              bufCtx.beginPath();
-              bufCtx.arc(lb.x, lb.y, bloomR, 0, Math.PI * 2);
-              bufCtx.fill();
-              bufCtx.fillStyle = `rgba(${core},0.95)`;
-              bufCtx.beginPath();
-              bufCtx.arc(lb.x, lb.y, Math.max(2, 3 * uiScale), 0, Math.PI * 2);
-              bufCtx.fill();
-              bufCtx.restore();
-            }
+            bufCtx.save();
+            bufCtx.globalCompositeOperation = "lighter";
+            bufCtx.lineCap = "round";
+            bufCtx.strokeStyle = laserSeg.hot ? "rgba(248,113,113,0.30)" : "rgba(103,232,249,0.30)";
+            bufCtx.lineWidth = Math.max(3, 5 * uiScale);
+            bufCtx.beginPath();
+            bufCtx.moveTo(sx, sy);
+            bufCtx.lineTo(lb.x, lb.y);
+            bufCtx.stroke();
+            bufCtx.strokeStyle = laserSeg.hot ? "rgba(254,202,202,0.9)" : "rgba(207,250,254,0.9)";
+            bufCtx.lineWidth = Math.max(1.2, 1.8 * uiScale);
+            bufCtx.beginPath();
+            bufCtx.moveTo(sx, sy);
+            bufCtx.lineTo(lb.x, lb.y);
+            bufCtx.stroke();
+            bufCtx.fillStyle = laserSeg.hot ? "rgba(254,202,202,0.95)" : "rgba(207,250,254,0.95)";
+            bufCtx.beginPath();
+            bufCtx.arc(lb.x, lb.y, Math.max(2, 3 * uiScale), 0, Math.PI * 2);
+            bufCtx.fill();
+            bufCtx.restore();
           }
         }
         // Impact bursts — the round arrives as a bloom that opens
@@ -13338,7 +13038,6 @@ export default function GroundView({
             model={discModel}
             mode={discMode}
             gunName={discGunName}
-            markRead={markRead}
             onMinimize={() => { sound.click(); setDiscMode("chip"); }}
             onRestore={() => { sound.click(); setDiscMode("full"); }}
             onClose={() => { sound.click(); setDiscMode("off"); }}
@@ -14408,14 +14107,6 @@ export default function GroundView({
           host-passed truth — the same derivation the shell's floating
           Rallies button wears. HUD chrome (data-hud-chrome), so the
           HOT SWITCH drops it with everything else, exactly as ruled. */}
-      {/* RAIL FOLD-IN (hud fix, Nov 22 2026): while the rail stands
-          OPEN, the three floating doors live INSIDE the rail as its
-          head (same testids, same skins, same truth — see the rail
-          stack below). The floating column and the open stack used
-          to occupy the same right strip, and the stack painted
-          over these doors: the owner's pile-up, Battles hidden
-          behind Comms. One home per state, never both at once. */}
-      {!railOpen && (
       <button
         type="button"
         data-testid="ground-rallies-open"
@@ -14443,7 +14134,6 @@ export default function GroundView({
           </span>
         ) : null}
       </button>
-      )}
       {/* THE BATTLES DOOR (owner 2026-11-12): Battles left the bottom
           nav for a floating button on every surface — the ground's is
           this door, standing in the Machines door's column above it.
@@ -14455,7 +14145,6 @@ export default function GroundView({
           else, exactly as ruled — a commander mid-fight reads his
           battles off the mini-radar corner, and one tap on the radar
           brings every door back. */}
-      {!railOpen && (
       <button
         type="button"
         data-testid="ground-battles-open"
@@ -14482,7 +14171,6 @@ export default function GroundView({
           </span>
         ) : null}
       </button>
-      )}
       {/* THE MACHINES DOOR + WINDOW (owner, Nov 8 2026, executed
           Nov 10 2026): the standing vehicle panel that filled this
           spot since Nov 6 is GONE — it could not move, minimize, or
@@ -14499,7 +14187,6 @@ export default function GroundView({
           opens itself, and while the window stands it re-fronts it. */}
       {enableVehicles && (
         <>
-          {!railOpen && (
           <button
             type="button"
             data-testid="veh-machines-open"
@@ -14514,7 +14201,6 @@ export default function GroundView({
             <span aria-hidden="true">🛠️</span>
             <span style={{ fontSize: "max(9px, calc(0.625rem * var(--hud-ts)))" }}>{t("veh.title", "Machines")}</span>
           </button>
-          )}
           {vehPanelWin && !vehPanelWin.minimized && (
             <div data-hud-chrome="" style={{ display: "contents" }}>
               <WindowFrame
@@ -14971,23 +14657,7 @@ export default function GroundView({
             ? { left: railLive.x, top: railLive.y }
             : device.railHome
               ? { left: `${railHomeClamped(device.railHome).x * 100}%`, top: `${railHomeClamped(device.railHome).y * 100}%` }
-              : railBox
-                ? // THE DEFAULT HOME, CLAMPED TOO (hud fix, Nov 22
-                  // 2026): the old default (right:8, centered) never
-                  // passed the de-collision, so at phone heights the
-                  // open stack's tail stood on the fire pad. The
-                  // default home is now the same right-anchored,
-                  // centered home expressed as fractions and run
-                  // through the same clamp as a saved home.
-                  (() => {
-                    const home = {
-                      x: Math.max(0, (railBox.rootW - 8 - railBox.w) / Math.max(1, railBox.rootW)),
-                      y: Math.max(0, (railBox.rootH - railBox.h) / 2 / Math.max(1, railBox.rootH)),
-                    };
-                    const c = railHomeClamped(home);
-                    return { left: `${c.x * 100}%`, top: `${c.y * 100}%` };
-                  })()
-                : { right: 8, top: "50%", transform: "translateY(-50%)" }),
+              : { right: 8, top: "50%", transform: "translateY(-50%)" }),
           // CONTAINMENT (the class fix): the rail never paints
           // outside its own rect — content taller than the screen
           // allows scrolls inside the rail (grip pinned at its
@@ -15024,50 +14694,6 @@ export default function GroundView({
         >
           ⠿
         </div>
-        {/* THE FOLDED-IN DOORS (hud fix, Nov 22 2026): Rallies,
-            Battles and Machines stand at the rail's head while it
-            is open — the same doors the floating column carries
-            while it is closed (same testids, same live skins and
-            badges, same windows behind them), so no state of the
-            rail ever paints one door over another. */}
-        <button type="button" data-testid="ground-rallies-open"
-          data-calling={rallyCalling ? "yes" : "no"}
-          data-standing={ralliesLive ?? 0}
-          onClick={() => { sound.click(); openWindow("rallies"); }}
-          aria-label={rallyCalling ? t("ralliesWin.fabCalling", "Rallies — one is being called") : (ralliesLive ?? 0) > 0 ? t("ralliesWin.fabLive", "Rallies — {n} standing", { n: ralliesLive ?? 0 }) : t("ralliesWin.fabLabel", "Rallies")}
-          style={railBtnStyle}
-          className={`relative flex shrink-0 flex-col items-center justify-center overflow-visible rounded-lg border px-1 font-semibold ${rallyCalling ? "report-blink border-amber-300/80 bg-[#1c1504]/85 text-amber-100" : "border-white/30 bg-black/75 text-zinc-100"}`}>
-          <span aria-hidden="true">📯</span>
-          <span className="font-semibold" style={railLblStyle}>{t("ralliesWin.fabLabel", "Rallies")}</span>
-          {(ralliesLive ?? 0) > 0 ? (
-            <span aria-hidden="true" className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-400 px-1 text-[11px] font-bold tabular-nums text-black">
-              {ralliesLive}
-            </span>
-          ) : null}
-        </button>
-        <button type="button" data-testid="ground-battles-open"
-          data-live={(battlesLive ?? 0) > 0 ? "yes" : "no"}
-          onClick={() => { sound.click(); openWindow("battles"); }}
-          aria-label={(battlesLive ?? 0) > 0 ? t("battlesWin.fabLive", "Battles — {n} live", { n: battlesLive ?? 0 }) : t("battlesWin.fabLabel", "Battles")}
-          style={railBtnStyle}
-          className={`relative flex shrink-0 flex-col items-center justify-center overflow-visible rounded-lg border px-1 font-semibold ${(battlesLive ?? 0) > 0 ? "report-blink border-ember/80 bg-[#1c0f04]/85 text-amber-100" : "border-white/30 bg-black/75 text-zinc-100"}`}>
-          <span aria-hidden="true">⚔️</span>
-          <span className="font-semibold" style={railLblStyle}>{t("nav.battles", "Battles")}</span>
-          {(battlesLive ?? 0) > 0 ? (
-            <span aria-hidden="true" className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-ember px-1 text-[11px] font-bold tabular-nums text-black">
-              {battlesLive}
-            </span>
-          ) : null}
-        </button>
-        {enableVehicles && (
-          <button type="button" data-testid="veh-machines-open"
-            onClick={() => { sound.click(); openWindow("vehicle-panel"); }}
-            style={railBtnStyle}
-            className="flex shrink-0 flex-col items-center justify-center overflow-hidden rounded-lg border border-sky-300/40 bg-black/75 px-1 font-semibold text-sky-100">
-            <span aria-hidden="true">🛠️</span>
-            <span className="font-semibold" style={railLblStyle}>{t("veh.title", "Machines")}</span>
-          </button>
-        )}
         <button type="button" data-testid="ground-comms-open"
           onClick={() => { sound.click(); setCommsOpen((v) => !v); setPanel(null); }}
           style={railBtnStyle}

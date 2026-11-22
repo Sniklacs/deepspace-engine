@@ -83,38 +83,15 @@ export function heroBodyArtSrc(
 
 const imageCache = new Map<string, Promise<HTMLImageElement | null>>();
 
-function loadImageOnce(src: string): Promise<HTMLImageElement | null> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
-    img.src = src;
-  });
-}
-
 function loadImage(src: string): Promise<HTMLImageElement | null> {
   let p = imageCache.get(src);
   if (!p) {
-    p = (async () => {
-      const first = await loadImageOnce(src);
-      if (first) return first;
-      // One retry after a breath — a transient delivery hiccup
-      // must not cost the hero his skin.
-      await new Promise((r) => setTimeout(r, 1200));
-      const second = await loadImageOnce(src);
-      if (!second) {
-        // FAILURE IS NOT CACHED (hud fix, Nov 22 2026): the old
-        // cache kept the failed promise for the whole session —
-        // one dropped load on a faltering launch poisoned the
-        // facing forever, and the seam's both-facings gate then
-        // dropped the WHOLE skin: the hero stood in the procedural
-        // figure while his painted art stood ready in the
-        // registry. Evict the failure, so the next mount (the
-        // next ground, the seam's own retry) tries the wire again.
-        imageCache.delete(src);
-      }
-      return second;
-    })();
+    p = new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
     imageCache.set(src, p);
   }
   return p;
