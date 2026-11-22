@@ -81,21 +81,26 @@ export function pickOfficerVoice(
   );
 }
 
-/**
- * Speak one officer line in the player's language. A fresh line
- * replaces whatever the officer was saying (cancel-and-replace: a
- * stale "open" must never land after a "closed"). Silent when muted,
- * when no synthesis exists, or on any platform refusal — and the
- * caller always stands the same line as text, so nothing is lost.
- */
-export function speakOfficer(lang: string, key: OfficerLineKey): void {
+/** The last line the officer actually spoke (or tried to — the
+ *  record is kept even when the platform has no synthesis, so the
+ *  spoken word is auditable: glass rigs read it to prove a report
+ *  fired with the right words). Muted attempts are NOT recorded —
+ *  silence leaves no trace, by design. */
+let lastSpokenLine: { text: string; at: number } | null = null;
+
+export function officerLastSpoken(): { text: string; at: number } | null {
+  return lastSpokenLine;
+}
+
+function speakText(lang: string, text: string): void {
   const muted = injected?.isMuted ? injected.isMuted() : sound.muted;
   if (muted) return;
+  lastSpokenLine = { text, at: Date.now() };
   const synth = injected && "synth" in injected ? injected.synth : platformSynth();
   if (!synth) return;
   const make = injected?.makeUtterance ?? platformUtterance;
   try {
-    const u = make(translate(lang, key));
+    const u = make(text);
     if (!u) return;
     const voice = pickOfficerVoice(synth.getVoices());
     if (voice) u.voice = voice;
@@ -108,4 +113,30 @@ export function speakOfficer(lang: string, key: OfficerLineKey): void {
   } catch {
     /* the officer's silence never breaks the surface */
   }
+}
+
+/**
+ * Speak one officer line in the player's language. A fresh line
+ * replaces whatever the officer was saying (cancel-and-replace: a
+ * stale "open" must never land after a "closed"). Silent when muted,
+ * when no synthesis exists, or on any platform refusal — and the
+ * caller always stands the same line as text, so nothing is lost.
+ */
+export function speakOfficer(lang: string, key: OfficerLineKey): void {
+  speakText(lang, translate(lang, key));
+}
+
+/**
+ * Speak a composed officer line — the completion reports and the
+ * director's suggestions (owner, Nov 22 2026: "generic voice
+ * answering everything — training is done, everything is done").
+ * The caller composes the line from the i18n catalogue (with its
+ * params filled); the seam owns the voice, the delivery, and the
+ * mute law, exactly as for the keyed lines. This is the SAME
+ * generic officer voice — one calm device voice for all system
+ * speech — never a hero's character voice, never a recording.
+ */
+export function speakOfficerText(lang: string, text: string): void {
+  if (!text.trim()) return;
+  speakText(lang, text);
 }

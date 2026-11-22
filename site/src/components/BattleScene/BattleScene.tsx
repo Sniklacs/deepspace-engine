@@ -11,6 +11,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { noteTutEvent } from "../../game/tutorial/framework";
+import { HelpGuideButton } from "../tutorial/HelpGuide";
 import { deviceSnapshot } from "../../game/i18n/device";
 import { translate } from "../../game/i18n/translate";
 import { commsDuckFactor } from "../../game/audio/comms-duck";
@@ -7702,6 +7703,12 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
                 <BattleClock tS={ui.tS} compact />
               </div>
             </div>
+            {/* THE HELM OFFICER STANDS ON THE BOARD TOO (owner,
+                Nov 22 2026): his face beside the exit — quiet in a
+                fight, tappable when the commander is lost. He
+                reports and suggests NOTHING here: the host stands
+                down while a battle scene covers the shell. */}
+            <HelpGuideButton testid="battle-help-open" />
             <button
               type="button"
               onClick={onClose}

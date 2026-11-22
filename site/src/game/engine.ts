@@ -36,6 +36,7 @@ import {
   getOrbitalTech,
   isOrbitalTech,
 } from "./research";
+import { courseNextStep } from "./officer-course";
 import {
   DAILY_XP_CAP,
   SPECIALIZATION_MILESTONE,
@@ -2862,6 +2863,11 @@ export function advance(state: GameState, now = Date.now()): GameState {
     }
   }
 
+  // THE OFFICER'S COURSE (owner, Nov 22 2026): with this pass's
+  // research resolved, the officer starts the course's next step if
+  // the bench is free — the queue works itself, in order.
+  driveOfficerCourse(state, now);
+
   // THE SAMITRA SANCTUARY: stays complete and the healed walk home;
   // the house's own research completes into its level. Same lazy,
   // idempotent discipline (war/sanctuary.ts resolveSanctuary).
@@ -4078,6 +4084,46 @@ export function deployProgram(
 // ------- research tree (knowledge track: Codices + appointed Leaders) -------
 
 /** Appoint a Leader to research a tech: one project per Leader, one per project. */
+/**
+ * THE OFFICER'S COURSE DRIVER (owner, Nov 22 2026; the record and
+ * the graph live in game/officer-course.ts). Called from advance()
+ * right after research resolution: if a course is laid in, no
+ * research is running, and the next step is unresearched, the
+ * officer starts it — a free active Leader takes the bench,
+ * specialty-aligned first (his pick is a pencil; the player's own
+ * appointments always win because a busy bench simply waits).
+ * The engine's own begin-verbs stay the truth: a refusal (codices
+ * short, a gate unmet) is recorded verbatim as the course's waiting
+ * reason for the ledger, never papered over.
+ * Re-entrancy: beginResearch advances the state itself, so a guard
+ * keeps the nested advance from driving twice.
+ */
+let officerCourseDriveActive = false;
+export function driveOfficerCourse(state: GameState, now = Date.now()): void {
+  if (officerCourseDriveActive) return;
+  const course = state.officerCourse;
+  if (!course || course.steps.length === 0) return;
+  if (state.researchJobs.some((j) => j.status === "researching")) return;
+  const next = courseNextStep(state);
+  if (!next) {
+    if (course.waitingReason) course.waitingReason = undefined;
+    return;
+  }
+  const free = state.leaders.filter((l) => l.status === "active" && !l.assignment);
+  if (free.length === 0) {
+    course.waitingReason = "No Leader is free to take the bench.";
+    return;
+  }
+  const leader = free.find((l) => specialtyAligns(l, next)) ?? free[0];
+  officerCourseDriveActive = true;
+  try {
+    const r = beginResearch(state, next, leader.id, now);
+    course.waitingReason = r.ok ? undefined : (r.error ?? "The bench is not ready.");
+  } finally {
+    officerCourseDriveActive = false;
+  }
+}
+
 export function beginResearch(state: GameState, techId: string, leaderId: string, now = Date.now()): { ok: boolean; error?: string; state: GameState } {
   advance(state, now);
   if (!state.race) return fail("Choose a race first.");

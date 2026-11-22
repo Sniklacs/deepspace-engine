@@ -32,7 +32,7 @@
 // This store owns chrome state ONLY (open/minimized/z-order/size). Window
 // CONTENT data (chat messages, research state) stays in its own store.
 
-export type WindowKind = "chat" | "satellite-research" | "battle-controls" | "battle-squads" | "battle-enemy-forces" | "battle-report" | "comms" | "commands" | "vehicle-fit" | "vehicle-panel" | "belt-stand" | "sector-scan" | "battles" | "rally" | "rallies" | "ship-loadout" | "seat-recovery";
+export type WindowKind = "chat" | "satellite-research" | "battle-controls" | "battle-squads" | "battle-enemy-forces" | "battle-report" | "comms" | "commands" | "vehicle-fit" | "vehicle-panel" | "belt-stand" | "sector-scan" | "battles" | "rally" | "rallies" | "ship-loadout" | "seat-recovery" | "help-guide" | "officer-course";
 
 export interface WindowProps {
   /** satellite-research: the covered node id, e.g. "rim-3" */
@@ -338,6 +338,16 @@ function defaultTitle(kind: WindowKind): { titleKey: string; titleFallback: stri
       // could not find them (Hans, twice in one day). This window is
       // the seat's own door to the same judges.
       return { titleKey: "windows.seatRecoveryTitle", titleFallback: "Recovery" };
+    case "help-guide":
+      // THE HELP GUIDE (owner, Nov 22 2026): the helm officer's own
+      // window — search the destination index, get directed to the
+      // spot. Opened only by the player's tap on his standing figure;
+      // it never opens itself.
+      return { titleKey: "help.guideTitle", titleFallback: "Helm Officer — Help" };
+    case "officer-course":
+      // THE OFFICER'S COURSE (owner, Nov 22 2026): the queue he keeps
+      // — goal at the top, steps DONE / RUNNING / NEXT / WAITING.
+      return { titleKey: "help.courseTitle", titleFallback: "My Course" };
     case "vehicle-panel":
       // THE MACHINES WINDOW (Nov 10 2026): the ground's standing
       // vehicle panel, demoted to a window the player opens by hand.

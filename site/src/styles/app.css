@@ -1581,11 +1581,12 @@ html[dir="rtl"] {
   backdrop-filter: blur(4px);
 }
 
-/* THE ADJUTANT POINTS (owner ruling, Nov 13 2026): during a show-me
-   the adjutant rings the real control he is naming — a pulsing amber
-   outline that cannot be missed and never blocks the tap. The class
-   is added/removed by components/tutorial/AdjutantWatch.tsx; the
-   control itself is untouched. */
+/* THE OFFICER POINTS (owner ruling, Nov 13 2026; keeper changed
+   Nov 22 2026): on a directed arrival — and during a show-through —
+   the helm officer rings the real control he is naming: a pulsing
+   amber outline that cannot be missed and never blocks the tap.
+   The class is added/removed by components/tutorial/HelpGuide.tsx;
+   the control itself is untouched. */
 .adjutant-point {
   outline: 3px solid rgb(251 191 36 / 0.95) !important;
   outline-offset: 3px;

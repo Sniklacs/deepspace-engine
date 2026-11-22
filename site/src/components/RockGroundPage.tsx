@@ -45,8 +45,7 @@ import {
   type SpaceRock,
 } from "../game/space-belts";
 import { ROCK_APRON_NEAR, groundIdForRock, registerVictorRock } from "../game/rock-ground";
-import { VICTOR_EXTRACTOR_HOPPER_UNITS, VICTOR_EXTRACTOR_PULL_PER_HOUR, type BeltClaimRead, type BeltLedgerRead } from "../game/belt-ledger";
-import { extractorPacksCarried } from "../game/extractor-pack";
+import type { BeltClaimRead, BeltLedgerRead } from "../game/belt-ledger";
 import type { ShipClass } from "../game/worldmap";
 import { WORLD_CONFIG_PUBLIC } from "../game/world-config";
 import { orbitalLevel } from "../game/research";
@@ -61,9 +60,6 @@ import {
   presenceStandFn,
   waypointsSyncFn,
   recoveryVerbFn,
-  victorExtractorCollectFn,
-  victorExtractorPlantFn,
-  victorExtractorUprootFn,
   victorRecallFn,
   victorSettleFn,
 } from "../game/api";
@@ -111,7 +107,6 @@ export default function RockGroundPage({
   const [busy, setBusy] = useState(false);
   const [fightNote, setFightNote] = useState<string | null>(null);
   const [workNote, setWorkNote] = useState<string | null>(null);
-  const [extNote, setExtNote] = useState<string | null>(null);
   const [party, setParty] = useState<Partial<Record<TroopType, number>>>({});
   const [cutting, setCutting] = useState(false);
   const [holdMirror, setHoldMirror] = useState<MiningHold>(() => emptyHold());
@@ -240,55 +235,6 @@ export default function RockGroundPage({
       .finally(() => setBusy(false));
   };
 
-  // CLAIM EXTRACTORS (wave 3 — the long door): machines planted on
-  // the rock you hold, drawing her field into their hoppers while
-  // you are away. The ledger read carries only your own.
-  const myExtractors = (ledger?.extractors ?? []).filter((e) => e.rockId === rock.id);
-  const carriedPacks = extractorPacksCarried(state);
-  const carriedTotal = carriedPacks.ship + carriedPacks.buggy;
-
-  const doPlantExtractor = () => {
-    if (!token || busy) return;
-    setBusy(true);
-    setExtNote(null);
-    void victorExtractorPlantFn({ data: { token, rockId: rock.id } })
-      .then((res) => {
-        const r = res as { ok?: boolean; error?: string; note?: string };
-        setExtNote(r.ok ? (r.note ?? t("rock.ext.planted", "Extractor planted — she draws while you are away.")) : (r.error ?? t("rock.ext.plantRefused", "The planting was refused.")));
-        fetchLedger();
-      })
-      .catch(() => setExtNote(t("rock.ext.failed", "The call failed — nothing moved.")))
-      .finally(() => setBusy(false));
-  };
-
-  const doCollectExtractor = (extractorId: string) => {
-    if (!token || busy) return;
-    setBusy(true);
-    setExtNote(null);
-    void victorExtractorCollectFn({ data: { token, extractorId } })
-      .then((res) => {
-        const r = res as { ok?: boolean; error?: string; note?: string };
-        setExtNote(r.ok ? (r.note ?? t("rock.ext.collected", "Collected — in the colony stores.")) : (r.error ?? t("rock.ext.collectRefused", "The collection was refused.")));
-        fetchLedger();
-      })
-      .catch(() => setExtNote(t("rock.ext.failed", "The call failed — nothing moved.")))
-      .finally(() => setBusy(false));
-  };
-
-  const doUprootExtractor = (extractorId: string) => {
-    if (!token || busy) return;
-    setBusy(true);
-    setExtNote(null);
-    void victorExtractorUprootFn({ data: { token, extractorId } })
-      .then((res) => {
-        const r = res as { ok?: boolean; error?: string; note?: string };
-        setExtNote(r.ok ? (r.note ?? t("rock.ext.uprooted", "Uprooted — the pack is back in inventory.")) : (r.error ?? t("rock.ext.uprootRefused", "The uprooting was refused.")));
-        fetchLedger();
-      })
-      .catch(() => setExtNote(t("rock.ext.failed", "The call failed — nothing moved.")))
-      .finally(() => setBusy(false));
-  };
-
   return (
     <div className="fixed inset-0 z-[70] flex flex-col bg-surf-0 text-gray-200" data-testid="rock-ground-page">
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-surf-1 px-2 md:px-3">
@@ -350,38 +296,6 @@ export default function RockGroundPage({
             {mine && (
               <div className="mt-2">
                 <ActionButton size="sm" icon="send" label={t("rock.recall", "Recall the garrison (release the claim)")} onClick={doRecall} testid="rock-recall" />
-              </div>
-            )}
-            {/* CLAIM EXTRACTORS (wave 3): the evening player's door —
-                plant the machine, leave, come back to a full hopper. */}
-            {mine && (
-              <div className="mt-3 border-t border-line pt-2" data-testid="rock-extractors">
-                <h4 className="text-[12px] font-semibold text-text-1">{t("rock.ext.title", "Claim extractors")}</h4>
-                <p className="mt-1 text-[12px] text-text-2">
-                  {t("rock.ext.line", "A planted extractor draws this rock's field into her hopper while you are away — {rate} units an hour, {cap} to a hopper. Extractor packs riding your vehicles: {n}.", {
-                    rate: VICTOR_EXTRACTOR_PULL_PER_HOUR,
-                    cap: VICTOR_EXTRACTOR_HOPPER_UNITS,
-                    n: carriedTotal,
-                  })}
-                </p>
-                <div className="mt-2">
-                  <ActionButton size="sm" icon="send" label={t("rock.ext.plant", "Plant an extractor")} onClick={doPlantExtractor} testid="rock-ext-plant" />
-                </div>
-                {myExtractors.map((ex) => (
-                  <div key={ex.id} className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-text-2" data-testid={`rock-ext-${ex.id}`}>
-                    <span>
-                      {t("rock.ext.hopper", "Hopper {n} / {cap}", {
-                        n: Math.floor(ex.hopperUnits).toLocaleString(),
-                        cap: VICTOR_EXTRACTOR_HOPPER_UNITS,
-                      })}
-                    </span>
-                    <ActionButton size="sm" icon="send" label={t("rock.ext.collect", "Collect")} onClick={() => doCollectExtractor(ex.id)} testid={`rock-ext-collect-${ex.id}`} />
-                    <ActionButton size="sm" icon="send" label={t("rock.ext.uproot", "Uproot")} onClick={() => doUprootExtractor(ex.id)} testid={`rock-ext-uproot-${ex.id}`} />
-                  </div>
-                ))}
-                {extNote && (
-                  <p className="mt-2 text-[12px] font-medium text-amber-200" data-testid="rock-ext-note">{extNote}</p>
-                )}
               </div>
             )}
           </div>

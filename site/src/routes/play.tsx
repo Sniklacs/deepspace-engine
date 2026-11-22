@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import {
   getState, createGameFn, switchGameFn, resetGameFn, deleteGameFn, trashAccountFn,
   cancelAccountDeletionFn, accountDeletionStatusFn,
-  launchFn, studyFn, deployFn, purifyFn, craftFn, beginResearchFn, crateVerbFn, chooseRevelationFn,
+  launchFn, studyFn, deployFn, purifyFn, craftFn, beginResearchFn, officerCourseFn, crateVerbFn, chooseRevelationFn,
   buildProbeFn, launchProbeFn, launchProbePairFn, collectProbeFn,
   soloFlightFn,
   startBuildingTierFn,
@@ -19,10 +19,6 @@ import {
   weaponBuildFn, refinePlasmaFn,
   turretPackBuildFn,
   extractorPackBuildFn,
-  productionSyncFn,
-  productionRefineFn,
-  productionStartFn,
-  productionRepairFn,
   forgeRollFn, forgeMeltFn, relicDrawFn, relicRenameFn,
   equipForgeItemFn, unequipForgeItemFn,
   modifierFitFn, modifierUnfitFn,
@@ -63,9 +59,21 @@ import { restoreSession } from "../game/session-restore";
 import { passwordIssues, type PasswordIssue } from "../game/password-policy";
 import { noteFullscreenUserOff } from "../game/fullscreen";
 import { subscribeGroundMode, groundModeSnapshot, groundModeServerSnapshot } from "../game/ground-mode";
-import { noteShellSurface } from "../game/windows/window-store";
+import { closeWindow, noteShellSurface, openWindow } from "../game/windows/window-store";
+import { helpDestination } from "../game/help-guide";
+import {
+  arriveHelp,
+  clearHelpArrival,
+  endHelpWalk,
+  getHelpGuideState,
+  retireHelpOffer,
+  subscribeHelpBack,
+  subscribeHelpCourse,
+  subscribeHelpGo,
+} from "../game/help-guide-store";
 import {
   registerSettingsDoorHost,
+  requestSettingsOpen,
   settingsOpenRequestsSnapshot,
   subscribeSettingsDoor,
 } from "../game/settings-door";
@@ -80,16 +88,6 @@ import FoundingPlacement from "../components/FoundingPlacement";
 import PortalPlayGate from "../components/PortalPlayGate";
 import { IS_PORTAL_BUILD } from "../game/site-origin";
 import { foundingPlacementAvailable, foundingStepStands } from "../game/hive-relocation";
-import {
-  FOUNDING_WAIT_IDLE,
-  foundingWaitCanRetry,
-  foundingWaitIsOpen,
-  foundingWaitLine,
-  foundingWaitReducer,
-  newFoundingKey,
-  type FoundingWaitEvent,
-  type FoundingWaitState,
-} from "../game/founding-wait";
 import TutorialHost from "../components/tutorial/TutorialHost";
 import DoorBattle from "../components/tutorial/DoorBattle";
 import AdjutantAppointment from "../components/tutorial/AdjutantAppointment";
@@ -100,7 +98,7 @@ import { NowNextTable } from "../components/NowNext";
 import type { NowNextRow } from "../game/now-next";
 import type { ColonyBuildingId } from "../game/building-tiers";
 import { noteTutEvent } from "../game/tutorial/framework";
-import { doorDone, enterPlace, openLearn, requestPrologueReplay, resetPrologueSessionServe, startTutorialAct, tutorialSnapshot, useTutorial } from "../game/tutorial/ui-store";
+import { openLearn, requestPrologueReplay, resetPrologueSessionServe, startTutorialAct, useTutorial } from "../game/tutorial/ui-store";
 import { openGameHall } from "../game/competitions-ui-store";
 import { requestWarRoomOpen } from "../game/war-room-ui-store";
 
@@ -111,7 +109,6 @@ const goToWarRoom = (switchTab: (t: "arena") => void) => {
   requestWarRoomOpen();
   switchTab("arena");
 };
-import { PLACE_FOR_TAB } from "../game/tutorial/walkthroughs";
 import { crewFromHeroes } from "../game/war/battle-scene-ui-store";
 import { requestBattleEntry } from "../game/battle-entry";
 import {
@@ -193,7 +190,6 @@ import { KNOWN_SERVERS, type KnownServer } from "../game/servers";
 import { clearDoorStash, readDoorStash } from "../game/door-stash";
 import { ForgedRack } from "../components/ForgeViews";
 import TurretPackBench from "../components/TurretPackBench";
-import ProductionBench from "../components/ProductionBench";
 import { JournalButton } from "../components/JournalButton";
 import { CircuitPage } from "../components/CircuitPage";
 import ArrivalPage from "../components/ArrivalPage";
@@ -447,34 +443,12 @@ function PlayPage() {
     }
   };
   const [busy, setBusy] = useState(false);
-  // THE FOUNDING WAIT (Nov 22 2026): the founding arc as a state machine
-  // (game/founding-wait.ts). doFound opens an arc; the arc — not the raw
-  // server promise — owns the founding screen until a verdict lands.
-  // Past the threshold the RaceSelect stands the "Taking a while — tap
-  // to check again" panel, and the exit stands from the first second.
-  // The attempt ref carries the arc's identity (name, race, founding
-  // key): an answer that arrives after the arc closed is dropped, never
-  // applied over the player's new place.
-  const [foundWait, setFoundWait] = useState<FoundingWaitState>(FOUNDING_WAIT_IDLE);
-  const foundWaitRef = useRef<FoundingWaitState>(FOUNDING_WAIT_IDLE);
-  const foundAttemptRef = useRef<{ name: string; race: RaceId; key: string } | null>(null);
-  const dispatchFoundWait = useCallback((event: FoundingWaitEvent) => {
-    const next = foundingWaitReducer(foundWaitRef.current, event);
-    foundWaitRef.current = next;
-    setFoundWait(next);
-  }, []);
-  const closeFoundArc = useCallback(() => {
-    foundAttemptRef.current = null;
-    setBusy(false);
-    dispatchFoundWait({ type: "close" });
-  }, [dispatchFoundWait]);
   const [now, setNow] = useState(Date.now());
   // The mute is a device setting persisted by the sound manager itself:
   //  the shell's state is born from it, so a reload keeps the player's
   //  choice (and the voice engine is told at the first gesture below,
   //  alongside its arm()).
   const [muted, setMuted] = useState(() => sound.muted);
-  const [helpOpen, setHelpOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [firstRunNotice, setFirstRunNotice] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -718,7 +692,6 @@ function PlayPage() {
     // visitor no open chrome, the same law as the door stash above.
     setCradleOpen(false);
     setSettingsOpen(false);
-    setHelpOpen(false);
     setFeedbackOpen(false);
     setGamesOpen(false);
     setCodexOpen(false);
@@ -791,25 +764,6 @@ function PlayPage() {
       setNow(Date.now());
     }
   }, [token, localLogout]);
-
-  // THE FOUNDING WAIT'S CLOCK (Nov 22 2026): while an arc stands open,
-  // tick the machine so the slow state and the re-check bound arrive on
-  // time. The same beat closes the arc when the standing 4s state poll
-  // has already walked the player into a founded colony — the colony
-  // standing IS the verdict, and the arc must not outlive it (a stuck
-  // `busy` would otherwise outlive the founding screen itself).
-  useEffect(() => {
-    if (!foundingWaitIsOpen(foundWait)) return;
-    const id = setInterval(() => {
-      if (state && state.race && foundAttemptRef.current) {
-        noteTutEvent({ name: "colony" });
-        closeFoundArc();
-        return;
-      }
-      dispatchFoundWait({ type: "tick", now: Date.now() });
-    }, 500);
-    return () => clearInterval(id);
-  }, [foundWait, state, closeFoundArc, dispatchFoundWait]);
 
   // PRESENCE — THE HEARTBEAT (Nov 9 2026): while the game is open,
   // stamp liveness on the server every ~15 s. This is the stamp the
@@ -1186,6 +1140,15 @@ function PlayPage() {
   };
 
   const switchTab = (t: Tab) => {
+    // THE OFFICER STEPS BACK (Nov 22 2026): a tab switch under the
+    // player's own power retires his standing offer and any
+    // show-through in flight — he never trails a player across
+    // rooms unasked. (Help-performed switches pass through here too,
+    // before the arrival is announced, so a directed trip is
+    // untouched: arriveHelp stands the new offer after this runs.)
+    retireHelpOffer();
+    clearHelpArrival();
+    if (getHelpGuideState().walkDestId) endHelpWalk();
     // THE ORIGIN LAW: a real switch files where the traveller came
     // from before the surface changes — every door in the game (the
     // bottom nav, the Atlas/comms FABs, cross-page Go buttons, the
@@ -1224,6 +1187,56 @@ function PlayPage() {
   const backTarget: Tab | null = hasOriginBack(originStack, tab)
     ? originBackTarget(originStack, tab)
     : null;
+
+  // THE HELM OFFICER'S DIRECTIONS, PERFORMED (owner, Nov 22 2026):
+  // the help guide (game/help-guide-store) asks; this host performs —
+  // switchTab files the Origin first, so the back door returns the
+  // player to exactly where they asked from, state intact. Window
+  // destinations open over the current room (their back is the
+  // window's own close). The arrival is announced once the surface
+  // stands, so the ring lands on a real anchor.
+  const helpNavRef = useRef<{ switchTab: typeof switchTab; goBack: typeof goBack } | null>(null);
+  helpNavRef.current = { switchTab, goBack };
+  const lastHelpDestRef = useRef<string | null>(null);
+  useEffect(() => {
+    const unsubGo = subscribeHelpGo((destId) => {
+      const dest = helpDestination(destId);
+      const nav = helpNavRef.current;
+      if (!dest || !nav) return;
+      lastHelpDestRef.current = destId;
+      const go = dest.go;
+      if (go.kind === "tab") nav.switchTab(go.tab as Tab);
+      else if (go.kind === "ground") nav.switchTab("colony");
+      else if (go.kind === "window") openWindow(go.window, go.props);
+      else if (go.kind === "settings") requestSettingsOpen();
+      else if (go.kind === "store") { setLedgerOpen(true); sound.click(); }
+      else if (go.kind === "learn") { openLearn(); sound.click(); }
+      window.setTimeout(() => arriveHelp(destId), 480);
+    });
+    const unsubBack = subscribeHelpBack(() => {
+      const nav = helpNavRef.current;
+      if (!nav) return;
+      const dest = lastHelpDestRef.current ? helpDestination(lastHelpDestRef.current) : null;
+      if (dest?.go.kind === "window") closeWindow(dest.go.window);
+      else nav.goBack();
+    });
+    return () => {
+      unsubGo();
+      unsubBack();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // The course bus rides its own subscription so it always holds the
+  // live token: laying in / dropping / clearing the officer's queue
+  // posts through officerCourseFn, the course record's one door.
+  useEffect(() => {
+    if (!token) return;
+    const unsubCourse = subscribeHelpCourse((op, techId) => {
+      void act(() => officerCourseFn({ data: { token, op, techId } }), "success");
+    });
+    return unsubCourse;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
 
   // CIRCUIT SIGNPOST (owner 2026-10-24): the one route every site's
   // "More details in the Circuit Map" button takes. It carries the site
@@ -1311,43 +1324,15 @@ function PlayPage() {
     [],
   );
 
-  // FIRST-VISIT WALKTHROUGHS (owner 2026-10-17): entering a main place for
-  // the first time introduces it — a short click-through, purpose first.
-  // The school itself (tutorial ui-store + walkthroughs.ts) owns the
-  // once-only record and the clear-air gate; this effect only reports the
-  // entry and the two caller-side vetoes: the prologue's height owns the
-  // screen outright, and a LIVE battle window is up on the Battles tab
-  // (the battle has its own guided act — never talk over a fight). A
-  // vetoed first visit is not consumed; the place introduces itself on
-  // the next clear entry. Pre-founding there is no place to enter yet.
-  useEffect(() => {
-    if (!state?.race) return;
-    const place = PLACE_FOR_TAB[tab];
-    if (!place) return;
-    const storyOwnsScreen = state.prologue?.stage === "height";
-    const liveBattleUp =
-      tab === "battles" && (state.battles ?? []).some((b) => b.status === "active");
-    // THE DOOR (spec D3): the Cradle's first-visit walkthrough waits with
-    // the debrief until the guided battle is done (or the founder's first
-    // session has passed). A vetoed first visit is not consumed — the
-    // Cradle introduces itself on the next clear entry, exactly as before.
-    const doorWaits = place === "cradle" && !doorDone();
-    // THE DOOR STORY (prologue catch-up, Nov 2 2026): while the shell's
-    // story presenter has the prologue/meet up, no walkthrough card may
-    // stack on it (the card rides z-120, above the film) — the place
-    // introduces itself on the next clear entry, unconsumed, as with
-    // every other veto here.
-    const doorStoryUp = tutorialSnapshot().storyOpen;
-    enterPlace(place, { blocked: storyOwnsScreen || liveBattleUp || doorWaits || doorStoryUp });
-  }, [tab, state]);
-
-  // The storefront is a place too: its first opening introduces it.
-  useEffect(() => {
-    if (!ledgerOpen || !state?.race) return;
-    enterPlace("storefront", {
-      blocked: state.prologue?.stage === "height" || tutorialSnapshot().storyOpen,
-    });
-  }, [ledgerOpen, state]);
+  // FIRST-VISIT WALKTHROUGHS — RETIRED (owner, Nov 22 2026): entering
+  // a place no longer introduces it unasked. The two auto-fire
+  // enterPlace effects that stood here (tab entries + the store's
+  // first opening) are gone with the pop-up family: help is
+  // summoned, never pushed. The walkthrough CONTENT survives where
+  // the player asks for it — the Learn home's replay doors
+  // (replayWalkthrough) and the helm officer's show-throughs
+  // (game/help-guide.ts) — and the school's once-only records stay
+  // as they were, simply never fired by an arrival.
 
   // RAID RESPOND (owner 2026-10-04): "where is the respond button, how do we
   // even respond?" The war band's real response to an incoming raid is a
@@ -1497,45 +1482,24 @@ function PlayPage() {
   };
   // ---- Games modal actions (return server-side error string or null = ok) ----
 
-  // One founding call, judged into outcomes (THE FOUNDING WAIT, Nov 22
-  // 2026). "unreachable" is kept apart from a true refusal on purpose:
-  // when the wire fails, the server may already have founded the colony
-  // (the save precedes the response) — only a re-check read may deliver
-  // that verdict, never a guess dressed as an error.
-  type CreateOutcome =
-    | { kind: "ok"; state: GameState; activeGameId: string | null }
-    | { kind: "signedOut" }
-    | { kind: "refused"; error: string }
-    | { kind: "unreachable" };
-
-  const attemptCreate = async (name: string, race: RaceId, foundingKey?: string): Promise<CreateOutcome> => {
-    sound.click();
-    const res = await createGameFn({ data: { token: token!, name, race, foundingKey } }).catch(() => null);
-    if (!res) return { kind: "unreachable" };
-    if (res.signedOut) return { kind: "signedOut" };
-    if (res.ok && res.state) return { kind: "ok", state: res.state, activeGameId: res.activeGameId ?? null };
-    return { kind: "refused", error: res.error || t("play.errors.foundColony", "Could not found the colony.") };
-  };
-
-  const applyCreated = (outcome: Extract<CreateOutcome, { kind: "ok" }>) => {
-    setState(outcome.state);
-    setActiveGameId(outcome.activeGameId);
-    setGamesOpen(false);
-    // A founding just happened in this session: the placement step
-    // stands next (render gate below) so the new colony CHOOSES its
-    // ground via placeHomeColonyFn instead of silently keeping the
-    // surveyed section.
-    setFoundingStepFor(outcome.state.gameId ?? outcome.activeGameId ?? null);
-    sound.success();
-  };
-
   const doCreate = async (name: string, race: RaceId): Promise<string | null> => {
-    const outcome = await attemptCreate(name, race);
-    if (outcome.kind === "unreachable") return t("play.errors.serverUnreachable", "Failed to reach the server.");
-    if (outcome.kind === "signedOut") { localLogout(); return null; }
-    if (outcome.kind === "refused") return outcome.error;
-    applyCreated(outcome);
-    return null;
+    sound.click();
+    const res = await createGameFn({ data: { token: token!, name, race } }).catch(() => null);
+    if (!res) return t("play.errors.serverUnreachable", "Failed to reach the server.");
+    if (res.signedOut) { localLogout(); return null; }
+    if (res.ok && res.state) {
+      setState(res.state);
+      setActiveGameId(res.activeGameId ?? null);
+      setGamesOpen(false);
+      // A founding just happened in this session: the placement step
+      // stands next (render gate below) so the new colony CHOOSES its
+      // ground via placeHomeColonyFn instead of silently keeping the
+      // surveyed section.
+      setFoundingStepFor(res.state.gameId ?? res.activeGameId ?? null);
+      sound.success();
+      return null;
+    }
+    return res.error || t("play.errors.foundColony", "Could not found the colony.");
   };
 
   // Founding-flow entry point (owner P0 2026-10-05): the RaceSelect "Found The
@@ -1544,112 +1508,20 @@ function PlayPage() {
   // when the token wasn't ready), so a server-side refusal — e.g. the race
   // lock rejecting a race the client wrongly offered — left new players
   // staring at a dead button with no feedback. Every failure now flashes.
-  //
-  // THE FOUNDING WAIT (Nov 22 2026) extends that law to the wait itself:
-  // the tap opens an arc on the wait machine (game/founding-wait.ts) and
-  // the arc owns this screen until a verdict lands. A founding promise
-  // that never settles can no longer freeze the screen — past the
-  // threshold the "Taking a while — tap to check again" panel stands,
-  // and the exit stands from the first second.
-  const settleFoundOutcome = (attempt: { name: string; race: RaceId; key: string }, outcome: CreateOutcome): void => {
-    // An answer that arrives after the arc closed — the player left, or
-    // a check / the state poll already walked them in — is dropped,
-    // never applied over the player's new place.
-    if (foundAttemptRef.current !== attempt) return;
-    if (outcome.kind === "ok") {
-      applyCreated(outcome);
-      closeFoundArc();
-      if (token) noteTutEvent({ name: "colony" });
-    } else if (outcome.kind === "signedOut") {
-      localLogout();
-      closeFoundArc();
-    } else if (outcome.kind === "refused") {
-      closeFoundArc();
-      flash(outcome.error);
-    } else {
-      // The wire failed: the founding may already stand server-side
-      // (the save precedes the response). The arc does not end on a
-      // guess — it drops into the slow state, where the re-check read
-      // delivers the verdict.
-      dispatchFoundWait({ type: "create-unreachable", now: Date.now() });
-    }
-  };
-
   const doFound = async (name: string, race: RaceId): Promise<void> => {
     if (!token) {
       flash(t("play.errors.noSession", "Session not ready — wait a moment and try again."));
       return;
     }
-    if (busy || foundingWaitIsOpen(foundWaitRef.current)) return;
+    if (busy) return;
     setBusy(true);
-    const attempt = { name, race, key: newFoundingKey() };
-    foundAttemptRef.current = attempt;
-    dispatchFoundWait({ type: "start", now: Date.now() });
-    const outcome = await attemptCreate(name, race, attempt.key);
-    settleFoundOutcome(attempt, outcome);
-  };
-
-  // THE CHECK (Nov 22 2026): a READ, never a second founding. getState
-  // is the same load the boot path and the 4s poll ride: if the server
-  // settled the founding, the colony stands in its answer and the
-  // player walks in exactly as a fresh load walks in — placement step
-  // included. If no colony stands, the machine's line says exactly
-  // that, and the door stands for another check.
-  const doCheckFounding = async (): Promise<void> => {
-    const attempt = foundAttemptRef.current;
-    if (!attempt || !token) return;
-    if (foundWaitRef.current.phase !== "slow") return;
-    dispatchFoundWait({ type: "check-start", now: Date.now() });
-    const s = await getState({ data: { token } }).catch(() => null);
-    if (foundAttemptRef.current !== attempt) return; // arc closed mid-read
-    if (!s) {
-      dispatchFoundWait({ type: "check-failed" });
-      return;
+    try {
+      const err = await doCreate(name, race);
+      if (err) flash(err);
+      else noteTutEvent({ name: "colony" });
+    } finally {
+      setBusy(false);
     }
-    if (s.signedOut) {
-      localLogout();
-      closeFoundArc();
-      return;
-    }
-    if (s.ok && s.state && s.state.race) {
-      applyState(s.state);
-      setGames(s.games ?? []);
-      setActiveGameId(s.activeGameId ?? s.state.gameId ?? null);
-      if (s.username) setUsername(s.username);
-      if (typeof s.showFirstRunNotice === "boolean") setFirstRunNotice(s.showFirstRunNotice);
-      setFoundingStepFor(s.state.gameId ?? null);
-      closeFoundArc();
-      if (token) noteTutEvent({ name: "colony" });
-      sound.success();
-      flash(t("founding.wait.foundFlash", "Your colony stands — welcome in."));
-      return;
-    }
-    dispatchFoundWait({ type: "check-empty" });
-  };
-
-  // THE RETRY (Nov 22 2026): stands only in the machine's proven-safe
-  // state — the first try known dead at the wire AND a check having
-  // proved no colony stands. It re-sends the SAME founding key, so even
-  // a first try that secretly landed is answered server-side with that
-  // same colony. A retry can never found a second colony.
-  const doRetryFound = async (): Promise<void> => {
-    const attempt = foundAttemptRef.current;
-    if (!attempt) return;
-    if (!foundingWaitCanRetry(foundWaitRef.current)) return;
-    dispatchFoundWait({ type: "retry-start", now: Date.now() });
-    const outcome = await attemptCreate(attempt.name, attempt.race, attempt.key);
-    settleFoundOutcome(attempt, outcome);
-  };
-
-  // THE EXIT (Nov 22 2026): the founding screens' standing back door.
-  // Sign-out is the exit that always tells the truth: it stands in
-  // every state of the wait, and a founding that lands after the player
-  // left is simply found at their next sign-in — the boot load walks
-  // them in. (A local state-clear would lie: the 4s poll would restore
-  // the slot and yank the player back onto this screen.)
-  const doExitFounding = (): void => {
-    closeFoundArc();
-    localLogout();
   };
 
   const doSwitch = async (gameId: string): Promise<string | null> => {
@@ -1846,11 +1718,7 @@ function PlayPage() {
     if (!games || games.length === 0) {
       return (
         <div className="min-h-screen bg-[#070910] text-gray-200">
-          <RaceSelect busy={busy} onStart={(name, race) => { void doFound(name, race); }}
-            wait={foundWait}
-            onCheck={() => { void doCheckFounding(); }}
-            onRetry={() => { void doRetryFound(); }}
-            onExit={doExitFounding} />
+          <RaceSelect busy={busy} onStart={(name, race) => { void doFound(name, race); }} />
           <TutorialHost />
           {/* THE DOOR (spec D8′): no FirstRunNudge over the founding
               screen — the nudge first appears in the shell, one screen
@@ -1892,11 +1760,7 @@ function PlayPage() {
         {/* Spec D8′: the reset re-founding screen is a founding screen —
             no FirstRunNudge over it either. */}
         <RaceSelect busy={busy} resetNote
-          onStart={(name, race) => { void doFound(name, race); }}
-          wait={foundWait}
-          onCheck={() => { void doCheckFounding(); }}
-          onRetry={() => { void doRetryFound(); }}
-          onExit={doExitFounding} />
+          onStart={(name, race) => { void doFound(name, race); }} />
         <TutorialHost />
         {toast && <div className="pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-50 rounded-lg bg-black/85 border border-amber-400/40 px-4 py-2 text-sm text-amber-100 max-w-md shadow-lg">{toast}</div>}
       </div>
@@ -1959,10 +1823,6 @@ function PlayPage() {
   // PER-RACE (Nov 12 2026): "the adjutant" is THIS colony's posting —
   // the race's own hero — resolved from the granted record.
   const myAdjutant = playerAdjutant(state);
-  const adjutantAppointmentDue =
-    (state.earnedHeroes ?? []).some((h) => h.id === myAdjutant.def.id) &&
-    assignedEscortId(state, ADJUTANT_FIELD) !== myAdjutant.def.id &&
-    !fieldAssignmentDeferred(state, ADJUTANT_FIELD);
   return (
     <div className="min-h-screen bg-[#070910] text-gray-200">
       {/* PRESENCE (Nov 9 2026): RETURN TO AVATAR stands over every
@@ -1977,7 +1837,7 @@ function PlayPage() {
           Mounted at the root like ReturnToAvatar, over every branch
           the shell hosts; the read is game/crossings.ts's one read. */}
       <TransitLine state={state} />
-      <TutorialHost crew={crewFromHeroes(state.prologue?.heroes)} attackerRace={state.race} currentTab={tab} appointmentDue={adjutantAppointmentDue} />
+      <TutorialHost crew={crewFromHeroes(state.prologue?.heroes)} attackerRace={state.race} currentTab={tab} />
       {/* THE APPOINTMENT (the Adjutant, Nov 1 2026): the first-entry
           card that teaches the appointment verb by spending it on him.
           Both buttons are the game's REAL writes — assignFieldHeroFn
@@ -2087,6 +1947,7 @@ function PlayPage() {
           onRecoveryVerb: (verb) => act(() => recoveryVerbFn({ data: { token: token!, verb } }), "success"),
           onUnloadSalvage: () => act(() => unloadSalvageFn({ data: { token: token!, atBase: true } }), "success"),
           onEnterBattle: (battleId) => { requestBattleEntry(battleId); switchTab("battles"); },
+          onOfficerCourse: (op, techId) => act(() => officerCourseFn({ data: { token: token!, op, techId } }), "success"),
           token: token ?? undefined,
           onAction: (fn, label) => act(fn, label),
         }}
@@ -2165,7 +2026,7 @@ function PlayPage() {
         />
       )}
       {tab === "expeditions" && <ExpeditionTab state={state} now={now} zoneId={expZoneId} arrivalZoneId={expArrival} onDismissArrival={() => setExpArrival(null)} onZoneChange={setExpZoneId} onOpenCircuit={(z, fromPicker) => openCircuitForSite(z, fromPicker)} pickerReopenSignal={expPickerSignal} onPickerReopenConsumed={() => setExpPickerSignal(0)} benchRequest={benchRequest} onBenchRequestConsumed={() => setBenchRequest(null)} onLaunch={(z, s) => act(() => launchFn({ data: { token: token!, zoneId: z, scientists: s } }), "launch")} onFlash={flash} onCraft={(k, n, eventId) => act(() => craftFn({ data: { token: token!, kind: k, count: n, eventId } }), "success")} onDeploy={(d) => act(() => deployFn({ data: { token: token!, domain: d } }), "deploy")} onOpenStore={() => { setLedgerOpen(true); sound.click(); }} onAssignField={(field, heroId) => act(() => assignFieldHeroFn({ data: { token: token!, field, heroId } }), "escort")} onDeferFieldAssignment={(field) => act(() => deferFieldAssignmentFn({ data: { token: token!, field } }), "escort")} onBuildTier={(id) => act(() => startBuildingTierFn({ data: { token: token!, buildingId: id } }), "build")} onGoCradle={() => switchTab("colony")} />}
-      {tab === "armory" && <ArmoryTab state={state} now={now} busy={busy} onBuild={(f) => act(() => weaponBuildFn({ data: { token: token!, familyId: f } }), "build")} onBuildPack={(k) => act(() => turretPackBuildFn({ data: { token: token!, kind: k } }), "build")} onBuildExtractorPack={() => act(() => extractorPackBuildFn({ data: { token: token! } }), "build")} onProdSync={() => act(() => productionSyncFn({ data: { token: token! } }), "build")} onProdRefine={(batches) => act(() => productionRefineFn({ data: { token: token!, batches } }), "refine")} onProdStart={(kind, ref, tier) => act(() => productionStartFn({ data: { token: token!, kind, ref, tier } }), "build")} onProdRepair={(itemId) => act(() => productionRepairFn({ data: { token: token!, itemId } }), "build")} onRefine={() => act(() => refinePlasmaFn({ data: { token: token! } }), "refine")} onForgeMelt={(itemId) => act(() => forgeMeltFn({ data: { token: token!, itemId } }), "success")} onGoToResearch={(anchor) => goToLabAnchor(anchor)} onBuildTier={(id) => act(() => startBuildingTierFn({ data: { token: token!, buildingId: id } }), "build")} onGoCradle={() => switchTab("colony")} />}
+      {tab === "armory" && <ArmoryTab state={state} now={now} busy={busy} onBuild={(f) => act(() => weaponBuildFn({ data: { token: token!, familyId: f } }), "build")} onBuildPack={(k) => act(() => turretPackBuildFn({ data: { token: token!, kind: k } }), "build")} onBuildExtractorPack={() => act(() => extractorPackBuildFn({ data: { token: token! } }), "build")} onRefine={() => act(() => refinePlasmaFn({ data: { token: token! } }), "refine")} onForgeMelt={(itemId) => act(() => forgeMeltFn({ data: { token: token!, itemId } }), "success")} onGoToResearch={(anchor) => goToLabAnchor(anchor)} onBuildTier={(id) => act(() => startBuildingTierFn({ data: { token: token!, buildingId: id } }), "build")} onGoCradle={() => switchTab("colony")} />}
       {tab === "loadout" && <LoadoutTab state={state} busy={busy} onEquip={(itemId, bearer, slot) => act(() => equipForgeItemFn({ data: { token: token!, itemId, bearer, slot } }), "success")} onUnequip={(itemId) => act(() => unequipForgeItemFn({ data: { token: token!, itemId } }), "success")} onCraftGear={(defId, grade, requestId) => act(() => craftHeroGearFn({ data: { token: token!, defId, grade, requestId } }), "build")} onEquipGear={(itemId, heroId) => act(() => equipHeroGearFn({ data: { token: token!, itemId, heroId } }), "success")} onUnequipGear={(itemId) => act(() => unequipHeroGearFn({ data: { token: token!, itemId } }), "success")} onAssignField={(field, heroId) => act(() => assignFieldHeroFn({ data: { token: token!, field, heroId } }), "escort")} onVehicleFit={(vehicle, change, fitCtx) => act(() => applyVehicleFitFn({ data: { token: token!, vehicle, change, atBase: fitCtx.atBase, moving: fitCtx.moving } }), "success")} onKeeperAttend={(vehicle) => act(() => keeperAttendFn({ data: { token: token!, vehicle } }), "escort")} onMachineRefuel={(vehicle, fuel, battery) => act(() => machineRefuelFn({ data: { token: token!, vehicle, fuel, battery } }), "success")} onRecoveryVerb={(verb) => act(() => recoveryVerbFn({ data: { token: token!, verb } }), "success")} onUnloadSalvage={() => act(() => unloadSalvageFn({ data: { token: token!, atBase: true } }), "success")} onModifierFit={(partId, hostKind, hostRef) => act(() => modifierFitFn({ data: { token: token!, partId, hostKind: hostKind as "gun" | "squad" | "ship" | "vehicle", hostRef } }), "success")} onModifierUnfit={(hostKind, hostRef) => act(() => modifierUnfitFn({ data: { token: token!, hostKind: hostKind as "gun" | "squad" | "ship" | "vehicle", hostRef } }), "success")} />}
       {/* FORMATIONS (owner 2026-10-04): the dedicated loadout page — raid
           loadouts, exploration loadouts, response teams. One module, one page. */}
@@ -2372,7 +2233,6 @@ function PlayPage() {
         </>
       )}
       {toast && (tab === "circuit" || tab === "beachhead") && (<div className="pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-50 rounded-lg bg-black/85 border border-amber-400/40 px-4 py-2 text-sm text-amber-100 max-w-md shadow-lg">{toast}</div>)}
-      {helpOpen && <HelpModal onClose={() => setHelpOpen(false)} />}
       {codexOpen && <CodexModal onClose={() => { setCodexOpen(false); sound.tab(); }} />}
       <CradleSheet
         state={state}
@@ -2383,7 +2243,7 @@ function PlayPage() {
         onToggleMute={toggleMute}
         onToggleFullscreen={toggleFullscreen}
         onSettings={() => { setCradleOpen(false); setSettingsOpen(true); }}
-        onHelp={() => { setCradleOpen(false); setHelpOpen(true); }}
+        onHelp={() => { setCradleOpen(false); openWindow("help-guide"); sound.click(); }}
         onWatchPrologue={() => { setCradleOpen(false); requestPrologueReplay(); }}
         onFeedback={() => { setCradleOpen(false); setFeedbackOpen(true); sound.click(); }}
         onGames={() => { setCradleOpen(false); setGamesOpen(true); sound.click(); }}
@@ -2689,35 +2549,11 @@ function AuthScreen({ busy, onSignup, onLogin, onForgot }: {
   );
 }
 
-/* ---------------- How to Play modal ---------------- */
-
-function HelpModal({ onClose }: { onClose: () => void }) {
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
-  }, [onClose]);
-  const t = useT();
-  return (
-    <div className="fixed inset-0 z-[80] modal-wrap bg-black/70" onClick={onClose}>
-      <div className="my-auto max-w-lg rounded-2xl border border-amber-400/30 bg-[#0b0e16] p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between">
-          <h3 className="text-lg font-bold text-white">{t("help.title")}</h3>
-          <button onClick={onClose} className="rounded border border-white/15 px-3 py-2 text-xs text-gray-400 hover:bg-white/10">{t("help.close")}</button>
-        </div>
-        <div className="mt-3 space-y-3 text-sm text-gray-300">
-          <p><b className="text-amber-200">{t("play.help.step1Title", "1 · Send Explorations")}</b> {t("play.help.step1BodyA", "— fund teams into the Shatterlands (Exploration tab) to salvage")} <b className="text-amber-200">{t("play.help.resourceEmbers", "Embers")}</b> {t("play.help.step1BodyB", "and rare")} <b className="text-cyan-300">{t("play.help.resourceChipsets", "Chipsets")}</b>{t("play.help.step1BodyC", ". Exports run in real time; they keep going even logged out.")}</p>
-          <p><b className="text-amber-200">{t("play.help.step2Title", "2 · Study in the Lab")}</b> {t("play.help.step2BodyA", "— scientists study the fragments over real time to distill")} <b className="text-ember-soft">{t("play.help.resourceInsight", "insight")}</b>{t("play.help.step2BodyB", ".")}</p>
-          <p><b className="text-amber-200">{t("play.help.step3Title", "3 · Deploy recovered AI")}</b> {t("play.help.step3Body", "— spend Embers + insight to advance five domains: ⚔️ Weaponry, 🌾 Agriculture, 💰 Economy, ⚙️ Industry, 🚚 Logistics. Each grants passive bonuses.")}</p>
-          <p><b className="text-amber-200">{t("play.help.step4Title", "4 · Push deeper")}</b> {t("play.help.step4Body", "— growth funds riskier explorations. Watch your ☣️ taint and 🔺 Chorus — high taint dulls salvage; Purify it in the Colony tab. Hover any icon for details.")}</p>
-          <p><b className="text-amber-200">{t("play.help.step5Title", "5 · The deep needs gear")}</b> {t("play.help.step5Body", "— deep radiation sites sit in the ☢️ Hangar: suits let you EXPLORE, alloy-armed diggers (forged in the 🏭 Workshop from 5 race materials) let you EXTRACT. Under-geared runs show a pre-launch risk pop-up — you are always free to go, and you own what you risk.")}</p>
-          <p><b className="text-amber-200">{t("play.help.multiTitle", "Multiple colonies")}</b> {t("play.help.multiBodyA", "— the")} <b className="text-gray-200">{t("play.help.multiGames", "Games")}</b> {t("play.help.multiBodyB", "button in the header lets you found new colonies, switch active ones, reset a game (all the way back to race selection, to pick a new legend and name), or delete it. The whole account (all colonies) can be removed from the Account section.")}</p>
-          <p className="text-xs text-text-3">{t("play.help.mvpNote", "This is a colony-sim MVP on a persistent world that lives on in real time — a long game, not a click-session.")}</p>
-        </div>
-      </div>
-    </div>
-  );
-}
+/* ---------------- How to Play — RETIRED (Nov 22 2026) ----------------
+   The MVP-era static text wall that stood here is gone: the Cradle
+   sheet's Help door now opens the helm officer's help window
+   (game/help-guide.ts) — searchable, directed, and current with
+   the game as it stands, where this wall was frozen at the MVP. */
 
 /* ---------------- First-Run nudge (beta feedback) ---------------- */
 function FirstRunNudge({ onDismiss }: { onDismiss: () => void }) {
@@ -2883,18 +2719,7 @@ function FeedbackModal({ token, colonyName, onClose, flash }: {
 
 /* ---------------- Race selection (first colony / full-screen) ---------------- */
 
-function RaceSelect({ busy, onStart, resetNote, wait, onCheck, onRetry, onExit }: {
-  busy: boolean;
-  onStart: (name: string, race: RaceId) => void;
-  resetNote?: boolean;
-  // THE FOUNDING WAIT (Nov 22 2026): the arc's standing state, its
-  // check-again read, its proven-safe retry, and the exit that stands
-  // in every state — a founding screen with no exit IS a freeze.
-  wait: FoundingWaitState;
-  onCheck: () => void;
-  onRetry: () => void;
-  onExit: () => void;
-}) {
+function RaceSelect({ busy, onStart, resetNote }: { busy: boolean; onStart: (name: string, race: RaceId) => void; resetNote?: boolean }) {
   const t = useT();
   // Owner 2026-10-01: NO pre-filled default — every player must name their own
   // Cradle. The Found button stays disabled until a real name is typed.
@@ -2905,16 +2730,6 @@ function RaceSelect({ busy, onStart, resetNote, wait, onCheck, onRetry, onExit }
   return (
     <div className="min-h-screen bg-[#070910] text-gray-200">
       <div className="mx-auto max-w-5xl px-6 py-10">
-        <div className="mb-4">
-          <button
-            type="button"
-            data-testid="races-back"
-            onClick={onExit}
-            className="flex min-h-[52px] items-center rounded-full border border-white/25 bg-black/60 px-5 text-sm font-semibold text-gray-100 hover:bg-black"
-          >
-            ← {t("founding.wait.back", "Back to sign in")}
-          </button>
-        </div>
         <p className="text-center text-xs uppercase tracking-[0.3em] text-amber-300/80">{resetNote ? t("play.races.kickerReborn", "A Colony Reborn") : t("play.races.kickerFound", "Founding a Colony")}</p>
         <h1 className="mt-2 text-center text-3xl md:text-4xl font-bold text-white">{t("play.races.title", "Choose Your Legend")}</h1>
         {resetNote && (
@@ -3049,56 +2864,6 @@ function RaceSelect({ busy, onStart, resetNote, wait, onCheck, onRetry, onExit }
               {t("play.races.foundCradle", "Found The Cradle")}
             </button>
           </div>
-
-          {/* THE FOUNDING WAIT PANEL (Nov 22 2026): while an arc stands
-              open the wait has a state and a door — never a silent
-              spinner. Past the threshold the panel stands "Taking a
-              while" with the check-again read (and the retry, only in
-              the machine's proven-safe state). The exit at the top of
-              this screen stands the whole time. */}
-          {wait.phase !== "idle" && (
-            <div data-testid="founding-wait" className="mt-4 rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3">
-              {wait.phase === "waiting" ? (
-                <p className="animate-pulse text-sm text-amber-100">{t("founding.wait.waitingLine", "Founding your colony — one moment.")}</p>
-              ) : (
-                <>
-                  <p className="text-sm font-semibold text-amber-100">{t("founding.wait.title", "Taking a while")}</p>
-                  <p className="mt-1 text-sm text-amber-100/80">
-                    {foundingWaitLine(wait) === "unreachable"
-                      ? t("founding.wait.unreachableLine", "We couldn't reach the server. Your colony may already stand — tap to check before founding again.")
-                      : foundingWaitLine(wait) === "still-pending"
-                        ? t("founding.wait.stillPendingLine", "No colony stands yet — the founding hasn't landed.")
-                        : foundingWaitLine(wait) === "check-failed"
-                          ? t("founding.wait.checkFailedLine", "Still can't reach the server. Your session is safe — check again when you have signal.")
-                          : t("founding.wait.slowLine", "Your founding is taking longer than it should. It may already stand — check before you do anything else.")}
-                  </p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      data-testid="founding-check"
-                      onClick={onCheck}
-                      disabled={wait.phase === "checking"}
-                      className="flex min-h-[52px] items-center rounded-lg bg-ember px-5 font-semibold text-black hover:brightness-110 disabled:opacity-40"
-                    >
-                      {wait.phase === "checking"
-                        ? t("founding.wait.checkingButton", "Checking…")
-                        : t("founding.wait.checkButton", "Tap to check again")}
-                    </button>
-                    {foundingWaitCanRetry(wait) && (
-                      <button
-                        type="button"
-                        data-testid="founding-retry"
-                        onClick={onRetry}
-                        className="flex min-h-[52px] items-center rounded-lg border border-amber-300/60 px-5 font-semibold text-amber-100 hover:bg-amber-400/10"
-                      >
-                        {t("play.races.foundCradle", "Found The Cradle")}
-                      </button>
-                    )}
-                  </div>
-                </>
-              )}
-            </div>
-          )}
             </div>
           </div>
         </div>
@@ -3826,7 +3591,7 @@ function ExpeditionTab({ state, now, zoneId, arrivalZoneId, onDismissArrival, on
   };
 
   return (
-    <main className="mx-auto max-w-6xl px-6 py-8">
+    <main className="mx-auto max-w-6xl px-6 py-8" data-testid="expeditions-tab">
       {/* THE TRIP BRIEF (owner 2026-10-24): an Explore arrival from the
           globe opens on the trip itself — why he is here, what it needs,
           what he holds, what he is short — as a ledger, before anything
@@ -4577,6 +4342,11 @@ function LabTab({ state, now, onStudy, onDeploy, onBeginResearch, onAllocatePoin
         {([["deploy", t("lab.tabDeploy")], ["research", t("lab.tabResearch")], ["leaders", t("lab.tabLeaders", { n: leaderCount, cap: engineHelpers.leaderSlots(state) })]] as [typeof view, string][]).map(([id, label]) => (
           <button key={id} onClick={() => { setView(id); sound.tab(); }} className={`${BTN_TAB} ${view === id ? "bg-ember text-black shadow-[0_2px_14px_rgba(245,176,77,0.35)] hover:brightness-110" : "border border-white/25 bg-white/5 text-gray-100 hover:bg-white/10"}`}>{label}</button>
         ))}
+        {/* THE OFFICER'S COURSE DOOR (Nov 22 2026): the queue he keeps
+            stands one tap from the bench it works. */}
+        <button type="button" data-testid="officer-course-open" onClick={() => { openWindow("officer-course"); sound.click(); }} className={`${BTN_TAB} border border-amber-300/50 bg-amber-400/10 text-amber-100 hover:bg-amber-400/20`}>
+          {t("help.courseDoor", "🧭 Officer's course")}
+        </button>
       </div>
 
       <div className="mt-4 flex flex-wrap gap-3 items-center text-sm">
@@ -4798,14 +4568,9 @@ const ARMORY_PURPOSE_FALLBACK: Record<string, string> = {
   engine: "Your colony's engine weapon line — the engine kits you field in battle fight with this tier's power.",
 };
 
-function ArmoryTab({ state, now, onBuild, onBuildPack, onBuildExtractorPack, onProdSync, onProdRefine, onProdStart, onProdRepair, onRefine, onForgeMelt, busy, onGoToResearch, onBuildTier, onGoCradle }: {
+function ArmoryTab({ state, now, onBuild, onBuildPack, onBuildExtractorPack, onRefine, onForgeMelt, busy, onGoToResearch, onBuildTier, onGoCradle }: {
   state: GameState; now: number;
   onBuild: (familyId: string) => void;
-  /** THE PRODUCTION LINE (wave 3): the line's desk doors. */
-  onProdSync: () => Promise<any>;
-  onProdRefine: (batches: number) => Promise<any>;
-  onProdStart: (kind: "component" | "weapon" | "armor" | "module" | "hull", ref: string, tier?: number) => Promise<any>;
-  onProdRepair: (itemId: string) => Promise<any>;
   /** TURRET PACK BENCH (Nov 1 2026): build a turret pack — the
    *  Armory door for turretPackBuildFn, which shipped caller-less. */
   onBuildPack: (kind: string) => Promise<any>;
@@ -4838,7 +4603,7 @@ function ArmoryTab({ state, now, onBuild, onBuildPack, onBuildExtractorPack, onP
   // shortage line for that family — never a dead disabled button.
   const [familyHint, setFamilyHint] = useState<string | null>(null);
   return (
-    <main className="mx-auto max-w-6xl px-6 py-8">
+    <main className="mx-auto max-w-6xl px-6 py-8" data-testid="armory-tab">
       {/* armory interior behind the page header (owner 2026-10-01: every page
           gets a background picture) */}
       <PageBanner
@@ -5052,12 +4817,6 @@ function ArmoryTab({ state, now, onBuild, onBuildPack, onBuildExtractorPack, onP
           hub, and every row carries its own lock line. */}
       <div className="mt-4">
         <TurretPackBench state={state} now={now} busy={busy} onBuildPack={onBuildPack} onBuildExtractorPack={onBuildExtractorPack} />
-      </div>
-      {/* THE PRODUCTION LINE (wave 3): refine → components → build →
-          repair, under the pack bench — the chain the packs' prices
-          never spoke. Fitting stays at the loadout. */}
-      <div className="mt-4">
-        <ProductionBench state={state} now={now} busy={busy} onSync={onProdSync} onRefine={onProdRefine} onStart={onProdStart} onRepair={onProdRepair} />
       </div>
       <div className="mt-4">
         <ForgedRack state={state} now={now} onMelt={onForgeMelt} busy={busy} />

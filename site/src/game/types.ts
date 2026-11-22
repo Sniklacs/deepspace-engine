@@ -507,11 +507,6 @@ export interface GameState {
    *  gear locker at home (fittable recovered instances). Optional
    *  + backfilled by ensureSalvage; absent = nothing salvaged. */
   salvage?: import("./salvage").SalvageState;
-  /** PRODUCTION LINE (wave 3, Nov 22 2026; game/production.ts): the
-   *  colony's component stock + the line's job queue (refine →
-   *  components → build → repair). Optional + backfilled by
-   *  ensureProduction; absent = the line has never run. */
-  production?: import("./production").ProductionState;
   /** RECOVERY (owner doctrine Nov 6–8 2026, built Nov 9 2026;
    *  game/recovery.ts): the carrier/tow transit in flight, the
    *  standing extraction for a fallen hero, and the snapshot of a
@@ -521,6 +516,13 @@ export interface GameState {
    *  Ships whole in publicState — the player's own operations
    *  record, the vehicleFits precedent. */
   recovery?: import("./recovery").RecoveryState;
+  /** THE OFFICER'S COURSE (owner, Nov 22 2026; game/officer-course.ts):
+   *  the helm officer's working queue over the research prerequisite
+   *  graph — a goal the player picked (or accepted from his
+   *  suggestion) plus its chain, worked in order by the engine's
+   *  driver. Server-true like every real record: it survives reload.
+   *  Absent/null = no course laid in. */
+  officerCourse?: import("./officer-course").OfficerCourse | null;
   /** Fields whose first-entry assignment pop-up the player deferred —
    *  the pop-up does not nag twice; the field's surface keeps its own
    *  standing assign door. Work done while deferred seasons nobody. */

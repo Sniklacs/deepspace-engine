@@ -1789,7 +1789,7 @@ export function StorefrontOverlay({
         subtitle={t("store.subtitle", "earned Scrip, premium Votives, and everything the world has trusted you with")}
         onClose={onClose}
       />
-      <div className="sheet-body px-4 pb-8 md:px-5">
+      <div className="sheet-body px-4 pb-8 md:px-5" data-testid="storefront-overlay">
         {/* market vault art behind the ledger (owner 2026-10-01: every page
             gets a background picture) */}
         <div className="-mx-4 md:-mx-5">

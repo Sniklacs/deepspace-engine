@@ -6,7 +6,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   BELTS_PER_WORLD,
-  DEEP_PLASMA_TRACE_SHARE,
   MINING_RANGE_M,
   beltsOfWorld,
   emptyHold,
@@ -50,83 +49,6 @@ describe("geography", () => {
       expect(victors.length).toBeGreaterThan(0);
       for (const v of victors) expect(v.name.startsWith("Victor")).toBe(true);
     }
-  });
-});
-
-describe("the belt leans (wave 3)", () => {
-  const worlds = ["grays-world", "draconians-world", "watchers-world", "nephilim-world", "annunaki-world", "ashtar-world", "test-world", "prod-world"];
-  const share = (worldId: string, index: number, kind: string) => {
-    const rocks = spaceBelt(worldId, index).rocks.filter((r) => r.kind === "mining");
-    return rocks.filter((r) => r.yieldKind === kind).length / rocks.length;
-  };
-
-  test("the near belt leans embers, the mid belt is the metal feed", () => {
-    let nearMetal = 0;
-    let midMetal = 0;
-    for (const w of worlds) {
-      nearMetal += share(w, 0, "alloys");
-      midMetal += share(w, 1, "alloys");
-    }
-    nearMetal /= worlds.length;
-    midMetal /= worlds.length;
-    // PENCIL targets: near 30% metal, mid 65% metal (hash variance rides along).
-    expect(nearMetal).toBeLessThan(0.45);
-    expect(midMetal).toBeGreaterThan(0.5);
-    expect(midMetal).toBeGreaterThan(nearMetal + 0.15);
-  });
-
-  test("plasma traces stand in the deep belt only, thin", () => {
-    for (const w of worlds) {
-      expect(share(w, 0, "plasma")).toBe(0);
-      expect(share(w, 1, "plasma")).toBe(0);
-      const deepShare = share(w, BELTS_PER_WORLD - 1, "plasma");
-      expect(deepShare <= DEEP_PLASMA_TRACE_SHARE * 3).toBe(true);
-    }
-  });
-
-  test("Victor rocks never carry the trace — their kinds stand as dealt", () => {
-    for (const w of worlds) {
-      for (let i = 0; i < BELTS_PER_WORLD; i++) {
-        for (const v of spaceBelt(w, i).rocks.filter((r) => r.kind === "victor")) {
-          expect(v.yieldKind === "embers" || v.yieldKind === "alloys").toBe(true);
-        }
-      }
-    }
-  });
-
-  test("positions, yields and names are untouched by the lean", () => {
-    const a = spaceBelt("grays-world", 2);
-    const b = spaceBelt("grays-world", 2);
-    expect(a.rocks.map((r) => [r.x, r.z, r.yieldTotal, r.name])).toEqual(
-      b.rocks.map((r) => [r.x, r.z, r.yieldTotal, r.name]),
-    );
-  });
-
-  test("cutting a plasma rock fills the hold's plasma, and unload credits it", () => {
-    let homeBelt: ReturnType<typeof spaceBelt> | null = null;
-    let rock: ReturnType<typeof spaceBelt>["rocks"][number] | null = null;
-    for (const w of worlds) {
-      const b = spaceBelt(w, BELTS_PER_WORLD - 1);
-      const found = b.rocks.find((r) => r.kind === "mining" && r.yieldKind === "plasma") ?? null;
-      if (found) {
-        homeBelt = b;
-        rock = found;
-        break;
-      }
-    }
-    expect(rock).not.toBeNull();
-    const life: RockLife = { workedUnits: 0 };
-    const hold = emptyHold();
-    const step = stepMining(homeBelt!, rock!, life, hold, "fatcat", rock!.x, rock!.z, 10, 1_700_000_000_000);
-    expect(step.cut).toBeGreaterThan(0);
-    expect(hold.plasma ?? 0).toBeCloseTo(step.cut, 6);
-    expect(hold.embers).toBe(0);
-    expect(hold.alloys).toBe(0);
-    const resources = { embers: 0, alloys: 0, plasma: 0 };
-    const moved = unloadHold(resources, hold);
-    expect(moved.plasma).toBe(Math.floor(step.cut));
-    expect(resources.plasma).toBe(Math.floor(step.cut));
-    expect(hold.plasma).toBe(0);
   });
 });
 
@@ -195,8 +117,7 @@ describe("the work", () => {
     hold.units = 153.9;
     const resources = { embers: 10, alloys: 5 };
     const moved = unloadHold(resources, hold);
-    // Wave 3: the receipt also reports plasma (0 — this hold cut none).
-    expect(moved).toEqual({ embers: 120, alloys: 33, plasma: 0 });
+    expect(moved).toEqual({ embers: 120, alloys: 33 });
     expect(resources.embers).toBe(130);
     expect(resources.alloys).toBe(38);
     expect(hold.units).toBe(0);

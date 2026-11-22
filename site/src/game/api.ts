@@ -370,7 +370,6 @@ import {
   hasPoolShare,
   loadPoolShares,
 } from "./store";
-import { foundingReplayGameId, recordFoundingKey } from "./founding-wait";
 import {
   aggregatePool,
   computeFloor,
@@ -427,35 +426,10 @@ import {
   type SalvageItem,
   type ShipSalvageSnapshot,
 } from "./salvage";
+import { clearOfficerCourse, dropOfficerCourseStep, setOfficerCourse } from "./officer-course";
 import { shipToolOf } from "./ship-tool-seam";
 import type { ShipClass } from "./worldmap";
-import {
-  VICTOR_EXTRACTOR_PULL_PER_HOUR,
-  applyClaimFight,
-  beltReadFor,
-  claimOf,
-  collectVictorExtractor,
-  mergeRockLives,
-  plantVictorExtractor,
-  releaseClaim,
-  settleVictorExtractors,
-  uprootVictorExtractor,
-} from "./belt-ledger";
-import { consumeCarriedExtractorPack } from "./extractor-pack";
-import {
-  refineAlloys,
-  resolveProductionJobs,
-  startArmorJob,
-  startComponentJob,
-  startHullJob,
-  startModuleJob,
-  startRepairJob,
-  startWeaponJob,
-  type ComponentId,
-  type ModuleBuildId,
-  type ProdResult,
-} from "./production";
-import type { ArmorKind } from "./armor";
+import { applyClaimFight, beltReadFor, claimOf, mergeRockLives, releaseClaim } from "./belt-ledger";
 import { presenceGradeFor, pruneShipPositions, type ShipFrame } from "./ship-positions";
 import { sanitizePocketShip } from "./wormhole";
 import { shipMassOf } from "./ship-mass";
@@ -1118,10 +1092,6 @@ const createGameFn = createServerFn({ method: "POST" }).validator(
     token: z.string(),
     name: z.string().trim().min(1, "A Cradle needs a name before it can be founded.").max(40),
     race: z.string(),
-    // THE FOUNDING KEY (Nov 22 2026): one key per founding arc, minted by
-    // the client (game/founding-wait.ts). A founding that already landed
-    // under this key is answered with its colony, never a second one.
-    foundingKey: z.string().trim().min(1).max(64).optional(),
   })
 ).handler(async ({ data }): Promise<GameResult & { username?: string }> => {
   const accountId = await accountForToken(data.token);
@@ -1136,20 +1106,6 @@ const createGameFn = createServerFn({ method: "POST" }).validator(
   const worldErr = worldRaceError(id);
   if (worldErr) return { ok: false, error: worldErr };
   const saves = (await loadAccountSaves(accountId)) ?? emptySaves();
-
-  // THE FOUNDING KEY REPLAY (Nov 22 2026): this exact founding already
-  // landed — the player is re-asking because the first answer never
-  // reached them (the founding-hang fix). Answer with the colony the key
-  // already made, set active exactly as the original founding left it.
-  // Founding the same intent twice must never found two colonies.
-  const replayId = foundingReplayGameId(saves, data.foundingKey);
-  if (replayId) {
-    saves.activeGameId = replayId;
-    await saveAccountSaves(accountId, saves);
-    const existing = engine.advance(saves.games[replayId], Date.now());
-    await attachEcology(existing);
-    return { ok: true, state: publicState(existing), activeGameId: replayId, username: accountId };
-  }
 
   // If the account holds a PENDING colony slot (a Reset wiped it back to the
   // race-selection screen, race is null), re-init THAT same slot with the new
@@ -1166,7 +1122,6 @@ const createGameFn = createServerFn({ method: "POST" }).validator(
     fresh.gameId = pending.gameId;
     saves.games[pending.gameId!] = fresh;
     saves.activeGameId = pending.gameId!;
-    recordFoundingKey(saves, data.foundingKey, pending.gameId!);
     await saveAccountSaves(accountId, saves);
     return { ok: true, state: publicState(fresh), activeGameId: pending.gameId, username: accountId };
   }
@@ -1186,7 +1141,6 @@ const createGameFn = createServerFn({ method: "POST" }).validator(
   st.gameId = gameId;
   saves.games[gameId] = st;
   saves.activeGameId = gameId;
-  recordFoundingKey(saves, data.foundingKey, gameId);
   await saveAccountSaves(accountId, saves);
   await attachEcology(st);
   return { ok: true, state: publicState(st), activeGameId: gameId, username: accountId };
@@ -1627,18 +1581,14 @@ const beltUnloadFn = createServerFn({ method: "POST" }).validator(
     token: z.string(),
     embers: z.number().min(0).max(1_000_000),
     alloys: z.number().min(0).max(1_000_000),
-    // Plasma traces (wave 3): optional — holds cut before the trace
-    // existed simply never report it.
-    plasma: z.number().min(0).max(1_000_000).optional(),
   })
-).handler(async ({ data }): Promise<GameResult & { moved?: { embers: number; alloys: number; plasma: number } }> =>
+).handler(async ({ data }): Promise<GameResult & { moved?: { embers: number; alloys: number } }> =>
   withColony(data.token, async (st) => {
-    const plasma = data.plasma ?? 0;
-    const hold: MiningHold = { units: data.embers + data.alloys + plasma, embers: data.embers, alloys: data.alloys, plasma };
+    const hold: MiningHold = { units: data.embers + data.alloys, embers: data.embers, alloys: data.alloys };
     const moved = unloadHold(st.resources, hold);
     // FIRSTS (Nov 9 2026): ore arriving home is the server's only
     // proof a rock was mined — the first unload of mined units pays.
-    if (moved.embers + moved.alloys + moved.plasma > 0) noteFirst(st, "rock-mined");
+    if (moved.embers + moved.alloys > 0) noteFirst(st, "rock-mined");
     return { ok: true, moved };
   })
 );
@@ -1659,12 +1609,7 @@ const beltLedgerFn = createServerFn({ method: "POST" }).validator(
   z.object({ token: z.string() })
 ).handler(async ({ data }): Promise<GameResult> =>
   withColony(data.token, async (st, ctx) => {
-    // Claim extractors settle on the read (wave 3): their hoppers
-    // fill from the rocks' lives whether or not anyone is watching.
-    const file = await transactWorldBelts((f) => {
-      settleVictorExtractors(f, WORLD_CONFIG.worldId, ctx.now);
-      return f;
-    });
+    const file = await loadWorldBelts();
     const read = beltReadFor(file, ctx.colonyId);
     // Piloted jumps (follow-ons F3): due arrivals settle into
     // standing visiting hulls on this read, and the stand lists
@@ -2004,7 +1949,6 @@ const scuttleShipFn = createServerFn({ method: "POST" }).validator(
     z: z.number().min(-1_000_000).max(1_000_000),
     holdEmbers: z.number().min(0).max(1_000_000),
     holdAlloys: z.number().min(0).max(1_000_000),
-    holdPlasma: z.number().min(0).max(1_000_000).optional(),
   }),
 ).handler(async ({ data }): Promise<GameResult> =>
   withColony(data.token, async (st, ctx) => {
@@ -2049,7 +1993,6 @@ const scuttleShipFn = createServerFn({ method: "POST" }).validator(
       modifierLines: shipParts.map((p) => [...p.lines]),
       holdEmbers: Math.min(data.holdEmbers, raceHoldCapacity(st.race, cls, orbitalLevel(st.techsResearched ?? []))),
       holdAlloys: Math.min(data.holdAlloys, raceHoldCapacity(st.race, cls, orbitalLevel(st.techsResearched ?? []))),
-      holdPlasma: Math.min(data.holdPlasma ?? 0, raceHoldCapacity(st.race, cls, orbitalLevel(st.techsResearched ?? []))),
       gunInstance: fit?.gunInstance ? { ref: fit.gunInstance.ref, remnant: fit.gunInstance.remnant } : null,
       platingInstance: fit?.platingInstance
         ? { tier: fit.platingInstance.tier ?? fit.tier ?? 0, remnant: fit.platingInstance.remnant }
@@ -2255,154 +2198,6 @@ const victorRecallFn = createServerFn({ method: "POST" }).validator(
     if (!cohorts) return { ok: false, error: "You don't hold that rock — its garrison isn't yours to recall." };
     homeRoster(st).push(...cohorts);
     return { ok: true, value: { rockId: data.rockId, heads: totalHeads(cohorts) } };
-  })
-);
-
-// ---- CLAIM EXTRACTORS (wave 3 — the gather chain's long door) --------
-// Plant an extractor pack on a Victor rock you HOLD: the machine
-// draws the rock's own yield into its hopper on the ledger's lazy
-// tick; collect flies it home into the colony's real stores; uproot
-// brings the machine (and its hopper) back. The pack law is the site
-// law — planting spends a pack CARRIED on a vehicle's rack
-// (extractor-pack.ts), never one sitting in stores at home.
-
-const victorExtractorPlantFn = createServerFn({ method: "POST" }).validator(
-  z.object({ token: z.string(), rockId: z.string().max(160) })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st, ctx) => {
-    // Judge the claim inside the transaction (the fight door's
-    // discipline): the holder the plant reads is the holder it writes.
-    const planted = await transactWorldBelts((file) =>
-      plantVictorExtractor(file, WORLD_CONFIG.worldId, data.rockId, ctx.colonyId, ctx.now),
-    );
-    if (!planted.ok) return { ok: false, error: planted.error ?? "The planting was refused." };
-    const rode = consumeCarriedExtractorPack(st);
-    if (!rode) {
-      // No carried pack: the record must not stand — uproot it back
-      // out of the file so a refused plant leaves no ghost machine.
-      await transactWorldBelts((file) =>
-        uprootVictorExtractor(file, WORLD_CONFIG.worldId, planted.extractor!.id, ctx.colonyId, ctx.now),
-      );
-      return {
-        ok: false,
-        error: "No extractor pack rides your ship — load one on her rack first (the container window), the way a site pack rides. Build the pack in the Armory or on the production line.",
-      };
-    }
-    return { ok: true, note: `Extractor planted on the rock — she draws ${VICTOR_EXTRACTOR_PULL_PER_HOUR} units an hour into her hopper. Come back and collect.` };
-  })
-);
-
-const victorExtractorCollectFn = createServerFn({ method: "POST" }).validator(
-  z.object({ token: z.string(), extractorId: z.string().max(160) })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st, ctx) => {
-    const got = await transactWorldBelts((file) =>
-      collectVictorExtractor(file, WORLD_CONFIG.worldId, data.extractorId, ctx.colonyId, ctx.now),
-    );
-    if (!got.ok) return { ok: false, error: got.error ?? "The collection was refused." };
-    const kind = got.kind ?? "embers";
-    const res = st.resources as unknown as Record<string, number>;
-    res[kind] = Math.max(0, Math.floor(res[kind] ?? 0)) + (got.units ?? 0);
-    return { ok: true, note: `Collected ${got.units} ${kind} from the hopper — in the colony stores.` };
-  })
-);
-
-const victorExtractorUprootFn = createServerFn({ method: "POST" }).validator(
-  z.object({ token: z.string(), extractorId: z.string().max(160) })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st, ctx) => {
-    const up = await transactWorldBelts((file) =>
-      uprootVictorExtractor(file, WORLD_CONFIG.worldId, data.extractorId, ctx.colonyId, ctx.now),
-    );
-    if (!up.ok) return { ok: false, error: up.error ?? "The uprooting was refused." };
-    const packs = turretPackStateOf(st);
-    packs.packs["extractor"] = (packs.packs["extractor"] ?? 0) + 1;
-    st.turretPacks = packs;
-    const kind = up.kind ?? "embers";
-    const units = up.units ?? 0;
-    if (units > 0) {
-      const res = st.resources as unknown as Record<string, number>;
-      res[kind] = Math.max(0, Math.floor(res[kind] ?? 0)) + units;
-    }
-    return {
-      ok: true,
-      note: units > 0
-        ? `Extractor uprooted — the pack is back in inventory, and her hopper's ${units} ${kind} rode home with her.`
-        : "Extractor uprooted — the pack is back in inventory.",
-    };
-  })
-);
-
-// ---- THE PRODUCTION LINE (wave 3 — spec §4's chain) ------------------
-// REFINE (alloys → warplate, instant) · COMPONENTS · BUILD (weapons /
-// armor / modules / hulls) · REMNANT REPAIR at 40% — one queue, two
-// slots, resolve-on-read landing (game/production.ts owns the law;
-// these doors only carry the token to it).
-
-const productionSyncFn = createServerFn({ method: "POST" }).validator(
-  z.object({ token: z.string() })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st, ctx) => {
-    const landed = resolveProductionJobs(st, ctx.now);
-    return { ok: true, note: landed.length > 0 ? `Off the line: ${landed.join(" · ")}` : undefined };
-  })
-);
-
-const productionRefineFn = createServerFn({ method: "POST" }).validator(
-  z.object({ token: z.string(), batches: z.number().int().min(1).max(100_000) })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st) => {
-    const res = refineAlloys(st, data.batches);
-    return res.ok ? { ok: true, note: res.note } : { ok: false, error: res.error ?? "The refine was refused." };
-  })
-);
-
-const PRODUCTION_COMPONENT_IDS: readonly string[] = ["hull-frame", "power-cell", "weapon-mount", "sensor-core", "drive-coil"];
-const PRODUCTION_MODULE_IDS: readonly string[] = ["mining", "salvage", "extractor"];
-const PRODUCTION_ARMOR_KINDS: readonly string[] = ["plate", "ablative", "reactive"];
-const PRODUCTION_HULL_CLASSES: readonly string[] = ["scout", "frigate", "herald", "vanguard", "bulwark", "fatcat", "tender"];
-
-const productionStartFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    kind: z.enum(["component", "weapon", "armor", "module", "hull"]),
-    ref: z.string().min(1).max(64),
-    tier: z.number().int().min(1).max(3).optional(),
-  })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st, ctx) => {
-    let res: ProdResult | undefined;
-    switch (data.kind) {
-      case "component":
-        if (!PRODUCTION_COMPONENT_IDS.includes(data.ref)) return { ok: false, error: "No such component on the line." };
-        res = startComponentJob(st, data.ref as ComponentId, ctx.now);
-        break;
-      case "weapon":
-        res = startWeaponJob(st, data.ref, ctx.now);
-        break;
-      case "armor":
-        if (!PRODUCTION_ARMOR_KINDS.includes(data.ref)) return { ok: false, error: "No such armor kind on the line." };
-        res = startArmorJob(st, data.ref as ArmorKind, data.tier ?? 1, ctx.now);
-        break;
-      case "module":
-        if (!PRODUCTION_MODULE_IDS.includes(data.ref)) return { ok: false, error: "No such module on the line." };
-        res = startModuleJob(st, data.ref as ModuleBuildId, ctx.now);
-        break;
-      case "hull":
-        if (!PRODUCTION_HULL_CLASSES.includes(data.ref)) return { ok: false, error: "No such hull on the line." };
-        res = startHullJob(st, data.ref as ShipClass, ctx.now);
-        break;
-    }
-    return res && res.ok ? { ok: true, note: res.note } : { ok: false, error: res?.error ?? "The line refused the job." };
-  })
-);
-
-const productionRepairFn = createServerFn({ method: "POST" }).validator(
-  z.object({ token: z.string(), itemId: z.string().min(1).max(128) })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st, ctx) => {
-    const res = startRepairJob(st, data.itemId, ctx.now);
-    return res.ok ? { ok: true, note: res.note } : { ok: false, error: res.error ?? "The bench refused the piece." };
   })
 );
 
@@ -4675,6 +4470,39 @@ const beginResearchFn = createServerFn({ method: "POST" }).validator(
     if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
   }
   return { ok: res.ok, error: res.error, state: res.state ? publicState(res.state) : undefined };
+});
+
+// THE OFFICER'S COURSE (owner, Nov 22 2026): lay in / drop a step /
+// clear the helm officer's working queue (game/officer-course.ts).
+// The record mutates in place on the loaded state and is saved back
+// whenever the call ran — laying a course also lets the engine's
+// driver start the first step on the next advance.
+const officerCourseFn = createServerFn({ method: "POST" }).validator(
+  z.object({
+    token: z.string(),
+    op: z.enum(["set", "drop", "clear"]),
+    techId: z.string().optional(),
+  })
+).handler(async ({ data }): Promise<GameResult> => {
+  const accountId = await accountForToken(data.token);
+  if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
+  const st = await loadActiveState(accountId);
+  if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
+  const now = Date.now();
+  const state = engine.advance(st, now);
+  if (data.op === "set") {
+    if (!data.techId) return { ok: false, error: "Name the goal first." };
+    const course = setOfficerCourse(state, data.techId, now);
+    if (!course) return { ok: false, error: "That course is already charted — or already yours.", state: publicState(state) };
+    engine.driveOfficerCourse(state, now);
+  } else if (data.op === "drop") {
+    if (data.techId) dropOfficerCourseStep(state, data.techId);
+  } else {
+    clearOfficerCourse(state);
+  }
+  const saved = await saveActiveState(accountId, state);
+  if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
+  return { ok: true, state: publicState(state) };
 });
 
 // Crates (owner 2026-11-08): pack / lock / open / hack / haul / unload /
@@ -8884,6 +8712,7 @@ export {
   equipHeroGearFn,
   unequipHeroGearFn,
   beginResearchFn,
+  officerCourseFn,
   crateVerbFn,
   recoveryVerbFn,
   groundCrateSnatchFn,
@@ -8918,13 +8747,6 @@ export {
   shipScanFn,
   victorSettleFn,
   victorRecallFn,
-  victorExtractorPlantFn,
-  victorExtractorCollectFn,
-  victorExtractorUprootFn,
-  productionSyncFn,
-  productionRefineFn,
-  productionStartFn,
-  productionRepairFn,
   jumpShipFn,
   soloFlightFn,
   stagingPostPlantFn,

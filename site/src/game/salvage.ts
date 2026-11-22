@@ -37,7 +37,6 @@
 // doors in api.ts; the faces in GroundView + the loadout window.
 // ============================================================================
 
-import { armorKindDef, type ArmorKind } from "./armor";
 import { raceHoldCapacity } from "./race-hulls";
 import { turretPackSpec, turretPackStateOf, type TurretPackState } from "./turret-packs";
 import { grantModifierPart, halfBend, modifierDef, remnantIntervalS, type ModifierState } from "./modifiers";
@@ -123,11 +122,6 @@ export interface SalvageItem {
   ref: string;
   /** armor only: the plating tier this piece carries. */
   tier?: number;
-  /** armor only: the plating KIND — carried ONLY by pieces the
-   *  production line made (wave 3, decision D4): a produced piece
-   *  knows its kind. A SALVAGED piece names no kind and wears plate
-   *  (wave-2 pencil 9 stands untouched for salvage). */
-  armorKind?: ArmorKind;
   /** Counted stacks (resources); 1 for instances. */
   qty: number;
   /** modifier only: the part's catalogue lines. */
@@ -152,9 +146,7 @@ export function salvageItemName(item: SalvageItem): string {
     case "gun":
       return turretPackSpec(item.ref)?.name ?? item.ref;
     case "armor":
-      return item.armorKind
-        ? `${armorKindDef(item.armorKind).name} plating — Tier ${item.tier ?? 0}`
-        : `Tier ${item.tier ?? 0} plating`;
+      return `Tier ${item.tier ?? 0} plating`;
     case "modifier":
       return (item.lines ?? []).map((id) => modifierDef(id)?.name ?? id).join(" + ") || "Modifier part";
     case "resource":
@@ -269,8 +261,6 @@ export interface ShipSalvageSnapshot {
   /** Her mining hold's contents (belt truth, passed by the caller). */
   holdEmbers: number;
   holdAlloys: number;
-  /** Plasma traces in her hold (wave 3 — the deep belt's kind). */
-  holdPlasma?: number;
   /** FITTED INSTANCE PIECES (the gear locker's instances standing
    *  on her when she fell): when one stands it REPLACES the plain
    *  gunKind/tier/toolKind entry — the piece itself is what the
@@ -315,7 +305,6 @@ function shipRawItems(snap: ShipSalvageSnapshot): RawItem[] {
   }
   if (snap.holdEmbers >= 1) raw.push({ kind: "resource", ref: "embers", qty: Math.floor(snap.holdEmbers) });
   if (snap.holdAlloys >= 1) raw.push({ kind: "resource", ref: "alloys", qty: Math.floor(snap.holdAlloys) });
-  if ((snap.holdPlasma ?? 0) >= 1) raw.push({ kind: "resource", ref: "plasma", qty: Math.floor(snap.holdPlasma ?? 0) });
   // The hull herself: scrap alloy, priced off her mass (PENCIL).
   const scrap = Math.round(Math.max(0, snap.mass) / 10);
   if (scrap >= 1) raw.push({ kind: "resource", ref: "alloys", qty: scrap });
@@ -434,10 +423,6 @@ export function saneSalvageItem(raw: unknown): SalvageItem | null {
     kind: o.kind,
     ref: o.ref,
     tier: typeof o.tier === "number" && Number.isFinite(o.tier) ? Math.max(0, Math.floor(o.tier)) : undefined,
-    armorKind:
-      o.armorKind === "plate" || o.armorKind === "ablative" || o.armorKind === "reactive"
-        ? (o.armorKind as ArmorKind)
-        : undefined,
     qty: typeof o.qty === "number" && Number.isFinite(o.qty) ? Math.max(1, Math.floor(o.qty)) : 1,
     lines: Array.isArray(o.lines) ? o.lines.filter((l): l is string => typeof l === "string") : undefined,
     contents: Array.isArray(o.contents) ? (o.contents as CrateContentsEntry[]) : undefined,

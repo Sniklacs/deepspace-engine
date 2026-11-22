@@ -1365,7 +1365,7 @@ export default function BattlesTab({ state, now, token, onDecision, tutorial, mu
   const showTutOffer =
     !tutUi.progress.offerDismissed && !isActComplete(tutUi.progress, BATTLE_TUT_ACT);
   return (
-    <div className="mx-auto max-w-4xl space-y-4 p-4">
+    <div className="mx-auto max-w-4xl space-y-4 p-4" data-testid="battles-tab">
       <div className="relative overflow-hidden rounded-xl border border-line">
         <img
           src="/art/battles/battle-raid.webp"

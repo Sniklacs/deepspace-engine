@@ -8,19 +8,15 @@
 // With nothing active it renders nothing — the school never nags uninvited.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CrewMember } from "../../game/war/battle-scene-ui-store";
-import { noteTutEvent, placeWalked } from "../../game/tutorial/framework";
+import { noteTutEvent } from "../../game/tutorial/framework";
 import {
   closePrologueReplay,
-  doorDone,
   markDoorPrologueSeen,
   markPrologueServedThisSession,
-  openSettingsBeat,
   prologueLoginServeDue,
   setStoryOpen,
-  settingsBeatSeen,
   useTutorial,
 } from "../../game/tutorial/ui-store";
-import { useControlSurfaceActive } from "../../game/windows/float-yield";
 import {
   deviceServerSnapshot,
   deviceSnapshot,
@@ -33,7 +29,6 @@ import AdjutantMeet from "./AdjutantMeet";
 import TutorialCard from "./TutorialCard";
 import LessonCardDock from "./LessonCardDock";
 import WalkthroughCard from "./WalkthroughCard";
-import SettingsBeatCard from "./SettingsBeatCard";
 import LearnOverlay from "./LearnOverlay";
 import GameHallOverlay from "../GameHallOverlay";
 
@@ -42,7 +37,6 @@ export default function TutorialHost({
   attackerRace,
   defenderRace,
   currentTab,
-  appointmentDue,
 }: {
   crew?: CrewMember[];
   attackerRace?: string | null;
@@ -51,14 +45,8 @@ export default function TutorialHost({
    *  already standing on counts as visited (they shouldn't have to leave
    *  and come back to satisfy a "go to" step). */
   currentTab?: string;
-  /** THE APPOINTMENT'S SHADOW (Nov 8 2026): the Adjutant's appointment
-   *  card is due to stand in this same corner (play.tsx computes the
-   *  state-side measure). The Settings beat never stacks on a story
-   *  beat: while the appointment is due, the beat waits. */
-  appointmentDue?: boolean;
 }) {
-  const { run, battleOpen, cardOpen, walk, learnOpen, prologueReplayOpen, settingsBeatOpen, progress } = useTutorial();
-  const surfaceActive = useControlSurfaceActive();
+  const { run, battleOpen, cardOpen, walk, learnOpen, prologueReplayOpen } = useTutorial();
   // THE LANGUAGE GATE (fix, Nov 8 2026): the first-run picker is a
   // root-mounted full-screen overlay (LanguageGate, in __root) that
   // stands on every route while the device record is un-chosen — and
@@ -158,46 +146,13 @@ export default function TutorialHost({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentTab, clearAir, storyPhase]);
 
-  // ======================================================================
-  // THE SETTINGS BEAT (owner, Nov 8 2026): "make sure that people know
-  // what the settings area is — that they know that they can go and
-  // change things. That's very important."
-  //
-  // Exactly once, the Adjutant tells a player his dials exist. The
-  // gate is the school's own discipline, every clause a veto that
-  // leaves the beat unconsumed for the next clear moment:
-  //   · the home surface only (currentTab "colony" — this host's
-  //     founding-screen mounts pass no tab, so the door/founding flow
-  //     never sees it; the beat belongs to the first Cradle stand
-  //     AFTER founding);
-  //   · past the door's beginning, by the door's own measure
-  //     (doorDone — the guided battle behind him, or a later session:
-  //     the same line that releases the Debrief and the Cradle
-  //     walkthrough, so the beginning stays as clear as its law
-  //     demands);
-  //   · the Cradle has already introduced itself (its walkthrough
-  //     walked or skipped — home's purpose comes before its dials,
-  //     and the two cards can never race for the corner);
-  //   · clear air — no story (storyPhase), no battle, no walkthrough,
-  //     no lesson card, no Learn overlay, no replay, no control
-  //     surface standing (the FLOAT YIELD: a ground owns its corner);
-  //   · the appointment is not due (play.tsx's measure) — a story
-  //     beat owns the corner first, and the appointment's own due-ness
-  //     carries the reverse clause for a beat already standing.
-  // The record is ui-store's: served once, settled by either exit.
-  // ======================================================================
-  const beatClearAir =
-    clearAir && !(run && cardOpen) && !prologueReplayOpen && storyPhase === null && !surfaceActive;
-  useEffect(() => {
-    if (currentTab !== "colony") return; // the home surface, shell mounts only
-    if (settingsBeatOpen || settingsBeatSeen()) return;
-    if (!beatClearAir) return;
-    if (appointmentDue) return;
-    if (!placeWalked(progress, "cradle")) return;
-    if (!doorDone()) return;
-    openSettingsBeat();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentTab, beatClearAir, storyPhase, appointmentDue, progress, settingsBeatOpen]);
+  // THE SETTINGS BEAT — RETIRED (owner, Nov 22 2026): the once-only
+  // unprompted card that told a player his dials exist is gone with
+  // the pop-up family. Settings is now a destination the helm
+  // officer DIRECTS to when asked (game/help-guide.ts), and his
+  // Settings show-through points at the very switch that governs
+  // him. The beat's record in ui-store stands untouched, un-fired.
+
   useEffect(() => {
     const actId = run && run.status === "active" ? run.actId : null;
     if (actId && startedActRef.current !== actId) {
@@ -236,26 +191,6 @@ export default function TutorialHost({
       {walk && storyPhase === null && !prologueReplayOpen ? (
         <div className="fixed bottom-[calc(var(--spacing-nav,64px)+var(--dock-h,0px)+env(safe-area-inset-bottom)+12px)] left-3 z-[120] w-[min(92vw,380px)]" data-testid="walkthrough-card-float">
           <WalkthroughCard />
-        </div>
-      ) : null}
-      {/* THE SETTINGS BEAT (Nov 8 2026): the same corner, the same
-          anchor — and never at the same time as anything else that
-          rides it. The render gate re-checks the sky the opening gate
-          checked: if a battle, a walkthrough, a lesson, a ground or
-          the story claims the screen after the card was raised, the
-          card HIDES (unconsumed — the record is written only by its
-          own exits) and stands again at the next clear Cradle stand. */}
-      {settingsBeatOpen &&
-      currentTab === "colony" &&
-      !walk &&
-      !(run && cardOpen) &&
-      !battleOpen &&
-      !learnOpen &&
-      !prologueReplayOpen &&
-      storyPhase === null &&
-      !surfaceActive ? (
-        <div className="fixed bottom-[calc(var(--spacing-nav,64px)+var(--dock-h,0px)+env(safe-area-inset-bottom)+12px)] left-3 z-[120] w-[min(92vw,380px)]" data-testid="settings-beat-float">
-          <SettingsBeatCard />
         </div>
       ) : null}
       <LearnOverlay />

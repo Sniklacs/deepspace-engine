@@ -506,27 +506,30 @@ export default function SettingsSheet({
           </div>
         </section>
 
-        {/* 3b · YOUR ADJUTANT (owner, Nov 13 2026): he watches while
-            you work and pops up when a page starts eating your time.
-            His off switch lives here, beside the Prologue's — the
-            device record's adjutantPopups, default ON (the watching
-            IS the ruling). Off silences only the unasked offers; the
-            lessons remain one tap away in Learn either way. */}
+        {/* 3b · YOUR HELM OFFICER (owner, Nov 13 2026; RE-POINTED
+            Nov 22 2026): the switch is HIM, whole. ON — he stands in
+            every room, quiet and tappable: tap his face for help, he
+            speaks the news when work finishes, and he keeps your
+            course. OFF — he does not stand in the rooms at all:
+            gone, not muted. The device record's adjutantPopups,
+            default ON. The pop-ups this switch once promised are
+            dead outright (Nov 22 ruling) — no setting brings them
+            back. */}
         <section aria-labelledby="settings-adjutant" className="space-y-1.5">
           <h3 id="settings-adjutant" className="eyebrow">
-            {t("settings.adjutant", "Your adjutant")}
+            {t("settings.adjutant", "Your helm officer")}
           </h3>
           <p className="text-[11px] leading-snug text-text-3">
-            {t("settings.adjutantSub", "He teaches the school — and he watches while you work. When a page starts eating your time, he pops up and offers to show you the road.")}
+            {t("settings.adjutantSub", "He stands in every room and knows the game cold. Tap his face when you can't find something — he takes you straight to it. He speaks when work finishes, and he always knows your next step.")}
           </p>
           <div data-testid="settings-adjutant-popups">
             <span className="text-[12px] font-semibold text-zinc-200">
-              {t("settings.adjutantPopups", "Adjutant pop-ups")}
+              {t("settings.adjutantPopups", "Helm officer in the rooms")}
             </span>
             <div className="mt-1.5">
               <SegmentedControl
                 size="tap"
-                ariaLabel={t("settings.adjutantPopups", "Adjutant pop-ups")}
+                ariaLabel={t("settings.adjutantPopups", "Helm officer in the rooms")}
                 value={s.adjutantPopups ? "on" : "off"}
                 onChange={(id) => setDeviceAdjutantPopups(id === "on")}
                 options={[
@@ -536,7 +539,7 @@ export default function SettingsSheet({
               />
             </div>
             <p className="mt-1 text-[11px] leading-snug text-text-3">
-              {t("settings.adjutantPopupsSub", "When on, your adjutant steps in when you look stuck — sitting too long on a page, mashing a button that's giving nothing back, or circling the doors. When off, he never pops up unasked; the lessons stay one tap away in Learn, as always.")}
+              {t("settings.adjutantPopupsSub", "On: he stands in every room — quiet, tappable, speaking the news and keeping your course. Off: he does not stand in the rooms at all. He never pops up to ask if you need help, either way.")}
             </p>
           </div>
         </section>
