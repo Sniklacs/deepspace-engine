@@ -28,6 +28,7 @@ import { weaponDef, WEAPONS, type MaterialBill, type MaterialId } from "./weapon
 import { ARMOR_KIND_DEFS, armorKindDef, type ArmorKind } from "./armor";
 import { turretPackStateOf, TURRET_PACK_KINDS } from "./turret-packs";
 import { ensureSalvage, grantSalvageGear, saneSalvageItem, type SalvageItem } from "./salvage";
+import { shieldGeneratorDef } from "./shields";
 import { ensureRelics } from "./relics";
 import { SHIP_BUILD_MS, SHIP_COST, ensureWorldMap, type ShipClass } from "./worldmap";
 import { ensurePersonalShipyard, shipFromBuild } from "./shipyard";
@@ -213,6 +214,38 @@ export const MODULE_RECIPES: Record<ModuleBuildId, ItemRecipe & { name: string }
   extractor: { name: "Extractor Pack", ...recipe({ "hull-frame": 1, "power-cell": 1 }, { warplate: 1 }, 6) },
 };
 
+/** SHIELD RECIPES (loadout-stage build, Nov 22 2026 — all PENCIL):
+ *  a generator is electronics — power cells and coils, no mount —
+ *  and each recipe's expansion (components + raw) totals the
+ *  generator's catalogue bill in shields.ts exactly (test-pinned,
+ *  the weapon recipes' discipline). Tiered like armor: the bill
+ *  and the clock scale by the tier being built. */
+export const SHIELD_RECIPES: Record<string, ItemRecipe & { name: string }> = {
+  "shield-veil": { name: "Veil Generator", ...recipe({ "power-cell": 1 }, { warplate: 2 }, 6) },
+  "shield-aegis": { name: "Aegis Generator", ...recipe({ "power-cell": 1, "drive-coil": 1 }, { warplate: 1, embers: 2 }, 8) },
+  "shield-bastion": { name: "Bastion Generator", ...recipe({ "power-cell": 2, "sensor-core": 1 }, { warplate: 5, plasma: 1 }, 10) },
+};
+
+/** One generator at one tier: bill and clock scale by tier (the
+ *  armor grammar), components and raw alike. */
+export function shieldRecipe(genId: string, tier: number): (ItemRecipe & { name: string }) | null {
+  const base = SHIELD_RECIPES[genId];
+  if (!base) return null;
+  const t = Math.max(1, Math.min(3, Math.floor(tier) || 1));
+  const components: PartsBill = {};
+  for (const id of COMPONENT_IDS) {
+    const n = base.components[id] ?? 0;
+    if (n > 0) components[id] = n * t;
+  }
+  return {
+    name: base.name,
+    components,
+    raw: billScale(base.raw, t),
+    minutes: base.minutes * t,
+    total: billScale(base.total, t),
+  };
+}
+
 /** ARMOR RECIPES (spec §4): raw only — billPerTier × tier off armor.ts.
  *  Minutes: 3 per tier (PENCIL). */
 export function armorRecipe(kind: ArmorKind, tier: number): ItemRecipe {
@@ -263,7 +296,7 @@ export const HULL_RECIPES: Record<ShipClass, ItemRecipe> = {
 
 // ---- the colony's production state ------------------------------------------------------
 
-export type ProdJobKind = "component" | "weapon" | "armor" | "module" | "hull" | "repair";
+export type ProdJobKind = "component" | "weapon" | "armor" | "module" | "hull" | "repair" | "shield";
 
 export interface ProdJob {
   id: string;
@@ -317,7 +350,7 @@ export function ensureProduction(holder: { production?: ProductionState | Partia
       typeof j.id === "string" &&
       typeof j.ref === "string" &&
       typeof j.readyAt === "number" &&
-      (j.kind === "component" || j.kind === "weapon" || j.kind === "armor" || j.kind === "module" || j.kind === "hull" || j.kind === "repair"),
+      (j.kind === "component" || j.kind === "weapon" || j.kind === "armor" || j.kind === "module" || j.kind === "hull" || j.kind === "repair" || j.kind === "shield"),
   );
   for (const j of st.jobs) {
     if (j.kind === "repair" && j.item) {
@@ -530,6 +563,27 @@ export function startModuleJob(st: GameState, moduleId: ModuleBuildId, now: numb
   );
 }
 
+/** BUILD A SHIELD GENERATOR at a tier (loadout-stage build): she
+ *  lands as a gear-locker instance under salvage discipline, ready
+ *  for the fit doors to seat — the module landing's shape. */
+export function startShieldJob(st: GameState, genId: string, tier: number, now: number): ProdResult {
+  const def = shieldGeneratorDef(genId);
+  const rec = shieldRecipe(genId, tier);
+  if (!def || !rec) return { ok: false, error: "That generator is not built on the line." };
+  const t = Math.max(1, Math.min(3, Math.floor(tier) || 0));
+  if (t < 1) return { ok: false, error: "Name a generator tier — 1, 2 or 3." };
+  return startJob(
+    st,
+    "shield",
+    genId,
+    `${def.name} — Tier ${t}`,
+    { bill: rec.raw, parts: rec.components, raceMat: 0 },
+    rec.minutes,
+    now,
+    { tier: t },
+  );
+}
+
 /** BUILD A HULL on the line (spec §1 parts bill + race material kept;
  *  decision D2: she lands in the personal roster beside the yard's
  *  own builds, named by shipFromBuild as every hull is). */
@@ -565,6 +619,11 @@ export function buildBillForItem(item: SalvageItem): MaterialBill | null {
     case "tool":
       if (item.ref === "mining" || item.ref === "salvage") return MODULE_RECIPES[item.ref].total;
       return null;
+    case "shield": {
+      const def = shieldGeneratorDef(item.ref);
+      if (!def) return null;
+      return billScale(def.bill, Math.max(1, Math.floor(item.tier ?? 1)));
+    }
     default:
       return null;
   }
@@ -587,6 +646,7 @@ export function repairMinutesForItem(item: SalvageItem): number {
   if (item.kind === "gun") build = WEAPON_RECIPES[item.ref]?.minutes ?? 6;
   else if (item.kind === "armor") build = 3 * Math.max(1, Math.floor(item.tier ?? 1));
   else if (item.kind === "tool") build = MODULE_RECIPES[item.ref as ModuleBuildId]?.minutes ?? 6;
+  else if (item.kind === "shield") build = shieldRecipe(item.ref, Math.max(1, Math.floor(item.tier ?? 1)))?.minutes ?? 6;
   return Math.max(1, Math.round(build / 2));
 }
 
@@ -594,6 +654,7 @@ export function itemDisplayName(item: SalvageItem): string {
   if (item.kind === "gun") return weaponDef(item.ref)?.name ?? item.ref;
   if (item.kind === "armor") return `${armorKindDef(item.armorKind).name} plating — Tier ${Math.max(0, Math.floor(item.tier ?? 0))}`;
   if (item.kind === "tool") return MODULE_RECIPES[item.ref as ModuleBuildId]?.name ?? `${item.ref} module`;
+  if (item.kind === "shield") return `${shieldGeneratorDef(item.ref)?.name ?? "Shield generator"} — Tier ${Math.max(0, Math.floor(item.tier ?? 0))}`;
   return item.ref;
 }
 
@@ -675,6 +736,10 @@ export function resolveProductionJobs(st: GameState, now: number): string[] {
         } else {
           grantSalvageGear(st, { kind: "tool", ref: job.ref, qty: 1, remnant: false });
         }
+        break;
+      }
+      case "shield": {
+        grantSalvageGear(st, { kind: "shield", ref: job.ref, tier: job.tier ?? 1, qty: 1, remnant: false });
         break;
       }
       case "hull": {

@@ -37,6 +37,7 @@ import { BUGGY_TANK, SHIP_TANK, createMachinePower, machineSilent } from "../../
 import { ensureSalvage, salvageItemName, salvageItemStateLine } from "../../game/salvage";
 import { gunClassAllowed, gunClassGateLine, weaponDef } from "../../game/weapons";
 import { ARMOR_KINDS, armorPoolMax } from "../../game/armor";
+import { shieldGateLine, shieldGeneratorDef, shieldPoolMax } from "../../game/shields";
 import { SHIP_TOOL_KINDS } from "../../game/ship-tool-seam";
 import { escortCandidates } from "../../game/escort";
 import { openWindow } from "../../game/windows/window-store";
@@ -63,12 +64,15 @@ function noteRackForSchool(vehicle: VehicleId, change: VehicleFitChange): void {
   }
 }
 
-export type VehicleFitSection = "gun" | "armor" | "rack" | "crew" | "keeper" | "presets" | "tool";
+export type VehicleFitSection = "gun" | "armor" | "rack" | "crew" | "keeper" | "presets" | "tool" | "shield";
 
 const SECTIONS: VehicleFitSection[] = ["gun", "armor", "rack", "crew", "keeper", "presets"];
 /** The ship's sections carry the TOOL seat too (salvage build,
- *  Nov 22 2026) — the buggy has no tool seat and never shows it. */
-const SHIP_SECTIONS: VehicleFitSection[] = [...SECTIONS, "tool"];
+ *  Nov 22 2026) — the buggy has no tool seat and never shows it.
+ *  The SHIELD seat (loadout-stage build) stands on BOTH machines:
+ *  the buggy carries LIGHT generators, the ship her class table. */
+const SHIP_SECTIONS: VehicleFitSection[] = [...SECTIONS, "shield", "tool"];
+const BUGGY_SECTIONS: VehicleFitSection[] = [...SECTIONS, "shield"];
 
 /** Dry-run a change against a clone of the colony's fitting-relevant
  *  state: the verb is deterministic, so the verdict (and its ledger)
@@ -151,7 +155,7 @@ export function VehicleFitWindowBody({ state, vehicle, initialSection, atBase, m
   /** The gear locker (salvage build): recovered instances that fit
    *  as themselves — guns, plating, tool modules. */
   const locker = useMemo(() => ensureSalvage(state).gear, [state]);
-  const sections = vehicle === "ship" ? SHIP_SECTIONS : SECTIONS;
+  const sections = vehicle === "ship" ? SHIP_SECTIONS : BUGGY_SECTIONS;
 
   const doChange = (change: VehicleFitChange) => {
     if (!onVehicleFit) {
@@ -472,6 +476,58 @@ export function VehicleFitWindowBody({ state, vehicle, initialSection, atBase, m
                 onFit={() => doChange({ type: "fit-gear-plating", itemId: item.id })}
               />
             ))}
+          </div>
+        ) : null}
+
+        {section === "shield" ? (
+          <div className="space-y-1.5" data-testid="vehicle-shield-seat">
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-text-3">{t("vehicle.shieldTitle", "Shield generator")}</h4>
+            <p className="text-[11px] text-text-3">
+              {t("vehicle.shieldLine", "A fitted generator raises a shield pool that eats fire BEFORE her armor and hull — and climbs back on its own out of combat. Pulse taxes a shield hardest; a burst she shrugs best.")}
+            </p>
+            {fit.shieldInstance ? (
+              <div className="flex items-center gap-2 rounded-lg border border-cyan-300/50 bg-cyan-400/10 px-2.5 py-2" data-testid="vehicle-shield-instance">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-xs font-medium text-text-1">{salvageItemName(fit.shieldInstance)}</span>
+                  <span className="block text-[11px] text-text-3">
+                    {salvageItemStateLine(fit.shieldInstance)} · {t("vehicle.fromSalvage")} ·{" "}
+                    {(() => {
+                      const max = shieldPoolMax(fit.shieldInstance.ref, fit.shieldInstance.tier ?? 0, fit.shieldInstance.remnant);
+                      const live = state.vehicleMachines?.[vehicle]?.shield;
+                      return live && live.max === max
+                        ? t("vehicle.shieldHaveLine", "Shield — have {now} of {max}", { now: String(live.pool), max: String(max) })
+                        : t("vehicle.shieldHaveLine", "Shield — have {now} of {max}", { now: String(max), max: String(max) });
+                    })()}
+                  </span>
+                </span>
+                <button data-testid="vehicle-shield-instance-unfit" onClick={() => doChange({ type: "fit-shield", itemId: null })} className="min-h-[36px] shrink-0 rounded-lg border border-cyan-300/40 bg-cyan-400/15 px-2.5 text-xs font-semibold text-cyan-100">
+                  {t("vehicle.unfit")}
+                </button>
+              </div>
+            ) : (
+              <p className="text-[11px] text-text-3">{t("vehicle.shieldNone", "No generator stands fitted — she is unshielded. Generators are built on the production line and salvaged off wrecks; they wait in the gear locker.")}</p>
+            )}
+            {locker.filter((i) => i.kind === "shield").map((item) => {
+              const def = shieldGeneratorDef(item.ref);
+              const gate = def
+                ? vehicle === "ship"
+                  ? shieldGateLine("ship", shipCls, item.ref)
+                  : shieldGateLine("buggy", "scout", item.ref)
+                : null;
+              const pool = shieldPoolMax(item.ref, item.tier ?? 0, item.remnant);
+              return (
+                <GunRow
+                  key={item.id}
+                  name={salvageItemName(item)}
+                  sub={gate ?? `${t(`vehicle.cls.${def?.cls ?? "light"}`)} · ${t("vehicle.shieldPoolLine", "{pool} pts of shield", { pool: String(pool) })} · ${salvageItemStateLine(item)} · ${t("vehicle.fromSalvage")}`}
+                  fitted={false}
+                  fittedLabel={t("vehicle.fitted")}
+                  fitLabel={t("vehicle.fit")}
+                  testId={`vehicle-shield-gear-${item.id}`}
+                  onFit={() => doChange({ type: "fit-shield", itemId: item.id })}
+                />
+              );
+            })}
           </div>
         ) : null}
 

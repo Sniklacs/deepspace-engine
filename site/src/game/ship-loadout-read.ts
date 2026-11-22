@@ -41,6 +41,7 @@ import { raceBendOf, raceHoldCapacity } from "./race-hulls";
 import { shipName, type ShipClass } from "./worldmap";
 import { gunClassAllowed, weaponDef, type DamageKind, type WeaponClass } from "./weapons";
 import { armorPoolMax, type ArmorKind } from "./armor";
+import { shieldGeneratorDef, shieldPoolMax } from "./shields";
 
 /** The colony shape this read works on — structural, the
  *  vehicle-loadouts pattern: this module never imports GameState. */
@@ -94,6 +95,24 @@ export interface ShipLoadoutRead {
    *  this is the capacity the fit record stands behind. */
   armorKind: ArmorKind;
   armorPoolMax: number;
+  /** THE SHIELD (loadout-stage build, Nov 22 2026 — game/shields.ts):
+   *  the fitted generator's name and the pool it raises, read off
+   *  the same fit record the judges price. Null name + 0 max = no
+   *  generator stands: the surface shows NO shield line (a shield
+   *  is a shield only when one is fitted). The pool's live
+   *  remainder is session truth on the machine state — the ground
+   *  host reads it there; this is the capacity the fit stands
+   *  behind, the armor pool's own read shape. */
+  shieldName: string | null;
+  shieldGenId: string | null;
+  shieldTier: number;
+  shieldRemnant: boolean;
+  shieldPoolMax: number;
+  /** The pool as she was LEFT, from the parked record (vehicle-
+   *  persistence carries it, the hull01 pattern) — null when she
+   *  isn't standing or no record of the pool stands. The surface
+   *  speaks "have X of Y" off this; without it, capacity words. */
+  shieldNowPts: number | null;
   hullTier: number;
   mass: ShipMassBreakdown;
   /** Fitted top speed, mph — base 300 × pilot × hull factor. */
@@ -153,10 +172,13 @@ export function shipLoadoutRead(holder: ShipLoadoutHolder, opts: ShipLoadoutRead
       : null;
 
   const bend = raceBendOf(holder.race);
+  const shieldGen = fit.shieldInstance ? shieldGeneratorDef(fit.shieldInstance.ref) : null;
+  const shieldTier = fit.shieldInstance ? Math.max(0, Math.floor(fit.shieldInstance.tier ?? 0) || 0) : 0;
   const mass = shipMassOf({
     cls,
     fitGun: effectiveGun,
     fitTier: tier,
+    shieldTier,
     holdUnits: holdUnits ?? 0,
     buggyAboard,
     massMult: opts.massMult,
@@ -195,6 +217,14 @@ export function shipLoadoutRead(holder: ShipLoadoutHolder, opts: ShipLoadoutRead
       : null,
     armorKind: fit.platingKind,
     armorPoolMax: armorPoolMax(fit.platingKind, tier),
+    shieldName: shieldGen?.name ?? null,
+    shieldGenId: fit.shieldInstance?.ref ?? null,
+    shieldTier,
+    shieldRemnant: fit.shieldInstance?.remnant === true,
+    shieldPoolMax: fit.shieldInstance
+      ? shieldPoolMax(fit.shieldInstance.ref, shieldTier, fit.shieldInstance.remnant === true)
+      : 0,
+    shieldNowPts: rec?.shield ? rec.shield.pool : null,
     hullTier: tier,
     mass,
     topSpeedMph,

@@ -22,6 +22,7 @@ import { ensureSalvage, holdUnitsOf, salvageItemLine } from "../../game/salvage"
 import { shipModifierLinesOf, shipMassMultOf } from "../../game/ship-modifier-seam";
 import { turretPackSpec } from "../../game/turret-packs";
 import { VehicleFitWindowBody, type RecoveryDoorVerb } from "./VehicleFitWindowBody";
+import { ShipStage } from "./ShipStage";
 import type { FitContext, VehicleFitChange, VehicleId } from "../../game/vehicle-loadouts";
 
 export interface ShipLoadoutBodyProps {
@@ -87,6 +88,11 @@ export function ShipLoadoutBody({ state, moving, atBase, initialSection, onVehic
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="ship-loadout-body">
+      {/* THE TURNTABLE STAGE (loadout-stage build, Nov 22 2026):
+          she stands here in her race's skin and turns under the
+          player's hand; what she wears is what she shows — the
+          pieces ride the same fit record the ledger below reads. */}
+      <ShipStage state={state} read={read} />
       {/* THE READ — the ship as fitted, one fact per line */}
       <div className="border-b border-white/10 px-3 py-2" data-testid="ship-loadout-read">
         <h4 className="text-xs font-semibold uppercase tracking-wider text-amber-100">
@@ -137,6 +143,23 @@ export function ShipLoadoutBody({ state, moving, atBase, initialSection, onVehic
               testId="ship-loadout-pool"
             />
           ) : null}
+          {/* THE SHIELD (loadout-stage build): the line stands ONLY
+              when a generator is fitted — an unshielded ship shows
+              no shield line, never a fake one. The words are the
+              one read everywhere: Shield — have X of Y (the pool
+              as left, from her record; at the desk before she has
+              stood with it, her whole pool). */}
+          {read.shieldPoolMax > 0 ? (
+            <Row
+              label={t("shiploadout.shield", "Shield")}
+              value={t("shiploadout.shieldLine", "have {now} of {max} — {name}", {
+                now: String(read.shieldNowPts ?? read.shieldPoolMax),
+                max: String(read.shieldPoolMax),
+                name: read.shieldName ?? "",
+              })}
+              testId="ship-loadout-shield"
+            />
+          ) : null}
           <Row label={t("shiploadout.hullTier", "Hull tier")} value={String(read.hullTier)} />
           <Row
             label={t("shiploadout.hull", "Hull")}
@@ -156,6 +179,9 @@ export function ShipLoadoutBody({ state, moving, atBase, initialSection, onVehic
           <Row label={t("shiploadout.massHull", "Mass — hull")} value={fmtNum(read.mass.hull)} />
           <Row label={t("shiploadout.massGun", "Mass — gun")} value={fmtNum(read.mass.gun)} />
           <Row label={t("shiploadout.massPlating", "Mass — plating")} value={fmtNum(read.mass.plating)} />
+          {read.mass.shield > 0 ? (
+            <Row label={t("shiploadout.massShield", "Mass — shield")} value={fmtNum(read.mass.shield)} testId="ship-loadout-mass-shield" />
+          ) : null}
           <Row label={t("shiploadout.massCargo", "Mass — cargo")} value={fmtNum(read.mass.cargo)} />
           <Row label={t("shiploadout.massBuggy", "Mass — buggy aboard")} value={fmtNum(read.mass.buggy)} />
           <Row

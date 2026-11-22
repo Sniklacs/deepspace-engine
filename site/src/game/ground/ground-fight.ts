@@ -107,6 +107,7 @@ import { groundHeightAt } from "./ground-height";
 import { STAND_TARGET_HEIGHT } from "./ground-posture";
 import { BUILD_JUNK_HITS } from "../turret-packs";
 import { armorKindTakenMult, armorPoolAbsorb, type ArmorKind } from "../armor";
+import { shieldAbsorb } from "../shields";
 import { damageKindOf, type DamageKind } from "../weapons";
 import {
   trackingClassForKind,
@@ -388,6 +389,12 @@ export interface FightEvent {
    *  — the view spends the machine's live pool by it, the same
    *  judge-prices / view-applies pattern as vehicleHullUnits. */
   poolAbsorbedUnits?: number;
+  /** SHIELDS (loadout-stage build, Nov 22 2026): the SHIELD-pool
+   *  points this vehicle-hit ate, in judge units (vehicle-hit
+   *  only) — the shield spent BEFORE the armor pool and the hull;
+   *  the view spends the machine's live shield pool by it
+   *  (shields.ts shieldSpend), the same pattern as poolAbsorbedUnits. */
+  shieldAbsorbedUnits?: number;
   kind?: TroopType;
   x?: number;
   z?: number;
@@ -520,6 +527,15 @@ export interface FightVehicle {
    *  state's armorPoolPts; spent here; the spend rides the
    *  vehicle-hit verdict home (poolAbsorbedUnits). */
   armorPoolUnits?: number;
+  /** THE SHIELD POOL, in judge units (the same 100-points line):
+   *  the fitted generator's pool, stamped by the view from the
+   *  live state's shieldPoolPts (+ its whole and collapse read).
+   *  strikeVehicle eats it BEFORE the soak pool and the hull; the
+   *  spend rides the verdict home (shieldAbsorbedUnits). Absent /
+   *  0 = unshielded — the strike prices exactly as before. */
+  shieldPoolUnits?: number;
+  shieldMaxUnits?: number;
+  shieldCollapsed?: boolean;
   /** Whose machine this is, in holder words. The target picker's
    *  stance gates read it exactly as they read a turret's: only
    *  chorus / enemy machines are ever engaged; ALIGNED is a hard
@@ -900,6 +916,30 @@ function strikeVehicle(
   // read EXACTLY the standing line.
   let rest = dmg;
   let poolAbsorbedUnits = 0;
+  let shieldAbsorbedUnits = 0;
+  // THE SHIELD EATS FIRST (loadout-stage build, Nov 22 2026): the
+  // fitted generator's pool spends before the soak pool and the
+  // hull, taxed per word exactly as the machine judges price it
+  // (game/shields.ts — an unnamed hit prices at the kinetic
+  // standard). The verdict's shieldAbsorbedUnits counts POOL
+  // points (the poolAbsorbedUnits convention), while `rest` falls
+  // by the DAMAGE eaten — the tax is the difference.
+  if ((v.shieldPoolUnits ?? 0) > 0) {
+    const eat = shieldAbsorb(
+      {
+        shieldPoolPts: (v.shieldPoolUnits ?? 0) * 100,
+        shieldMaxPts: (v.shieldMaxUnits ?? v.shieldPoolUnits ?? 0) * 100,
+        shieldCollapsed: v.shieldCollapsed === true,
+      },
+      dmgKind ?? "kinetic",
+      rest * 100,
+    );
+    if (eat.spent > 0) {
+      shieldAbsorbedUnits = eat.spent / 100;
+      v.shieldPoolUnits = Math.max(0, (v.shieldPoolUnits ?? 0) - shieldAbsorbedUnits);
+      rest = eat.through / 100;
+    }
+  }
   if (dmgKind && v.armorKind) {
     const poolUnits = Math.max(0, v.armorPoolUnits ?? 0);
     const eat = armorPoolAbsorb(v.armorKind, poolUnits * 100, dmgKind, rest * 100);
@@ -913,7 +953,7 @@ function strikeVehicle(
     }
   }
   const taken = rest * (v.armorMult ?? 1);
-  if (taken <= 0 && poolAbsorbedUnits <= 0) return 0;
+  if (taken <= 0 && poolAbsorbedUnits <= 0 && shieldAbsorbedUnits <= 0) return 0;
   v.hullUnits = Math.max(0, v.hullUnits - taken);
   f.events.push({
     type: "vehicle-hit",
@@ -923,6 +963,7 @@ function strikeVehicle(
     z: v.z,
     dmg: taken,
     ...(poolAbsorbedUnits > 0 ? { poolAbsorbedUnits } : {}),
+    ...(shieldAbsorbedUnits > 0 ? { shieldAbsorbedUnits } : {}),
     sx,
     sz,
   });
@@ -1401,6 +1442,17 @@ export interface StepFightOpts {
    *  what the pool could not). Absent/null/0 = on foot: the exchange
    *  prices exactly as it did before vehicles had hit points. */
   heroVehicleHullUnits?: number | null;
+  /** SHIELDS (loadout-stage build, Nov 22 2026): the fitted
+   *  generator's pool on the machine the hero is SEATED in, in
+   *  judge units (the same stamp discipline as heroVehicleHullUnits
+   *  — the view stamps it fresh each step). The exchange spends the
+   *  SHIELD before the hull pool: a shield is a shield everywhere,
+   *  and the volley that would have priced the hull prices the
+   *  bubble first. The spend rides the vehicle-hit verdict home as
+   *  shieldAbsorbedUnits; the view spends the live pool by it.
+   *  Absent/null/0 = no generator on her — the exchange prices
+   *  exactly as it did before shields existed. */
+  heroVehicleShieldUnits?: number | null;
   bounds?: WorldRimBounds;
 }
 
@@ -1493,6 +1545,13 @@ export function stepFight(
     typeof opts?.heroVehicleHullUnits === "number" && opts.heroVehicleHullUnits > 0
       ? opts.heroVehicleHullUnits
       : undefined;
+  // THE SHIELD over that hull (loadout-stage build): the fitted
+  // generator's pool on the seated machine, threaded through the
+  // step exactly as the hull pool is — spent first, verdict home.
+  let vehicleShield: number | undefined =
+    typeof opts?.heroVehicleShieldUnits === "number" && opts.heroVehicleShieldUnits > 0
+      ? opts.heroVehicleShieldUnits
+      : undefined;
   // TURRETS vs VEHICLES (Nov 12 2026): when the fight fields the
   // seated machine as an ENTITY, the pool and the entity are ONE
   // hull — the view's stamp (opts) refreshes the entity, the ticks
@@ -1510,6 +1569,12 @@ export function stepFight(
   if (poolIsEntity) {
     if (vehiclePool === undefined) vehiclePool = seatedVehicle!.hullUnits;
     else seatedVehicle!.hullUnits = vehiclePool;
+    if (vehicleShield === undefined) {
+      vehicleShield =
+        (seatedVehicle!.shieldPoolUnits ?? 0) > 0 ? seatedVehicle!.shieldPoolUnits : undefined;
+    } else {
+      seatedVehicle!.shieldPoolUnits = vehicleShield;
+    }
   }
   f.tickAcc += step;
   while (f.tickAcc >= EXCHANGE_TICK_S && f.phase === "fighting") {
@@ -1545,14 +1610,27 @@ export function stepFight(
       let heroApplied = applied;
       let hullTookIt = false;
       if (vehiclePool !== undefined && applied > 0) {
-        const absorbed = Math.min(applied, vehiclePool);
+        // THE SHIELD SPENDS BEFORE THE HULL (loadout-stage build):
+        // the volley prices the bubble first, at the exchange's
+        // standing 1:1 (no damage word rides the rifle line — the
+        // kinetic standard of shields.ts). What the shield cannot
+        // hold reaches the hull; what the hull cannot hold reaches
+        // the man — the Aegis shape, one layer deeper.
+        let shieldTook = 0;
+        if (vehicleShield !== undefined && vehicleShield > 0 && heroApplied > 0) {
+          shieldTook = Math.min(heroApplied, vehicleShield);
+          vehicleShield -= shieldTook;
+          heroApplied -= shieldTook;
+        }
+        const absorbed = Math.min(heroApplied, vehiclePool);
         vehiclePool -= absorbed;
-        heroApplied = applied - absorbed;
-        hullTookIt = absorbed > 0;
+        heroApplied -= absorbed;
+        hullTookIt = absorbed > 0 || shieldTook > 0;
         f.events.push({
           type: "vehicle-hit",
           dmg: absorbed,
           vehicleHullUnits: vehiclePool,
+          ...(shieldTook > 0 ? { shieldAbsorbedUnits: shieldTook } : {}),
           ...(poolIsEntity ? { vehicleId: seatedVehicle!.id } : {}),
         });
         if (vehiclePool <= 0) {
@@ -1579,6 +1657,7 @@ export function stepFight(
   // in the entity too (an emptied pool is a wrecked machine).
   if (poolIsEntity && seatedVehicle) {
     seatedVehicle.hullUnits = Math.max(0, vehiclePool ?? 0);
+    if (vehicleShield !== undefined) seatedVehicle.shieldPoolUnits = Math.max(0, vehicleShield);
   }
   return drainEvents(f);
 }

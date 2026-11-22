@@ -382,6 +382,7 @@ import {
   type FightState,
   type FightVehicle,
 } from "../game/ground/ground-fight";
+import { shieldSpend } from "../game/shields";
 import type { TroopType } from "../game/war/troops";
 import { TROOP_TYPES, label as troopLabel } from "../game/war/troops";
 import { HERO_BY_ID } from "../game/heroes-data";
@@ -5068,6 +5069,11 @@ export default function GroundView({
         armorKind: veh.buggy.platingKind ?? "plate",
         armorRemnant: veh.buggy.platingRemnant === true,
         armorPoolUnits: (veh.buggy.armorPoolPts ?? 0) / 100,
+        // SHIELDS (loadout-stage build): the fitted generator's
+        // live pool rides into the judge beside the soak pool.
+        shieldPoolUnits: (veh.buggy.shieldPoolPts ?? 0) / 100,
+        shieldMaxUnits: (veh.buggy.shieldMaxPts ?? 0) / 100,
+        shieldCollapsed: veh.buggy.shieldCollapsed === true,
         holder: "mine",
         seated: veh.mode === "buggy",
       });
@@ -5091,6 +5097,9 @@ export default function GroundView({
         armorKind: veh.ship.platingKind ?? "plate",
         armorRemnant: veh.ship.platingRemnant === true,
         armorPoolUnits: (veh.ship.armorPoolPts ?? 0) / 100,
+        shieldPoolUnits: (veh.ship.shieldPoolPts ?? 0) / 100,
+        shieldMaxUnits: (veh.ship.shieldMaxPts ?? 0) / 100,
+        shieldCollapsed: veh.ship.shieldCollapsed === true,
         holder: "mine",
         seated: veh.mode === "ship",
       });
@@ -9010,9 +9019,19 @@ export default function GroundView({
             : vehSeat.mode === "ship" && vehSeat.ship && vehSeat.ship.mode === "parked"
               ? shipJudgeHullUnits(vehSeat.ship)
               : null;
+        // SHIELDS (loadout-stage build): the seated machine's live
+        // shield pool rides the same stamp — the exchange spends it
+        // before the hull, and the spend comes home on the verdict.
+        const seatedMachine =
+          vehSeat.mode === "buggy" ? vehSeat.buggy : vehSeat.mode === "ship" ? vehSeat.ship : null;
+        const heroVehicleShieldUnits =
+          seatedMachine && (seatedMachine.shieldMaxPts ?? 0) > 0 && seatedMachine.shieldCollapsed !== true
+            ? (seatedMachine.shieldPoolPts ?? 0) / 100
+            : null;
         const events = stepFight(fight, dt, pose, scene.boxes, frameContacts, {
           heroDamageMult: profile.dmgMult,
           heroVehicleHullUnits,
+          heroVehicleShieldUnits,
         });
         for (const ev of events) {
           if (ev.type === "enemy-shot" && ev.x !== undefined && ev.z !== undefined) {
@@ -9102,6 +9121,14 @@ export default function GroundView({
               const spentPts = ev.poolAbsorbedUnits * 100;
               const named = ev.vehicleId === "buggy" ? veh.buggy : ev.vehicleId === "ship" ? veh.ship : veh.mode === "buggy" ? veh.buggy : veh.mode === "ship" ? veh.ship : null;
               if (named) named.armorPoolPts = Math.max(0, (named.armorPoolPts ?? 0) - spentPts);
+            }
+            // SHIELDS: the shield spend rides the same verdict home
+            // — shieldSpend pays the points, arms the recharge wait,
+            // and reads the collapse, the one bookkeeping every
+            // judge shares (game/shields.ts).
+            if (ev.shieldAbsorbedUnits && ev.shieldAbsorbedUnits > 0) {
+              const named = ev.vehicleId === "buggy" ? veh.buggy : ev.vehicleId === "ship" ? veh.ship : veh.mode === "buggy" ? veh.buggy : veh.mode === "ship" ? veh.ship : null;
+              if (named) shieldSpend(named, ev.shieldAbsorbedUnits * 100);
             }
             const e = groundEventXY(ev.x ?? pose.x, ev.z ?? pose.z);
             battleSfx.impact(e.x, e.y, false);
@@ -13697,6 +13724,7 @@ export default function GroundView({
                           ? fitOf(vehicleFits, "ship").gunKind
                           : null,
                       fitTier: vehicleFits ? fitOf(vehicleFits, "ship").tier : 0,
+                      shieldTier: vehicleFits ? Math.max(0, Math.floor(fitOf(vehicleFits, "ship").shieldInstance?.tier ?? 0) || 0) : 0,
                       holdUnits: beltHud.holdUnits,
                       buggyAboard: !!buggyAboardShip,
                       massMult: hostEffectOfParts(modifierParts, { kind: "ship", ref: "command" }).massMult,

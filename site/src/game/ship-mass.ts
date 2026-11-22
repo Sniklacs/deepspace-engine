@@ -42,6 +42,11 @@ export const SHIP_PLATING_MASS_PER_TIER = 6;
 export const SHIP_CARGO_MASS_PER_UNIT = 0.02;
 /** The buggy's mass when she rides aboard the ship. PENCIL. */
 export const SHIP_BUGGY_ABOARD_MASS = 25;
+/** Mass per tier of a fitted SHIELD GENERATOR (loadout-stage build,
+ *  Nov 22 2026 — PENCIL): a generator is powered iron; she weighs
+ *  less than a gun and more than nothing, and a wormhole pass
+ *  debits her like everything else aboard. */
+export const SHIP_SHIELD_MASS_PER_TIER = 4;
 
 export interface ShipMassParts {
   cls: ShipClass;
@@ -50,6 +55,8 @@ export interface ShipMassParts {
   fitGun: string | null;
   /** Fitted hull/plating tier (0..3). */
   fitTier: number;
+  /** The fitted shield generator's tier (0 = none stands). */
+  shieldTier?: number;
   /** Cargo units in the hold (the belt hold while spacefaring). */
   holdUnits: number;
   /** The buggy rides aboard. */
@@ -70,6 +77,7 @@ export interface ShipMassBreakdown {
   hull: number;
   gun: number;
   plating: number;
+  shield: number;
   cargo: number;
   buggy: number;
   /** The modifier multiplier applied (1 = no lines bend her mass). */
@@ -88,6 +96,8 @@ export function shipMassOf(parts: ShipMassParts): ShipMassBreakdown {
   const gun = parts.fitGun ? SHIP_FIT_GUN_MASS : 0;
   const tier = Math.max(0, Math.floor(Number.isFinite(parts.fitTier) ? parts.fitTier : 0));
   const plating = tier * SHIP_PLATING_MASS_PER_TIER;
+  const shieldTier = Math.max(0, Math.floor(Number.isFinite(parts.shieldTier ?? NaN) ? (parts.shieldTier as number) : 0));
+  const shield = shieldTier * SHIP_SHIELD_MASS_PER_TIER;
   const units = Math.max(0, Number.isFinite(parts.holdUnits) ? parts.holdUnits : 0);
   const cargo = units * SHIP_CARGO_MASS_PER_UNIT;
   const buggy = parts.buggyAboard ? SHIP_BUGGY_ABOARD_MASS : 0;
@@ -95,6 +105,6 @@ export function shipMassOf(parts: ShipMassParts): ShipMassBreakdown {
     typeof parts.massMult === "number" && Number.isFinite(parts.massMult) && parts.massMult > 0
       ? parts.massMult
       : 1;
-  const raw = hull + gun + plating + cargo + buggy;
-  return { hull, gun, plating, cargo, buggy, massMult, total: raw * massMult };
+  const raw = hull + gun + plating + shield + cargo + buggy;
+  return { hull, gun, plating, shield, cargo, buggy, massMult, total: raw * massMult };
 }

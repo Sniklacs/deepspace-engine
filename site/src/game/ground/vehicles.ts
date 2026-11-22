@@ -74,6 +74,7 @@ import { aegisAbsorb } from "../war/troop-xp";
 import { TURRETS } from "../war/beachheads";
 import { remnantIntervalS } from "../modifiers";
 import { armorEffectiveness, armorPoolAbsorb, type ArmorKind } from "../armor";
+import { shieldAbsorb, shieldSpend, shieldStep } from "../shields";
 import type { DamageKind } from "../weapons";
 import type { BuggyAngle } from "./buggy-skins";
 
@@ -278,6 +279,16 @@ export interface BuggyState {
    *  Spent by hits here; restored only by a refit (applyBuggyFit
    *  restores it when the kind or tier changed). Absent = 0. */
   armorPoolPts?: number;
+  /** THE SHIELD (loadout-stage build, Nov 22 2026 — game/shields.ts
+   *  ShieldLiveState): the fitted generator's pool, stamped by
+   *  applyBuggyFit. buggyTakeHit eats it FIRST, before the armor
+   *  pool; stepBuggy recharges it out of combat. Absent = no
+   *  generator stands — she is unshielded and prices as ever. */
+  shieldPoolPts?: number;
+  shieldMaxPts?: number;
+  shieldRegenWaitS?: number;
+  shieldCollapsed?: boolean;
+  shieldFitKey?: string;
   /** THE SEATED ENGINEER'S SPEED RUNG (crew-lines build, Nov 9
    *  2026): the top-speed multiplier the seat seam writes from
    *  mech-skills' engineerSeatBends (1 = no rung; ×1.25 at L10,
@@ -374,6 +385,18 @@ export function buggyTargetable(b: BuggyState): boolean {
 export function buggyTakeHit(b: BuggyState, dmg: number, dmgKind?: DamageKind): { destroyed: boolean } {
   if (buggyDestroyed(b)) return { destroyed: false };
   let rest = Math.max(0, dmg);
+  // THE SHIELD EATS FIRST (loadout-stage build, Nov 22 2026): the
+  // fitted generator's pool spends BEFORE the armor soak pool and
+  // the hull, taxed per word (game/shields.ts — an unnamed hit
+  // prices at the kinetic standard). The hit is in hull fractions;
+  // the pool speaks points at the BUGGY_HP_MAX line, the armor
+  // pool's own conversion.
+  if ((b.shieldMaxPts ?? 0) > 0 && rest > 0) {
+    const eat = shieldAbsorb(b, dmgKind ?? "kinetic", rest * BUGGY_HP_MAX);
+    shieldSpend(b, eat.spent);
+    rest = eat.through / BUGGY_HP_MAX;
+    if (rest <= 0) return { destroyed: false };
+  }
   let soakFrac = buggyPlatingSoak(b);
   if (dmgKind) {
     const kind = b.platingKind ?? "plate";
@@ -551,6 +574,9 @@ export function stepBuggy(
     if (Math.abs(b.speed) < 0.02) b.speed = 0;
     return b;
   }
+  // THE SHIELD'S CLOCK (loadout-stage build): out of combat the
+  // pool refills on its own — a wreck's does not (dead metal above).
+  shieldStep(b, step);
   const throttle = Math.max(-1, Math.min(1, input.throttle));
   const steer = Math.max(-1, Math.min(1, input.steer));
   // Pace: approach the wished pace — gently off the line, firmly when

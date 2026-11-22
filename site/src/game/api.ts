@@ -370,7 +370,6 @@ import {
   hasPoolShare,
   loadPoolShares,
 } from "./store";
-import { foundingReplayGameId, recordFoundingKey } from "./founding-wait";
 import {
   aggregatePool,
   computeFloor,
@@ -449,6 +448,7 @@ import {
   startComponentJob,
   startHullJob,
   startModuleJob,
+  startShieldJob,
   startRepairJob,
   startWeaponJob,
   type ComponentId,
@@ -1118,10 +1118,6 @@ const createGameFn = createServerFn({ method: "POST" }).validator(
     token: z.string(),
     name: z.string().trim().min(1, "A Cradle needs a name before it can be founded.").max(40),
     race: z.string(),
-    // THE FOUNDING KEY (Nov 22 2026): one key per founding arc, minted by
-    // the client (game/founding-wait.ts). A founding that already landed
-    // under this key is answered with its colony, never a second one.
-    foundingKey: z.string().trim().min(1).max(64).optional(),
   })
 ).handler(async ({ data }): Promise<GameResult & { username?: string }> => {
   const accountId = await accountForToken(data.token);
@@ -1136,20 +1132,6 @@ const createGameFn = createServerFn({ method: "POST" }).validator(
   const worldErr = worldRaceError(id);
   if (worldErr) return { ok: false, error: worldErr };
   const saves = (await loadAccountSaves(accountId)) ?? emptySaves();
-
-  // THE FOUNDING KEY REPLAY (Nov 22 2026): this exact founding already
-  // landed — the player is re-asking because the first answer never
-  // reached them (the founding-hang fix). Answer with the colony the key
-  // already made, set active exactly as the original founding left it.
-  // Founding the same intent twice must never found two colonies.
-  const replayId = foundingReplayGameId(saves, data.foundingKey);
-  if (replayId) {
-    saves.activeGameId = replayId;
-    await saveAccountSaves(accountId, saves);
-    const existing = engine.advance(saves.games[replayId], Date.now());
-    await attachEcology(existing);
-    return { ok: true, state: publicState(existing), activeGameId: replayId, username: accountId };
-  }
 
   // If the account holds a PENDING colony slot (a Reset wiped it back to the
   // race-selection screen, race is null), re-init THAT same slot with the new
@@ -1166,7 +1148,6 @@ const createGameFn = createServerFn({ method: "POST" }).validator(
     fresh.gameId = pending.gameId;
     saves.games[pending.gameId!] = fresh;
     saves.activeGameId = pending.gameId!;
-    recordFoundingKey(saves, data.foundingKey, pending.gameId!);
     await saveAccountSaves(accountId, saves);
     return { ok: true, state: publicState(fresh), activeGameId: pending.gameId, username: accountId };
   }
@@ -1186,7 +1167,6 @@ const createGameFn = createServerFn({ method: "POST" }).validator(
   st.gameId = gameId;
   saves.games[gameId] = st;
   saves.activeGameId = gameId;
-  recordFoundingKey(saves, data.foundingKey, gameId);
   await saveAccountSaves(accountId, saves);
   await attachEcology(st);
   return { ok: true, state: publicState(st), activeGameId: gameId, username: accountId };
@@ -1867,6 +1847,7 @@ const wormholePassFn = createServerFn({ method: "POST" }).validator(
         cls,
         fitGun: fit?.gunKind && mountBacked(st, "ship") && gunClassAllowed(cls, fit.gunKind) ? fit.gunKind : null,
         fitTier: fit?.tier ?? 0,
+        shieldTier: fit?.shieldInstance ? Math.max(0, Math.floor(fit.shieldInstance.tier ?? 0) || 0) : 0,
         holdUnits,
         buggyAboard: data.buggyAboard,
         massMult: shipMassMult(st, "command"),
@@ -2031,6 +2012,7 @@ const scuttleShipFn = createServerFn({ method: "POST" }).validator(
         cls,
         fitGun: fit?.gunKind && mountBacked(st, "ship") && gunClassAllowed(cls, fit.gunKind) ? fit.gunKind : null,
         fitTier: fit?.tier ?? 0,
+        shieldTier: fit?.shieldInstance ? Math.max(0, Math.floor(fit.shieldInstance.tier ?? 0) || 0) : 0,
         holdUnits: 0,
         buggyAboard: false,
         massMult: shipMassMult(st, "command"),
@@ -2055,6 +2037,9 @@ const scuttleShipFn = createServerFn({ method: "POST" }).validator(
         ? { tier: fit.platingInstance.tier ?? fit.tier ?? 0, remnant: fit.platingInstance.remnant }
         : null,
       toolInstance: fit?.toolInstance ? { ref: fit.toolInstance.ref, remnant: fit.toolInstance.remnant } : null,
+      shieldInstance: fit?.shieldInstance
+        ? { ref: fit.shieldInstance.ref, tier: fit.shieldInstance.tier ?? 0, remnant: fit.shieldInstance.remnant }
+        : null,
     };
     const wreckId = `wreck-${ctx.colonyId}-${ctx.now}`;
     const wreck = buildWreck(
@@ -2361,11 +2346,12 @@ const PRODUCTION_COMPONENT_IDS: readonly string[] = ["hull-frame", "power-cell",
 const PRODUCTION_MODULE_IDS: readonly string[] = ["mining", "salvage", "extractor"];
 const PRODUCTION_ARMOR_KINDS: readonly string[] = ["plate", "ablative", "reactive"];
 const PRODUCTION_HULL_CLASSES: readonly string[] = ["scout", "frigate", "herald", "vanguard", "bulwark", "fatcat", "tender"];
+const PRODUCTION_SHIELD_IDS: readonly string[] = ["shield-veil", "shield-aegis", "shield-bastion"];
 
 const productionStartFn = createServerFn({ method: "POST" }).validator(
   z.object({
     token: z.string(),
-    kind: z.enum(["component", "weapon", "armor", "module", "hull"]),
+    kind: z.enum(["component", "weapon", "armor", "module", "hull", "shield"]),
     ref: z.string().min(1).max(64),
     tier: z.number().int().min(1).max(3).optional(),
   })
@@ -2391,6 +2377,10 @@ const productionStartFn = createServerFn({ method: "POST" }).validator(
       case "hull":
         if (!PRODUCTION_HULL_CLASSES.includes(data.ref)) return { ok: false, error: "No such hull on the line." };
         res = startHullJob(st, data.ref as ShipClass, ctx.now);
+        break;
+      case "shield":
+        if (!PRODUCTION_SHIELD_IDS.includes(data.ref)) return { ok: false, error: "No such generator on the line." };
+        res = startShieldJob(st, data.ref, data.tier ?? 1, ctx.now);
         break;
     }
     return res && res.ok ? { ok: true, note: res.note } : { ok: false, error: res?.error ?? "The line refused the job." };
@@ -2539,7 +2529,7 @@ const jumpShipFn = createServerFn({ method: "POST" }).validator(
     takeVisitingShip(st, visiting.jumpId);
   } else {
     machines.ship = null;
-    fits.ship = { gunKind: null, tier: 0, rack: [], hazardDuty: null, gunInstance: null, platingInstance: null, platingKind: "plate", armorPoolPts: 0, pilotId: null, engineerId: null, gunnerId: null, logisticsId: null, toolKind: null, toolInstance: null, presets: savedShipFit.presets };
+    fits.ship = { gunKind: null, tier: 0, rack: [], hazardDuty: null, gunInstance: null, platingInstance: null, platingKind: "plate", armorPoolPts: 0, shieldInstance: null, pilotId: null, engineerId: null, gunnerId: null, logisticsId: null, toolKind: null, toolInstance: null, presets: savedShipFit.presets };
   }
   st.resources.gas = savedGas - RAID_JUMP_FUEL_PER_SHIP;
   st.resources.supplies = savedSupplies - RAID_JUMP_SUPPLIES_PER_SHIP;
@@ -3342,12 +3332,13 @@ const assignFieldHeroFn = createServerFn({ method: "POST" }).validator(
 // THIS fn, so a fit is the same truth from either chair. The verb
 // owns every gate (owned-only, field-refit gates, preset law); a
 // refusal is answered with its plain line and nothing is saved.
-const vehicleFitChangeSchema = z.discriminatedUnion("type", [
+export const vehicleFitChangeSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("fit-gun"), kind: z.string().nullable() }),
   z.object({ type: z.literal("fit-plating"), tier: z.number(), kind: z.enum(["plate", "ablative", "reactive"]).optional() }),
   z.object({ type: z.literal("fit-tool"), kind: z.enum(["mining", "salvage"]).nullable() }),
   z.object({ type: z.literal("fit-gear-gun"), itemId: z.string().nullable() }),
   z.object({ type: z.literal("fit-gear-plating"), itemId: z.string().nullable() }),
+  z.object({ type: z.literal("fit-shield"), itemId: z.string().nullable() }),
   z.object({ type: z.literal("load-rack"), item: z.object({ type: z.enum(["pack", "resource"]), id: z.string() }), qty: z.number() }),
   z.object({ type: z.literal("unload-rack"), item: z.object({ type: z.enum(["pack", "resource"]), id: z.string() }), qty: z.number() }),
   z.object({ type: z.literal("seat"), heroId: z.string().nullable() }),

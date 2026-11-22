@@ -64,6 +64,14 @@ export interface ParkedBuggyRecord {
    *  the colony stores at home. Absent on pre-build records —
    *  she fields at the factory load. */
   feed?: number;
+  /** HER SHIELD AS LEFT (loadout-stage build, Nov 22 2026): the
+   *  fitted generator's pool when she was parked — points standing,
+   *  the whole, the collapse read, and the fit key it was stamped
+   *  from (so a restore under an UNCHANGED fit keeps the spent
+   *  pool — saved damage is never healed by a reload, the hull01
+   *  law in shield words — while a changed fit re-stamps whole).
+   *  Absent = no generator stood, or a pre-shield record. */
+  shield?: { pool: number; max: number; collapsed: boolean; key: string };
 }
 
 export interface ParkedShipRecord {
@@ -90,6 +98,9 @@ export interface ParkedShipRecord {
   /** Her gun feed aboard (camera build) — the buggy record's
    *  sibling field, same law. */
   feed?: number;
+  /** HER SHIELD AS LEFT (loadout-stage build) — the buggy record's
+   *  sibling field, same law. */
+  shield?: { pool: number; max: number; collapsed: boolean; key: string };
 }
 
 export interface VehicleMachinesState {
@@ -149,6 +160,17 @@ function normHeading(v: unknown): number {
   return h;
 }
 
+/** A stored shield read, tolerantly: whole numbers, pool inside
+ *  its whole, a string key — anything bent reads as no shield. */
+function sanitizeShieldRead(raw: unknown): { pool: number; max: number; collapsed: boolean; key: string } | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as { pool?: unknown; max?: unknown; collapsed?: unknown; key?: unknown };
+  const max = typeof r.max === "number" && Number.isFinite(r.max) ? Math.max(0, Math.floor(r.max)) : 0;
+  if (max <= 0 || typeof r.key !== "string" || r.key.length === 0) return undefined;
+  const pool = typeof r.pool === "number" && Number.isFinite(r.pool) ? Math.max(0, Math.min(max, Math.floor(r.pool))) : max;
+  return { pool, max, collapsed: r.collapsed === true, key: r.key };
+}
+
 function sanitizeBuggy(raw: unknown): ParkedBuggyRecord | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Partial<ParkedBuggyRecord>;
@@ -165,6 +187,7 @@ function sanitizeBuggy(raw: unknown): ParkedBuggyRecord | null {
     destroyed: r.destroyed === true,
     ...(power ? { power } : {}),
     feed: Math.max(0, Math.min(GUN_FEED_CAP, Math.floor(finiteOr(r.feed, GUN_FEED_FACTORY)))),
+    ...(sanitizeShieldRead(r.shield) ? { shield: sanitizeShieldRead(r.shield) } : {}),
   };
 }
 
@@ -190,6 +213,7 @@ function sanitizeShip(raw: unknown): ParkedShipRecord | null {
     airMinutes: Math.max(0, finiteOr(r.airMinutes, 0)),
     ...(sanitizeMachinePower(r.power, SHIP_TANK, null) ? { power: sanitizeMachinePower(r.power, SHIP_TANK, null)! } : {}),
     feed: Math.max(0, Math.min(GUN_FEED_CAP, Math.floor(finiteOr(r.feed, GUN_FEED_FACTORY)))),
+    ...(sanitizeShieldRead(r.shield) ? { shield: sanitizeShieldRead(r.shield) } : {}),
   };
 }
 
@@ -250,6 +274,16 @@ export function vehicleMachinesOf(
           destroyed: buggyDestroyed(buggy),
           ...(buggy.power ? { power: buggy.power } : {}),
           feed: buggyFeedSupplies(buggy),
+          ...((buggy.shieldMaxPts ?? 0) > 0
+            ? {
+                shield: {
+                  pool: Math.max(0, Math.floor(buggy.shieldPoolPts ?? 0)),
+                  max: Math.floor(buggy.shieldMaxPts ?? 0),
+                  collapsed: buggy.shieldCollapsed === true,
+                  key: buggy.shieldFitKey ?? "",
+                },
+              }
+            : {}),
         }
       : null,
     ship: ship
@@ -264,6 +298,16 @@ export function vehicleMachinesOf(
           airMinutes: ship.airMinutes,
           ...(ship.power ? { power: ship.power } : {}),
           feed: shipFeedSupplies(ship),
+          ...((ship.shieldMaxPts ?? 0) > 0
+            ? {
+                shield: {
+                  pool: Math.max(0, Math.floor(ship.shieldPoolPts ?? 0)),
+                  max: Math.floor(ship.shieldMaxPts ?? 0),
+                  collapsed: ship.shieldCollapsed === true,
+                  key: ship.shieldFitKey ?? "",
+                },
+              }
+            : {}),
         }
       : null,
   });
@@ -299,6 +343,16 @@ export function buggyFromRecord(rec: ParkedBuggyRecord): BuggyState {
   if (b.destroyed) b.speed = 0;
   if (rec.power) b.power = { ...rec.power };
   b.feedSupplies = rec.feed ?? GUN_FEED_FACTORY;
+  // HER SHIELD AS LEFT: the pool + its fit key ride home — the
+  // caller's applyBuggyFit sees the key unchanged and keeps the
+  // spent pool (a changed fit re-stamps whole, as a refit should).
+  if (rec.shield) {
+    b.shieldPoolPts = rec.shield.pool;
+    b.shieldMaxPts = rec.shield.max;
+    b.shieldCollapsed = rec.shield.collapsed;
+    b.shieldFitKey = rec.shield.key;
+    b.shieldRegenWaitS = 0;
+  }
   return b;
 }
 
@@ -322,4 +376,13 @@ export function applyShipRecord(s: ShipState, rec: ParkedShipRecord): void {
   s.landingT = 0;
   if (rec.power) s.power = { ...rec.power };
   s.feedSupplies = rec.feed ?? GUN_FEED_FACTORY;
+  // HER SHIELD AS LEFT (this settle runs AFTER applyShipFit): the
+  // pool as she was parked wins over the fit's fresh stamp — clamp
+  // to the fitted whole so a stripped generator never leaves a
+  // pool standing over nothing.
+  if (rec.shield && (s.shieldMaxPts ?? 0) > 0) {
+    s.shieldPoolPts = Math.max(0, Math.min(rec.shield.pool, s.shieldMaxPts ?? 0));
+    s.shieldCollapsed = s.shieldPoolPts <= 0 ? true : rec.shield.collapsed;
+    s.shieldRegenWaitS = 0;
+  }
 }

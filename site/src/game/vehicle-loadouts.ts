@@ -101,6 +101,7 @@ import { ensureSalvage, saneSalvageItem, type SalvageItem, type SalvageState } f
 import type { ShipToolKind } from "./ship-tool-seam";
 import { gunClassAllowed, gunClassGateLine } from "./weapons";
 import { armorPoolMax, saneArmorKind, type ArmorKind } from "./armor";
+import { buggyShieldAllowed, saneShieldTier, shieldClassAllowed, shieldFitKeyOf, shieldGateLine, shieldGeneratorDef, shieldPoolMax, type ShieldLiveState } from "./shields";
 import type { ShipClass } from "./worldmap";
 
 // ---- constants (PENCIL — one place, the owner's pen settles them) ----------
@@ -174,6 +175,14 @@ export interface VehicleFitCore {
    *  only when the kind or tier actually changed (a refit IS the
    *  repair — pools never refill in flight). */
   armorPoolPts: number;
+  /** THE SHIELD SEAT (loadout-stage build, Nov 22 2026 — Hans:
+   *  "we're going to put shields on anything"): the fitted shield
+   *  GENERATOR, a gear-locker instance like the tool module — it
+   *  left the locker when fitted and returns when unfitted. The
+   *  generator raises the shield pool the judges price FIRST,
+   *  before armor and hull (game/shields.ts). Null = unshielded:
+   *  no pool, and no surface shows a shield line. */
+  shieldInstance: SalvageItem | null;
 }
 
 export interface BuggyFit extends VehicleFitCore {
@@ -236,7 +245,7 @@ export interface VehicleLoadoutsState {
 }
 
 function emptyCore(): VehicleFitCore {
-  return { gunKind: null, tier: 0, rack: [], hazardDuty: null, gunInstance: null, platingInstance: null, platingKind: "plate", armorPoolPts: 0 };
+  return { gunKind: null, tier: 0, rack: [], hazardDuty: null, gunInstance: null, platingInstance: null, platingKind: "plate", armorPoolPts: 0, shieldInstance: null };
 }
 
 export function emptyVehicleLoadouts(): VehicleLoadoutsState {
@@ -322,6 +331,10 @@ function sanitizeCore(raw: Partial<VehicleFitCore> | undefined): VehicleFitCore 
   core.gunInstance = gi && gi.kind === "gun" ? gi : null;
   const pi = saneSalvageItem(raw.platingInstance);
   core.platingInstance = pi && pi.kind === "armor" ? pi : null;
+  // The shield seat's piece reads only as a shield — a bent record
+  // naming anything else in the seat drops, never resurrects bent.
+  const si = saneSalvageItem(raw.shieldInstance);
+  core.shieldInstance = si && si.kind === "shield" ? si : null;
   core.platingKind = saneArmorKind(raw.platingKind);
   core.armorPoolPts = Math.max(
     0,
@@ -351,6 +364,7 @@ function sanitizePresets(raw: Record<string, Partial<VehicleFitCore>> | undefine
     // to record one) — a bent legacy record reads instance-free.
     clean.gunInstance = null;
     clean.platingInstance = null;
+    clean.shieldInstance = null;
     out[name] = clean;
   }
   return out;
@@ -574,7 +588,7 @@ export function mountBacked(holder: VehicleFitHolder, vehicle: VehicleId): boole
 /** Return a fit's standing locker instances to the gear locker —
  *  the one motion every gun/plating change makes first, so a piece
  *  is never in two places and never eaten by a swap. */
-function returnInstances(holder: VehicleFitHolder, fit: VehicleFitCore, which: { gun?: boolean; plating?: boolean }): void {
+function returnInstances(holder: VehicleFitHolder, fit: VehicleFitCore, which: { gun?: boolean; plating?: boolean; shield?: boolean }): void {
   const st = ensureSalvage(holder);
   if (which.gun && fit.gunInstance) {
     st.gear.push(fit.gunInstance);
@@ -583,6 +597,10 @@ function returnInstances(holder: VehicleFitHolder, fit: VehicleFitCore, which: {
   if (which.plating && fit.platingInstance) {
     st.gear.push(fit.platingInstance);
     fit.platingInstance = null;
+  }
+  if (which.shield && fit.shieldInstance) {
+    st.gear.push(fit.shieldInstance);
+    fit.shieldInstance = null;
   }
 }
 
@@ -985,6 +1003,69 @@ export function fitGearPlating(
   return { ok: true, note: item.remnant ? `Tier ${tier} plating on — a REMNANT: protects at half.` : `Tier ${tier} plating on — whole.` };
 }
 
+/** FIT A SHIELD GENERATOR (loadout-stage build, Nov 22 2026) — a
+ *  gear-locker INSTANCE in the shield seat, the tool seat's shape:
+ *  fitting moves the piece from the locker to the seat, unfitting
+ *  returns it. The generator's CLASS is gated like a gun's (the
+ *  hull powers what it powers — shields.ts's tables, all PENCIL);
+ *  a remnant piece raises HALF pool in the judges (applyFit prices
+ *  shieldPoolMax off the record). Field work is a mount job — the
+ *  generator bolts to the frame, so the standing field-refit gate
+ *  stands for it exactly as it stands for a gun swap. itemId null
+ *  unfits the standing generator back to the locker. */
+export function fitShield(
+  holder: VehicleFitHolder,
+  vehicle: VehicleId,
+  itemId: string | null,
+  ctx: FitContext,
+): FitResult {
+  const fit = coreOf(holder, vehicle);
+  if (itemId === null) {
+    if (!fit.shieldInstance) return { ok: true, note: "No shield generator stands fitted." };
+    if (!ctx.atBase) {
+      const gate = fieldRefitGate(holder, vehicle, "mount", ctx);
+      if (gate) return gate;
+    }
+    returnInstances(holder, fit, { shield: true });
+    if (!ctx.atBase) seasonDriver(holder, vehicle);
+    return { ok: true, note: "Shield generator off — back in the gear locker. She stands unshielded." };
+  }
+  const st = ensureSalvage(holder);
+  const idx = st.gear.findIndex((i) => i.id === itemId && i.kind === "shield");
+  if (idx < 0) return { ok: false, error: "That piece isn't in the gear locker." };
+  const item = st.gear[idx];
+  const def = shieldGeneratorDef(item.ref);
+  if (!def) return { ok: false, error: "That piece names no shield generator the line knows." };
+  if (saneShieldTier(item.tier) < 1) return { ok: false, error: "That generator carries no tier — it raises no pool." };
+  // THE CLASS GATE (shields.ts, PENCIL): the buggy powers LIGHT
+  // shield gear; a hull powers the classes her table names.
+  if (vehicle === "buggy") {
+    if (!buggyShieldAllowed(item.ref)) {
+      return { ok: false, error: shieldGateLine("buggy", "scout", item.ref) ?? "That generator can't ride the buggy." };
+    }
+  } else {
+    const cls = ctx.shipClass ?? "scout";
+    if (!shieldClassAllowed(cls, item.ref)) {
+      return { ok: false, error: shieldGateLine("ship", cls, item.ref) ?? "That generator can't ride this hull." };
+    }
+  }
+  if (!ctx.atBase) {
+    const gate = fieldRefitGate(holder, vehicle, "mount", ctx);
+    if (gate) return gate;
+  }
+  returnInstances(holder, fit, { shield: true });
+  st.gear.splice(idx, 1);
+  fit.shieldInstance = item;
+  if (!ctx.atBase) seasonDriver(holder, vehicle);
+  const pool = shieldPoolMax(item.ref, item.tier ?? 0, item.remnant);
+  return {
+    ok: true,
+    note: item.remnant
+      ? `${def.name} fitted — a REMNANT: half pool, ${pool} pts of shield.`
+      : `${def.name} fitted — ${pool} pts of shield stand over her armor.`,
+  };
+}
+
 /** SEAT THE PILOT / APPOINT THE DRIVER — the person is part of the
  *  loadout. Only a standing member of the roster can be seated. */
 export function seatPerson(holder: VehicleFitHolder, vehicle: VehicleId, heroId: string | null): FitResult {
@@ -1068,7 +1149,7 @@ export function savePreset(holder: VehicleFitHolder, vehicle: VehicleId, name: s
   // A preset is a paper fit — gun kind, tiers, rack. A locker
   // INSTANCE is a physical piece; a preset cannot hold it (the
   // same piece would stand in two fits at once).
-  if (fit.gunInstance || fit.platingInstance) {
+  if (fit.gunInstance || fit.platingInstance || fit.shieldInstance) {
     return { ok: false, error: "A salvaged piece stands fitted — presets can't hold salvaged pieces. Unfit it first." };
   }
   fit.presets[clean] = {
@@ -1080,6 +1161,7 @@ export function savePreset(holder: VehicleFitHolder, vehicle: VehicleId, name: s
     platingInstance: null,
     platingKind: fit.platingKind,
     armorPoolPts: fit.armorPoolPts,
+    shieldInstance: null,
   };
   return { ok: true, note: `Preset “${clean}” saved.` };
 }
@@ -1123,7 +1205,7 @@ export function applyPreset(holder: VehicleFitHolder, vehicle: VehicleId, name: 
   if (lines.length > 0) return { ok: false, error: "The preset can't be made whole from what you hold — nothing was swapped.", ledger: lines };
   // Standing locker instances return to the locker first — the
   // swap rebuilds the fit from the preset and must not eat a piece.
-  returnInstances(holder, fit, { gun: true, plating: true });
+  returnInstances(holder, fit, { gun: true, plating: true, shield: true });
   // Execute: current rack gear returns to stores, plate kits return,
   // then the preset is built from stores.
   for (const e of [...fit.rack]) {
@@ -1160,6 +1242,7 @@ export type VehicleFitChange =
   | { type: "fit-tool"; kind: ShipToolKind | null }
   | { type: "fit-gear-gun"; itemId: string | null }
   | { type: "fit-gear-plating"; itemId: string | null }
+  | { type: "fit-shield"; itemId: string | null }
   | { type: "load-rack"; item: { type: "pack" | "resource"; id: string }; qty: number }
   | { type: "unload-rack"; item: { type: "pack" | "resource"; id: string }; qty: number }
   | { type: "seat"; heroId: string | null }
@@ -1190,6 +1273,7 @@ export function applyVehicleFit(
         : { ok: false, error: "The tool seat is the command ship's — the buggy has no tool seat." };
     case "fit-gear-gun": return fitGearGun(holder, vehicle, change.itemId, ctx2);
     case "fit-gear-plating": return fitGearPlating(holder, vehicle, change.itemId, ctx2);
+    case "fit-shield": return fitShield(holder, vehicle, change.itemId, ctx2);
     case "load-rack": return loadRack(holder, vehicle, change.item, change.qty);
     case "unload-rack": return unloadRack(holder, vehicle, change.item, change.qty);
     case "seat": return seatPerson(holder, vehicle, change.heroId);
@@ -1482,6 +1566,28 @@ export function unbackedFittedKind(holder: VehicleFitHolder, vehicle: VehicleId)
  *  back to the factory gun when its backing pack is gone (the fit
  *  record keeps the kind; the judge fires what's TRUE). carriedKind
  *  mirrors the rack's first pack — the haul manifest's head. */
+/** THE SHIELD STAMP (loadout-stage build): applyFit writes the
+ *  fitted generator's story onto the live machine — the pool's
+ *  whole, and the pool itself restored ONLY when the fitted piece
+ *  changed (a refit is the repair, the armor pools' rule; a shield
+ *  otherwise spends and recharges on its own clock in the steps).
+ *  No generator = no pool and no key: the machine is unshielded. */
+function stampShield(st: ShieldLiveState, fit: VehicleFitCore): void {
+  const key = shieldFitKeyOf(fit.shieldInstance);
+  const max = fit.shieldInstance
+    ? shieldPoolMax(fit.shieldInstance.ref, fit.shieldInstance.tier ?? 0, fit.shieldInstance.remnant)
+    : 0;
+  if (st.shieldFitKey !== key) {
+    st.shieldPoolPts = max;
+    st.shieldCollapsed = false;
+    st.shieldRegenWaitS = 0;
+  }
+  st.shieldMaxPts = max;
+  st.shieldFitKey = key;
+  if (max <= 0) st.shieldPoolPts = 0;
+  else if ((st.shieldPoolPts ?? 0) > max) st.shieldPoolPts = max;
+}
+
 export function applyBuggyFit(b: BuggyState, holder: VehicleFitHolder): void {
   const fit = coreOf(holder, "buggy");
   const backed = mountBacked(holder, "buggy");
@@ -1501,6 +1607,7 @@ export function applyBuggyFit(b: BuggyState, holder: VehicleFitHolder): void {
   b.platingTier = newTier;
   b.platingKind = fit.platingKind;
   b.platingRemnant = fit.platingInstance?.remnant === true;
+  stampShield(b, fit);
   const firstPack = fit.rack.find((e) => e.type === "pack");
   b.carriedKind = firstPack ? firstPack.id : null;
 }
@@ -1537,6 +1644,7 @@ export function applyShipFit(s: ShipState, holder: VehicleFitHolder): void {
   s.hullMax01 = SHIP_HULL * (1 + perTier * s.hullTier);
   if (s.mode === "parked" && s.hull01 >= oldMax) s.hull01 = s.hullMax01;
   if (s.hull01 > s.hullMax01) s.hull01 = s.hullMax01;
+  stampShield(s, fit);
   if (fit.pilotId) s.pilotHeroId = fit.pilotId;
 }
 

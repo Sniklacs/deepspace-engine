@@ -38,6 +38,7 @@ import { aegisAbsorb } from "../war/troop-xp";
 import { TURRETS } from "../war/beachheads";
 import { remnantIntervalS } from "../modifiers";
 import { armorKindTakenMult, armorPoolAbsorb, type ArmorKind } from "../armor";
+import { shieldAbsorb, shieldSpend, shieldStep } from "../shields";
 import { weaponDef, type DamageKind } from "../weapons";
 import { raceBendOf } from "../race-hulls";
 import {
@@ -336,6 +337,16 @@ export interface ShipState {
    *  eaten before the hull. Spent by hits; restored only by a
    *  refit (applyShipFit, on a kind/tier change). Absent = 0. */
   armorPoolPts?: number;
+  /** THE SHIELD (loadout-stage build, Nov 22 2026 — game/shields.ts
+   *  ShieldLiveState): the fitted generator's pool, stamped by
+   *  applyShipFit. shipTakeHit eats it FIRST, before the armor
+   *  pool; stepShip recharges it out of combat. Absent = no
+   *  generator stands — she is unshielded and prices as ever. */
+  shieldPoolPts?: number;
+  shieldMaxPts?: number;
+  shieldRegenWaitS?: number;
+  shieldCollapsed?: boolean;
+  shieldFitKey?: string;
   /** Flight minutes banked toward the next whole-minute pilot XP
    *  award (the view awards; this is only the accumulator's home). */
   airMinutes: number;
@@ -427,6 +438,10 @@ export function stepShip(
 ): ShipState {
   const step = Math.max(0, Math.min(dt, 1 / 20));
   s.gunCooldownS = Math.max(0, s.gunCooldownS - step);
+  // THE SHIELD'S CLOCK (loadout-stage build): the pool recharges
+  // out of combat in EVERY mode — parked at the stage included;
+  // a DOWN ship's does not (dead metal).
+  if (s.mode !== "down") shieldStep(s, step);
   if (s.mode !== "flying" && s.mode !== "landing") return s;
   if (!Number.isFinite(s.pitch ?? NaN)) s.pitch = 0;
   if (!Number.isFinite(s.bank ?? NaN)) s.bank = 0;
@@ -708,6 +723,17 @@ export function shipSetJudgeHull(s: ShipState, units: number): { down: boolean }
 export function shipTakeHit(s: ShipState, dmg: number, dmgKind?: DamageKind): { down: boolean } {
   if (!shipInGroundFight(s)) return { down: false };
   let rest = Math.max(0, dmg);
+  // THE SHIELD EATS FIRST (loadout-stage build, Nov 22 2026): the
+  // fitted generator's pool spends BEFORE the armor soak pool and
+  // the hull, taxed per word (game/shields.ts — an unnamed hit
+  // prices at the kinetic standard), in points at the SHIP_HP_MAX
+  // line, the armor pool's own conversion.
+  if ((s.shieldMaxPts ?? 0) > 0 && rest > 0) {
+    const eat = shieldAbsorb(s, dmgKind ?? "kinetic", rest * SHIP_HP_MAX);
+    shieldSpend(s, eat.spent);
+    rest = eat.through / SHIP_HP_MAX;
+    if (rest <= 0) return { down: s.mode === "down" };
+  }
   // THE KIND READ (weapons & armor wave, Nov 22 2026 — spec §3): when
   // the caller names the hit's damage word, the soak pool eats its
   // own word first (in points, at the SHIP_HP_MAX line) and the

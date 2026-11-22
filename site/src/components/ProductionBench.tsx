@@ -26,12 +26,14 @@ import {
   partCount,
   productionLedger,
   repairBillForItem,
+  shieldRecipe,
   type ComponentId,
   type LedgerLine,
   type ModuleBuildId,
   type ProdCost,
 } from "../game/production";
 import { ARMOR_KINDS, armorKindDef, type ArmorKind } from "../game/armor";
+import { SHIELD_GENERATORS, shieldPoolMax } from "../game/shields";
 import { SHIP_COST, type ShipClass } from "../game/worldmap";
 import { ensureSalvage, type SalvageItem } from "../game/salvage";
 import { ensureRelics } from "../game/relics";
@@ -56,7 +58,7 @@ export default function ProductionBench({
   /** Calls productionRefineFn for a batch count. */
   onRefine: (batches: number) => Promise<any>;
   /** Calls productionStartFn. */
-  onStart: (kind: "component" | "weapon" | "armor" | "module" | "hull", ref: string, tier?: number) => Promise<any>;
+  onStart: (kind: "component" | "weapon" | "armor" | "module" | "hull" | "shield", ref: string, tier?: number) => Promise<any>;
   /** Calls productionRepairFn for a locker piece. */
   onRepair: (itemId: string) => Promise<any>;
 }) {
@@ -65,6 +67,7 @@ export default function ProductionBench({
   const [notice, setNotice] = useState<{ key: string; text: string; receipt: boolean } | null>(null);
   const [batches, setBatches] = useState(10);
   const [armorTier, setArmorTier] = useState(1);
+  const [shieldTier, setShieldTier] = useState(1);
 
   // Landed work lands server-side: check the line on arrival.
   useEffect(() => {
@@ -301,6 +304,44 @@ export default function ProductionBench({
             { bill: rec.raw, parts: rec.components, raceMat: 0 },
             rec.minutes,
             () => onStart("module", id),
+          );
+        })}
+      </div>
+
+      {/* BUILD — shield generators (loadout-stage build): the pool
+          she raises stands in the card's words; she lands in the
+          gear locker, and the loadout's Shield seat fits her. */}
+      <h4 className="mt-5 font-semibold text-white">{t("prod.shieldsTitle", "Build — shield generators")}</h4>
+      <div className="mt-2 flex items-center gap-2 text-[12px] text-gray-400">
+        <span>{t("prod.tier", "Tier")}</span>
+        {[1, 2, 3].map((n) => (
+          <button
+            key={n}
+            type="button"
+            data-testid={`prod-shield-tier-${n}`}
+            onClick={() => setShieldTier(n)}
+            className={`min-h-[36px] rounded-lg border px-3 py-1 font-semibold ${
+              shieldTier === n ? "border-ember bg-ember/20 text-white" : "border-white/15 text-zinc-300"
+            }`}
+          >
+            {n}
+          </button>
+        ))}
+      </div>
+      <div className="mt-2 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {SHIELD_GENERATORS.map((gen) => {
+          const rec = shieldRecipe(gen.id, shieldTier);
+          if (!rec) return null;
+          return card(
+            `shield-${gen.id}-${shieldTier}`,
+            `${gen.name} — Tier ${shieldTier}`,
+            t("prod.shieldLine", "{pool} pts of shield · {line}", {
+              pool: String(shieldPoolMax(gen.id, shieldTier)),
+              line: gen.line,
+            }),
+            { bill: rec.raw, parts: rec.components, raceMat: 0 },
+            rec.minutes,
+            () => onStart("shield", gen.id, shieldTier),
           );
         })}
       </div>

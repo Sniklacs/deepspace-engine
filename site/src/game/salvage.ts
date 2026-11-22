@@ -38,6 +38,7 @@
 // ============================================================================
 
 import { armorKindDef, type ArmorKind } from "./armor";
+import { shieldGeneratorDef } from "./shields";
 import { raceHoldCapacity } from "./race-hulls";
 import { turretPackSpec, turretPackStateOf, type TurretPackState } from "./turret-packs";
 import { grantModifierPart, halfBend, modifierDef, remnantIntervalS, type ModifierState } from "./modifiers";
@@ -110,7 +111,7 @@ export function salvageRng(seed: number): () => number {
  *  (contents ride inside, unseen until opened — the crate law);
  *  "tool" = a tool-seat module instance. Relics have NO kind here —
  *  by construction they can never enter a manifest. */
-export type SalvageItemKind = "gun" | "armor" | "modifier" | "resource" | "crate" | "tool";
+export type SalvageItemKind = "gun" | "armor" | "modifier" | "resource" | "crate" | "tool" | "shield";
 
 export interface SalvageItem {
   /** Stable instance id — identity survives wreck → hold → locker →
@@ -121,7 +122,8 @@ export interface SalvageItem {
    *  resource key. armor: "plating". modifier/crate: "" (their
    *  payload fields carry the truth). */
   ref: string;
-  /** armor only: the plating tier this piece carries. */
+  /** armor only: the plating tier this piece carries. shield only:
+   *  the generator tier it carries (shields.ts saneShieldTier). */
   tier?: number;
   /** armor only: the plating KIND — carried ONLY by pieces the
    *  production line made (wave 3, decision D4): a produced piece
@@ -163,6 +165,8 @@ export function salvageItemName(item: SalvageItem): string {
       return "Sealed crate";
     case "tool":
       return item.ref === "salvage" ? "Salvage module" : item.ref === "mining" ? "Mining module" : `${item.ref} module`;
+    case "shield":
+      return `${shieldGeneratorDef(item.ref)?.name ?? "Shield generator"} — Tier ${item.tier ?? 0}`;
   }
 }
 
@@ -176,6 +180,8 @@ export function salvageItemStateLine(item: SalvageItem): string {
       return "REMNANT — protects at half";
     case "modifier":
       return "REMNANT — bends at half";
+    case "shield":
+      return "REMNANT — half pool";
     default:
       return "REMNANT";
   }
@@ -279,6 +285,9 @@ export interface ShipSalvageSnapshot {
   gunInstance?: { ref: string; remnant: boolean } | null;
   platingInstance?: { tier: number; remnant: boolean } | null;
   toolInstance?: { ref: string; remnant: boolean } | null;
+  /** The fitted SHIELD GENERATOR (loadout-stage build): a fitted
+   *  piece like the others — the fates roll on the piece itself. */
+  shieldInstance?: { ref: string; tier: number; remnant: boolean } | null;
 }
 
 interface RawItem {
@@ -301,6 +310,7 @@ function shipRawItems(snap: ShipSalvageSnapshot): RawItem[] {
   else if (snap.tier > 0) raw.push({ kind: "armor", ref: "plating", tier: Math.floor(snap.tier), qty: 1 });
   if (snap.toolInstance) raw.push({ kind: "tool", ref: snap.toolInstance.ref, qty: 1, preRemnant: snap.toolInstance.remnant });
   else if (snap.toolKind) raw.push({ kind: "tool", ref: snap.toolKind, qty: 1 });
+  if (snap.shieldInstance) raw.push({ kind: "shield", ref: snap.shieldInstance.ref, tier: Math.floor(snap.shieldInstance.tier), qty: 1, preRemnant: snap.shieldInstance.remnant });
   for (const lines of snap.modifierLines) {
     if (lines.length > 0) raw.push({ kind: "modifier", ref: "", qty: 1, lines: [...lines] });
   }
@@ -428,7 +438,7 @@ export function saneSalvageItem(raw: unknown): SalvageItem | null {
   if (!raw || typeof raw !== "object") return null;
   const o = raw as Record<string, unknown>;
   if (typeof o.id !== "string" || typeof o.ref !== "string") return null;
-  if (o.kind !== "gun" && o.kind !== "armor" && o.kind !== "modifier" && o.kind !== "resource" && o.kind !== "crate" && o.kind !== "tool") return null;
+  if (o.kind !== "gun" && o.kind !== "armor" && o.kind !== "modifier" && o.kind !== "resource" && o.kind !== "crate" && o.kind !== "tool" && o.kind !== "shield") return null;
   return {
     id: o.id,
     kind: o.kind,
@@ -710,6 +720,15 @@ export function unloadSalvageHold(holder: SalvageUnloadHolder, now: number): Sal
       case "tool": {
         st.gear.push(item);
         lines.push(`${salvageItemName(item)} — to the gear locker.`);
+        moved += 1;
+        break;
+      }
+      case "shield": {
+        // A generator is an instance, whole or remnant — it fits
+        // as itself from the locker (loadout-stage build). There
+        // is no pack pool to break it into.
+        st.gear.push(item);
+        lines.push(`${salvageItemName(item)} — to the gear locker${item.remnant ? " (REMNANT — half pool)" : ""}.`);
         moved += 1;
         break;
       }
