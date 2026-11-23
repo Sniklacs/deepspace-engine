@@ -99,6 +99,8 @@ export default function AfterActionShelf({
               : t("aar.endClosed", "Closed");
       case "resolved":
         return r.won ? t("aar.outcomeWon", "Won") : t("aar.outcomeLost", "Lost");
+      case "standoff":
+        return t("aar.outcomeStandoff", "Standoff — both sides broke off");
     }
   };
 
@@ -164,6 +166,17 @@ export default function AfterActionShelf({
           theirs: r.foeCasualties ?? 0,
         }),
       );
+      // Chorus facts (Nov 23 2026): the grade the garrison stood at,
+      // the loot share that came home, the dust the wreckage paid.
+      if (r.chorusGrade != null) {
+        lines.push(t("aar.chorusGradeLine", "Chorus grade {grade}", { grade: r.chorusGrade }));
+      }
+      if (r.lootSupplies != null && r.lootSupplies > 0) {
+        lines.push(t("aar.lootLine", "Loot home: {total} units", { total: r.lootSupplies }));
+      }
+      if (r.relicDust != null && r.relicDust > 0) {
+        lines.push(t("aar.relicDustLine", "Relic dust: {n}", { n: r.relicDust }));
+      }
       if (r.arena) lines.push(t("aar.arenaLine", "An arena bout."));
     }
     return lines;

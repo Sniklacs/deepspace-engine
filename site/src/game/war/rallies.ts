@@ -780,18 +780,32 @@ export function resolveRally(state: GameState, r: Rally, now: number): boolean {
   const force = rallyForce(r);
   const lootSupplies = victory ? Math.round(force.troops * RALLY_CONFIG.lootPerWeight) : 0;
   const shares = splitRallyLoot(r, lootSupplies);
-  // Per-colony losses: each segment took the side's casualty fraction — the
-  // same math resolveRosterCasualties uses (toBill / simulated).
+  // Per-colony losses: each pledge took the side's casualty fraction — the
+  // same math resolveRosterCasualties uses (toBill / simulated). The
+  // WEIGHTS read off the rally's own pledge records, never the battle's
+  // roster segments: resolveRosterCasualties runs BEFORE advanceRallies
+  // in engine.advance and zeroes every segment weight as it bills, so a
+  // segment read here always finds 0 — and did, from the day the two
+  // passes were ordered so (convicted Nov 23 2026, the chorus-report
+  // crew: every rally outcome carried zero losses, and the after-action
+  // rally report built on it could never name the player's dead).
+  // Pledges are this rally's own book — billing never touches them —
+  // and the segments' tollsPaid (which billing does NOT zero) still
+  // reads off the segments, keyed by colony.
   const losses: Record<string, number> = {};
   const segs = battle.internal.rosterCommits?.attacker ?? [];
   const simulated = Math.max(1, Math.trunc(battle.attacker.troops) || 1);
   const tollsPaid = segs.reduce((s, x) => s + (x.tollsPaid || 0), 0);
   const toBill = Math.max(0, battle.casualties.attacker - tollsPaid);
   const frac = Math.min(1, Math.max(0, toBill / simulated));
+  const tollByColony = new Map<string, number>();
   for (const s of segs) {
     if (s.kind !== "rally" || !s.colonyId) continue;
-    const billed = Math.max(0, s.weight - s.tollsPaid);
-    losses[s.colonyId] = Math.round(billed * frac);
+    tollByColony.set(s.colonyId, (tollByColony.get(s.colonyId) ?? 0) + (s.tollsPaid || 0));
+  }
+  for (const p of r.pledges) {
+    const billed = Math.max(0, p.troops - (tollByColony.get(p.colonyId) ?? 0));
+    losses[p.colonyId] = Math.round(billed * frac);
   }
   r.outcome = { victory, lootSupplies, shares, losses };
   r.state = "resolved";

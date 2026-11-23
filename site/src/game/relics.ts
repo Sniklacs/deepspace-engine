@@ -2189,6 +2189,56 @@ export function settleRelicBattles(state: GameState, now: number): number {
   if (!Array.isArray(state.battles)) return 0;
   let settled = 0;
   const myId = state.gameId ?? "";
+  // THE SPOILS a resolved battle pays this state — Chorus dust for a
+  // won Chorus raid, the rare pull for a won battle on foreign soil.
+  // Arena/bloodless pay nothing (the proving ground's rule). Shared by
+  // the fold settle below and the fold-less spoils pass after it.
+  const paySpoils = (b: Battle): void => {
+    const paysOut = !b.arena && !b.bloodless;
+    if (!paysOut || !myId || !b.result) return;
+    const winner = b.result.winnerColonyId;
+    // A rally-pooled battle is won by the POOL (`rally:<id>`) — and the
+    // pool is commanded by its CALLER, in whose save alone the battle
+    // lives (battleEarnFacts' own rule, hero-earn.ts). Before Nov 23
+    // 2026 this check knew only the colony's own id, so a pooled win —
+    // the only Chorus fight there is — never paid its dust (the
+    // chorus-report conviction). The caller is the winner of record.
+    let winnerIsMine = winner === myId;
+    if (!winnerIsMine && typeof winner === "string" && winner.startsWith("rally:")) {
+      const rallies = (state as unknown as { rallies?: Record<string, { battleId?: string; callerId?: string }> }).rallies ?? {};
+      const rally = Object.values(rallies).find((r) => r && r.battleId === b.id);
+      winnerIsMine = !!rally && rally.callerId === myId;
+    }
+    if (!winnerIsMine) return;
+    const foeId =
+      b.attacker.colonyId === myId || b.attacker.colonyId === winner
+        ? b.defender.colonyId
+        : b.attacker.colonyId;
+    if (foeId.startsWith(CHORUS_SITE_COLONY_ID_PREFIX)) {
+      const grade = chorusSiteOf(b.zoneId)?.grade ?? 1;
+      const dust = dustForChorusGrade(grade);
+      if (dust > 0) {
+        grantRelicDust(state, dust);
+        if (Array.isArray(state.log)) {
+          state.log.unshift(`✦ The Chorus wreckage gave up ${dust} ${RELIC_CONFIG.dustName} — the Vault's fuel, earned in the raid.`);
+          state.log = state.log.slice(0, 60);
+        }
+      }
+    } else if (winner === myId && foeId && foeId !== myId && !foeId.startsWith("rally:")) {
+      // A won battle on foreign soil: the rare find (standing doctrine —
+      // relics come from raiding another race's planet). Direct wins
+      // only, as it always was — the pooled-winner repair above pays
+      // the Chorus dust it names, it does not widen this pull.
+      const rng = relicMulberry32(relicHashSeed(`relicpull:${b.id}`));
+      if (rng() < RELIC_CONFIG.pullChanceCrossPlanetBattle) {
+        grantRelicPull(state, now, { barrelId: "chorus" });
+        if (Array.isArray(state.log)) {
+          state.log.unshift(`✦ In the foreign wreckage, a RAW relic out of Chorus Salvage — unnamed and sealed. It rides home to the Vault.`);
+          state.log = state.log.slice(0, 60);
+        }
+      }
+    }
+  };
   for (const b of state.battles) {
     if (!b || b.status !== "resolved" || !b.internal?.relicFold || b.internal.relicSettled) continue;
     if (!b.internal.relicFold.attacker && !b.internal.relicFold.defender) continue;
@@ -2249,32 +2299,23 @@ export function settleRelicBattles(state: GameState, now: number): number {
         h.magnitude = def.rungs[step].mag;
       }
     }
-    if (!paysOut || !myId || !b.result) continue;
-    const winner = b.result.winnerColonyId;
-    if (winner !== myId) continue;
-    const foeId = b.attacker.colonyId === myId ? b.defender.colonyId : b.attacker.colonyId;
-    if (foeId.startsWith(CHORUS_SITE_COLONY_ID_PREFIX)) {
-      const grade = chorusSiteOf(b.zoneId)?.grade ?? 1;
-      const dust = dustForChorusGrade(grade);
-      if (dust > 0) {
-        grantRelicDust(state, dust);
-        if (Array.isArray(state.log)) {
-          state.log.unshift(`✦ The Chorus wreckage gave up ${dust} ${RELIC_CONFIG.dustName} — the Vault's fuel, earned in the raid.`);
-          state.log = state.log.slice(0, 60);
-        }
-      }
-    } else if (foeId && foeId !== myId && !foeId.startsWith("rally:")) {
-      // A won battle on foreign soil: the rare find (standing doctrine —
-      // relics come from raiding another race's planet).
-      const rng = relicMulberry32(relicHashSeed(`relicpull:${b.id}`));
-      if (rng() < RELIC_CONFIG.pullChanceCrossPlanetBattle) {
-        grantRelicPull(state, now, { barrelId: "chorus" });
-        if (Array.isArray(state.log)) {
-          state.log.unshift(`✦ In the foreign wreckage, a RAW relic out of Chorus Salvage — unnamed and sealed. It rides home to the Vault.`);
-          state.log = state.log.slice(0, 60);
-        }
-      }
-    }
+    paySpoils(b);
+  }
+  // SPOILS WITHOUT A FOLD: the settle above only reaches battles a
+  // relic rode in — stampBattleRelicFolds stamps nothing when NEITHER
+  // side carried one. A Chorus rally is exactly that fight (a scratch
+  // garrison, pledged heroes bare-handed), so its dust never paid at
+  // all (convicted Nov 23 2026, the chorus-report crew). A resolved
+  // battle never gains a fold later — folds stamp only while the
+  // battle stands active — so paying its spoils here, under the same
+  // exactly-once stamp, can never double-pay; and the count stays
+  // out of `settled`, so Vault ripening keeps its old measure.
+  for (const b of state.battles) {
+    if (!b || b.status !== "resolved" || !b.internal || b.internal.relicSettled) continue;
+    const fold = b.internal.relicFold;
+    if (fold && (fold.attacker || fold.defender)) continue; // the fold settle owns it
+    paySpoils(b);
+    b.internal.relicSettled = true;
   }
   // VAULT RIPENING (forge doc §9): battles this account settled are
   // witnessed deeds — every kept (unracked, unincubated) COOKED
