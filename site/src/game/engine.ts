@@ -2878,7 +2878,25 @@ export function advance(state: GameState, now = Date.now()): GameState {
   // Resolve completed expeditions.
   for (const e of state.expeditions) {
     if (e.status === "out" && now - e.startedAt >= e.durationMs) {
-      resolveExpedition(state, e, now);
+      const completedBefore = state.completedExpeditions;
+      try {
+        resolveExpedition(state, e, now);
+      } catch (err) {
+        // SETTLE ISOLATION (Nov 23 2026): one run's resolution must
+        // never abort the whole advance. A throw here used to kill
+        // every state read for the colony — the run froze at "Returns
+        // in 0s", the client's standing refresh kept the last good
+        // state, and no reload could settle it because every reload
+        // re-ran the same poisoned advance. Bring the team home
+        // instead: the run consumes itself exactly once, below, like
+        // any other resolution. resolveExpedition counts the run
+        // before any step that can throw, so the count moves here only
+        // when it never moved in there.
+        console.error(`[advance] expedition ${e.id} (${e.zoneId}) failed to resolve; settling as a lost-ground homecoming:`, (err as Error)?.message || err);
+        if (state.completedExpeditions === completedBefore) state.completedExpeditions += 1;
+        log(state, `🚚 ${e.label} — the team came home the hard way; the Cradle's books couldn't reckon the run, so they brought back word of it, and nothing else.`);
+        state.expeditions = state.expeditions.filter((x) => x.id !== e.id);
+      }
       // REWARDS (owner Nov 5 2026): a completed expedition pays its
       // Ember reward into the unclaimed balance — claimed at the
       // Trading Post. Exactly once: this loop is the run's only
@@ -3351,6 +3369,22 @@ export function resolveExpedition(state: GameState, e: (typeof state.expeditions
   // LIVING SITES: a risen site's definition rides on the run itself
   // (snapshotted at launch) — it is generated ground, not catalog.
   const zone = e.zoneDef ?? getZone(e.zoneId);
+  if (!zone) {
+    // THE LOST-GROUND HOMECOMING (Nov 23 2026): the run's ground is in
+    // no record the Cradle holds — neither the run's own snapshot nor
+    // the catalog knows its zone id (a risen site whose snapshot never
+    // rode along, a catalog id retired while the team was out). The
+    // team still comes home: no yields and no losses (the ground truth
+    // is gone), and the run consumes itself exactly once, here, like
+    // every resolution. Before this guard, the zoneTier line below
+    // dereferenced the missing zone, the throw escaped advance(), and
+    // every state read for the colony died with it — the run sat at
+    // "Returns in 0s" forever and no reload could settle it, because
+    // every reload re-ran the same poisoned advance.
+    log(state, `🚚 ${e.label} — the team came home to a Cradle that no longer holds that ground on any map. They brought back word of it, and nothing else.`);
+    state.expeditions = state.expeditions.filter((x) => x.id !== e.id);
+    return;
+  }
   const r = getRace(state.race!);
   const zoneTier = zone.radiationLevel >= DEEP ? (zone.radiationLevel >= 75 ? 3 : 2) : zone.risk >= 50 ? 2 : 1;
 

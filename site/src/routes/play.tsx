@@ -780,7 +780,12 @@ function PlayPage() {
 
   const refresh = useCallback(async () => {
     if (!token) return;
-    const s = await getState({ data: { token } });
+    // A failed read keeps the last state standing and the standing poll
+    // alive — the next beat tries again. (An uncaught rejection here
+    // once left a due expedition frozen at "Returns in 0s" on screen
+    // while every server read died behind it.)
+    const s = await getState({ data: { token } }).catch(() => null);
+    if (!s) return;
     if (s.signedOut) { localLogout(); return; }
     if (s.ok) {
       applyState(s.state ?? null);
