@@ -6889,68 +6889,22 @@ export default function GroundView({
       // button. The panel keeps its own drag (its window listeners
       // own the pointer from here); the ground simply never hears it.
       if ((e.target as HTMLElement | null)?.closest("[data-ground-panel]")) return;
-      // THE SEATED MOUSE STICK (stranded-seat fix, Nov 23 2026):
-      // the claim split below has always refused the mouse the
-      // stick — "desktop moves on keys" — a ruling from before the
-      // laptop players arrived, and on a laptop it left the flight
-      // stick dead under the owner's hand (his live report: the
-      // controls "are not right for the mouse"). Seated, the stick
-      // IS the flight stick (and the buggy's wheel): a mouse press
-      // that lands on it claims it, and the drag flies her on the
-      // same unified pointer path touch rides. On foot the standing
-      // law is untouched (mouse = look/fire, keys move). A stick
-      // press also skips the pointer-lock request below: the lock
-      // would hand the mouse to the look ears and the drag would
-      // die in its cradle.
-      const r0 = rect();
-      const mouseStick =
-        e.pointerType === "mouse" &&
-        vehRef.current.mode !== "foot" &&
-        joy.id === -1 &&
-        stickHit(stickSettingsNow(), r0.width, r0.height, e.clientX - r0.left, e.clientY - r0.top);
       // POINTER LOCK (Slice 6): the first mouse press into the ground
       // asks for the lock; while locked, the document-level handlers
       // below own the mouse entirely (movementX look, LMB fire), so
       // the drag path stands down. A refused lock is no wall — the
       // drag-look below remains the honest fallback.
       if (e.pointerType === "mouse") {
-        if (document.pointerLockElement === container) {
-          // THE STICK OUTRANKS THE LOOK LOCK (stranded-seat fix,
-          // Nov 23 2026): under the lock the drag path stands down
-          // (onMove's first line) and the stick is dead — and the
-          // lock used to be asked by ANY mouse press in the view,
-          // the board door's own click included, so a mouse pilot
-          // lost the stick for the whole session before he ever
-          // touched it (drive-proven on glass: the throttle slider
-          // answered, the ship rolled past 100 m/s, and pitch read
-          // 0.00 under held stick drags). A seated press ON the
-          // stick leaves the lock and claims the stick below; every
-          // other locked press keeps the standing behaviour.
-          if (!mouseStick) return;
-          try {
-            document.exitPointerLock?.();
-          } catch {
-            /* the claim below stands either way */
+        if (document.pointerLockElement === container) return;
+        try {
+          const req = (
+            container as unknown as { requestPointerLock?: () => unknown }
+          ).requestPointerLock?.();
+          if (req && typeof (req as { catch?: unknown }).catch === "function") {
+            (req as Promise<void>).catch(() => {});
           }
-        } else if (!mouseStick && (e.target === canvasRef.current || e.target === container)) {
-          // THE LOCK IS THE GROUND'S (same fix): the ask belongs to
-          // a press into the ground itself — the canvas. A press on
-          // a HUD control (the board door, the seat stack, a rail
-          // button) is a control press, not a ground press, and
-          // asking there stole the mouse from every drag control
-          // that followed, the stick first of all. On the canvas
-          // the standing law is untouched: the first press asks,
-          // and while locked the document handlers own the look.
-          try {
-            const req = (
-              container as unknown as { requestPointerLock?: () => unknown }
-            ).requestPointerLock?.();
-            if (req && typeof (req as { catch?: unknown }).catch === "function") {
-              (req as Promise<void>).catch(() => {});
-            }
-          } catch {
-            /* the drag below is the fallback */
-          }
+        } catch {
+          /* the drag below is the fallback */
         }
       }
       // THE OPTICS TAP (owner's model): while the goggle is on and a
@@ -6982,13 +6936,11 @@ export default function GroundView({
       // plus a thumb's grace. Movement has exactly one door, and it
       // is visible. Every other press is the LOOK: the aim finger is
       // free anywhere it lands, on either half of the screen. The
-      // mouse never drives the stick ON FOOT (desktop moves on
-      // keys) — its press is the look's, and in a fight it is also
-      // a trigger press (the drag-held fire term below; under AUTO
-      // FIRE it flips the latch instead). Seated is the one
-      // exception (stranded-seat fix, Nov 23 2026, above): the
-      // mouseStick press claims the stick and flies her.
-      if ((e.pointerType !== "mouse" || mouseStick) && joy.id === -1 && stickHit(stickSettingsNow(), r.width, r.height, x, y)) {
+      // mouse never drives the stick (desktop moves on keys) — its
+      // press is the look's, and in a fight it is also a trigger
+      // press (the drag-held fire term below; under AUTO FIRE it
+      // flips the latch instead).
+      if (e.pointerType !== "mouse" && joy.id === -1 && stickHit(stickSettingsNow(), r.width, r.height, x, y)) {
         const c = stickCenterPx(stickSettingsNow(), r.width, r.height);
         joy.id = e.pointerId;
         joy.ox = c.x;
@@ -13144,43 +13096,11 @@ export default function GroundView({
   };
   /** The ship's step-out, one verb for the panel's button and the
    *  standing seat control: parked or down, she lets him out; aloft,
-   *  the answer is the plain one — land first.
-   *  GROUND EXIT IS NEVER REFUSED (stranded-seat fix, Nov 23 2026 —
-   *  the owner's own seat, production, laptop): the flight judge's
-   *  standing contract leaves a ship that rolled to a stop — or
-   *  settled to a hover a hair over the plane — in "flying" at
-   *  altitude 0, and this verb refused her pilot the door with
-   *  "land first" while the only Land button lived inside the
-   *  Machines window: the seat was bricked (EXIT LAW; THE PLAYER
-   *  IS NEVER STUCK). A ship already ON the ground — altitude 0
-   *  and stopped, or creeping on her gear at walking pace or less
-   *  (2 m/s; the drive-proven case: a hand-settled ship still
-   *  rolling at 1.1 m/s when her pilot reached for the door) — is
-   *  down in every way that matters: the tap settles her where she
-   *  sits (the judge's own gentle set-down numbers — parked,
-   *  speed/pitch/bank zeroed, no telegraph, no crush: she is
-   *  already resting on the spot) and steps out in the same tap.
-   *  Genuinely aloft, or rolling faster than a creep — a takeoff
-   *  roll — the land-first answer stands, and the seat's own Land
-   *  button stands beside the word that says so. */
+   *  the answer is the plain one — land first. */
   const vehShipStepOut = () => {
     const sh = vehRef.current.ship;
-    if (!sh) return;
-    if (sh.mode === "parked" || sh.mode === "down") {
-      vehStepOut();
-      return;
-    }
-    if (sh.altitudeM <= 0.05 && Math.abs(sh.speed) <= 2) {
-      sh.mode = "parked";
-      sh.landingT = 0;
-      sh.speed = 0;
-      sh.pitch = 0;
-      sh.bank = 0;
-      vehStepOut();
-      setVehNote(t("veh.settleOut", "She was already on the ground — she settles where she sits, and you step out."));
-      return;
-    }
-    setVehNote(t("veh.landFirst", "Set her down first — land, then step out."));
+    if (sh && (sh.mode === "parked" || sh.mode === "down")) vehStepOut();
+    else setVehNote(t("veh.landFirst", "Set her down first — land, then step out."));
   };
   const vehTakeShip = () => {
     const sh = vehRef.current.ship;
@@ -14681,23 +14601,8 @@ export default function GroundView({
             data-testid="ground-vehicle-recovery"
             className="flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-lg border border-amber-300/60 bg-amber-950/85 px-4 text-sm font-bold text-amber-100 shadow-xl"
             onClick={() => {
-              // ONE RECOVERY WORD, ALWAYS ANSWERING (stranded-seat
-              // fix, Nov 23 2026): this handler used to read ONLY
-              // vehNearRef — the on-foot proximity machine — and do
-              // nothing at all when it was null: a seated pilot's
-              // tap died in silence (the Button Law's exact break;
-              // the owner's live report). Seated, the word opens
-              // for the machine he is SITTING in; on foot, for the
-              // machine at his side; with neither, it SPEAKS why
-              // instead of swallowing the tap.
-              const seated = vehRef.current.mode;
-              if (seated === "ship" || seated === "buggy") {
-                openSeatRecovery(seated);
-                return;
-              }
               const v = vehNearRef.current;
               if (v) openSeatRecovery(v);
-              else setVehNote(t("veh.recoveryNone", "No machine at hand — stand beside your buggy or your ship, or take her seat, and Recovery opens for her."));
             }}
           >
             🆘 {t("seatRecovery.button", "Recovery")}
@@ -16307,37 +16212,6 @@ export default function GroundView({
                 ⚡ {t("veh.autoTag", "AUTO")}
               </span>
             )}
-            {/* LAND — THE SEAT CARRIES ITS OWN VERBS (stranded-seat
-                fix, Nov 23 2026): the landing verb stood ONLY inside
-                the Machines window, so a pilot who set his ship down
-                by hand — altitude 0, still "flying" — had no door in
-                the seat that could park her, and Step out refused
-                him: the seat was bricked (the owner's live report).
-                Bring her down stands HERE, in the seat stack, at any
-                altitude while she flies; mid-descent it swaps to the
-                abort, the panel's own swap. Same verbs the Machines
-                panel calls (vehShipLand / vehShipAbort) — one law,
-                two handles, never a window between the pilot and
-                the ground. */}
-            {vehMode === "ship" && vehHud.shipMode === "landing" ? (
-              <button
-                type="button"
-                data-testid="veh-abort-seat"
-                onClick={vehShipAbort}
-                className="pointer-events-auto flex min-h-[48px] items-center justify-center rounded-lg border border-red-200/60 bg-red-950/85 px-4 text-sm font-black tracking-wider text-red-50 shadow-xl"
-              >
-                {t("veh.abort", "Abort the landing")}
-              </button>
-            ) : vehMode === "ship" && vehHud.shipMode === "flying" ? (
-              <button
-                type="button"
-                data-testid="veh-land-seat"
-                onClick={vehShipLand}
-                className="pointer-events-auto flex min-h-[48px] items-center justify-center rounded-lg border border-amber-200/60 bg-amber-950/85 px-4 text-sm font-black tracking-wider text-amber-50 shadow-xl"
-              >
-                ▼ {t("veh.land", "Bring her down")}
-              </button>
-            ) : null}
             {/* RECOVERY — THE SEAT'S OWN RESCUE DOOR (pilot-recovery
                 fix, Nov 21 2026): Refuel / Call carrier / Tow stood
                 only inside the fitting window, two windows deep

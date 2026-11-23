@@ -835,7 +835,6 @@ export default function SettingsSheet({
                 ["settings.ctlKeysMove", "Keys — W A S D / arrows move, mouse aims (click the ground to lock the mouse)"],
                 ["settings.ctlKeysFire", "Space fires · J jumps · X kneels · Z prone · Q / E lean · C camera · Shift tap bursts"],
                 ["settings.ctlShip", "In the command ship — the stick flies her like a jet: pull back (S / stick down) climbs, push forward (W / stick up) dives, left and right bank her into the turn. R / F run the throttle up and down; on touch the panel slider holds the throttle."],
-            ["settings.ctlShipDoors", "In the command ship — her doors stand in the seat, bottom right, and the mouse works them and the stick and the throttle slider the same as a thumb: Bring her down lands her · Step out leaves the seat (already on the ground, she settles where she sits and lets you out — the way out is never refused) · Recovery is her rescue door: refuel, call the carrier, tow."],
                 ["settings.ctlHud", "H hides the whole ground HUD — the hot switch. The little radar stays, live; tap it (or press H again) and everything comes back exactly as you left it. On touch, the rail's Hide HUD button is the same switch."],
           ["settings.ctlDoor", "Leaving the ground — there is no exit button. Walk to your command center's door (it is marked ▯ on the radar) and step through. The fight stays live the whole way there — the walk is yours, and so is what happens on it."],
               ].map(([key, fallback]) => (
