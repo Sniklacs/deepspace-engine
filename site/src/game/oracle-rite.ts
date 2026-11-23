@@ -215,15 +215,13 @@ export interface RiteSignals {
 export function riteSignals(state: GameState, now: number): RiteSignals {
   const since = now - RITE_TUNING.raidSpikeWindowMs;
   const battles = state.battles ?? [];
-  // SCAR GUARDS (Nov 23 2026): these signal scans run inside advance();
-  // a non-record entry counts as no signal, never as a throw.
-  const warActive = battles.some((b) => !!b && typeof b === "object" && b.status === "active");
+  const warActive = battles.some((b) => b.status === "active");
   const recentBattles = battles.filter(
-    (b) => !!b && typeof b === "object" && b.status === "resolved" && b.result !== null && b.result.resolvedAt >= since,
+    (b) => b.status === "resolved" && b.result !== null && b.result.resolvedAt >= since,
   ).length;
   const runs = state.expeditions ?? [];
   const recentRuns = runs.filter(
-    (e) => !!e && typeof e === "object" && e.status === "complete" && typeof e.completedAt === "number" && e.completedAt >= since,
+    (e) => e.status === "complete" && typeof e.completedAt === "number" && e.completedAt >= since,
   ).length;
   // The war band this colony stands in, if any. Read-only mirror of
   // war/alliances.ts allianceOf(state, colonyId) — the canonical writer
@@ -234,10 +232,7 @@ export function riteSignals(state: GameState, now: number): RiteSignals {
   const store = (state as GameState & { alliances?: Record<string, { name?: string; members?: { colonyId: string }[] }> }).alliances;
   if (store) {
     for (const a of Object.values(store)) {
-      // SCAR GUARD (Nov 23 2026): members that are not an array (or hold
-      // non-record entries) name no band — the bare `a?.members?.some`
-      // threw on a string members and on a null member entry.
-      if (a && Array.isArray(a.members) && a.members.some((m) => !!m && typeof m === "object" && m.colonyId === colonyId)) {
+      if (a?.members?.some((m) => m.colonyId === colonyId)) {
         allianceName = typeof a.name === "string" ? a.name : undefined;
         break;
       }

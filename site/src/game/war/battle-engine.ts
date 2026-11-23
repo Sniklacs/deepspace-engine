@@ -429,20 +429,12 @@ export function ensureBattles(state: GameState): void {
     for (const c of b.aidCalls) {
       if (!c || typeof c !== "object") continue;
       if (typeof c.callerName !== "string" || c.callerName.length === 0) {
-        c.callerName = c.callerSide === "attacker" ? b.attacker?.colonyName : b.defender?.colonyName;
+        c.callerName = c.callerSide === "attacker" ? b.attacker.colonyName : b.defender.colonyName;
       }
     }
     // Resolved battles must own their ledger report — exactly once.
-    // SETTLE ISOLATION (Nov 23 2026): a scarred battle record (a side or
-    // its force ledger unreadable) simply gets no rebuilt report — the
-    // report is a ledger convenience, never a payout, and one bad
-    // record must never abort the ensure pass for every other battle.
     if (b.status === "resolved" && !reports.some((r) => r && r.battleId === b.id)) {
-      try {
-        reports.push(buildReport(b));
-      } catch (err) {
-        console.error(`[ensure] battle ${b.id} report could not be rebuilt from its record; skipped:`, (err as Error)?.message || err);
-      }
+      reports.push(buildReport(b));
     }
   }
 }
@@ -508,13 +500,7 @@ export function advanceBattles(state: GameState, now: number): number {
   if (!Array.isArray(state.battles)) return 0;
   let resolved = 0;
   for (const b of state.battles) {
-    if (!b || typeof b !== "object") continue; // SCAR GUARD (Nov 23 2026): not a battle record
     if (b.status !== "active") continue;
-    // SETTLE ISOLATION (Nov 23 2026): one scarred battle must never
-    // abort the advance or starve the battles beside it. Resolution is
-    // idempotent (reports append once, memorials dedupe on battle id),
-    // so a caught battle simply stays active and retries next tick.
-    try {
     advanceAidArrivals(b, now);
     advanceManeuverEntries(b, now);
     // Keep timed surprise modifiers honest on the live view: powers re-derive
@@ -539,9 +525,6 @@ export function advanceBattles(state: GameState, now: number): number {
       if (plaque) (state as any).memorials.push(plaque);
     }
     resolved += 1;
-    } catch (err) {
-      console.error(`[advance] battle ${b.id} failed to resolve; left active for the next tick:`, (err as Error)?.message || err);
-    }
   }
   return resolved;
 }

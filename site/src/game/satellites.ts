@@ -314,13 +314,12 @@ export function sweepRaidAlarms(state: GameState, now: number): RaidAlarm | null
   // Expire a live alarm whose raid is done.
   const live = state.raidAlarm;
   if (live) {
-    const rec = raids?.find((r) => !!r && typeof r === "object" && r.raidId === live.raidId);
+    const rec = raids?.find((r) => r.raidId === live.raidId);
     const done = !rec || rec.resolved || (typeof rec.landsAt === "number" && rec.landsAt <= now);
     if (done) state.raidAlarm = null;
   }
   if (state.raidAlarm || !Array.isArray(raids)) return null; // one klaxon at a time
   for (const r of raids) {
-    if (!r || typeof r !== "object") continue; // SCAR GUARD (Nov 23 2026): not an alert record
     if (r.alarmFired || r.resolved) continue;
     const alarm = checkRaidAlarm(state, r, now);
     if (alarm) {

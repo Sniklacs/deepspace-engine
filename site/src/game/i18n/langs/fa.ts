@@ -813,7 +813,7 @@ export const fa: Catalogue = {
   "chat.translateUnavailable": "این خط روی این دستگاه برگردانده نمی‌شود.",
   "chat.translatedFrom": "برگردانده از {language}",
   "chat.opening": "در حال گشودن کانال…",
-  "chat.loadFailed": "کانال بارگذاری نشد.",
+  "chat.loadFailed": "کانال بارگذاری نشد. خودش به تلاش ادامه می‌دهد.",
   "chat.retry": "دوباره تلاش کنید",
   "chat.newMessages": "{n} تازه",
   "chat.today": "امروز",

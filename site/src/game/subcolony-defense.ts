@@ -180,7 +180,6 @@ export function ensureSubColonySections(state: GameState, now: number = Date.now
   const me = state.gameId ?? "";
   let seeded = 0;
   for (const [key, colony] of Object.entries(wm.known)) {
-    if (!colony || typeof colony !== "object") continue; // SCAR GUARD (Nov 23 2026): not a colony record
     if (colony.subClaim?.claimedBy !== me) continue;
     if (!isActiveSubColony(colony, now)) continue;
     if (!colony.subSection) {

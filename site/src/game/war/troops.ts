@@ -198,12 +198,12 @@ export function emptyRoster(): TroopRoster {
 
 /** Total headcount. */
 export function rosterCount(r: TroopRoster): number {
-  return r.cohorts.reduce((n, c) => n + (c && typeof c === "object" ? c.count || 0 : 0), 0);
+  return r.cohorts.reduce((n, c) => n + c.count, 0);
 }
 
 /** Total supply weight — the number the battle engine consumes. */
 export function rosterWeight(r: TroopRoster): number {
-  return r.cohorts.reduce((n, c) => n + (c && typeof c === "object" ? (c.count || 0) * supplyWeight(c.type) : 0), 0);
+  return r.cohorts.reduce((n, c) => n + c.count * supplyWeight(c.type), 0);
 }
 
 /** Supply-weight not committed to any battle — what can still be fielded. */
@@ -239,7 +239,7 @@ export function rosterPower(r: TroopRoster): number {
   return r.cohorts.reduce(
     // (touched by audio-fix crew 2026-10-05: ?? 1 satisfies the typecheck
     // guard — matches backfillTiers' T1 default for pre-tier cohorts)
-    (p, c) => p + (c && typeof c === "object" ? (c.count || 0) * supplyWeight(c.type) * tierPowerMult(c.tier ?? 1) : 0),
+    (p, c) => p + c.count * supplyWeight(c.type) * tierPowerMult(c.tier ?? 1),
     0,
   );
 }
@@ -247,14 +247,10 @@ export function rosterPower(r: TroopRoster): number {
 /** Backfill migration: cohorts (or muster orders) saved before tiers existed
  *  read as T1. Idempotent — run on every ensure pass. */
 export function backfillTiers(r: TroopRoster, orders?: MusterOrder[]): void {
-  // SCAR GUARDS (Nov 23 2026): a non-record cohort/order carries no tier
-  // to backfill — skip it rather than throwing inside ensureTroops.
-  for (const c of r.cohorts ?? []) {
-    if (!c || typeof c !== "object") continue;
+  for (const c of r.cohorts) {
     if (!isTroopTier((c as { tier?: number }).tier)) (c as { tier: TroopTier }).tier = 1;
   }
   for (const o of orders ?? []) {
-    if (!o || typeof o !== "object") continue;
     if (!isTroopTier((o as { tier?: number }).tier)) (o as { tier: TroopTier }).tier = 1;
   }
 }
@@ -312,7 +308,7 @@ export function removeWeightNewestFirst(
     removed[c.type] += take;
     left -= take * w;
   }
-  r.cohorts = r.cohorts.filter((c) => !!c && typeof c === "object" && c.count > 0);
+  r.cohorts = r.cohorts.filter((c) => c.count > 0);
   return removed;
 }
 
@@ -344,7 +340,7 @@ export function removeTroopsNewestFirst(
     removed[c.type] += take;
     left -= take;
   }
-  r.cohorts = r.cohorts.filter((c) => !!c && typeof c === "object" && c.count > 0);
+  r.cohorts = r.cohorts.filter((c) => c.count > 0);
   return removed;
 }
 
@@ -415,7 +411,7 @@ export function applyCommittedCasualties(
     weightLeft -= take * w;
     killed += take * w;
   }
-  r.cohorts = r.cohorts.filter((c) => !!c && typeof c === "object" && c.count > 0);
+  r.cohorts = r.cohorts.filter((c) => c.count > 0);
   r.committedWeight = Math.max(0, r.committedWeight - weightToKill);
   return { losses, weightKilled: killed };
 }
@@ -449,7 +445,7 @@ export function resolveBattleCasualties(
     losses[c.type] += take;
     weightLeft -= take * w;
   }
-  r.cohorts = r.cohorts.filter((c) => !!c && typeof c === "object" && c.count > 0);
+  r.cohorts = r.cohorts.filter((c) => c.count > 0);
   r.committedWeight = Math.max(0, r.committedWeight - committedWeight);
   return losses;
 }
@@ -706,8 +702,8 @@ export function advanceTroopHome(
   const prevUpkeepAt = home.lastUpkeepAt;
 
   // 1. Muster completions.
-  const done = home.musterQueue.filter((o) => !!o && typeof o === "object" && o.completesAt <= now);
-  home.musterQueue = home.musterQueue.filter((o) => !!o && typeof o === "object" && o.completesAt > now);
+  const done = home.musterQueue.filter((o) => o.completesAt <= now);
+  home.musterQueue = home.musterQueue.filter((o) => o.completesAt > now);
   for (const o of done) {
     const tier: TroopTier = isTroopTier(o.tier) ? o.tier : 1;
     addCohort(home.roster, o.type, o.count, o.completesAt, 0, tier);
@@ -810,11 +806,11 @@ export interface MercenaryBand {
 }
 
 export function bandCount(b: MercenaryBand): number {
-  return b.cohorts.reduce((n, c) => n + (c && typeof c === "object" ? c.count || 0 : 0), 0);
+  return b.cohorts.reduce((n, c) => n + c.count, 0);
 }
 
 export function bandWeight(b: MercenaryBand): number {
-  return b.cohorts.reduce((n, c) => n + (c && typeof c === "object" ? (c.count || 0) * supplyWeight(c.type) : 0), 0);
+  return b.cohorts.reduce((n, c) => n + c.count * supplyWeight(c.type), 0);
 }
 
 /** A desertion event becomes a band — composition mirrors the deserters. */

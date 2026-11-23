@@ -480,11 +480,7 @@ export function resolveRosterCasualties(state: GameState, season?: string): numb
   if (!Array.isArray(state.battles)) return 0;
   let applied = 0;
   for (const b of state.battles) {
-    // SCAR GUARDS (Nov 23 2026): a non-record battle — or one whose
-    // internal block cannot be read — carries no roster commit to pay.
-    if (!b || typeof b !== "object") continue;
     if (b.status === "active") continue;
-    if (!b.internal || typeof b.internal !== "object") continue;
     if (b.internal.rosterResolved) continue;
     // ARENA bloodless (arena-market.md §0.1 + owner 2026-10-01): casualties
     // were computed for the report, but nobody dies — every segment's lock

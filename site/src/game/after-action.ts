@@ -294,22 +294,11 @@ export function processAfterActionReports(state: GameState, now: number): string
     book.push(report);
     lines.push(afterActionLogLine(report));
   };
-  // SETTLE ISOLATION (Nov 23 2026): a report whose source record cannot
-  // be reckoned (scarred fields) files nothing — file() still stamps the
-  // key, exactly as for a null report — and never aborts the advance.
-  const build = (make: () => AfterActionReport | null): AfterActionReport | null => {
-    try {
-      return make();
-    } catch (err) {
-      console.error(`[advance] after-action report failed to build; filing nothing for it:`, (err as Error)?.message || err);
-      return null;
-    }
-  };
 
   for (const raid of state.worldMap?.raids ?? []) {
     if (!raid || typeof raid.id !== "string") continue;
     if (raid.status !== "done") continue;
-    file(`raid:${raid.id}`, build(() => raidReport(raid, now)));
+    file(`raid:${raid.id}`, raidReport(raid, now));
   }
 
   const rallies = state.rallies ?? {};
@@ -322,12 +311,12 @@ export function processAfterActionReports(state: GameState, now: number): string
     const musterDone = !!rally.muster && rally.launchedAt != null && rally.state === "cancelled";
     const legacyDone = !rally.muster && rally.state === "resolved" && !!rally.outcome;
     if (!musterDone && !legacyDone) continue;
-    file(`rally:${rally.id}`, build(() => rallyReport(state, rally, now)));
+    file(`rally:${rally.id}`, rallyReport(state, rally, now));
   }
 
   for (const battle of state.battles ?? []) {
     if (!battle || battle.status !== "resolved" || !battle.result) continue;
-    file(`battle:${battle.id}`, build(() => battleReport(state, battle, now)));
+    file(`battle:${battle.id}`, battleReport(state, battle, now));
   }
 
   return lines;

@@ -799,11 +799,6 @@ export function processHeroEarn(
     if (!b || b.status !== "resolved" || !b.result) continue;
     if (state.heroBattleGrants![b.id]) continue;
     state.heroBattleGrants![b.id] = true;
-    // SETTLE ISOLATION (Nov 23 2026): a battle whose facts cannot be
-    // reckoned (scarred sides) earns nothing and must never abort the
-    // advance. The grant stamp above is already latched — exactly the
-    // pre-existing "processed" mark — so it can never pay twice.
-    try {
     const facts = battleEarnFacts(state, b);
     if (!facts) continue;
     summary.battlesProcessed += 1;
@@ -835,9 +830,6 @@ export function processHeroEarn(
     });
     summary.deedsCompleted.push(...ev.completed);
     summary.heroesGranted.push(...ev.granted);
-    } catch (err) {
-      console.error(`[advance] hero earn failed for battle ${b.id}; stamped processed, no earn:`, (err as Error)?.message || err);
-    }
   }
   const ev = evaluateHeroDeeds(state, now, { contributionScore: opts?.contributionScore, evidence: "advance" });
   summary.deedsCompleted.push(...ev.completed);

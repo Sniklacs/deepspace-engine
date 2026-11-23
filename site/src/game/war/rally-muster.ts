@@ -364,8 +364,7 @@ function rallyStore(state: GameState): Record<string, Rally> {
 
 /** Every muster rally this save knows (canonical + mirrors). */
 export function musterRallies(state: GameState): Rally[] {
-  // SCAR GUARD (Nov 23 2026): a non-record entry is not a rally.
-  return Object.values(rallyStore(state)).filter((r) => !!r && typeof r === "object" && !!r.muster);
+  return Object.values(rallyStore(state)).filter((r) => r.muster);
 }
 
 export function isMusterRally(r: Rally | null | undefined): r is Rally {
@@ -1343,50 +1342,40 @@ export function advanceMusterRallies(state: GameState, now: number): void {
   const me = state.gameId ?? "";
   for (const id of Object.keys(store)) {
     const r = store[id];
-    if (!r || typeof r !== "object") continue; // SCAR GUARD: not a record
     if (!r.muster || r.callerId !== me) continue;
     if (r.state !== "open") continue;
-    // SETTLE ISOLATION (Nov 23 2026): one scarred rally (a pledges list
-    // that cannot be walked, a target point that cannot be read) must
-    // never abort the advance or starve the rallies beside it. The fx
-    // this body queues are keyed and idempotent, so a retry next tick
-    // cannot double-pay; the scarred rally simply stays open.
-    try {
-      if (r.muster.phase === "transit") {
-        // The crossing: nothing lands before touchdown, ever.
-        if ((r.muster.touchdownAt ?? 0) > now) continue;
-        landMusterJump(state, r, now);
-        continue;
-      }
-      if (r.muster.phase !== "mustering") continue;
-      if (r.launchAt > now) continue;
-      const joiners = r.pledges.filter((p) => p.colonyId !== r.callerId);
-      if (joiners.length === 0) {
+    if (r.muster.phase === "transit") {
+      // The crossing: nothing lands before touchdown, ever.
+      if ((r.muster.touchdownAt ?? 0) > now) continue;
+      landMusterJump(state, r, now);
+      continue;
+    }
+    if (r.muster.phase !== "mustering") continue;
+    if (r.launchAt > now) continue;
+    const joiners = r.pledges.filter((p) => p.colonyId !== r.callerId);
+    if (joiners.length === 0) {
+      closeMusterRally(state, r, "auto", { now });
+      continue;
+    }
+    excludeNonArrived(state, r);
+    if (r.muster.crossWorld) {
+      if (r.pledges.length === 0) {
+        // Nobody made the muster: a crossing with nobody aboard is
+        // no crossing — the rally stands down like a solo muster.
         closeMusterRally(state, r, "auto", { now });
         continue;
       }
-      excludeNonArrived(state, r);
-      if (r.muster.crossWorld) {
-        if (r.pledges.length === 0) {
-          // Nobody made the muster: a crossing with nobody aboard is
-          // no crossing — the rally stands down like a solo muster.
-          closeMusterRally(state, r, "auto", { now });
-          continue;
-        }
-        r.muster.phase = "transit";
-        r.muster.touchdownAt = now + RALLY_CROSS_WORLD_TRANSIT_MS;
-        touchRally(r);
-        const a = allianceOf(state, r.callerId);
-        if (a && a.id === r.allianceId) {
-          logAllianceActivity(a, "rally-launched", `🚀 The rally "${r.name}" departed for ${r.muster.crossWorld.worldName} — touchdown in 2 minutes, together.`, { at: now });
-        }
-        syncRallyTo(state, r, a ? a.members.map((m) => m.colonyId) : []);
-        continue;
+      r.muster.phase = "transit";
+      r.muster.touchdownAt = now + RALLY_CROSS_WORLD_TRANSIT_MS;
+      touchRally(r);
+      const a = allianceOf(state, r.callerId);
+      if (a && a.id === r.allianceId) {
+        logAllianceActivity(a, "rally-launched", `🚀 The rally "${r.name}" departed for ${r.muster.crossWorld.worldName} — touchdown in 2 minutes, together.`, { at: now });
       }
-      landMusterJump(state, r, now);
-    } catch (err) {
-      console.error(`[advance] muster rally ${id} failed to settle; left open for the next tick:`, (err as Error)?.message || err);
+      syncRallyTo(state, r, a ? a.members.map((m) => m.colonyId) : []);
+      continue;
     }
+    landMusterJump(state, r, now);
   }
 }
 

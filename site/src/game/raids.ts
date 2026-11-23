@@ -402,30 +402,22 @@ export function makeInviteCode(): string {
 // Pure helpers
 // ---------------------------------------------------------------------------
 
-/** Total troops committed to a raid (heads). Total over scarred shapes
- *  (Nov 23 2026): an unreadable troop ledger counts as no troops rather
- *  than throwing inside advanceRaids. */
+/** Total troops committed to a raid (heads). */
 export function raidTroopCount(raid: RaidParty): number {
   let n = 0;
-  if (!raid || typeof raid !== "object") return 0;
-  for (const byType of Object.values(raid.troops ?? {})) {
-    if (!byType || typeof byType !== "object") continue;
-    for (const c of Object.values(byType)) n += typeof c === "number" && Number.isFinite(c) ? c : 0;
+  for (const byType of Object.values(raid.troops)) {
+    for (const c of Object.values(byType)) n += c ?? 0;
   }
   return n;
 }
 
 /** Total troop capacity of the raid's ships. */
 export function raidTroopCapacity(raid: RaidParty): number {
-  // SCAR GUARD (Nov 23 2026): an unreadable class list carries nobody.
-  if (!raid || typeof raid !== "object" || !Array.isArray(raid.shipClasses)) return 0;
   return raid.shipClasses.reduce((n, c) => n + (SHIP_TROOP_CAP[c] ?? 0), 0);
 }
 
 /** Total loot capacity of the raid's ships. */
 export function raidLootCapacity(raid: RaidParty): number {
-  // SCAR GUARD (Nov 23 2026): an unreadable class list carries nothing.
-  if (!raid || typeof raid !== "object" || !Array.isArray(raid.shipClasses)) return 0;
   return raid.shipClasses.reduce((n, c) => n + (SHIP_LOOT_CAP[c] ?? 0), 0);
 }
 

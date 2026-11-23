@@ -1267,8 +1267,7 @@ function guestMirrorStore(state: GameState): GuestMirror[] {
 /** Stationed guests, oldest first (desertion order). */
 export function guestsAt(state: GameState): GuestMirror[] {
   return guestMirrorStore(state)
-    // SCAR GUARD (Nov 23 2026): a non-record mirror entry stations nobody.
-    .filter((m) => !!m && typeof m === "object" && m.weight > 0)
+    .filter((m) => m.weight > 0)
     .sort((a, b) => a.sentAt - b.sentAt);
 }
 
@@ -1331,11 +1330,8 @@ export function shrinkGuestMirrors(
   const out: { id: string; fromColonyId: string; fromColonyName: string; desertedWeight: number; gone: boolean }[] = [];
   const ms = guestMirrorStore(state);
   for (const d of deserted) {
-    const m = ms.find((x) => !!x && typeof x === "object" && x.id === d.id);
+    const m = ms.find((x) => x.id === d.id);
     if (!m) continue;
-    if (!m.troopsByType || typeof m.troopsByType !== "object") {
-      m.troopsByType = {} as typeof m.troopsByType; // SCAR GUARD: an unreadable roster shrinks as an empty one
-    }
     const w = Math.min(Math.max(0, Math.trunc(d.weight) || 0), m.weight);
     for (const t of Object.keys(d.troopsByType) as (keyof typeof m.troopsByType)[]) {
       m.troopsByType[t] = Math.max(0, (m.troopsByType[t] ?? 0) - (d.troopsByType[t] ?? 0));
@@ -1383,10 +1379,6 @@ export function ensureAlliances(state: GameState): void {
   if (!Array.isArray(s.helpReceived)) s.helpReceived = [];
   // Backfill the sync version on pre-sync records.
   for (const a of Object.values(s.alliances as Record<string, Alliance>)) {
-    // SCAR GUARD (Nov 23 2026): a non-record entry (null, a string, a
-    // number) is not an alliance — skip it. Dereferencing it here threw
-    // inside advance() and took down the colony's whole state load.
-    if (!a || typeof a !== "object") continue;
     if (typeof a.version !== "number") a.version = 1;
     // Backfill the shipyard on pre-shipyard records.
     const rec = a as unknown as Record<string, unknown>;
@@ -1403,14 +1395,6 @@ export function ensureAlliances(state: GameState): void {
     if (typeof a.hallTier !== "number" || a.hallTier < 1) a.hallTier = 1;
     if (a.hallTierBuild === undefined) a.hallTierBuild = null;
     if (a.shipTierBuild === undefined) a.shipTierBuild = null;
-    // SCAR REPAIR (Nov 23 2026): a member entry that is not an object
-    // carries no colonyId any walker can read — every `.members.some /
-    // .find / .map` in the game threw on one. Drop non-record entries
-    // here, at the one repair point every alliance read passes through;
-    // real members are objects and are never touched.
-    if (Array.isArray(a.members)) {
-      a.members = a.members.filter((m) => !!m && typeof m === "object");
-    }
   }
 }
 
@@ -1433,7 +1417,6 @@ export function resolveAllianceTierBuilds(state: GameState, now: number): void {
   const store = allianceStore(state);
   const me = state.gameId ?? "";
   for (const a of Object.values(store)) {
-    if (!a || typeof a !== "object") continue; // SCAR GUARD: not a record
     if (a.founderId !== me) continue; // only the canonical holder resolves
     let changed = false;
     const hallJob = a.hallTierBuild;
@@ -1549,14 +1532,7 @@ function todayKey(now: number): string {
 export function allianceOf(state: GameState, colonyId: string): Alliance | null {
   const store = allianceStore(state);
   for (const id of Object.keys(store)) {
-    const a = store[id];
-    // SCAR GUARD (Nov 23 2026): a scarred record — not an object, or its
-    // members not an array — holds no membership anyone can read. Skip
-    // it and answer for the healthy records; the unguarded `.some` here
-    // threw inside advance() (via resolveShipBuilds) and took down the
-    // player's entire state load.
-    if (!a || typeof a !== "object" || !Array.isArray(a.members)) continue;
-    if (a.members.some((m) => m?.colonyId === colonyId)) return a;
+    if (store[id].members.some((m) => m.colonyId === colonyId)) return store[id];
   }
   return null;
 }
@@ -1568,10 +1544,7 @@ export function allianceById(state: GameState, allianceId: string): Alliance | n
 }
 
 export function memberRole(a: Alliance, colonyId: string): AllianceRole | null {
-  // SCAR GUARD (Nov 23 2026): same shape as allianceOf — a record whose
-  // members cannot be walked has no role to answer for anyone.
-  if (!a || typeof a !== "object" || !Array.isArray(a.members)) return null;
-  return a.members.find((m) => m?.colonyId === colonyId)?.role ?? null;
+  return a.members.find((m) => m.colonyId === colonyId)?.role ?? null;
 }
 
 /**

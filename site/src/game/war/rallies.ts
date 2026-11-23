@@ -205,10 +205,6 @@ export function ensureRallies(state: GameState): void {
   if (!s.rallies || typeof s.rallies !== "object") s.rallies = {};
   // Backfill the sync version on pre-sync records.
   for (const r of Object.values(s.rallies as Record<string, Rally>)) {
-    // SCAR GUARD (Nov 23 2026): a non-record entry is not a rally — skip
-    // it. Dereferencing it here threw inside advance() and took down the
-    // colony's whole state load (same family as ensureAlliances).
-    if (!r || typeof r !== "object") continue;
     if (typeof r.version !== "number") r.version = 1;
   }
 }
@@ -871,16 +867,10 @@ export function advanceRallies(state: GameState, now: number): void {
   const me = state.gameId ?? "";
   for (const id of Object.keys(store)) {
     const r = store[id];
-    if (!r || typeof r !== "object") continue; // SCAR GUARD: not a record
     if (r.callerId !== me) continue;
     // MUSTER rallies (rally-muster.ts) never march as a pooled battle —
     // their tick is advanceMusterRallies (the jump), not this launch.
     if (r.muster) continue;
-    // SETTLE ISOLATION (Nov 23 2026): one scarred rally must never abort
-    // the advance or starve the rallies beside it. State flips land
-    // after the work that justifies them, so a caught rally simply
-    // holds its state and retries next tick.
-    try {
     if (r.state === "open" && r.launchAt <= now) {
       // The timer fired — the pool marches even if the caller's away.
       const force = rallyForce(r);
@@ -907,9 +897,6 @@ export function advanceRallies(state: GameState, now: number): void {
       }
     } else if (r.state === "launched") {
       resolveRally(state, r, now);
-    }
-    } catch (err) {
-      console.error(`[advance] rally ${id} failed to settle; holding its state for the next tick:`, (err as Error)?.message || err);
     }
   }
 }

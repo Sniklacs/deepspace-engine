@@ -217,7 +217,7 @@ export function dailyItemAvailable(state: GameState, id: string): boolean {
     case "refuel_convoy": return r.supplies >= 4;
     case "research_complete":
       return (state.codices ?? 0) >= MIN_RESEARCH_CODICES ||
-        (Array.isArray(state.researchJobs) && state.researchJobs.some((j) => !!j && typeof j === "object" && j.status === "researching"));
+        (Array.isArray(state.researchJobs) && state.researchJobs.some((j) => j.status === "researching"));
     case "clean_recovery": return hasStepOut(state);
     case "cleanse_taint": return true;
     default: return false;

@@ -115,14 +115,21 @@ export function stampLang(claim: unknown): string {
 // ── 5 · identity: exact colony name, nothing else (D10) ─────────────────────
 /** The colony name an account is playing right now (its active game), or null. */
 export function colonyNameIn(saves: AccountSaves | null): string | null {
-  if (!saves) return null;
-  const active = saves.activeGameId ? saves.games[saves.activeGameId] : undefined;
+  if (!saves || typeof saves !== "object") return null;
+  // Same scarred-save discipline as covenantFor: a blob without a usable
+  // games record names nobody, and a null game entry is skipped — a name
+  // lookup must never throw into a send or a resolve (namedColonies walks
+  // EVERY account's saves, so one scarred blob could otherwise refuse a
+  // whole world's threads and letters).
+  const games = saves.games;
+  if (!games || typeof games !== "object") return null;
+  const active = saves.activeGameId ? games[saves.activeGameId] : undefined;
   const name = active?.playerName?.trim();
   if (name) return name;
   // No active slot: the most recently founded colony that has a race still names
   // the account. A colony with no race has no name yet and is skipped.
-  const founded = Object.values(saves.games)
-    .filter((g) => !!g.race && !!g.playerName?.trim())
+  const founded = Object.values(games)
+    .filter((g) => !!g && typeof g === "object" && !!g.race && !!g.playerName?.trim())
     .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
   return founded[0]?.playerName?.trim() ?? null;
 }
@@ -325,25 +332,50 @@ const SIGNED_OUT: ChatResult = { ok: false, signedOut: true, error: "Not signed 
  * The player's Covenant: their alliance (the war band), resolved from their
  * own saves. Membership is by colonyId === the game's id — the same identity
  * the alliance roster itself uses. The active game wins; any game is proof.
+ *
+ * THIS FUNCTION MUST NEVER THROW (Nov 23 2026). It sits on the chatSync path,
+ * so one scarred record in a player's own saves — an alliance written before
+ * its member list existed, a null game entry, a half-migrated blob — used to
+ * reject EVERY sync for that account: the World channel sat on "The channel
+ * did not load." forever while worldFeed, which never comes here, stayed
+ * healthy. A save shape this reader cannot interpret is skipped, never
+ * fatal: the worst honest answer is "no Covenant", and the feed loads.
  */
 export async function covenantFor(accountId: string): Promise<ChatCovenant | null> {
-  const saves = await loadAccountSaves(accountId);
-  if (!saves) return null;
-  const ids = Object.keys(saves.games);
-  const ordered =
-    saves.activeGameId && saves.games[saves.activeGameId]
-      ? [saves.activeGameId, ...ids.filter((g) => g !== saves.activeGameId)]
-      : ids;
-  for (const gid of ordered) {
-    const game = saves.games[gid];
-    const colonyId = game.gameId ?? gid;
-    for (const alliance of Object.values(game.alliances ?? {})) {
-      if (alliance.members.some((m) => m.colonyId === colonyId)) {
-        return { allianceId: alliance.id, name: alliance.name, channel: covenantChannel(alliance.id) };
+  try {
+    const saves = await loadAccountSaves(accountId);
+    if (!saves || typeof saves !== "object") return null;
+    const games = saves.games;
+    if (!games || typeof games !== "object") return null;
+    const ids = Object.keys(games);
+    const ordered =
+      saves.activeGameId && games[saves.activeGameId]
+        ? [saves.activeGameId, ...ids.filter((g) => g !== saves.activeGameId)]
+        : ids;
+    for (const gid of ordered) {
+      const game = games[gid];
+      if (!game || typeof game !== "object") continue;
+      const colonyId = game.gameId ?? gid;
+      const alliances = game.alliances;
+      if (!alliances || typeof alliances !== "object") continue;
+      for (const alliance of Object.values(alliances)) {
+        if (!alliance || typeof alliance !== "object") continue;
+        if (typeof alliance.id !== "string" || !alliance.id) continue;
+        const members = alliance.members;
+        if (!Array.isArray(members)) continue;
+        if (members.some((m) => !!m && typeof m === "object" && m.colonyId === colonyId)) {
+          return {
+            allianceId: alliance.id,
+            name: typeof alliance.name === "string" ? alliance.name : "",
+            channel: covenantChannel(alliance.id),
+          };
+        }
       }
     }
+    return null;
+  } catch {
+    return null;
   }
-  return null;
 }
 
 /** May this account see (and therefore write to) this channel at all? */

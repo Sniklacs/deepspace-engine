@@ -240,7 +240,6 @@ export function resolveSubColonies(state: GameState, now: number = Date.now()): 
   const wm = ensureWorldMap(state, now);
   let resolved = 0;
   for (const colony of Object.values(wm.known)) {
-    if (!colony || typeof colony !== "object") continue; // SCAR GUARD (Nov 23 2026): not a colony record
     if (
       colony.status === "setting_up" &&
       colony.subClaim &&
@@ -285,7 +284,6 @@ export function mailOverdueUpkeep(state: GameState, now: number = Date.now()): n
   const wm = ensureWorldMap(state, now);
   let mailed = 0;
   for (const colony of Object.values(wm.known)) {
-    if (!colony || typeof colony !== "object") continue; // SCAR GUARD (Nov 23 2026): not a colony record
     const claim = colony.subClaim;
     if (colony.status !== "sub_colony" || !claim?.nextUpkeepDue) continue;
     if (now < claim.nextUpkeepDue) continue;
@@ -362,7 +360,6 @@ export function settleSubColonyKittyUpkeep(state: GameState, now: number = Date.
   const me = myColonyId(state);
   let paid = 0;
   for (const colony of Object.values(wm.known)) {
-    if (!colony || typeof colony !== "object") continue; // SCAR GUARD (Nov 23 2026): not a colony record
     const claim = colony.subClaim;
     if (colony.status !== "sub_colony" || !claim?.nextUpkeepDue) continue;
     if (claim.claimedBy !== me) continue;
@@ -421,7 +418,6 @@ export function resolveSubColonyDefections(state: GameState, now: number = Date.
   const me = myColonyId(state);
   let defected = 0;
   for (const colony of Object.values(wm.known)) {
-    if (!colony || typeof colony !== "object") continue; // SCAR GUARD (Nov 23 2026): not a colony record
     const claim = colony.subClaim;
     if (colony.status !== "sub_colony" || !claim?.hungrySince) continue;
     if (claim.claimedBy !== me) continue;
@@ -633,13 +629,10 @@ export function resolveSubColonyMusters(state: GameState, now: number = Date.now
   const wm = ensureWorldMap(state, now);
   let resolved = 0;
   for (const colony of Object.values(wm.known)) {
-    if (!colony || typeof colony !== "object") continue; // SCAR GUARD (Nov 23 2026): not a colony record
     if (colony.status !== "sub_colony" || !colony.subMusterQueue?.length) continue;
-    // SCAR GUARD (Nov 23 2026): a non-record order never completes and
-    // is filtered out of the queue by the second pass below.
-    const done = colony.subMusterQueue.filter((o) => !!o && typeof o === "object" && o.completesAt <= now);
+    const done = colony.subMusterQueue.filter((o) => o.completesAt <= now);
     if (done.length === 0) continue;
-    colony.subMusterQueue = colony.subMusterQueue.filter((o) => !!o && typeof o === "object" && o.completesAt > now);
+    colony.subMusterQueue = colony.subMusterQueue.filter((o) => o.completesAt > now);
     if (!colony.subTroops) colony.subTroops = emptyRoster();
     for (const o of done) {
       addCohort(colony.subTroops, o.type, o.count, o.completesAt);
@@ -668,7 +661,6 @@ export function resolveStarvedSubColonies(state: GameState, now: number = Date.n
   const wm = ensureWorldMap(state, now);
   let collapsed = 0;
   for (const colony of Object.values(wm.known)) {
-    if (!colony || typeof colony !== "object") continue; // SCAR GUARD (Nov 23 2026): not a colony record
     const claim = colony.subClaim;
     if (colony.status !== "sub_colony" || !claim?.nextUpkeepDue) continue;
     if (now < claim.nextUpkeepDue + SUBCOLONY_STARVE_MS) continue;

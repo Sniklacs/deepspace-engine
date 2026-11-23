@@ -1666,7 +1666,6 @@ export function ensureForwardBases(state: GameState, now: number): void {
   if (state.lastJumpAt === undefined) state.lastJumpAt = null;
   // Backfill safety: every base owns a complete TroopHome + wall state.
   for (const base of Object.values(state.forwardBases)) {
-    if (!base || typeof base !== "object") continue; // SCAR GUARD (Nov 23 2026): not a base record
     if (!base.home) base.home = emptyTroopHome(now);
     if (!Array.isArray(base.home.musterQueue)) base.home.musterQueue = [];
     if (typeof base.supplies !== "number") base.supplies = 0;
@@ -1868,14 +1867,14 @@ export function craftCost(state: GameState, kind: CraftKind, now = Date.now()): 
 
 /** Colony-wide Quartermaster crafting discount (any specialized Quartermaster's watch). */
 export function quartermasterCraftMult(state: GameState): number {
-  const quartermasters = state.leaders.filter((l) => !!l && typeof l === "object" && l.specialization === "quartermaster" && l.status === "active");
+  const quartermasters = state.leaders.filter((l) => l.specialization === "quartermaster" && l.status === "active");
   if (quartermasters.length === 0) return 1;
   return 0.9; // −10%
 }
 
 /** Colony-wide Marshal combat effectiveness (specialized Marshals). */
 export function marshalCombatMult(state: GameState): number {
-  const marshals = state.leaders.filter((l) => !!l && typeof l === "object" && l.specialization === "marshal" && l.status === "active");
+  const marshals = state.leaders.filter((l) => l.specialization === "marshal" && l.status === "active");
   if (marshals.length === 0) return 1;
   // +10% combat effectiveness, additive per specialization (cap +30%).
   return 1 + Math.min(0.3, marshals.length * 0.1);
@@ -1896,14 +1895,14 @@ export function marshalCombatMult(state: GameState): number {
  * without Marshals can reach.
  */
 export function marshalProtectionMult(state: GameState): number {
-  const marshals = state.leaders.filter((l) => !!l && typeof l === "object" && l.specialization === "marshal" && l.status === "active");
+  const marshals = state.leaders.filter((l) => l.specialization === "marshal" && l.status === "active");
   if (marshals.length === 0) return 1;
   return 1 + marshals.length * 0.2; // +20% protection per specialized marshal, additive
 }
 
 /** Colony-wide Quartermaster economy effectiveness (+10% ember yield & supplies). */
 export function quartermasterEconomyMult(state: GameState): number {
-  const quartermasters = state.leaders.filter((l) => !!l && typeof l === "object" && l.specialization === "quartermaster" && l.status === "active");
+  const quartermasters = state.leaders.filter((l) => l.specialization === "quartermaster" && l.status === "active");
   if (quartermasters.length === 0) return 1;
   return 1 + quartermasters.length * 0.1; // +10% per quartermaster, additive
 }
@@ -2091,7 +2090,7 @@ export function revelationStage3(state: GameState): boolean {
   if (!c || typeof c !== "object") return false;
   const deep = (c.maxDomainDepth ?? 0) >= REVELATION_STAGE3_DEPTH;
   const deeds = (c.codicesEarnedByDeeds ?? 0) >= REVELATION_STAGE3_DEED_CODICES;
-  const mentor = state.leaders.some((l) => !!l && typeof l === "object" && (l.specialization === "scholar" || l.specialization === "marshal" || l.specialization === "quartermaster"));
+  const mentor = state.leaders.some((l) => l.specialization === "scholar" || l.specialization === "marshal" || l.specialization === "quartermaster");
   return deep && deeds && mentor;
 }
 
@@ -2522,7 +2521,6 @@ function ensureLeaderXp(state: GameState) {
   const now = Date.now();
   const today = xpDayKey(now);
   for (const l of state.leaders) {
-    if (!l || typeof l !== "object") continue; // SCAR GUARD (Nov 23 2026): not a leader record
     const L = l as unknown as Record<string, unknown>;
     if (typeof L.xp !== "number") L.xp = 0;
     if (typeof L.unspentPoints !== "number") L.unspentPoints = 0;
@@ -2793,10 +2791,7 @@ export function advance(state: GameState, now = Date.now()): GameState {
   rollDebriefDay(state, now);
   // Reconcile level-up points against derived levels: robust even if XP ever
   // changed outside grantXpTo (defensive; idempotent, logs only when granting).
-  for (const l of state.leaders) {
-    if (!l || typeof l !== "object") continue; // SCAR GUARD (Nov 23 2026): not a leader record
-    applyLevelUps(state, l, now);
-  }
+  for (const l of state.leaders) applyLevelUps(state, l, now);
   // Deed sweeps (monetization §2.2): deterministic per-colony deeds evaluate
   // here exactly once — D4 (research completions ≥ N) and D5 (a Leader at L5
   // with a specialization chosen). D1 fires in resolveExpedition; D2/D3/D6/D7
@@ -2805,7 +2800,7 @@ export function advance(state: GameState, now = Date.now()): GameState {
   if (state.techsResearched.length >= MONETIZATION_CONFIG.d4ResearchCompletions) {
     awardDeedCosmetic(state, "deed_tier3_research", now);
   }
-  if (state.leaders.some((l) => !!l && typeof l === "object" && l.status === "active" && levelFromXp(l.xp) >= 5 && l.specialization !== null)) {
+  if (state.leaders.some((l) => l.status === "active" && levelFromXp(l.xp) >= 5 && l.specialization !== null)) {
     awardDeedCosmetic(state, "deed_l5_specialized", now);
   }
   if (state.lastTick >= now) {
@@ -2841,54 +2836,29 @@ export function advance(state: GameState, now = Date.now()): GameState {
 
   // Resolve completed studies.
   for (const s of state.studies) {
-    if (!s || typeof s !== "object") continue; // SCAR GUARD (Nov 23 2026): not a study record
     if (s.status === "studying" && now - s.startedAt >= s.durationMs) {
       s.status = "complete";
-      // SETTLE ISOLATION (Nov 23 2026): the status flip above already
-      // consumed the study exactly once; a yield that cannot be reckoned
-      // (a scarred kind) pays no insight and never aborts the advance.
-      try {
-        // LAB BATCH BURN: the yield reads the STUDY's burn (studyBurnOf
-        // falls back to the tier burn for pre-batch saves — their study
-        // completes exactly as it always did).
-        const gained = studyInsightGranted(state, s.kind, s.kind === "ember" ? studyBurnOf(state, s) : undefined);
-        state.insight += gained;
-        const prog = state.race === "watchers" ? "A taint lingers in the Academy's lesson. " : "";
-        log(state, `${prog}A scientist finished studying ${s.kind === "ember" ? `${studyBurnOf(state, s)} Embers` : "a Chipset"}. Knowledge distilled — insight +${gained}.`);
-      } catch (err) {
-        console.error(`[advance] study (${s.kind}) failed to reckon its yield; completed with no insight:`, (err as Error)?.message || err);
-      }
+      // LAB BATCH BURN: the yield reads the STUDY's burn (studyBurnOf
+      // falls back to the tier burn for pre-batch saves — their study
+      // completes exactly as it always did).
+      const gained = studyInsightGranted(state, s.kind, s.kind === "ember" ? studyBurnOf(state, s) : undefined);
+      state.insight += gained;
+      const prog = state.race === "watchers" ? "A taint lingers in the Academy's lesson. " : "";
+      log(state, `${prog}A scientist finished studying ${s.kind === "ember" ? `${studyBurnOf(state, s)} Embers` : "a Chipset"}. Knowledge distilled — insight +${gained}.`);
     }
   }
 
   // Resolve completed research projects (Leader-appointed).
   for (const j of state.researchJobs) {
-    if (!j || typeof j !== "object") continue; // SCAR GUARD (Nov 23 2026): not a job record
     // TIME TOKENS: `timeTokenMs` is the earned time taken off this run; the job's
     // own `durationMs` stays its base, so the floor never drifts.
     if (j.status === "researching" && now + (j.timeTokenMs ?? 0) - j.startedAt >= j.durationMs) {
-      // SETTLE ISOLATION (Nov 23 2026): one scarred job (a techId no
-      // catalog can read) must never abort the whole advance. The
-      // resolver flips the job's status before any step that can throw,
-      // so a caught job is already consumed exactly once; the reward
-      // below reads the flip, so it pays on the settled path and the
-      // fallback path alike — and never twice.
-      try {
-        resolveResearch(state, j, now);
-      } catch (err) {
-        console.error(`[advance] research job ${j.id} (${j.techId}) failed to resolve; settling as consumed with no effect:`, (err as Error)?.message || err);
-        log(state, `📚 A research project on ${j.techId ?? "an unreadable subject"} collapsed — the Cradle's books couldn't reckon it, and the work is lost.`);
-      }
+      resolveResearch(state, j, now);
       // REWARDS (owner Nov 5 2026): a completed research project pays
       // its Ember reward into the unclaimed balance — claimed at the
       // Trading Post. Exactly once: resolveResearch flipped the job's
-      // status, so this line can never run twice for one project. (The
-      // status is re-read through a widened local: the resolver mutated
-      // it inside the try, which the compiler's narrowing can't see.)
-      const settledStatus: string = j.status;
-      if (settledStatus === "complete") {
-        awardScaledReward(state, REWARD_RESEARCH_EMBERS, "research", 1, "ordinary", now);
-      }
+      // status, so this line can never run twice for one project.
+      awardScaledReward(state, REWARD_RESEARCH_EMBERS, "research", 1, "ordinary", now);
     }
   }
 
@@ -2907,7 +2877,6 @@ export function advance(state: GameState, now = Date.now()): GameState {
 
   // Resolve completed expeditions.
   for (const e of state.expeditions) {
-    if (!e || typeof e !== "object") continue; // SCAR GUARD (Nov 23 2026): not a run record
     if (e.status === "out" && now - e.startedAt >= e.durationMs) {
       const completedBefore = state.completedExpeditions;
       try {
@@ -3064,7 +3033,7 @@ export function advance(state: GameState, now = Date.now()): GameState {
   // latches contribution/codex deeds that ripened outside battle.
   const heroEarn = processHeroEarn(state, now, { contributionScore: contributionScore(state) });
   for (const grant of heroEarn.leaderGrants) {
-    const leader = state.leaders.find((l) => !!l && typeof l === "object" && l.id === grant.leaderId);
+    const leader = state.leaders.find((l) => l.id === grant.leaderId);
     if (leader) grantXpTo(state, leader, grant.amount, grant.source, now);
   }
   // BATTLE REWARDS (battle-rewards.ts; REWARD PRESENCE, Nov 14 2026):
@@ -3094,7 +3063,7 @@ export function advance(state: GameState, now = Date.now()): GameState {
     // orders due to complete in this tick BEFORE the tick consumes
     // them — the difference afterward is exactly what he built.
     const musterDueBefore = state.troops.home.musterQueue
-      .filter((o) => !!o && typeof o === "object" && o.completesAt <= now)
+      .filter((o) => o.completesAt <= now)
       .reduce((n, o) => n + Math.max(0, Math.trunc(o.count)), 0);
     // Stationed allied guests eat from the host's stockpile and desert
     // BEFORE host troops (alliances.md §7). Their mirrors shrink here; the
@@ -3122,7 +3091,7 @@ export function advance(state: GameState, now = Date.now()): GameState {
     // Building troops seasons the Barracks hero (training-arm work #1):
     // only the orders this tick actually completed count.
     const musterDueAfter = state.troops.home.musterQueue
-      .filter((o) => !!o && typeof o === "object" && o.completesAt <= now)
+      .filter((o) => o.completesAt <= now)
       .reduce((n, o) => n + Math.max(0, Math.trunc(o.count)), 0);
     const musteredNow = Math.max(0, musterDueBefore - musterDueAfter);
     if (musteredNow > 0) accrueBarracksTrainingXp(state, "muster", musteredNow);
@@ -3136,17 +3105,9 @@ export function advance(state: GameState, now = Date.now()): GameState {
   if (state.forwardBases && state.serverBands) {
     const colonyName = state.playerName || "An unnamed colony";
     for (const base of Object.values(state.forwardBases)) {
-      if (!base || typeof base !== "object") continue; // SCAR GUARD (Nov 23 2026): not a base record
-      // SETTLE ISOLATION (Nov 23 2026): one scarred beachhead must never
-      // abort the advance or starve the bases beside it — its tick is
-      // the same lazy, idempotent hunger math, retried next advance.
-      try {
-        const btick = advanceForwardBase(base, now, { sourceColony: colonyName });
-        depositBands(state.serverBands, btick.bands);
-        for (const line of btick.log) log(state, `[${base.label}] ${line}`);
-      } catch (err) {
-        console.error(`[advance] forward base ${base.label ?? "?"} failed its tick; holding for the next advance:`, (err as Error)?.message || err);
-      }
+      const btick = advanceForwardBase(base, now, { sourceColony: colonyName });
+      depositBands(state.serverBands, btick.bands);
+      for (const line of btick.log) log(state, `[${base.label}] ${line}`);
     }
   }
 
@@ -3186,7 +3147,7 @@ function awardDeed(state: GameState, deed: string, codices: number, note: string
 
 /** Rescues a Scholar/Legend into the roster when a slot is free (deeds/rescue). */
 function maybeRecruit(state: GameState) {
-  if (state.leaders.some((l) => !!l && typeof l === "object" && l.id === "ld-aran")) return;
+  if (state.leaders.some((l) => l.id === "ld-aran")) return;
   if (state.leaders.length >= leaderSlots(state)) return;
   const newcomer = rescueLeader(Date.now());
   state.leaders.push(newcomer);
@@ -3245,7 +3206,7 @@ function resolveResearch(state: GameState, j: ResearchJob, now: number) {
     return;
   }
   const tech = getTech(j.techId);
-  const leader = state.leaders.find((l) => !!l && typeof l === "object" && l.id === j.leaderId)!;
+  const leader = state.leaders.find((l) => l.id === j.leaderId)!;
   if (leader) {
     leader.assignment = null;
     leader.history.push(`Researched ${tech.name} (${tech.domain})`);
@@ -6535,12 +6496,6 @@ export function advanceRaids(state: GameState, now: number): void {
   }
 
   for (const raid of wm.raids) {
-    if (!raid || typeof raid !== "object") continue; // SCAR GUARD (Nov 23 2026): not a raid record
-    // SETTLE ISOLATION (Nov 23 2026): one scarred raid must never abort
-    // the advance or starve the raids beside it. Branch steps flip the
-    // raid's status as they complete, so a caught raid holds its last
-    // consistent state and retries next tick.
-    try {
     // --- gleaning touchdown (owner Nov 13 2026): nobody home, nobody
     // to warn, no battle to deploy for — the crew lands and starts
     // working the husk. The take is judged when the work finishes,
@@ -6556,9 +6511,8 @@ export function advanceRaids(state: GameState, now: number): void {
       const troops = raidTroopCount(raid);
       wm.raidWarnings.push({
         raidId: raid.id,
-        // SCAR GUARDS (Nov 23 2026): an unreadable roster names nobody.
-        attackerNames: [...(Array.isArray(raid.memberNames) ? raid.memberNames : [])],
-        shipCount: Array.isArray(raid.shipIds) ? raid.shipIds.length : 0,
+        attackerNames: [...raid.memberNames],
+        shipCount: raid.shipIds.length,
         troopCount: troops,
         landedAt: now,
         targetColonyId: raid.targetColonyId,
@@ -6575,7 +6529,7 @@ export function advanceRaids(state: GameState, now: number): void {
         raid.deserters = band;
         log(state, `🏕️ ${raid.id} — a deserter band (${deserterBandCount(band).toLocaleString()} sellswords) wants to join your raid. They'll name their price.`);
       }
-      const names = (Array.isArray(raid.memberNames) ? raid.memberNames : []).join(", ");
+      const names = raid.memberNames.join(", ");
       log(state, `🛬 ${raid.id} TOUCHDOWN — ${names} are on the ground at ${raid.targetOwnerName}'s colony. Deploy your troops to attack.`);
       // THE INTRODUCTION GATE (design/oracles-purity-layer.md §3): a
       // touchdown on ANOTHER server's soil is the first cross-server
@@ -6709,7 +6663,7 @@ export function advanceRaids(state: GameState, now: number): void {
           : undefined;
         const started = startTacticalRaidBattle(raid, defenderTroops, now, heroLeader?.specialty, composition, placeDefense);
         if (started.ok) {
-          const names = (Array.isArray(raid.memberNames) ? raid.memberNames : []).join(", ");
+          const names = raid.memberNames.join(", ");
           log(state, `⚔️ ${raid.id} — the battle for ${raid.targetOwnerName}'s colony begins. ${names}, issue your orders.`);
         }
         continue; // wait for the player's first orders
@@ -6790,7 +6744,7 @@ export function advanceRaids(state: GameState, now: number): void {
           nodeId: `${raid.targetServerId}:${raid.targetColonyId}`,
           siteName: `${raid.targetOwnerName}'s colony`,
           season: currentSeason(now).name,
-          attackerName: (Array.isArray(raid.memberNames) ? raid.memberNames : []).join(", "),
+          attackerName: raid.memberNames.join(", "),
           defenderName: raid.targetOwnerName,
           attackerLosses: raidAttackerLosses,
           defenderLosses: result.defenderLosses,
@@ -6799,7 +6753,7 @@ export function advanceRaids(state: GameState, now: number): void {
         });
         if (raidPlaque) (state as any).memorials.push(raidPlaque);
       }
-      const names = (Array.isArray(raid.memberNames) ? raid.memberNames : []).join(", ");
+      const names = raid.memberNames.join(", ");
       if (result.won) {
         log(state, `⚔️ ${raid.id} TOUCHDOWN — ${names} hit ${raid.targetOwnerName}'s colony and took loot. Defender warned. Exfil in ~${Math.round(RAID_TRAVEL_BACK_MS / 60_000)} minutes.`);
       } else {
@@ -6871,9 +6825,6 @@ export function advanceRaids(state: GameState, now: number): void {
       } else {
         log(state, `🏴‍☠️ ${raid.id} limped home — repelled, no loot. ${survivors} survivors.`);
       }
-    }
-    } catch (err) {
-      console.error(`[advance] raid ${raid.id} failed to settle; holding its state for the next tick:`, (err as Error)?.message || err);
     }
   }
 }
@@ -7020,20 +6971,10 @@ export function resolveShipBuilds(state: GameState, now: number): void {
     const sy = ensureShipyard(alliance);
     const done = sy.queue.filter((b) => buildReady(b, now));
     for (const b of done) {
-      // SETTLE ISOLATION (Nov 23 2026): one scarred build must never
-      // abort the advance or starve the builds beside it. The queue
-      // cleanup below consumes every ready build exactly once, so a
-      // build that cannot be reckoned is struck with no ship granted.
-      try {
-        if (typeof b.shipClass !== "string") throw new Error("build record has no ship class");
-        const ship = shipFromBuild(b, now);
-        sy.ships.push(ship);
-        log(state, `🚀 ${ship.name} is ready at the alliance ship factory.`);
-        logAllianceActivity(alliance, "ship-built", `🚀 ${ship.name} rolled out of the alliance ship factory.`, { at: now });
-      } catch (err) {
-        console.error(`[advance] alliance ship build ${b.id ?? "?"} failed to resolve; consumed with no ship:`, (err as Error)?.message || err);
-        log(state, `🚀 A ship build on the alliance slips couldn't be reckoned — the half-built hull is struck from the queue.`);
-      }
+      const ship = shipFromBuild(b, now);
+      sy.ships.push(ship);
+      log(state, `🚀 ${ship.name} is ready at the alliance ship factory.`);
+      logAllianceActivity(alliance, "ship-built", `🚀 ${ship.name} rolled out of the alliance ship factory.`, { at: now });
     }
     if (done.length > 0) {
       sy.queue = sy.queue.filter((b) => !buildReady(b, now));
@@ -7043,22 +6984,12 @@ export function resolveShipBuilds(state: GameState, now: number): void {
   // Personal shipyard (solo scouts)
   if (state.worldMap?.shipyard) {
     const psy = state.worldMap.shipyard;
-    if (!Array.isArray(psy.queue)) psy.queue = [];
-    if (!Array.isArray(psy.ships)) psy.ships = [];
     const done = psy.queue.filter((b) => buildReady(b, now));
     for (const b of done) {
-      // SETTLE ISOLATION (Nov 23 2026): same discipline as the alliance
-      // slips — consumed exactly once by the cleanup below, ship or no.
-      try {
-        if (typeof b.shipClass !== "string") throw new Error("build record has no ship class");
-        const ship = shipFromBuild(b, now);
-        ship.status = "ready";
-        psy.ships.push(ship);
-        log(state, `🚀 Your ${ship.name} is ready.`);
-      } catch (err) {
-        console.error(`[advance] personal ship build ${b.id ?? "?"} failed to resolve; consumed with no ship:`, (err as Error)?.message || err);
-        log(state, `🚀 A ship build on your slips couldn't be reckoned — the half-built hull is struck from the queue.`);
-      }
+      const ship = shipFromBuild(b, now);
+      ship.status = "ready";
+      psy.ships.push(ship);
+      log(state, `🚀 Your ${ship.name} is ready.`);
     }
     if (done.length > 0) {
       psy.queue = psy.queue.filter((b) => !buildReady(b, now));

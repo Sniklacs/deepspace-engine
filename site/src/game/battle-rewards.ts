@@ -68,11 +68,6 @@ export function processBattleRewards(st: GameState, now: number = Date.now()): B
     if (!b || b.status !== "resolved" || !b.result) continue;
     if (paid[b.id]) continue;
     paid[b.id] = true;
-    // SETTLE ISOLATION (Nov 23 2026): a battle whose facts cannot be
-    // reckoned (scarred sides) pays nothing and must never abort the
-    // advance. The paid stamp above is already latched — exactly the
-    // pre-existing "scanned" mark — so it can never pay twice.
-    try {
     const facts = battleEarnFacts(st, b);
     if (!facts || !facts.won) continue;
     if (b.arena) {
@@ -88,9 +83,6 @@ export function processBattleRewards(st: GameState, now: number = Date.now()): B
         summary.battlesPaid += 1;
         summary.embers += amount;
       }
-    }
-    } catch (err) {
-      console.error(`[advance] battle reward failed for battle ${b.id}; stamped scanned, no pay:`, (err as Error)?.message || err);
     }
   }
   return summary;

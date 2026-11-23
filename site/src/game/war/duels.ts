@@ -202,7 +202,7 @@ export function duelBoutsOf(state: GameState): DuelBout[] {
 }
 
 export function duelChallengeById(state: GameState, id: string): DuelChallenge | null {
-  return duelChallengesOf(state).find((c) => !!c && typeof c === "object" && c.id === id) ?? null;
+  return duelChallengesOf(state).find((c) => c.id === id) ?? null;
 }
 
 // ============================================================================
@@ -553,7 +553,6 @@ export function expireDuels(state: GameState, now: number): number {
   ensureDuels(state);
   let swept = 0;
   for (const c of duelChallengesOf(state)) {
-    if (!c || typeof c !== "object") continue; // SCAR GUARD (Nov 23 2026): not a challenge record
     if ((c.state === "proposed" || c.state === "accepted") && now > c.expiresAt) {
       const isChallenger = (state.gameId ?? "") === c.challengerId;
       const isChallenged = (state.gameId ?? "") === c.challengedId;
@@ -669,15 +668,11 @@ export function resolveDuelBattles(
   ensureDuels(state);
   let recorded = 0;
   for (const b of state.battles ?? []) {
-    // SCAR GUARDS (Nov 23 2026): a non-record battle — or a resolved one
-    // whose sides cannot be read — settles no escrow.
-    if (!b || typeof b !== "object") continue;
     if (!b.arena || b.zoneId !== DUEL_CONFIG.zoneId) continue;
     if (b.status !== "resolved" || !b.result) continue;
-    if (!b.attacker || typeof b.attacker !== "object" || !b.defender || typeof b.defender !== "object") continue;
     const c = duelChallengeById(state, b.arena.challengeId);
     if (!c || c.state === "resolved") continue;
-    if (duelBoutsOf(state).some((x) => !!x && typeof x === "object" && x.duelId === b.id)) continue;
+    if (duelBoutsOf(state).some((x) => x.duelId === b.id)) continue;
     const winnerId =
       b.result.outcome === "attacker_victory"
         ? b.attacker.colonyId
@@ -717,8 +712,7 @@ export function resolveDuelBattles(
     duelBoutsOf(state).push(bout);
     // Host heroes come home (bloodless — nobody's heroes are ever at risk).
     if (state.warReserve) {
-      for (const h of Array.isArray(b.attacker.heroSquad) ? b.attacker.heroSquad : []) {
-        if (!h || typeof h !== "object") continue; // SCAR GUARD (Nov 23 2026)
+      for (const h of b.attacker.heroSquad) {
         const lock = state.warReserve.lockedHeroes[h.id];
         if (lock && lock.battleId === c.id) delete state.warReserve.lockedHeroes[h.id];
       }
@@ -731,7 +725,7 @@ export function resolveDuelBattles(
       colonyId: c.challengedId,
       bout: JSON.parse(JSON.stringify(bout)) as DuelBout,
       stakesToGuest,
-      heroIds: (Array.isArray(b.defender.heroSquad) ? b.defender.heroSquad : []).filter((h) => !!h && typeof h === "object").map((h) => h.id), // SCAR GUARD (Nov 23 2026)
+      heroIds: b.defender.heroSquad.map((h) => h.id),
       challengeId: c.id,
       key: `duel-result:${b.id}`,
     });

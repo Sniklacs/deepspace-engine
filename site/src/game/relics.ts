@@ -2006,18 +2006,7 @@ export function stampBattleRelicFolds(state: GameState, battle: Battle): void {
   });
 }
 export function ensureBattleRelicFolds(state: GameState): void {
-  for (const b of state.battles ?? []) {
-    // SCAR GUARD + SETTLE ISOLATION (Nov 23 2026): a non-record battle —
-    // or an active one whose sides cannot be read — takes no fold stamp
-    // and must never abort the advance. Stamping is idempotent (a
-    // stamped side is never re-stamped), so a retry is safe.
-    if (!b || typeof b !== "object") continue;
-    try {
-      stampBattleRelicFolds(state, b);
-    } catch (err) {
-      console.error(`[advance] relic fold stamp failed for battle ${b.id}; left unstamped for the next tick:`, (err as Error)?.message || err);
-    }
-  }
+  for (const b of state.battles ?? []) stampBattleRelicFolds(state, b);
 }
 
 // ===========================================================================

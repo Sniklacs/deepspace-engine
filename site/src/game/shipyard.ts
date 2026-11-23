@@ -225,11 +225,9 @@ export function recalcBuildDoneAt(build: ShipBuild, level: number, now: number):
   build.doneAt = Math.min(build.doneAt, Math.max(now + 60_000, newDoneAt));
 }
 
-/** True if the build is complete. A scarred entry (no readable doneAt)
- *  is never ready — it can neither complete nor throw inside the
- *  resolve loops that filter on this (Nov 23 2026). */
+/** True if the build is complete. */
 export function buildReady(build: ShipBuild, now: number): boolean {
-  return !!build && typeof build === "object" && now >= build.doneAt;
+  return now >= build.doneAt;
 }
 
 // Re-export for convenience
