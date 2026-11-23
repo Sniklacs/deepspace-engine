@@ -669,45 +669,6 @@ function ensureReTime(state: GameState, now: number) {
   if (state.programDeploy === undefined) state.programDeploy = null;
 }
 
-/**
- * EXPEDITION HYGIENE (Nov 23 2026): `state.expeditions` is walked by many
- * hands on the advance path — the Daily Rite's signals, two timer
- * migrations, the resolve loop, the resolver's own removal filter, and
- * publicState behind them all. A non-object entry (a legacy scar: a null
- * where an older build's write went wrong) throws in EVERY one of those
- * walks, so one scarred slot killed every state read and froze every
- * timer on the board — the advance-isolation sweep guarded the first
- * two walks and the entry still died in the resolver's removal filter.
- * Strike non-object entries here, once, at the one point every advance
- * passes before any walk: an entry that is not an object is not a run
- * and carries nothing readable to lose. The strike is announced in the
- * colony log, never silent.
- */
-function ensureExpeditions(state: GameState) {
-  if (!Array.isArray(state.expeditions)) {
-    state.expeditions = [];
-    return;
-  }
-  const clean = state.expeditions.filter((e) => !!e && typeof e === "object");
-  if (clean.length !== state.expeditions.length) {
-    log(state, `🧹 The Cradle's books struck ${state.expeditions.length - clean.length} unreadable expedition record(s) — no readable run was lost.`);
-    state.expeditions = clean;
-  }
-}
-
-/**
- * UNREADABLE CLOCK (Nov 23 2026): a timer record whose startedAt or
- * durationMs is missing or non-finite — a legacy shape from an older
- * build — can never come due by arithmetic (NaN comparisons are false
- * forever), so its resolver's due check skips it on every pass and the
- * row parks on the Cradle board for good. The standing discipline: an
- * unreadable clock is DUE. The record settles through its family's own
- * resolution, exactly once, like any finished timer.
- */
-function clockUnreadable(startedAt: unknown, durationMs: unknown): boolean {
-  return !Number.isFinite(startedAt) || !Number.isFinite(durationMs);
-}
-
 /** The energy pool's lazy regen — no timer of its own, like every other clock. */
 function regenEnergy(state: GameState, now: number) {
   const cap = energyCapacity(state);
@@ -721,22 +682,6 @@ function regenEnergy(state: GameState, now: number) {
 function resolveProgramDeploy(state: GameState, now: number) {
   const j = state.programDeploy;
   if (!j) return;
-  // DRIFT REPAIR (Nov 23 2026): the landing writes into two containers a
-  // legacy save can hold in a drifted shape. A deployablePrograms stored
-  // as a map instead of a list made the push below throw — and because
-  // advance() runs unguarded on every state read, that one throw parked
-  // the deployment at "0 seconds" forever and froze every timer behind
-  // it. Repair the containers, keep every readable entry, land the deploy.
-  if (!Array.isArray(state.deployablePrograms)) {
-    const raw = state.deployablePrograms as unknown;
-    state.deployablePrograms =
-      raw && typeof raw === "object"
-        ? Object.values(raw).filter((v): v is string => typeof v === "string")
-        : [];
-  }
-  if (!state.deployedDomains || typeof state.deployedDomains !== "object" || Array.isArray(state.deployedDomains)) {
-    state.deployedDomains = { weaponry: 0, agriculture: 0, economy: 0, industry: 0, logistics: 0 };
-  }
   // TIME TOKENS: an earned token takes its own duration off the remaining time.
   // `durationMs` and `startedAt` are never moved, so the floor is always read
   // against the deployment's own base duration.
@@ -2801,7 +2746,6 @@ export function advance(state: GameState, now = Date.now()): GameState {
   const firedAlarm = sweepRaidAlarms(state, now); // SATELLITE KLAXON: incoming raids on watched nodes
   if (firedAlarm) broadcastRaidAlarm(state, firedAlarm); // alliance-wide: the whole war band hears it
   ensureReTime(state, now); // RE-TIME: energy pool + deploy slot (no-op on a fresh save)
-  ensureExpeditions(state); // EXPEDITION HYGIENE (Nov 23 2026): non-object entries struck once, before any walk can meet them
   // V7 daily rollover: when the UTC day turned since the last advance, finalize
   // yesterday (streak exactly-once + TD3 banked-forever claims), roll the fresh
   // list, and mark visit_cradle's free tick. Runs BEFORE the resolve loops so
@@ -2892,9 +2836,7 @@ export function advance(state: GameState, now = Date.now()): GameState {
 
   // Resolve completed studies.
   for (const s of state.studies) {
-    // UNREADABLE CLOCK: due (see clockUnreadable) — a study with a
-    // missing startedAt/durationMs settles here instead of parking.
-    if (s.status === "studying" && (clockUnreadable(s.startedAt, s.durationMs) || now - s.startedAt >= s.durationMs)) {
+    if (s.status === "studying" && now - s.startedAt >= s.durationMs) {
       s.status = "complete";
       // LAB BATCH BURN: the yield reads the STUDY's burn (studyBurnOf
       // falls back to the tier burn for pre-batch saves — their study
@@ -2910,10 +2852,7 @@ export function advance(state: GameState, now = Date.now()): GameState {
   for (const j of state.researchJobs) {
     // TIME TOKENS: `timeTokenMs` is the earned time taken off this run; the job's
     // own `durationMs` stays its base, so the floor never drifts.
-    // UNREADABLE CLOCK: due (see clockUnreadable) — a job with a missing
-    // startedAt/durationMs, or a non-finite token cut, settles here
-    // instead of parking.
-    if (j.status === "researching" && (clockUnreadable(j.startedAt, j.durationMs) || !Number.isFinite(j.timeTokenMs ?? 0) || now + (j.timeTokenMs ?? 0) - j.startedAt >= j.durationMs)) {
+    if (j.status === "researching" && now + (j.timeTokenMs ?? 0) - j.startedAt >= j.durationMs) {
       resolveResearch(state, j, now);
       // REWARDS (owner Nov 5 2026): a completed research project pays
       // its Ember reward into the unclaimed balance — claimed at the
@@ -2938,29 +2877,8 @@ export function advance(state: GameState, now = Date.now()): GameState {
 
   // Resolve completed expeditions.
   for (const e of state.expeditions) {
-    // UNREADABLE CLOCK: due (see clockUnreadable) — a run with a missing
-    // startedAt/durationMs comes home through the resolver below (whose
-    // own settle isolation catches any throw) instead of parking.
-    if (e.status === "out" && (clockUnreadable(e.startedAt, e.durationMs) || now - e.startedAt >= e.durationMs)) {
-      const completedBefore = state.completedExpeditions;
-      try {
-        resolveExpedition(state, e, now);
-      } catch (err) {
-        // SETTLE ISOLATION (Nov 23 2026): one run's resolution must
-        // never abort the whole advance. A throw here used to kill
-        // every state read for the colony — the run froze at "Returns
-        // in 0s", the client's standing refresh kept the last good
-        // state, and no reload could settle it because every reload
-        // re-ran the same poisoned advance. Bring the team home
-        // instead: the run consumes itself exactly once, below, like
-        // any other resolution. resolveExpedition counts the run
-        // before any step that can throw, so the count moves here only
-        // when it never moved in there.
-        console.error(`[advance] expedition ${e.id} (${e.zoneId}) failed to resolve; settling as a lost-ground homecoming:`, (err as Error)?.message || err);
-        if (state.completedExpeditions === completedBefore) state.completedExpeditions += 1;
-        log(state, `🚚 ${e.label} — the team came home the hard way; the Cradle's books couldn't reckon the run, so they brought back word of it, and nothing else.`);
-        state.expeditions = state.expeditions.filter((x) => x.id !== e.id);
-      }
+    if (e.status === "out" && now - e.startedAt >= e.durationMs) {
+      resolveExpedition(state, e, now);
       // REWARDS (owner Nov 5 2026): a completed expedition pays its
       // Ember reward into the unclaimed balance — claimed at the
       // Trading Post. Exactly once: this loop is the run's only
@@ -3433,22 +3351,6 @@ export function resolveExpedition(state: GameState, e: (typeof state.expeditions
   // LIVING SITES: a risen site's definition rides on the run itself
   // (snapshotted at launch) — it is generated ground, not catalog.
   const zone = e.zoneDef ?? getZone(e.zoneId);
-  if (!zone) {
-    // THE LOST-GROUND HOMECOMING (Nov 23 2026): the run's ground is in
-    // no record the Cradle holds — neither the run's own snapshot nor
-    // the catalog knows its zone id (a risen site whose snapshot never
-    // rode along, a catalog id retired while the team was out). The
-    // team still comes home: no yields and no losses (the ground truth
-    // is gone), and the run consumes itself exactly once, here, like
-    // every resolution. Before this guard, the zoneTier line below
-    // dereferenced the missing zone, the throw escaped advance(), and
-    // every state read for the colony died with it — the run sat at
-    // "Returns in 0s" forever and no reload could settle it, because
-    // every reload re-ran the same poisoned advance.
-    log(state, `🚚 ${e.label} — the team came home to a Cradle that no longer holds that ground on any map. They brought back word of it, and nothing else.`);
-    state.expeditions = state.expeditions.filter((x) => x.id !== e.id);
-    return;
-  }
   const r = getRace(state.race!);
   const zoneTier = zone.radiationLevel >= DEEP ? (zone.radiationLevel >= 75 ? 3 : 2) : zone.risk >= 50 ? 2 : 1;
 
