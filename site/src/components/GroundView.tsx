@@ -608,7 +608,7 @@ import {
   windowSnapshot,
 } from "../game/windows/window-store";
 import { WindowFrame } from "./windows/WindowFrame";
-import { artCanvas, buggyArtSrcFor, buggyRaceFineArt, buggySkinFor, BUGGY_ANGLES, BUGGY_FINE_ANGLES, groundShipArtAngles, shipFineArtAngles, stripeSrcX, type BuggyAngle, type BuggyFineAngle, type BuggySkin } from "../game/ground/buggy-skins";
+import { artCanvas, buggyArtSrcFor, buggySkinFor, BUGGY_ANGLES, groundShipArtAngles, stripeSrcX, type BuggyAngle, type BuggySkin } from "../game/ground/buggy-skins";
 import { EXTRACTOR_DRAW_HEIGHT_M, EXTRACTOR_FRAME_COUNT, EXTRACTOR_FRAME_MS, extractorSkinFor, type ExtractorSkin } from "../game/ground/extractor-art";
 import { EXTRACTOR_PLANT_RANGE_M, type ExtractorStatus } from "../game/site-extractors";
 import {
@@ -3071,17 +3071,6 @@ export default function GroundView({
      *  falls back to shipSkin only while they load. */
     shipSkins: Record<BuggyAngle, BuggySkin | null>;
     shipAngleSet: boolean;
-    /** THE FINE HALF-STEPS (skin sweep, Nov 23 2026): the doubled
-     *  turn frames — the buggy's, when her race's set carries them
-     *  (buggy-skins' buggyRaceFineArt), and the ship's, when her
-     *  class carries them (shipFineArtAngles). The *Set flags are
-     *  the draw's word that the sixteen-bearing read is live; a
-     *  fine painting still loading falls back to the coarse master
-     *  standing at that pass, never a ghost. */
-    fineSkins: Partial<Record<BuggyFineAngle, BuggySkin | null>>;
-    fineSet: boolean;
-    shipFineSkins: Partial<Record<BuggyFineAngle, BuggySkin | null>>;
-    shipFineSet: boolean;
     exitNudge: boolean;
     touchdownDue: boolean;
     sync: number;
@@ -3134,7 +3123,7 @@ export default function GroundView({
      *  rim (or passing a wormhole) never strands the ore in a
      *  dying session. It empties only at the unload door. */
     aboardHold: MiningHold;
-  }>({ buggy: null, ship: null, mode: "foot", skins: { back: null, backside: null, side: null, frontside: null, front: null }, shipSkin: null, shipSkins: { back: null, backside: null, side: null, frontside: null, front: null }, shipAngleSet: false, fineSkins: {}, fineSet: false, shipFineSkins: {}, shipFineSet: false, exitNudge: false, touchdownDue: false, sync: 0, fitSig: "", machineSig: "", machineSyncS: 0, machineDue: false, pilotLedger: createPilotDeedLedger(), downQueue: [], wasSeated: false, throttleLatch: false, joyWasActive: false, lastFwd: 0, belt: null, aboardHold: emptyHold() });
+  }>({ buggy: null, ship: null, mode: "foot", skins: { back: null, backside: null, side: null, frontside: null, front: null }, shipSkin: null, shipSkins: { back: null, backside: null, side: null, frontside: null, front: null }, shipAngleSet: false, exitNudge: false, touchdownDue: false, sync: 0, fitSig: "", machineSig: "", machineSyncS: 0, machineDue: false, pilotLedger: createPilotDeedLedger(), downQueue: [], wasSeated: false, throttleLatch: false, joyWasActive: false, lastFwd: 0, belt: null, aboardHold: emptyHold() });
   // AUTOPILOT (FREE-TRAVEL LAW phase 2, Nov 20 2026): the engagement
   // lives in a ref (the frame loop feeds the judges from it) with a
   // React mirror for the seat toggle's face. tx/tz snapshot the
@@ -4288,21 +4277,6 @@ export default function GroundView({
         if (live && skin) vehRef.current.skins[angle] = skin;
       });
     }
-    // THE BUGGY'S FINE HALF-STEPS (skin sweep, Nov 23 2026): when
-    // her race's set carries the doubled frames, load all four and
-    // raise fineSet — the draw then reads sixteen bearings around
-    // her instead of eight. A race without a fine set leaves the
-    // flag down and the coarse sweep stands untouched.
-    const fineSet = buggyRaceFineArt(WORLD_CONFIG_PUBLIC.raceLock);
-    vehRef.current.fineSet = !!fineSet;
-    vehRef.current.fineSkins = {};
-    if (fineSet) {
-      for (const angle of BUGGY_FINE_ANGLES) {
-        artCanvas(fineSet[angle]).then((skin) => {
-          if (live && skin) vehRef.current.fineSkins[angle] = skin;
-        });
-      }
-    }
     if (shipArt) {
       artCanvas(shipArt).then((skin) => {
         if (live && skin) vehRef.current.shipSkin = skin;
@@ -4324,22 +4298,6 @@ export default function GroundView({
           if (live && skin) vehRef.current.shipSkins[angle] = skin;
         });
       }
-      // HER FINE HALF-STEPS (skin sweep, Nov 23 2026): the scout's
-      // doubled frames ride the same load — shipFineSet raises only
-      // for a class that carries them.
-      const shipFine = shipClass ? shipFineArtAngles(shipClass) : null;
-      vehRef.current.shipFineSet = !!shipFine;
-      vehRef.current.shipFineSkins = {};
-      if (shipFine) {
-        for (const angle of BUGGY_FINE_ANGLES) {
-          artCanvas(shipFine[angle]).then((skin) => {
-            if (live && skin) vehRef.current.shipFineSkins[angle] = skin;
-          });
-        }
-      }
-    } else {
-      vehRef.current.shipFineSet = false;
-      vehRef.current.shipFineSkins = {};
     }
     return () => { live = false; };
   }, [enableVehicles, shipArt, shipClass]);
@@ -11345,16 +11303,9 @@ export default function GroundView({
           // the pass that HAS loaded draws whole at alpha 1, and if
           // neither blend painting is in, the coarse three-way read
           // stands in — a missing picture never breaks the ground.
-          // THE DOUBLED READ (skin sweep, Nov 23 2026): fineSet
-          // raised, the blend steps sixteen bearings and a pass may
-          // name a fine half-step — its painting stands in
-          // fineSkins; a coarse pass (or a fine one still loading)
-          // reads the coarse masters, so the machine never ghosts.
-          const view = buggyViewBlend(b.heading, pose.yaw, veh.fineSet);
-          const skinAt = (a: BuggyAngle | BuggyFineAngle): BuggySkin | null =>
-            veh.fineSkins[a as BuggyFineAngle] ?? veh.skins[a as BuggyAngle] ?? null;
-          const underSkin = skinAt(view.under.angle);
-          const overSkin = view.over ? skinAt(view.over.angle) : null;
+          const view = buggyViewBlend(b.heading, pose.yaw);
+          const underSkin = veh.skins[view.under.angle];
+          const overSkin = view.over ? veh.skins[view.over.angle] : null;
           const single = underSkin ?? overSkin;
           if (underSkin && overSkin && view.over) {
             const over = view.over;
@@ -11578,13 +11529,11 @@ export default function GroundView({
               // master lands (or for a class with no set), her one
               // elevation, flipped by flank so the side master's
               // nose runs WITH her travel on both flanks.
-              const view = buggyViewBlend(sh.heading, pose.yaw, veh.shipAngleSet && veh.shipFineSet);
+              const view = buggyViewBlend(sh.heading, pose.yaw);
               let painted = false;
               if (veh.shipAngleSet) {
-                const shipSkinAt = (a: BuggyAngle | BuggyFineAngle): BuggySkin | null =>
-                  veh.shipFineSkins[a as BuggyFineAngle] ?? veh.shipSkins[a as BuggyAngle] ?? null;
-                const under = shipSkinAt(view.under.angle);
-                const over = view.over ? shipSkinAt(view.over.angle) : null;
+                const under = veh.shipSkins[view.under.angle];
+                const over = view.over ? veh.shipSkins[view.over.angle] : null;
                 if (under && over && view.over) {
                   paintHull(under, view.under.flip, view.under.alpha);
                   paintHull(over, view.over.flip, view.over.alpha);

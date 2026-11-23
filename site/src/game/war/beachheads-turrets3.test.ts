@@ -195,7 +195,6 @@ describe("turret slice 3 — resolveAegis", () => {
     flakUp: false,
     trebuchetFired: 0,
     rocketsFired: 0,
-    beamFired: 0,
     arrayUp: false,
     radarUp: false,
     gravitonUp: false,

@@ -2866,27 +2866,7 @@ export function advance(state: GameState, now = Date.now()): GameState {
   if (state.leaders.some((l) => !!l && typeof l === "object" && l.status === "active" && levelFromXp(l.xp) >= 5 && l.specialization !== null)) {
     awardDeedCosmetic(state, "deed_l5_specialized", now);
   }
-  // CLOCK SKEW (Nov 23 2026): a save whose lastTick stands AHEAD of this
-  // clock — a tick written by any clock ahead of the serving instance's
-  // (another world server, a skewed write, a restored save) — used to
-  // RETURN here, before every resolver below: studies, research,
-  // expeditions, deploys, builds, raids — nothing ever settled, and
-  // because a plain read never persists the snap, the poisoned tick met
-  // every read fresh and every countdown that came due stood at
-  // "0 seconds" while the game otherwise played (Hans, live on
-  // Nephilim). Settlement is bookkeeping, not accrual: a skewed tick
-  // clamps the ACCRUAL span below to zero and the advance RUNS — due
-  // timers settle exactly once, mid-flight timers keep counting, no
-  // passive income is paid for time that never passed on this clock,
-  // and the RE-TIME migrations keep their standing place after the
-  // resolvers (end of this function), never before them.
-  // The SAME-TICK case (lastTick === now) keeps its fast return: that
-  // state was already advanced at this very tick, so nothing can be
-  // due that the advancing pass did not already settle — and action
-  // paths that advance-then-act at one tick (a launch pricing its own
-  // bill) keep their exact pre-advance prices.
-  const skewed = state.lastTick > now;
-  if (!skewed && state.lastTick >= now) {
+  if (state.lastTick >= now) {
     state.lastTick = now;
     // RE-TIME migration still has to run on a same-tick advance: it is once-only
     // and reads only what the resolvers above have already left behind.
@@ -2894,7 +2874,7 @@ export function advance(state: GameState, now = Date.now()): GameState {
     migrateTimersToRunTime(state, now);
     return state;
   }
-  const elapsedMs = skewed ? 0 : now - state.lastTick;
+  const elapsedMs = now - state.lastTick;
 
   // Passive supplies income (colony grows while you're away). A blank/reset
   // slot (race null, pending re-founding) has no race economy — it accrues

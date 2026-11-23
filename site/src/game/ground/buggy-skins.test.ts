@@ -10,10 +10,7 @@ import {
   buggyRaceArt,
   groundShipArt,
   groundShipArtAngles,
-  buggyRaceFineArt,
-  shipFineArtAngles,
   BUGGY_ANGLES,
-  BUGGY_FINE_ANGLES,
   SHIP_GROUND_ART,
   stripeSrcX,
   type BuggyAngle,
@@ -229,54 +226,6 @@ describe("ship view masters (ship-straight)", () => {
   test("classes without a painted set resolve null — the legacy elevation stands", () => {
     for (const cls of ["frigate", "bulwark", "vanguard", "fatcat", "herald", "no-such-class", ""]) {
       expect(groundShipArtAngles(cls)).toBeNull();
-    }
-  });
-});
-
-// ============================================================================
-// THE DOUBLED TURN SETS (skin sweep, Nov 23 2026) — the fine half-step
-// registries: the Draconian buggy and the scout carry them; every
-// other set keeps the coarse sweep until its own masters are painted.
-// ============================================================================
-
-describe("the doubled turn sets (fine half-steps)", () => {
-  test("the draconian buggy carries the four fine half-steps, every file on disk", () => {
-    const fine = buggyRaceFineArt("draconians");
-    if (!fine) throw new Error("the draconian set must carry fine masters");
-    expect(fine.backquarter).toBe("/art/vehicles/buggy-draconians-backquarter.webp");
-    expect(fine.backsidequarter).toBe("/art/vehicles/buggy-draconians-backsidequarter.webp");
-    expect(fine.sidequarter).toBe("/art/vehicles/buggy-draconians-sidequarter.webp");
-    expect(fine.frontsidequarter).toBe("/art/vehicles/buggy-draconians-frontsidequarter.webp");
-    for (const angle of BUGGY_FINE_ANGLES) {
-      expect(existsSync(fileURLToPath(new URL(`../../../public${fine[angle]}`, import.meta.url)))).toBe(true);
-    }
-  });
-
-  test("every other race's buggy keeps the coarse sweep — no fine set resolves", () => {
-    for (const race of RACES) {
-      if (race === "draconians") continue;
-      expect(buggyRaceFineArt(race)).toBeNull();
-    }
-    expect(buggyRaceFineArt(null)).toBeNull();
-    expect(buggyRaceFineArt(undefined)).toBeNull();
-    expect(buggyRaceFineArt("no-such-race")).toBeNull();
-  });
-
-  test("the scout carries her four fine half-steps, every file on disk", () => {
-    const fine = shipFineArtAngles("scout");
-    if (!fine) throw new Error("the scout must carry fine masters");
-    expect(fine.backquarter).toBe("/art/vehicles/ship-scout-backquarter.webp");
-    expect(fine.backsidequarter).toBe("/art/vehicles/ship-scout-backsidequarter.webp");
-    expect(fine.sidequarter).toBe("/art/vehicles/ship-scout-sidequarter.webp");
-    expect(fine.frontsidequarter).toBe("/art/vehicles/ship-scout-frontsidequarter.webp");
-    for (const angle of BUGGY_FINE_ANGLES) {
-      expect(existsSync(fileURLToPath(new URL(`../../../public${fine[angle]}`, import.meta.url)))).toBe(true);
-    }
-  });
-
-  test("ship classes without a fine set resolve null — the coarse sweep stands", () => {
-    for (const cls of ["frigate", "bulwark", "vanguard", "fatcat", "herald", "no-such-class", ""]) {
-      expect(shipFineArtAngles(cls)).toBeNull();
     }
   });
 });

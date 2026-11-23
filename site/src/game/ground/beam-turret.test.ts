@@ -17,14 +17,14 @@ import {
   resolveTurretFire,
   type Beachhead,
   type Bunker,
+  type TroopType,
 } from "../war/beachheads";
-import type { TroopType } from "../war/troops";
 import { turretKindUnlocked } from "../defense-systems";
 import { turretPackSpec } from "../turret-packs";
 import { damageKindOf } from "../weapons";
 import { turretWeaponKindFor } from "../war/field-effects";
 import { turretInfo } from "../war/turret-info";
-import { createFight, beamBurn, type FightTurretSupply, type FightVehicle } from "./ground-fight";
+import { createFight, beamBurn, type FightState, type FightTurretSupply, type FightVehicle } from "./ground-fight";
 import type { GroundBox, GroundScene } from "./ground-model";
 import {
   createTurretAutoState,

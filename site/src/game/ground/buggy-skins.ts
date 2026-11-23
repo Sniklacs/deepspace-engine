@@ -34,16 +34,6 @@ export type BuggyAngle = "back" | "backside" | "side" | "frontside" | "front";
 /** Every painted master, in bearing order around the machine. */
 export const BUGGY_ANGLES: readonly BuggyAngle[] = ["back", "backside", "side", "frontside", "front"];
 
-/** THE FINE HALF-STEPS (skin sweep, Nov 23 2026): the paintings that
- *  stand BETWEEN the five masters, one at each 22.5° half-step —
- *  backquarter between back and backside, and so on around. A set
- *  carrying them doubles its turn sweep (vehicles' buggyViewBlend
- *  fine read: sixteen bearings instead of eight). */
-export type BuggyFineAngle = "backquarter" | "backsidequarter" | "sidequarter" | "frontsidequarter";
-
-/** Every fine master, in bearing order around the machine. */
-export const BUGGY_FINE_ANGLES: readonly BuggyFineAngle[] = ["backquarter", "backsidequarter", "sidequarter", "frontsidequarter"];
-
 export const BUGGY_ART: Readonly<Record<BuggyAngle, string>> = {
   back: "/art/vehicles/buggy-back.webp",
   backside: "/art/vehicles/buggy-backside.webp",
@@ -62,11 +52,8 @@ export function buggyArtSrc(angle: BuggyAngle): string {
 // of Nov 6 2026 ("I like all of them — those are good skins") and keyed
 // by art-src/key_race_skins.py. The race truth is IN the art — gun
 // mount and rack placement are each race's fixed visual identity:
-//   draconians — deep blue-grey plate, black cage, ember seams,
-//                dragon sigil, single amber lamp, bull bar, spare
-//                and jerry can racked in back (REBUILT Nov 23 2026
-//                on the approved Doom Buggy — the red spear-gun
-//                design this line once described is retired).
+//   draconians — blood-red/black scale plate, FORWARD spear gun,
+//                spiked nose roller, rack chained in back.
 //   grays      — pale alloy/cyan tech, SIDE swivel-arm energy gun,
 //                sensor mast, battery cells racked low in back.
 //   nephilim   — oversized brute, tractor tires, cannon over the REAR
@@ -111,35 +98,6 @@ export function buggyRaceArt(
  *  base buggy's when the race carries none. */
 export function buggyArtSrcFor(race: RaceId | string | null | undefined, angle: BuggyAngle): string {
   return buggyRaceArt(race)?.[angle] ?? BUGGY_ART[angle];
-}
-
-// ---- THE DOUBLED SETS (skin sweep, Nov 23 2026) ---------------------
-// The owner ruled the turn sets too coarse: five masters, eight
-// bearings, a visible jump at every step. The DRACONIAN set — the
-// Doom Buggy herself, rebuilt whole on the approved design the same
-// night — carries the four fine half-steps, so her sweep runs
-// sixteen bearings. Every other race's set keeps the coarse sweep
-// until its own fine masters are painted; a race with no entry here
-// simply never doubles (buggyRaceFineArt reads null and the render
-// keeps the five-master read).
-const raceFineArtSet = (race: RaceId): Readonly<Record<BuggyFineAngle, string>> => ({
-  backquarter: `/art/vehicles/buggy-${race}-backquarter.webp`,
-  backsidequarter: `/art/vehicles/buggy-${race}-backsidequarter.webp`,
-  sidequarter: `/art/vehicles/buggy-${race}-sidequarter.webp`,
-  frontsidequarter: `/art/vehicles/buggy-${race}-frontsidequarter.webp`,
-});
-
-export const BUGGY_RACE_FINE_ART: Readonly<Partial<Record<RaceId, Readonly<Record<BuggyFineAngle, string>>>>> = {
-  draconians: raceFineArtSet("draconians"),
-};
-
-/** The fine half-step set for a race, or null when the race's buggy
- *  carries none (the coarse five-master sweep stands). */
-export function buggyRaceFineArt(
-  race: RaceId | string | null | undefined,
-): Readonly<Record<BuggyFineAngle, string>> | null {
-  if (!race) return null;
-  return (BUGGY_RACE_FINE_ART as Record<string, Readonly<Record<BuggyFineAngle, string>>>)[race] ?? null;
 }
 
 /** A resolved buggy skin: one canvas + its width/height aspect — the
@@ -263,26 +221,4 @@ export const SHIP_GROUND_ART_ANGLES: Readonly<Record<string, Readonly<Record<Bug
  *  wears only its side elevation (the render's legacy path). */
 export function groundShipArtAngles(shipClass: string): Readonly<Record<BuggyAngle, string>> | null {
   return SHIP_GROUND_ART_ANGLES[shipClass] ?? null;
-}
-
-/** THE SCOUT'S FINE HALF-STEPS (skin sweep, Nov 23 2026): the same
- *  doubling the Doom Buggy got — four paintings at the 22.5°
- *  half-steps between her five masters, painted in the side
- *  master's own hand (weathered gunmetal, rust, amber glow) and
- *  keyed with the house recipe (art-src/key_ship_fine.py). Only
- *  the scout carries a view-master set, so only she doubles; a
- *  class with no entry here keeps the coarse sweep. */
-export const SHIP_FINE_ART_ANGLES: Readonly<Partial<Record<string, Readonly<Record<BuggyFineAngle, string>>>>> = {
-  scout: {
-    backquarter: "/art/vehicles/ship-scout-backquarter.webp",
-    backsidequarter: "/art/vehicles/ship-scout-backsidequarter.webp",
-    sidequarter: "/art/vehicles/ship-scout-sidequarter.webp",
-    frontsidequarter: "/art/vehicles/ship-scout-frontsidequarter.webp",
-  },
-};
-
-/** The fine half-step set for a ship class, or null when the class
- *  carries none (the coarse five-master sweep stands). */
-export function shipFineArtAngles(shipClass: string): Readonly<Record<BuggyFineAngle, string>> | null {
-  return SHIP_FINE_ART_ANGLES[shipClass] ?? null;
 }

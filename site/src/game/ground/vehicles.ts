@@ -75,7 +75,7 @@ import { TURRETS } from "../war/beachheads";
 import { remnantIntervalS } from "../modifiers";
 import { armorEffectiveness, armorPoolAbsorb, type ArmorKind } from "../armor";
 import type { DamageKind } from "../weapons";
-import type { BuggyAngle, BuggyFineAngle } from "./buggy-skins";
+import type { BuggyAngle } from "./buggy-skins";
 
 // ---- dimensions & pace (PENCIL — the owner's hands settle the feel) -------
 
@@ -942,9 +942,7 @@ export const BUGGY_TURN_BLEND_BAND_DEG = 12;
 /** One pass of the buggy's draw: a master painting, its mirror, and
  *  its share of the light. */
 export interface BuggyViewPass {
-  /** A coarse master, or a FINE half-step master when the wearer's
-   *  set carries the doubled frames (buggyViewBlend's fine read). */
-  angle: BuggyAngle | BuggyFineAngle;
+  angle: BuggyAngle;
   flip: boolean;
   /** 1 standing alone; inside a band the under-painting carries
    *  (1 − blend) and the over-painting carries blend. */
@@ -956,20 +954,6 @@ export interface BuggyViewBlend {
   /** Null outside a blend band — at rest, or holding any steady
    *  bearing, the buggy draws exactly ONE painting at alpha 1. */
   over: BuggyViewPass | null;
-}
-
-/** A blend pass of the COARSE read: its angle is a coarse master,
- *  never a fine half-step. This is the whole truth of a call made
- *  without the fine flag — the coarse slot table below carries no
- *  fine angle, so a coarse blend cannot name one. */
-export interface BuggyCoarseViewPass extends BuggyViewPass {
-  angle: BuggyAngle;
-}
-
-/** The blend of a coarse call (see buggyViewBlend's overloads). */
-export interface BuggyCoarseViewBlend extends BuggyViewBlend {
-  under: BuggyCoarseViewPass;
-  over: BuggyCoarseViewPass | null;
 }
 
 /** The eight directions, one per 45° of bearing: slot k stands at
@@ -987,69 +971,24 @@ const BUGGY_VIEW_SLOTS: ReadonlyArray<{ angle: BuggyAngle; flip: boolean }> = [
   { angle: "backside", flip: false }, // 315° — rear + her right flank
 ];
 
-/** THE DOUBLED SWEEP (skin sweep, Nov 23 2026): sixteen directions,
- *  one per 22.5° of bearing, for a set that carries the FINE masters
- *  (buggy-skins' fine seams). The coarse eight stand at their own
- *  bearings unchanged; the eight half-step slots wear the fine
- *  paintings, flipped by the same nose truth — a nose-left painting
- *  flips on the left-flank half (0°–180°), stands plain on the
- *  right-flank half. A set WITHOUT fine masters never reads this
- *  table: buggyViewBlend's fine flag stays false and the coarse
- *  sweep above remains its whole truth. */
-const BUGGY_FINE_VIEW_SLOTS: ReadonlyArray<{ angle: BuggyAngle | BuggyFineAngle; flip: boolean }> = [
-  { angle: "back", flip: false }, //              0° — dead astern
-  { angle: "backquarter", flip: true }, //        22.5°
-  { angle: "backside", flip: true }, //           45°
-  { angle: "backsidequarter", flip: true }, //    67.5°
-  { angle: "side", flip: true }, //               90°
-  { angle: "sidequarter", flip: true }, //        112.5°
-  { angle: "frontside", flip: true }, //          135°
-  { angle: "frontsidequarter", flip: true }, //   157.5°
-  { angle: "front", flip: false }, //             180° — dead ahead
-  { angle: "frontsidequarter", flip: false }, //  202.5°
-  { angle: "frontside", flip: false }, //         225°
-  { angle: "sidequarter", flip: false }, //       247.5°
-  { angle: "side", flip: false }, //              270°
-  { angle: "backsidequarter", flip: false }, //   292.5°
-  { angle: "backside", flip: false }, //          315°
-  { angle: "backquarter", flip: false }, //       337.5°
-];
-
 /** The render's direction truth: which painting(s) a buggy at this
  *  heading wears from this camera, and at what shares. Pure — the
- *  sweep is pinned degree by degree in vehicles.test.ts. With
- *  `fine` set (the wearer's set carries the doubled frames), the
- *  same read runs over the sixteen-slot table: the turn steps at
- *  22.5° and melts inside the same 12° band, so a turning machine
- *  crossfades twice as often and never jumps a whole 45° painting.
- *
- *  The overloads state the read's own truth by flag: a call WITHOUT
- *  the fine flag (or with it false) steps the coarse table only, so
- *  its passes are BuggyCoarseViewPass — a consumer holding only
- *  coarse masters (the engine-compare harness) needs no cast. A
- *  fine call, or a flag the caller cannot narrow to a literal,
- *  returns the wide blend. */
-export function buggyViewBlend(buggyHeading: number, cameraYaw: number, fine?: false): BuggyCoarseViewBlend;
-export function buggyViewBlend(buggyHeading: number, cameraYaw: number, fine: true): BuggyViewBlend;
-export function buggyViewBlend(buggyHeading: number, cameraYaw: number, fine: boolean): BuggyViewBlend;
-export function buggyViewBlend(buggyHeading: number, cameraYaw: number, fine = false): BuggyViewBlend {
-  const slots = fine ? BUGGY_FINE_VIEW_SLOTS : BUGGY_VIEW_SLOTS;
-  const count = slots.length;
-  const seg = 360 / count;
+ *  sweep is pinned degree by degree in vehicles.test.ts. */
+export function buggyViewBlend(buggyHeading: number, cameraYaw: number): BuggyViewBlend {
   let rel = ((buggyHeading - cameraYaw) * 180) / Math.PI;
   rel = ((rel % 360) + 360) % 360;
-  const u = rel / seg; // bearing in slot units, [0, count)
+  const u = rel / 45; // bearing in slot units, [0, 8)
   // The nearest direction boundary (boundaries stand at u = k + 0.5)
   // and the signed distance to it in degrees of bearing.
   const n = Math.round(u + 0.5);
-  const dDeg = (u - (n - 0.5)) * seg;
+  const dDeg = (u - (n - 0.5)) * 45;
   if (Math.abs(dDeg) > BUGGY_TURN_BLEND_BAND_DEG / 2) {
-    const slot = slots[Math.round(u) % count];
+    const slot = BUGGY_VIEW_SLOTS[Math.round(u) % 8];
     return { under: { ...slot, alpha: 1 }, over: null };
   }
   const blend = 0.5 + dDeg / BUGGY_TURN_BLEND_BAND_DEG;
   return {
-    under: { ...slots[(n - 1 + count) % count], alpha: 1 - blend },
-    over: { ...slots[n % count], alpha: blend },
+    under: { ...BUGGY_VIEW_SLOTS[(n - 1 + 8) % 8], alpha: 1 - blend },
+    over: { ...BUGGY_VIEW_SLOTS[n % 8], alpha: blend },
   };
 }
