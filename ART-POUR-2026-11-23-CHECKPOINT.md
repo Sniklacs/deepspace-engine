@@ -96,25 +96,3 @@ the-unbound-draconians → restore → GET-verify), /api/health serverBuild
 verified == this checkpoint's commit, then the fleet (watchers-beta,
 grays-world, nephilim-world, anunnaki-world, ashtar-world), every world
 stamp-verified. Stamps recorded in the pour-record commit that follows.
-
-### POUR RECORD — DONE Mon Nov 23 2026 (22:22:49 UTC)
-
-- TEST: STAMP OK eab54d7 (deploy dpl_HcsW2q76DrtUW4s74ZW8DZ4JwF8v; missing-files
-  check ran, 44 of 754 uploaded; proj.py restore GET-verified: rootDirectory
-  "site", buildCommand restored, outputDirectory ".vercel/output"). Live byte
-  sizes of the new Reaver portrait, Thunder front body, Thresher sprite and
-  Three-Miler painting on TEST match the tree files exactly.
-- Fleet (each: build-vercel.sh with pipefail → vercel-deploy.py with its
-  missing-files check, 25 of 754 uploaded per world):
-  - the-unbound (watchers-beta) — STAMP OK eab54d7 (dpl_3umgmSJZcB57b5aZFRzb5fPAeVTS)
-  - the-unbound-grays — STAMP OK eab54d7 (dpl_3iqjbw8PWaUyrQiN6zKHXFNivopj)
-  - the-unbound-nephilim — STAMP OK eab54d7 (dpl_F6cnL5urKd9K5mBzghw8s2BUpW4Z)
-  - the-unbound-anunnaki — STAMP OK eab54d7 (dpl_DQTZbPSYFeGidoptzxiMKx4AbxRF)
-  - the-unbound-ashtar — STAMP OK eab54d7 (dpl_2n9enJyZxgs7iWmPZfCDo4KQArxt)
-- FLEET DONE line: fail=0. Independent post-pour sweep of all six /api/health
-  hosts returned "serverBuild":"eab54d7" on every one.
-- Logs: ~/workspace/tools/pour-eab54d7-test.log · pour-eab54d7-fleet.log ·
-  per-world build logs in ~/workspace/tools/logs/.
-- Incident note: a VM/runtime restart hit mid-afternoon (~16:32 EST) during the
-  sprite-matte step; committed work and the venv survived on the home disk,
-  nothing in the tree was lost.

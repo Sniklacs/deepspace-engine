@@ -35,16 +35,16 @@ const PREP_KINDS = ["emp-turret", "graviton-turret", "aegis-interceptor", "flak-
 const SERVICE_KINDS = ["supply-turret", "targeting-array", "radar-tower"];
 
 describe("feed factoring — damage basis", () => {
-  test("every kind's damage cites the combat spec's power, all 14 covered", () => {
+  test("every kind's damage cites the combat spec's power, all 13 covered", () => {
     expect(Object.keys(TURRET_SHOT_DAMAGE).sort()).toEqual([...TURRET_KINDS].sort());
     for (const k of TURRET_KINDS) {
       expect(TURRET_SHOT_DAMAGE[k]).toBe(TURRETS[k].power);
     }
   });
 
-  test("the roster splits as the book says: six guns deal damage, eight deal none", () => {
+  test("the roster splits as the book says: five guns deal damage, eight deal none", () => {
     expect([...DAMAGE_KINDS].sort()).toEqual(
-      ["chaingun", "plasma-lance", "rocket-turret", "thunder-turret", "trebuchet", "beam-turret"].sort(),
+      ["chaingun", "plasma-lance", "rocket-turret", "thunder-turret", "trebuchet"].sort(),
     );
     expect([...ZERO_DAMAGE_KINDS].sort()).toEqual(
       [
@@ -177,15 +177,11 @@ describe("feed factoring — the per-shot table follows magnitude", () => {
     expect(TURRET_FEED_PER_SHOT["plasma-lance"]).toBe(7);
     expect(TURRET_FEED_PER_SHOT["thunder-turret"]).toBe(8);
     expect(TURRET_FEED_PER_SHOT["trebuchet"]).toBe(9);
-    // The Beam Turret (Nov 23 2026) prices by the same rule off its
-    // own magnitude: power 9 → round(9 × 3/4) = 7, the Lance's tier.
-    expect(TURRET_FEED_PER_SHOT["beam-turret"]).toBe(7);
   });
 
-  test("economy: the amended table sums to 55 with the Beam Turret in; the five prep guns carry 13, as the draft did", () => {
+  test("economy: the amended table sums to 48; the five prep guns carry 13, as the draft did", () => {
     const total = TURRET_KINDS.reduce((n, k) => n + TURRET_FEED_PER_SHOT[k], 0);
-    // 48 for the thirteen + the Beam Turret's 7 (Nov 23 2026).
-    expect(total).toBe(55);
+    expect(total).toBe(48);
     const prep = PREP_KINDS.reduce((n, k) => n + TURRET_FEED_PER_SHOT[k], 0);
     expect(prep).toBe(13); // the coordinator draft's five-kind subtotal, redistributed by effect
   });

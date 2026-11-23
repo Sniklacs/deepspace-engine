@@ -136,8 +136,8 @@ const counts = (spec: Partial<Record<string, number>>) => ({
 // ============================================================================
 
 describe("turret slice 3 — the catalog", () => {
-  test("fourteen turrets now (the Beam Turret written in Nov 23 2026); the sky layer carries the book's shapes", () => {
-    expect(TURRET_KINDS.length).toBe(14);
+  test("thirteen turrets now; the sky layer carries the book's shapes", () => {
+    expect(TURRET_KINDS.length).toBe(13);
     // Flak (§2.5): DIRECT, sky arc only — no prey on the ground at
     // all, because it cannot depress onto troops at its feet.
     expect(TURRETS["flak-turret"].sight).toBe("direct");
@@ -195,7 +195,6 @@ describe("turret slice 3 — resolveAegis", () => {
     flakUp: false,
     trebuchetFired: 0,
     rocketsFired: 0,
-    beamFired: 0,
     arrayUp: false,
     radarUp: false,
     gravitonUp: false,

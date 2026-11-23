@@ -497,10 +497,7 @@ describe("the doubled turn (fine masters)", () => {
       let prev = alphaOf(fineBlendAt(359), angle, flip);
       for (let deg = 0; deg < 360; deg++) {
         const a = alphaOf(fineBlendAt(deg), angle, flip);
-        // (House matcher note, graphics-quality.test.ts: this tree's
-        // bun Matchers stubs don't declare toBeLessThanOrEqual — the
-        // same bound, asserted as a boolean.)
-        expect(Math.abs(a - prev) <= slope + 1e-9).toBe(true);
+        expect(Math.abs(a - prev)).toBeLessThanOrEqual(slope + 1e-9);
         prev = a;
       }
     }

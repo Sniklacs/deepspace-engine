@@ -356,7 +356,6 @@ describe("turret slice 2 — the EMP field and the shield layer", () => {
     flakUp: false,
     trebuchetFired: 0,
     rocketsFired: 0,
-    beamFired: 0,
     arrayUp: false,
     radarUp: false,
     gravitonUp: false,

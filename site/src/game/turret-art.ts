@@ -1,8 +1,7 @@
 /**
- * TURRET ART — the canonical kind → artwork map for the 14 Defense
+ * TURRET ART — the canonical kind → artwork map for the 13 Defense
  * Systems turret kinds (turret art wave, Oct 27 2026, Hans's order:
- * "Go get the turret wave going"; the Beam Turret's kind written in
- * Nov 23 2026 so its stamped drawing has its slot).
+ * "Go get the turret wave going").
  *
  * Before this module, a placed turret had no face of its own: the
  * bench and build panels named kinds in text only, and the beachhead
@@ -64,7 +63,6 @@ export const TURRET_PAINTINGS: Record<TurretKind, string> = {
   "radar-tower": "/art/turrets/radar-tower.webp",
   "graviton-turret": "/art/turrets/graviton-turret.webp",
   "trebuchet": "/art/turrets/trebuchet.webp",
-  "beam-turret": "/art/turrets/beam-turret.webp",
 };
 
 /** Kind → its clean-alpha ground/battle sprite (public path). */
@@ -82,7 +80,6 @@ export const TURRET_SPRITES: Record<TurretKind, string> = {
   "radar-tower": "/art/turrets/sprites/radar-tower.webp",
   "graviton-turret": "/art/turrets/sprites/graviton-turret.webp",
   "trebuchet": "/art/turrets/sprites/trebuchet.webp",
-  "beam-turret": "/art/turrets/sprites/beam-turret.webp",
 };
 
 /** Kind → its WRECKED painting (public path) — the same machine, dead. */
@@ -100,7 +97,6 @@ export const TURRET_WRECK_PAINTINGS: Record<TurretKind, string> = {
   "radar-tower": "/art/turrets/wrecks/radar-tower-wreck.webp",
   "graviton-turret": "/art/turrets/wrecks/graviton-turret-wreck.webp",
   "trebuchet": "/art/turrets/wrecks/trebuchet-wreck.webp",
-  "beam-turret": "/art/turrets/wrecks/beam-turret-wreck.webp",
 };
 
 /** Kind → its WRECKED clean-alpha sprite (public path). */
@@ -118,7 +114,6 @@ export const TURRET_WRECK_SPRITES: Record<TurretKind, string> = {
   "radar-tower": "/art/turrets/wrecks/sprites/radar-tower-wreck.webp",
   "graviton-turret": "/art/turrets/wrecks/sprites/graviton-turret-wreck.webp",
   "trebuchet": "/art/turrets/wrecks/sprites/trebuchet-wreck.webp",
-  "beam-turret": "/art/turrets/wrecks/sprites/beam-turret-wreck.webp",
 };
 
 /** The painting for a kind id; unknown ids fall back to the Chaingun. */

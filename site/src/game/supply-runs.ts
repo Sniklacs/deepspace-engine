@@ -412,9 +412,6 @@ export const TURRET_SHOT_DAMAGE: Record<string, number> = Object.fromEntries(
  *    thunder-turret 10 (dmg) → 5 → 8      emp-turret     3 (eff) → 2 → 2
  *    graviton-turret 3 (eff) → 0 → 2      aegis-interc.  4 (eff) → 0 → 3
  *    flak-turret     2 (eff) → 0 → 2      longeye-post 4.8 (eff) → 0 → 4
- *    beam-turret     9 (dmg) → · → 7  (Nov 23 2026: the kind written
- *    in after the table was struck — priced by the same rule off its
- *    magnitude, no draft column to inherit; the table now sums 55.)
  *  feed-factoring.test.ts recomputes this table from the specs and
  *  the effect sources and fails loudly if a retune leaves it
  *  stale. */
@@ -527,12 +524,6 @@ export const TURRET_FEED_PER_SHOT: Record<string, number> = {
   "radar-tower": 0,
   "graviton-turret": 2,
   "trebuchet": 9,
-  // The Beam Turret (Nov 23 2026): a damage kind — feed follows its
-  // magnitude by the same rule (power 9 → round(9 × 3/4) = 7). Its
-  // "shot" in this grain is one held burn (the ground debits it per
-  // lock); cycleS 0 prices its cadence 0 like the other continuous
-  // pieces, so its appetite lives in the per-fight grain.
-  "beam-turret": 7,
 };
 
 export function turretFeedPerShot(kind: string): number {

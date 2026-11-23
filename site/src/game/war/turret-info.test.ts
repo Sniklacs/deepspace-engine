@@ -25,7 +25,7 @@ const row = (kind: TurretKind, label: string): string | undefined =>
   turretInfo(kind).rows.find((r) => r.label === label)?.value;
 
 describe("turret info — every kind carries a full card", () => {
-  test("all 14 kinds: class, blurb, optimum, and a range story", () => {
+  test("all 13 kinds: class, blurb, optimum, and a range story", () => {
     for (const kind of TURRET_KINDS) {
       const info = turretInfo(kind);
       expect(info.classLabel.length).toBeGreaterThan(0);

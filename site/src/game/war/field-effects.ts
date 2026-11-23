@@ -119,7 +119,6 @@ export function empSlowsWeapon(weaponKind: WeaponKind): boolean {
  *  through it", a trebuchet throws mass, rockets are rockets). */
 export function turretWeaponKindFor(kind: TurretKind): WeaponKind {
   if (kind === "plasma-lance") return "energy";
-  if (kind === "beam-turret") return "energy"; // a held ray cycles electronically, like the Lance
   if (kind === "thunder-turret") return "siege"; // cycles electronically (judge's line)
   return "kinetic";
 }

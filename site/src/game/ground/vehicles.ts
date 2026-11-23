@@ -958,20 +958,6 @@ export interface BuggyViewBlend {
   over: BuggyViewPass | null;
 }
 
-/** A blend pass of the COARSE read: its angle is a coarse master,
- *  never a fine half-step. This is the whole truth of a call made
- *  without the fine flag — the coarse slot table below carries no
- *  fine angle, so a coarse blend cannot name one. */
-export interface BuggyCoarseViewPass extends BuggyViewPass {
-  angle: BuggyAngle;
-}
-
-/** The blend of a coarse call (see buggyViewBlend's overloads). */
-export interface BuggyCoarseViewBlend extends BuggyViewBlend {
-  under: BuggyCoarseViewPass;
-  over: BuggyCoarseViewPass | null;
-}
-
 /** The eight directions, one per 45° of bearing: slot k stands at
  *  bearing k × 45°. Slots 5–7 re-wear the front-side, side and
  *  back-side masters of the other flank un-flipped; slots 1–3 wear
@@ -1021,17 +1007,7 @@ const BUGGY_FINE_VIEW_SLOTS: ReadonlyArray<{ angle: BuggyAngle | BuggyFineAngle;
  *  `fine` set (the wearer's set carries the doubled frames), the
  *  same read runs over the sixteen-slot table: the turn steps at
  *  22.5° and melts inside the same 12° band, so a turning machine
- *  crossfades twice as often and never jumps a whole 45° painting.
- *
- *  The overloads state the read's own truth by flag: a call WITHOUT
- *  the fine flag (or with it false) steps the coarse table only, so
- *  its passes are BuggyCoarseViewPass — a consumer holding only
- *  coarse masters (the engine-compare harness) needs no cast. A
- *  fine call, or a flag the caller cannot narrow to a literal,
- *  returns the wide blend. */
-export function buggyViewBlend(buggyHeading: number, cameraYaw: number, fine?: false): BuggyCoarseViewBlend;
-export function buggyViewBlend(buggyHeading: number, cameraYaw: number, fine: true): BuggyViewBlend;
-export function buggyViewBlend(buggyHeading: number, cameraYaw: number, fine: boolean): BuggyViewBlend;
+ *  crossfades twice as often and never jumps a whole 45° painting. */
 export function buggyViewBlend(buggyHeading: number, cameraYaw: number, fine = false): BuggyViewBlend {
   const slots = fine ? BUGGY_FINE_VIEW_SLOTS : BUGGY_VIEW_SLOTS;
   const count = slots.length;

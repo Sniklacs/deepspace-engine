@@ -350,10 +350,6 @@ import {
   bakeDetailTile,
   bakeDoorTexture,
   bakePlatingTexture,
-  bakeSpiderCommandDoorTexture,
-  bakeSpiderCommandTexture,
-  bakeSpiderTowerTexture,
-  bakeTurretTexture,
   bakeFlashSprite,
   bakeFloorMap,
   bakeGlowSprite,
@@ -366,7 +362,6 @@ import {
   bakeTreeSprites,
   bakeSparkSprite,
   easeOutCubic,
-  isTowerRace,
   latticeHash,
   texturizeFigure,
   type SpritePixels,
@@ -5823,12 +5818,6 @@ export default function GroundView({
       turretWreckFallbackSkins.set(kind, s);
       return s;
     };
-    // THE BEAM TURRET's machinery slot (Nov 23 2026): TEX 42/43 sit
-    // past the positional set like the diplomacy faces — the intact
-    // bake lands here, before the wreck seed below clones it into
-    // the wreck slot, so the kind's stand-in figures (intact and
-    // ruin) stand until its approved cutouts load.
-    wallTex[TEX.turretBeam] = packTex(bakeTurretTexture("beam-turret"));
     // WRECK SLOT SEED (turret death): the wreck slots bake no pixels
     // of their own, so each starts as a clone of its kind's intact
     // slot — the stand-in figure's pixels until the wreck cutout
@@ -5848,29 +5837,6 @@ export default function GroundView({
     wallTex[TEX.doorAligned] = packTex(bakeDoorTexture("aligned"));
     wallTex[TEX.bunkerEnemy] = packTex(bakePlatingTexture("enemy"));
     wallTex[TEX.doorEnemy] = packTex(bakeDoorTexture("enemy"));
-    // SPIDER TOWERS (Nov 23 2026 — the black-slab structures, drawn
-    // in): on a race-locked world the standing structures wear the
-    // world's race — bunker faces become spider-tower facades (the
-    // holder's light law rides inside each bake, so whose tower it
-    // is still reads), the command center becomes the grand tower,
-    // and THE door gains its tower frame. The same read the buggy
-    // and troop skins take (WORLD_CONFIG_PUBLIC.raceLock); an
-    // unlocked world keeps the standing plating bakes, exactly as
-    // the buggy fallback behaves. Both render paths drink from this
-    // one wallTex build, so the towers stand on classic and GPU
-    // alike. Bunker DOOR faces keep their standing bakes — a door
-    // must read as a door first.
-    const towerRace = WORLD_CONFIG_PUBLIC.raceLock;
-    if (isTowerRace(towerRace)) {
-      wallTex[TEX.bunkerMine] = packTex(bakeSpiderTowerTexture("mine", towerRace));
-      wallTex[TEX.bunkerChorus] = packTex(bakeSpiderTowerTexture("chorus", towerRace));
-      wallTex[TEX.bunkerOther] = packTex(bakeSpiderTowerTexture("other", towerRace));
-      wallTex[TEX.bunkerNone] = packTex(bakeSpiderTowerTexture("none", towerRace));
-      wallTex[TEX.bunkerAligned] = packTex(bakeSpiderTowerTexture("aligned", towerRace));
-      wallTex[TEX.bunkerEnemy] = packTex(bakeSpiderTowerTexture("enemy", towerRace));
-      wallTex[TEX.command] = packTex(bakeSpiderCommandTexture(towerRace));
-      wallTex[TEX.commandDoor] = packTex(bakeSpiderCommandDoorTexture(towerRace));
-    }
     const matTiles = bakeMaterialTiles();
     const ashU = packTex(matTiles.ash);
     const basaltU = packTex(matTiles.basalt);
@@ -9918,27 +9884,6 @@ export default function GroundView({
                     shells.push({ x1: ev.x1, z1: ev.z1, x2: ev.x2, z2: ev.z2, at: fight.t + ft, dur: ft, streakId });
                   }
                 }
-              } else if (ev.type === "beam") {
-                // THE BEAM TURRET (Nov 23 2026): a held ray, not a
-                // shot — the event lands every step the burn holds,
-                // so the tracer refreshes frame to frame and reads
-                // as what it is: continuous light from the lens to
-                // the target, brightening in step with the ramp
-                // (the tracer's width rides the hold's age). The
-                // lock's first tick speaks in the beam family's
-                // seated voice; a held ray does not re-speak.
-                const g = groundEventXY(ev.x1, ev.z1);
-                if (ev.holdS < 0.05) {
-                  battleSfx.shot("plasma", g.x, g.y);
-                  const ie = groundEventXY(ev.x2, ev.z2);
-                  battleSfx.impact(ie.x, ie.y, true);
-                  bursts.push({ x: ev.x2, z: ev.z2, h: 1.05, ttl: 0.15, max: 0.15, size: 1.7 });
-                }
-                tracers.push({
-                  x1: ev.x1, z1: ev.z1, h1: 2.3,
-                  x2: ev.x2, z2: ev.z2, h2: 1.05,
-                  ttl: 0.14, max: 0.14, color: "190,242,255",
-                });
               } else if (ev.type === "silent") {
                 sayOptics(
                   t("ground.optics.silentMsg", "The {name} stood silent — its depot ran dry before the shot.", {
@@ -9947,8 +9892,7 @@ export default function GroundView({
                 );
                 const dryGun =
                   auto.turrets.find((x) => x.id === ev.turretId) ??
-                  (auto.flak ?? []).find((x) => x.id === ev.turretId) ??
-                  (auto.beams ?? []).find((x) => x.id === ev.turretId);
+                  (auto.flak ?? []).find((x) => x.id === ev.turretId);
                 noteFeedDry(dryGun?.bunkerId);
               }
             }

@@ -128,7 +128,6 @@ export const TURRET_BUILD_MINUTES: Record<string, number> = {
   "radar-tower": 10,
   "graviton-turret": 10,
   trebuchet: 10,
-  "beam-turret": 10,
 };
 
 /** Every kind a pack can be built for — the union of the array's kinds
