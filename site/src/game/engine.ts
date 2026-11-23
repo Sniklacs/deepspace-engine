@@ -1,4 +1,4 @@
-import type { DomainId, GameState, Leader, RaceId, ResearchJob, StudyJob, Zone } from "./types";
+import type { DomainId, ExpeditionLanding, GameState, Leader, RaceId, ResearchJob, StudyJob, Zone } from "./types";
 import { getRace } from "./races";
 import { getZone, MAX_DOMAIN_LEVEL, RUNG_TIMER_MS, rungOfZone, rungTimerMs, runTimerMs, legacyZoneBaseMs } from "./zones";
 import {
@@ -2895,6 +2895,7 @@ export function advance(state: GameState, now = Date.now()): GameState {
         console.error(`[advance] expedition ${e.id} (${e.zoneId}) failed to resolve; settling as a lost-ground homecoming:`, (err as Error)?.message || err);
         if (state.completedExpeditions === completedBefore) state.completedExpeditions += 1;
         log(state, `🚚 ${e.label} — the team came home the hard way; the Cradle's books couldn't reckon the run, so they brought back word of it, and nothing else.`);
+        recordExpeditionLanding(state, lostGroundLanding(e, e.zoneDef?.name ?? getZone(e.zoneId)?.name ?? "", now));
         state.expeditions = state.expeditions.filter((x) => x.id !== e.id);
       }
       // REWARDS (owner Nov 5 2026): a completed expedition pays its
@@ -3349,6 +3350,43 @@ function breakthroughPayload(state: GameState, domain: DomainId): { msg: string 
 }
 
 
+/** THE LANDING RECORD's cap + writer (Command Overview, Nov 23 2026):
+ *  every resolution path — the full reckoning in resolveExpedition,
+ *  its lost-ground homecoming, and advance()'s settle-isolation
+ *  catch — writes through here, so a landed team stands on the
+ *  record exactly once, however it came home. */
+export const EXPEDITION_LANDINGS_CAP = 10;
+
+export function recordExpeditionLanding(state: GameState, landing: ExpeditionLanding): void {
+  const list = state.expeditionLandings ?? (state.expeditionLandings = []);
+  list.push(landing);
+  while (list.length > EXPEDITION_LANDINGS_CAP) list.shift();
+}
+
+/** A lost-ground homecoming's landing: the team came home, the
+ *  ground paid nothing — every yield line reads zero. */
+export function lostGroundLanding(e: { id: string; label: string }, zoneName: string, now: number): ExpeditionLanding {
+  return {
+    id: e.id,
+    label: e.label,
+    zoneName,
+    landedAt: now,
+    outcome: "lost-ground",
+    embers: 0,
+    suppliesScrap: 0,
+    chipset: false,
+    plasma: 0,
+    warplate: 0,
+    relicDust: 0,
+    relic: false,
+    relicCore: 0,
+    codices: 0,
+    hazmat: 0,
+    shots: 0,
+    sciLost: 0,
+  };
+}
+
 export function resolveExpedition(state: GameState, e: (typeof state.expeditions)[number], now: number) {
   e.status = "complete";
   e.completedAt = now;
@@ -3382,6 +3420,7 @@ export function resolveExpedition(state: GameState, e: (typeof state.expeditions
     // "Returns in 0s" forever and no reload could settle it, because
     // every reload re-ran the same poisoned advance.
     log(state, `🚚 ${e.label} — the team came home to a Cradle that no longer holds that ground on any map. They brought back word of it, and nothing else.`);
+    recordExpeditionLanding(state, lostGroundLanding(e, "", e.completedAt ?? now));
     state.expeditions = state.expeditions.filter((x) => x.id !== e.id);
     return;
   }
@@ -3484,16 +3523,21 @@ export function resolveExpedition(state: GameState, e: (typeof state.expeditions
   else if (wc === "lost") embers = Math.max(1, Math.round(embers * 0.1));
   state.resources.embers += embers;
   state.totalEmbersLooted += embers;
-  state.resources.supplies += Math.round(embers * suppliesScrapRate(state)); // scrapped scrap (e1/a2 improve)
+  const suppliesScrap = Math.round(embers * suppliesScrapRate(state));
+  state.resources.supplies += suppliesScrap; // scrapped scrap (e1/a2 improve)
 
   // Race territory material — each race's home region yields its UNIQUE
   // territory material (the alloy recipe needs own + 4 others).
+  let materialRace: RaceId | undefined;
   if (zone.owner !== "shared" && zone.owner !== "special") {
-    state.resources.mats[zone.owner as RaceId] += 1;
+    materialRace = zone.owner as RaceId;
+    state.resources.mats[materialRace] += 1;
   }
 
   // Mild-zone incidental salvage: rad 20-40 sometimes recovers 1-2 hazmat/shots.
   // (Never alloys — those are forged only.) A lost team brings none of it home.
+  let salvageHazmat = 0;
+  let salvageShots = 0;
   if (
     wc !== "lost" &&
     zone.radiationLevel >= MILD_SALVAGE_RAD_MIN &&
@@ -3501,8 +3545,8 @@ export function resolveExpedition(state: GameState, e: (typeof state.expeditions
     coin(MILD_SALVAGE_CHANCE)
   ) {
     const qty = 1 + (coin(MILD_SALVAGE_SECOND_UNIT_CHANCE) ? 1 : 0);
-    if (coin(MILD_SALVAGE_HAZMAT_SHARE)) state.resources.hazmat += qty;
-    else state.resources.shots += qty;
+    if (coin(MILD_SALVAGE_HAZMAT_SHARE)) { state.resources.hazmat += qty; salvageHazmat = qty; }
+    else { state.resources.shots += qty; salvageShots = qty; }
   }
 
   // Chipset roll (only special scientific sites carry high chance).
@@ -3775,6 +3819,32 @@ export function resolveExpedition(state: GameState, e: (typeof state.expeditions
     msg += ` 🔇 ${sectionDef.silentNames.join(", ")} stood silent on the section — no feed in the stores when the Chorus came. An unfed gun is a silent gun.`;
   }
   log(state, msg);
+
+  // THE LANDING RECORD (Command Overview, Nov 23 2026): the same
+  // numbers credited above, kept as a record before the run's own
+  // record is consumed below — the overview's LANDED section reads
+  // these, so "what did my team bring home" is answered by the
+  // resolution itself, never re-derived from the Chronicle prose.
+  recordExpeditionLanding(state, {
+    id: e.id,
+    label: e.label,
+    zoneName: zone.name,
+    landedAt: e.completedAt ?? now,
+    outcome: wc === "lost" ? "lost" : wc === "mauled" ? "mauled" : wc === "bumped" ? "bumped" : radiationHit ? "radiation" : "clean",
+    embers,
+    suppliesScrap,
+    chipset: gotChipset,
+    plasma: plasmaSalvaged,
+    warplate: warplateFound + finisherPlate,
+    relicDust: relicDustFound,
+    relic: !!relicFound,
+    relicCore: relicCoreFound,
+    codices: gotCodex,
+    materialRace,
+    hazmat: salvageHazmat,
+    shots: salvageShots,
+    sciLost,
+  });
 
   state.expeditions = state.expeditions.filter((x) => x.id !== e.id);
 }
