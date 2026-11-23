@@ -73,8 +73,6 @@ import { tierPowerMult, troopRangeM, type TroopType } from "../war/troops";
 import { WEAPONS_RANGE } from "../war/charge";
 import { METERS_PER_WORLD_UNIT, SIEGE_BLAST_R_M, siegeFalloff } from "../war/battle-scene-model";
 import {
-  BEAM_BURN_PER_SEC,
-  beamRampFactor,
   THRESHER_DAMAGE_PER_ROCKET,
   THRESHER_ROCKETS_PER_SALVO,
   THUNDER_TURRET_SHELL_DAMAGE,
@@ -1138,66 +1136,6 @@ export function turretShoot(
     }
   }
   return strikeMember(f, live, price(live.kind));
-}
-
-/** THE BEAM BURN (Nov 23 2026 — the Beam Turret's one true shot):
- *  one tick of a HELD ray, `dtS` seconds of burn on ONE target at
- *  `holdS` seconds of unbroken hold. There is no projectile and no
- *  tracking roll — a beam does not fly, lead, or miss a mover; it
- *  HOLDS or it does not, and the hold is re-priced every tick by
- *  the same gates a direct shot answers to (range band, the dead
- *  zone, concrete line of sight, the land's own crest line). The
- *  burn deepens on beamRampFactor: BEAM_BURN_PER_SEC × the ramp ×
- *  dtS — against a man, priced through the roster's prey (the
- *  counter web: it melts what it can hold); against a machine, the
- *  full burn with the damage word "beam", so ABLATIVE armor's soak
- *  pool eats the burn first and the kind's taken multiplier prices
- *  the rest — the standing counter, priced by the standing seam
- *  (strikeVehicle). The caller (ground-turret-auto.ts) owns the
- *  hold: it starts at 0 on a fresh lock and dies with the lock —
- *  target dead, out of band, or the line broken — so a burn that
- *  arrives here with a tall holdS has EARNED it tick by tick. */
-export function beamBurn(
-  f: FightState,
-  shooter: { x: number; z: number; kind: TurretKind; bunkerId?: string | null; id?: string },
-  target: ChorusMember | null,
-  boxes: GroundBox[],
-  vehicleTarget: FightVehicle | null,
-  holdS: number,
-  dtS: number,
-): number {
-  if (f.phase !== "fighting") return 0;
-  if (!(dtS > 0)) return 0;
-  const spec = TURRETS[shooter.kind];
-  if (!spec || !spec.weapon) return 0;
-  // TURRET DEATH: a wrecked gun holds no ray (turretShoot's law).
-  if (shooter.id) {
-    const self = (f.turrets ?? []).find((t) => t.id === shooter.id);
-    if (self && self.hp01 <= 0) return 0;
-  }
-  const live = target && target.state !== "dead" ? target : null;
-  const vehLive = vehicleTarget && vehicleTarget.hullUnits > 0 ? vehicleTarget : null;
-  if (!live && !vehLive) return 0;
-  if (vehLive && (vehLive.altitudeM ?? 0) > 0) return 0; // aloft is flak's war
-  const aim = live ?? vehLive!;
-  const aimDist = Math.hypot(aim.x - shooter.x, aim.z - shooter.z);
-  if (aimDist > spec.rangeM) return 0;
-  if (aimDist < turretMinRangeM(shooter.kind)) return 0;
-  // The ray must SEE, every tick it burns — concrete and crest,
-  // from the gun, exactly as a direct shot reads them.
-  const losBoxes = losBoxesForShooter(boxes, shooter.x, shooter.z, shooter.bunkerId);
-  if (!losClear(shooter.x, shooter.z, aim.x, aim.z, losBoxes)) return 0;
-  const mount = boxes.find(
-    (b) => Math.abs(shooter.x - b.cx) <= b.hw && Math.abs(shooter.z - b.cz) <= b.hd,
-  );
-  const muzzleLocal = (mount ? mount.height : 2.0) + 0.4;
-  const targetH = live ? memberTargetHeight(live.kind) : VEHICLE_TARGET_HEIGHT_M[vehLive!.kind];
-  if (!terrainLosClear(f.heightKey, shooter.x, shooter.z, muzzleLocal, aim.x, aim.z, targetH)) return 0;
-  const burn = BEAM_BURN_PER_SEC * beamRampFactor(holdS) * dtS;
-  if (live) {
-    return strikeMember(f, live, burn * (spec.prey[live.kind] ?? 0));
-  }
-  return strikeVehicle(f, vehLive!, burn, shooter.x, shooter.z, damageKindOf(shooter.kind) ?? undefined);
 }
 
 /** THE GOD'S EYE (owner, Nov 2 2026): an orbital satellite laser,

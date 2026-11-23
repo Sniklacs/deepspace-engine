@@ -11,7 +11,6 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { noteTutEvent } from "../../game/tutorial/framework";
-import { HelpGuideButton } from "../tutorial/HelpGuide";
 import { deviceSnapshot } from "../../game/i18n/device";
 import { translate } from "../../game/i18n/translate";
 import { commsDuckFactor } from "../../game/audio/comms-duck";
@@ -59,7 +58,7 @@ import {
 } from "../../game/war/battle-scene-model";
 import { turretSpriteUrl, turretWreckSpriteUrl } from "../../game/turret-art";
 import { rangefinderText } from "../../game/rangefinder";
-import { TREBUCHET_SHELL_DAMAGE, TURRETS, beamRampFactor, type TurretKind } from "../../game/war/beachheads";
+import { TREBUCHET_SHELL_DAMAGE, TURRETS, type TurretKind } from "../../game/war/beachheads";
 import {
   CHORUS_HOLD_REDUCTION,
   counterattackOrders,
@@ -1439,11 +1438,6 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
   // ARCING siege with the roster's slowest cycle (TURRETS cycleS); it
   // lobs a real shell on that cycle instead of beaming every pass.
   const trebuchetNextRef = useRef(new Map<string, number>());
-  // Beam Turret holds (Nov 23 2026): turret id → the target its ray
-  // is holding + the sim-second the hold began. The beam's packet
-  // deepens on beachheads' beamRampFactor while the SAME target
-  // holds; a new target (or a lost one) starts the ray cold.
-  const beamHoldRef = useRef(new Map<string, { targetId: string; sinceS: number }>());
   // Cover-follow bookkeeping: coverer squad id → the last cover point
   // stamped + when. The sim re-stamps only when the covered squad has
   // actually moved on, so a covering squad settles instead of jittering.
@@ -1480,7 +1474,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
   // shield max per covering Warden, and regen per sim-second while covered.
   const SHIELD_RADIUS = 0.2;
   const SHIELD_PER_WARDEN = 0.3;
-  const SHIELD_MAX = 0.6;
+  const SHIELD_MAX = 0.75;
   const SHIELD_REGEN = 0.035;
   // Siege (owner 2026-10-11): thunder guns lob shells — cooldown between
   // shots, and the per-shell damage before the governor. Blast radius and
@@ -2775,9 +2769,6 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
           } else if (!ui.manual || turretModeOf(ui, tr.id) === "auto") {
             target = nearestEnemy(tr.x, tr.y, tr.side, 0.68);
           }
-          // A beam turret with no target this pass holds nothing:
-          // the ray is broken, and its next lock starts cold.
-          if (!target) beamHoldRef.current.delete(tr.id);
           if (target) {
             tr.aim = Math.atan2(Y(target.y) - Y(tr.y), X(target.x) - X(tr.x));
             const tk = sceneTurretKind(tr);
@@ -2811,25 +2802,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
               }
               continue;
             }
-            // THE BEAM TURRET (Nov 23 2026): her ray is the one
-            // turret fire here that is NOT a flat packet — it
-            // deepens on the hold. Track this gun's hold on THIS
-            // target; the packet scales by beamRampFactor of the
-            // hold's age, and a target change starts it cold. Her
-            // light burns whiter than the Lance's cyan.
-            let beamMul = 1;
-            if (tk === "beam-turret") {
-              const hold = beamHoldRef.current.get(tr.id);
-              if (!hold || hold.targetId !== target.id) {
-                beamHoldRef.current.set(tr.id, { targetId: target.id, sinceS: t });
-                beamMul = beamRampFactor(0);
-              } else {
-                beamMul = beamRampFactor(t - hold.sinceS);
-              }
-            } else {
-              beamHoldRef.current.delete(tr.id);
-            }
-            fx.fire(X(tr.x), Y(tr.y), X(target.x), Y(target.y), tk === "beam-turret" ? "#e0faff" : "#a5f3fc");
+            fx.fire(X(tr.x), Y(tr.y), X(target.x), Y(target.y), "#a5f3fc");
             // PHASE-2 VOICES: seated turret kinds sound their picked
             // takes (Chaingun Turret = the burst trains, Plasma Lance
             // = the owner's recipe-5 build, Rocket Turret = the bank's
@@ -2837,10 +2810,9 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
             // turret voice they had.
             if (tk === "chaingun") battleSfx.shot("turret", tr.x, tr.y);
             else if (tk === "plasma-lance") battleSfx.shot("plasma", tr.x, tr.y);
-            else if (tk === "beam-turret") battleSfx.shot("plasma", tr.x, tr.y);
             else if (tk === "rocket-turret") battleSfx.shot("bank", tr.x, tr.y);
             else battleSfx.tracer("turret", tr.x, tr.y);
-            dealDamage(target, (0.04 + Math.random() * 0.05) * beamMul * dmgTakenMul(target) * escortDealtMul(tr.side) * empDealtMul(fieldEmittersRef.current, tr.x * METERS_PER_WORLD_UNIT, tr.y * METERS_PER_WORLD_UNIT, tr.side, turretWeaponKindFor(tk)));
+            dealDamage(target, (0.04 + Math.random() * 0.05) * dmgTakenMul(target) * escortDealtMul(tr.side) * empDealtMul(fieldEmittersRef.current, tr.x * METERS_PER_WORLD_UNIT, tr.y * METERS_PER_WORLD_UNIT, tr.side, turretWeaponKindFor(tk)));
           }
         }
         // The tick's damage resolves through the governor — scaled, capped
@@ -7730,12 +7702,6 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
                 <BattleClock tS={ui.tS} compact />
               </div>
             </div>
-            {/* THE HELM OFFICER STANDS ON THE BOARD TOO (owner,
-                Nov 22 2026): his face beside the exit — quiet in a
-                fight, tappable when the commander is lost. He
-                reports and suggests NOTHING here: the host stands
-                down while a battle scene covers the shell. */}
-            <HelpGuideButton testid="battle-help-open" />
             <button
               type="button"
               onClick={onClose}

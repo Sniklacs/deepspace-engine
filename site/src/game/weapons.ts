@@ -163,21 +163,6 @@ const STD: readonly WeaponDef[] = [
     bill: { warplate: 3, embers: 4, chipsets: 2, plasma: 2 },
   },
   {
-    // The Beam Turret's catalogue seat (kind written in Nov 23
-    // 2026): the heavy emplaced ray — the Sunlance's ground sister.
-    // CONTINUOUS, like her: no rate, a held burn that deepens
-    // (war/beachheads.ts BEAM designations carry the numbers). Its
-    // damage word is "beam", so damageKindOf prices the ablative
-    // counter wherever this kind's fire lands. Emplaced only — she
-    // is a Defense Systems kind, not a hull fit.
-    id: "beam-turret", name: "Beam Turret", family: "beam-turret", cls: "heavy", kind: "beam",
-    damage: 55, ratePerMin: 0, continuous: true, rangeM: 1609, arcDeg: 360, deadZoneM: 0,
-    seats: ["emplaced"],
-    effect: "A held ray of light from coils and a glowing lens; the longer she holds on one target, the deeper she burns.",
-    counter: { note: "Ablative answers beam — the soak pool eats the burn first, and a held ray is how a pool gets spent.", armorKind: "ablative" },
-    bill: { warplate: 3, embers: 4, chipsets: 2, plasma: 4 },
-  },
-  {
     id: "flak-turret", name: "Flak Turret", family: "flak", cls: "medium", kind: "explosive",
     damage: 18, ratePerMin: 40, rangeM: 800, arcDeg: 360, deadZoneM: 0,
     seats: ["emplaced"], airOnly: true,

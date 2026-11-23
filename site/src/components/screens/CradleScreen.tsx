@@ -52,7 +52,6 @@ import { ForgeDoor, ForgeRoom } from "../ForgeViews";
 import { BuildingTierCard } from "../BuildingTierCard";
 import { startBuildingTierFn } from "../../game/api";
 import CradleOverview, { type SpeedupKind } from "../CradleOverview";
-import CommandOverview from "../CommandOverview";
 import CradleScene from "../CradleScene";
 import HomeGroundPage from "../HomeGroundPage";
 import type { Tab } from "../../game/nav-slots";
@@ -337,20 +336,6 @@ export default function CradleScreen({
   const business = (
       <div className="home-columns space-y-3">
         <div className="space-y-3">
-
-          {/* ---- THE COMMAND OVERVIEW (owner, Nov 23 2026 — "I need a
-              fucking overview in the command center. I need to see what
-              the fuck's up."): the ONE board over the whole colony —
-              teams out, what landed and what it brought, every job
-              working or standing idle, the balance waiting at the Post,
-              raids and fights in flight. It takes the top of the Cradle
-              page, above the timer board; every line is a door. ------ */}
-          <CommandOverview
-            state={state}
-            now={now}
-            onNavigate={onNavigate}
-            onOpenTradingPost={() => onNavigate("market")}
-          />
 
           {/* ---- B2 · the Cradle overview (owner 2026-10-01: the name plate +
               its domain tiles moved to the Exploration page; the overview

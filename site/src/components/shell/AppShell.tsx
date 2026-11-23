@@ -20,7 +20,7 @@ import OriginBackBar from "./OriginBackBar";
 import SiteFooter from "./SiteFooter";
 import ChatDock from "./ChatDock";
 import { WindowHost, type WindowCtx } from "../windows/WindowHost";
-import { HelpGuideButton, HelpGuideHost } from "../tutorial/HelpGuide";
+import { AdjutantWatch } from "../tutorial/AdjutantWatch";
 import { openWindow, isWindowOpen, subscribeWindows, windowSnapshot, windowServerSnapshot } from "../../game/windows/window-store";
 import {
   commsChannelServerSnapshot,
@@ -407,38 +407,16 @@ export default function AppShell({
           ) : null}
         </button>
       )}
-      {/* THE HELM OFFICER'S STANDING FIGURE (owner, Nov 22 2026):
-          his face rides the right-column stack one band above the
-          Rallies button — present on every shell surface, quiet,
-          tappable. The tap opens the help window; he never opens
-          anything himself. The component renders NOTHING when the
-          Settings toggle (adjutantPopups) is off — gone, not muted.
-          On the ground and the battle board he stands in their own
-          rails (GroundView / BattleScene mount the same figure). */}
-      {!groundMode && (
-        <HelpGuideButton
-          testid="help-guide-open"
-          style={{
-            position: "fixed",
-            right: 16,
-            zIndex: 40,
-            bottom: `calc(var(--spacing-nav) + var(--dock-h, 0px) + env(safe-area-inset-bottom, 0px) + 100px + (var(--fab-size, 2.75rem) * 4)${tab === "world" ? " + 264px" : ""})`,
-          }}
-        />
-      )}
       {/* The window layer — above nav/dock, below toasts. Mounted in the frame
           so windows outlive tab switches and route changes. */}
       <WindowHost ctx={windowCtx ?? null} />
-      {/* THE HELM OFFICER STANDS (owner ruling, Nov 22 2026): the
-          help-guide host — arrival ring, the one-time offer, the
-          show-through, the director's standing suggestion, and the
-          spoken completion reports. He never pops up to ask if you
-          need help: the old AdjutantWatch (dwell / dead-tap /
-          door-circling triggers) is RETIRED by this ruling. Mounted
-          in the frame beside the window layer so he survives tab
-          switches. His whole existence is the Settings toggle:
-          adjutantPopups OFF = he does not stand in the rooms at all. */}
-      <HelpGuideHost state={state} groundMode={groundMode} />
+      {/* THE ADJUTANT WATCHES AND OFFERS (owner ruling, Nov 13 2026):
+          the planet's adjutant notices a stuck player — dwell, dead
+          taps, door-circling — and pops up unasked with a show-me.
+          Mounted in the frame beside the window layer so he survives
+          tab switches; he yields the floor to the school itself and
+          to The Fall, and Settings holds his off switch. */}
+      <AdjutantWatch state={state} tab={tab} />
       {/* The global 🤝 (owner 2026-10-02): always visible when alliance mates
           can use help ticks or a distress beacon is up — on every tab. */}
       {onAction && !groundMode && (

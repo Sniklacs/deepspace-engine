@@ -55,7 +55,6 @@ import { ShipLoadoutBody } from "./ShipLoadoutBody";
 import { SeatRecoveryBody } from "./SeatRecoveryBody";
 import { RallyWindowBody } from "./RallyWindowBody";
 import { RalliesWindowBody } from "./RalliesWindowBody";
-import { HelpGuideBody, OfficerCourseBody } from "../tutorial/HelpGuide";
 import { CommandsWindowBody } from "./CommandsWindowBody";
 import type { GameState } from "../../game/types";
 import type { FitContext, VehicleFitChange, VehicleId } from "../../game/vehicle-loadouts";
@@ -87,12 +86,6 @@ export interface WindowCtx {
    *  entry request (game/battle-entry.ts) and raises the battle's
    *  fullscreen scene. Absent = rows render without a join door. */
   onEnterBattle?: (battleId: string) => void;
-  /** THE OFFICER'S COURSE (owner, Nov 22 2026): lay in / drop /
-   *  clear the helm officer's queue, posted through the same
-   *  officerCourseFn door wherever the course is touched (the
-   *  suggestion strip, the course window, the help window). Absent
-   *  = the course renders read-only. */
-  onOfficerCourse?: (op: "set" | "drop" | "clear", techId?: string) => void;
 }
 
 function WindowContent({ win, ctx }: { win: WindowInstance; ctx: WindowCtx | null }) {
@@ -224,17 +217,6 @@ function WindowContent({ win, ctx }: { win: WindowInstance; ctx: WindowCtx | nul
       // and no rallies exist to list.
       if (!ctx) return null;
       return <RalliesWindowBody windowId={win.id} ctx={ctx} />;
-    case "help-guide":
-      // THE HELP GUIDE (owner, Nov 22 2026): the officer's search
-      // window — the destination index, player-opened only. The
-      // body works without ctx (search + direct run on the bus);
-      // ctx adds the standing course line.
-      return <HelpGuideBody windowId={win.id} ctx={ctx} />;
-    case "officer-course":
-      // THE OFFICER'S COURSE (owner, Nov 22 2026): the queue ledger.
-      // Shell-only — it reads the colony's real course record.
-      if (!ctx) return null;
-      return <OfficerCourseBody ctx={ctx} />;
   }
 }
 

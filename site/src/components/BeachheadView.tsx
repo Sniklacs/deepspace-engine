@@ -1281,7 +1281,7 @@ export default function BeachheadView({
       const padW = size * 1.6 * rankScale;
       const padH = padW * (BUNKER_SPRITE.padH / BUNKER_SPRITE.padW);
       const spriteState = vState === "empty" ? "open" : vState === "converting" ? "scaffold" : "roof";
-      const spr = bunkerSprite(bRead?.size ?? "bastion", spriteState, color, WORLD_CONFIG_PUBLIC.raceLock);
+      const spr = bunkerSprite(bRead?.size ?? "bastion", spriteState, color);
       const drawW = padW * (BUNKER_SPRITE.w / BUNKER_SPRITE.padW);
       const drawH = drawW * (BUNKER_SPRITE.h / BUNKER_SPRITE.w);
       if (layerState.bunkers) {
@@ -3198,7 +3198,6 @@ export default function BeachheadView({
       bigSize,
       vState === "empty" ? "open" : vState === "converting" ? "scaffold" : "roof",
       ownerColor(bigBunker, viewer),
-      WORLD_CONFIG_PUBLIC.raceLock,
     );
     const W = cv.width;
     const H = cv.height;

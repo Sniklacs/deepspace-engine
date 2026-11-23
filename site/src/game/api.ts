@@ -428,7 +428,6 @@ import {
   type SalvageItem,
   type ShipSalvageSnapshot,
 } from "./salvage";
-import { clearOfficerCourse, dropOfficerCourseStep, setOfficerCourse } from "./officer-course";
 import { shipToolOf } from "./ship-tool-seam";
 import type { ShipClass } from "./worldmap";
 import {
@@ -4681,39 +4680,6 @@ const beginResearchFn = createServerFn({ method: "POST" }).validator(
   return { ok: res.ok, error: res.error, state: res.state ? publicState(res.state) : undefined };
 });
 
-// THE OFFICER'S COURSE (owner, Nov 22 2026): lay in / drop a step /
-// clear the helm officer's working queue (game/officer-course.ts).
-// The record mutates in place on the loaded state and is saved back
-// whenever the call ran — laying a course also lets the engine's
-// driver start the first step on the next advance.
-const officerCourseFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    op: z.enum(["set", "drop", "clear"]),
-    techId: z.string().optional(),
-  })
-).handler(async ({ data }): Promise<GameResult> => {
-  const accountId = await accountForToken(data.token);
-  if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const st = await loadActiveState(accountId);
-  if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const now = Date.now();
-  const state = engine.advance(st, now);
-  if (data.op === "set") {
-    if (!data.techId) return { ok: false, error: "Name the goal first." };
-    const course = setOfficerCourse(state, data.techId, now);
-    if (!course) return { ok: false, error: "That course is already charted — or already yours.", state: publicState(state) };
-    engine.driveOfficerCourse(state, now);
-  } else if (data.op === "drop") {
-    if (data.techId) dropOfficerCourseStep(state, data.techId);
-  } else {
-    clearOfficerCourse(state);
-  }
-  const saved = await saveActiveState(accountId, state);
-  if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
-  return { ok: true, state: publicState(state) };
-});
-
 // Crates (owner 2026-11-08): pack / lock / open / hack / haul / unload /
 // vault (the unlock vault — a hauled foreign locked crate, 24h to open).
 // One door, verb-dispatched to game/crates.ts. Unlike the engine verbs
@@ -8921,7 +8887,6 @@ export {
   equipHeroGearFn,
   unequipHeroGearFn,
   beginResearchFn,
-  officerCourseFn,
   crateVerbFn,
   recoveryVerbFn,
   groundCrateSnatchFn,

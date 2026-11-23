@@ -23,7 +23,6 @@
 //      per-frame mover.
 import type { BunkerSize, TurretKind } from "../game/war/beachheads";
 import { turretSpriteUrl, turretWreckSpriteUrl } from "../game/turret-art";
-import { towerPalette } from "../game/ground/ground-art";
 
 /** Deterministic 0..1 hash — same FNV family as the view's scatter,
  *  so the baked ground and the live overlays agree on where the
@@ -625,14 +624,8 @@ export function bunkerSprite(
   size: BunkerSize,
   state: BunkerSpriteState,
   color: string,
-  /** SPIDER TOWERS (Nov 23 2026): the world's race — when known, the
-   *  roof wears the tower's CROWN from above (leg pads at the
-   *  corners, magnetic arcs, the lit crown ring), so the tower the
-   *  ground view stands reads on the map too (Reuse Law). Absent =
-   *  the standing roof + hatch, unchanged. */
-  race?: string | null,
 ): HTMLCanvasElement {
-  const key = `${size}|${state}|${color}|${race ?? ""}`;
+  const key = `${size}|${state}|${color}`;
   const hit = bunkerSpriteCache.get(key);
   if (hit) return hit;
   const { w, h, padW, padH } = BUNKER_SPRITE;
@@ -709,28 +702,6 @@ export function bunkerSprite(
     const rx = px + 28, ry = py + 26, rw = padW - 56, rh = padH - 52;
     metalPlate(ctx, rx, ry, rw, rh, 20);
     panelSeams(ctx, rx, ry, rw, rh, seedBase * 613);
-    // SPIDER TOWER, FROM ABOVE (Nov 23 2026): the tower's feet stand
-    // at the roof's corners and its crown rides the center — leg pads
-    // first, then the magnetic arcs sweeping the roof.
-    const pal = towerPalette(race);
-    const ccx = px + padW / 2, ccy = py + padH / 2;
-    if (pal) {
-      const rgb = (c: readonly number[], a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
-      for (const [lx, ly] of [[rx + 17, ry + 17], [rx + rw - 17, ry + 17], [rx + 17, ry + rh - 17], [rx + rw - 17, ry + rh - 17]]) {
-        ctx.fillStyle = rgb([pal.base[0] * 0.7, pal.base[1] * 0.7, pal.base[2] * 0.7]);
-        ctx.beginPath(); ctx.arc(lx, ly, 15, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = rgb(pal.sheen);
-        ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.arc(lx, ly, 15, 0, Math.PI * 2); ctx.stroke();
-        ctx.fillStyle = rgb(pal.light);
-        ctx.beginPath(); ctx.arc(lx, ly, 4, 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.strokeStyle = rgb(pal.light, 0.5);
-      ctx.lineWidth = 3;
-      for (const [r0, a0, a1] of [[56, 0.4, 1.5], [56, 2.2, 3.3], [56, 4.0, 5.1], [70, 1.2, 2.0], [70, 3.8, 4.6], [70, 5.6, 6.2]] as const) {
-        ctx.beginPath(); ctx.arc(ccx, ccy, r0, a0, a1); ctx.stroke();
-      }
-    }
     // Painted holder band across the north edge — a MARKING, not a
     // flood fill. The holder reads; the roof stays a roof.
     ctx.save();
@@ -747,51 +718,20 @@ export function bunkerSprite(
     for (const [cxp, cyp] of [[rx + 14, ry + 24], [rx + rw - 14, ry + 24]]) {
       ctx.beginPath(); ctx.arc(cxp, cyp, 3.6, 0, Math.PI * 2); ctx.fill();
     }
-    if (pal) {
-      // THE CROWN, from above: a lit ring riding the roof's center,
-      // its heart glowing — the top of the same tower the ground
-      // view stands under. (The hatch it replaces is the tower's
-      // crown housing; the gun slit below still reads the function.)
-      const rgb = (c: readonly number[], a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
-      const glow = ctx.createRadialGradient(ccx, ccy, 4, ccx, ccy, 54);
-      glow.addColorStop(0, rgb(pal.light, 0.4));
-      glow.addColorStop(1, rgb(pal.light, 0));
-      ctx.fillStyle = glow;
-      ctx.beginPath(); ctx.arc(ccx, ccy, 54, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = rgb(pal.base);
-      ctx.beginPath(); ctx.arc(ccx, ccy, 38, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = rgb(pal.sheen);
-      ctx.lineWidth = 5;
-      ctx.beginPath(); ctx.arc(ccx, ccy, 38, 0, Math.PI * 2); ctx.stroke();
-      ctx.strokeStyle = rgb(pal.light);
-      ctx.lineWidth = 5;
-      ctx.beginPath(); ctx.arc(ccx, ccy, 28, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = rgb(pal.light);
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
-        ctx.beginPath(); ctx.arc(ccx + Math.cos(a) * 28, ccy + Math.sin(a) * 28, 3, 0, Math.PI * 2); ctx.fill();
-      }
-      const core = ctx.createRadialGradient(ccx, ccy, 1, ccx, ccy, 15);
-      core.addColorStop(0, "rgba(255,255,255,0.95)");
-      core.addColorStop(1, rgb(pal.light, 0.85));
-      ctx.fillStyle = core;
-      ctx.beginPath(); ctx.arc(ccx, ccy, 15, 0, Math.PI * 2); ctx.fill();
-    } else {
-      // Central hatch with its ring handle.
-      const hx = rx + rw / 2 - 27, hy = ry + rh / 2 - 22;
-      ctx.fillStyle = "#33373f";
-      rr(ctx, hx, hy, 54, 44, 9);
-      ctx.fill();
-      ctx.strokeStyle = "rgba(0,0,0,0.5)";
-      ctx.lineWidth = 2;
-      rr(ctx, hx, hy, 54, 44, 9);
-      ctx.stroke();
-      ctx.strokeStyle = "rgba(226,232,240,0.5)";
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(hx + 27, hy + 22, 8, 0, Math.PI * 2);
-      ctx.stroke();
-    }
+    // Central hatch with its ring handle.
+    const hx = rx + rw / 2 - 27, hy = ry + rh / 2 - 22;
+    ctx.fillStyle = "#33373f";
+    rr(ctx, hx, hy, 54, 44, 9);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(0,0,0,0.5)";
+    ctx.lineWidth = 2;
+    rr(ctx, hx, hy, 54, 44, 9);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(226,232,240,0.5)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(hx + 27, hy + 22, 8, 0, Math.PI * 2);
+    ctx.stroke();
     // The gun slit faces the sea (south, down-sprite): a dark slot
     // and the barrel that lives in it.
     const gx = rx + rw / 2;
@@ -1069,26 +1009,6 @@ export function turretSprite(kind: TurretKind): HTMLCanvasElement {
       ctx.closePath(); ctx.stroke();
       hub(11, "#8fa8bd", "#42566a");
       break;
-    case "beam-turret": {
-      // Coils + a glowing lens (the kind's drawn face, top-down):
-      // copper rings in a row feeding the bright lens at the south.
-      hub(36, "#5b6470", "#33383f");
-      for (const dy of [-22, -8, 6]) {
-        ctx.strokeStyle = "#b0723f";
-        ctx.lineWidth = 5;
-        ctx.beginPath(); ctx.arc(c, c + dy, 17, 0, Math.PI * 2); ctx.stroke();
-        ctx.strokeStyle = "rgba(125,211,252,0.55)";
-        ctx.lineWidth = 1.6;
-        ctx.beginPath(); ctx.arc(c, c + dy, 21, 0, Math.PI * 2); ctx.stroke();
-      }
-      const lens = ctx.createRadialGradient(c, c + 24, 1, c, c + 24, 11);
-      lens.addColorStop(0, "#f2fdff");
-      lens.addColorStop(0.5, "#7dd3fc");
-      lens.addColorStop(1, "rgba(56,150,220,0.15)");
-      ctx.fillStyle = lens;
-      ctx.beginPath(); ctx.arc(c, c + 24, 11, 0, Math.PI * 2); ctx.fill();
-      break;
-    }
   }
   turretSpriteCache.set(key, canvas);
   return canvas;

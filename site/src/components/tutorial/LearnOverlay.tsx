@@ -20,7 +20,7 @@ export default function LearnOverlay() {
   return (
     <Sheet open={learnOpen} onClose={closeLearn} labelledBy={id} title={title}>
       <SheetHeader id={id} title={`🖍️ ${title}`} onClose={closeLearn} />
-      <div className="sheet-body px-4 py-3 md:px-5" data-testid="learn-overlay-body">
+      <div className="sheet-body px-4 py-3 md:px-5">
         {learnOpen && <LearnHome focusActId={learnFocusAct} />}
       </div>
     </Sheet>

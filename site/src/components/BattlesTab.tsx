@@ -29,7 +29,6 @@ import { squadModifierTable } from "../game/modifiers";
 import { buildCommsHost } from "./comms-host";
 import type { SceneBattle } from "../game/war/battle-scene-model";
 import { availableWeight } from "../game/war/troops";
-import { afterActionReportsOf, type AfterActionReport } from "../game/after-action";
 import { battleIssueFn, battleRespondFn, battleScreenFn } from "../game/api";
 import type { GameResult } from "../game/api";
 import {
@@ -443,112 +442,9 @@ function ActiveBattles({ state, now, token, onDecision, onAction, tutorialEnable
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entry.seq]);
 
-  // THE REPORT AT THE BATTLE'S END (Nov 23 2026, the chorus-report
-  // conviction): when the battle the player is standing in resolved,
-  // the fullscreen scene unmounted with its row and the player landed
-  // here with NO report and no door to it — the filing's only receipt
-  // was a colony-log line. Now the end presents the filed report as a
-  // card on this tab (the battle's own facts until the filing lands
-  // in the same refresh), and the card carries its own close (the
-  // Exit Law). The full shelf still stands in the World desk.
-  const [resolvedCard, setResolvedCard] = useState<{ battle: Battle; report: AfterActionReport | null } | null>(null);
-  const presentedRef = useRef<Set<string>>(new Set());
-  const watchedRef = useRef<string | null>(null);
-  useEffect(() => {
-    const id = watchedRef.current;
-    if (!id || presentedRef.current.has(id)) return;
-    const b = (state.battles ?? []).find((x) => x.id === id);
-    if (!b || b.status !== "resolved" || !b.result) return;
-    presentedRef.current.add(id);
-    const report = afterActionReportsOf(state).find((r) => r.kind === "battle" && r.opId === id) ?? null;
-    setResolvedCard({ battle: b, report });
-    setSceneFullscreen((cur) => (cur?.battle.id === id ? null : cur));
-  }, [state.battles, state.afterActionReports]);
-  // Remember the battle being stood in while it stands active — the
-  // resolution render itself already selects the NEXT active battle,
-  // so the watched id has to be carried across it.
-  useEffect(() => {
-    const id = sceneFullscreen?.battle.id ?? selected?.id ?? null;
-    if (!id) return;
-    const b = (state.battles ?? []).find((x) => x.id === id);
-    if (b && b.status === "active") watchedRef.current = id;
-  }, [sceneFullscreen?.battle.id, selected?.id, state.battles]);
-
-  const resolvedCardEl = resolvedCard ? (
-    <div
-      data-testid="battle-resolved-report"
-      className="space-y-2 rounded-xl border border-ember/50 bg-surf-2 p-4"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-sm font-semibold text-text-1">
-          {t("aar.battleTitle", "Battle — {zone}", {
-            zone: resolvedCard.report?.zoneName ?? resolvedCard.battle.zoneName ?? resolvedCard.battle.zoneId,
-          })}
-        </p>
-        <button
-          type="button"
-          data-testid="battle-resolved-dismiss"
-          onClick={() => setResolvedCard(null)}
-          className="shrink-0 rounded-lg border border-line bg-surf-3 px-3 py-1 text-xs font-semibold text-text-1 hover:bg-surf-4"
-        >
-          {t("sheet.close", "Close")}
-        </button>
-      </div>
-      {(() => {
-        const rep = resolvedCard.report;
-        const b = resolvedCard.battle;
-        const mySide: "attacker" | "defender" =
-          rep?.mySide ??
-          (b.attacker.colonyId === state.gameId || b.attacker.colonyId.startsWith("rally:") ? "attacker" : "defender");
-        const standoff = rep ? rep.outcome === "standoff" : b.result?.outcome === "standoff";
-        const won = rep
-          ? rep.won
-          : b.result?.outcome === (mySide === "attacker" ? "attacker_victory" : "defender_victory");
-        const verdict = standoff
-          ? t("aar.outcomeStandoff", "Standoff — both sides broke off")
-          : won
-            ? t("aar.outcomeWon", "Won")
-            : t("aar.outcomeLost", "Lost");
-        const mine = rep?.myCasualties ?? (mySide === "attacker" ? b.casualties.attacker : b.casualties.defender);
-        const theirs = rep?.foeCasualties ?? (mySide === "attacker" ? b.casualties.defender : b.casualties.attacker);
-        return (
-          <div className="space-y-1 text-xs text-text-2">
-            <p>
-              {t("aar.battleSidesLine", "{attacker} vs {defender}", {
-                attacker: rep?.attackerName ?? b.attacker.colonyName,
-                defender: rep?.defenderName ?? b.defender.colonyName,
-              })}
-            </p>
-            <p className="font-medium text-text-1">
-              {mySide === "attacker"
-                ? t("aar.youAttacked", "You attacked — {verdict}", { verdict })
-                : t("aar.youDefended", "You defended — {verdict}", { verdict })}
-            </p>
-            <p>
-              {t("aar.lossesLine", "Losses — yours {mine} · theirs {theirs}", { mine: mine ?? 0, theirs: theirs ?? 0 })}
-            </p>
-            {rep?.chorusGrade != null && (
-              <p>{t("aar.chorusGradeLine", "Chorus grade {grade}", { grade: rep.chorusGrade })}</p>
-            )}
-            {rep?.lootSupplies != null && rep.lootSupplies > 0 && (
-              <p>{t("aar.lootLine", "Loot home: {total} units", { total: rep.lootSupplies })}</p>
-            )}
-            {rep?.relicDust != null && rep.relicDust > 0 && (
-              <p>{t("aar.relicDustLine", "Relic dust: {n}", { n: rep.relicDust })}</p>
-            )}
-          </div>
-        );
-      })()}
-      <p className="text-[11px] text-text-3">
-        {t("battles.reportFiledNote", "Filed as your after-action report — the full shelf stands in the World desk.")}
-      </p>
-    </div>
-  ) : null;
-
   if (active.length === 0) {
     return (
       <div className="space-y-3">
-        {resolvedCardEl}
         <div className="relative overflow-hidden rounded-xl border border-line">
           <img
             src="/art/battles/battle-siege.webp"
@@ -583,7 +479,6 @@ function ActiveBattles({ state, now, token, onDecision, onAction, tutorialEnable
 
   return (
     <div className="grid gap-3 lg:grid-cols-[280px_1fr]">
-      {resolvedCardEl && <div className="lg:col-span-2">{resolvedCardEl}</div>}
       <div className="space-y-2">
         {active.map((b) => {
           const m = battleMoment(b, now);
@@ -1470,7 +1365,7 @@ export default function BattlesTab({ state, now, token, onDecision, tutorial, mu
   const showTutOffer =
     !tutUi.progress.offerDismissed && !isActComplete(tutUi.progress, BATTLE_TUT_ACT);
   return (
-    <div className="mx-auto max-w-4xl space-y-4 p-4" data-testid="battles-tab">
+    <div className="mx-auto max-w-4xl space-y-4 p-4">
       <div className="relative overflow-hidden rounded-xl border border-line">
         <img
           src="/art/battles/battle-raid.webp"

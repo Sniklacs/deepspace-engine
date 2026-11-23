@@ -127,11 +127,7 @@ export const DEFENSE_TYPE_UNLOCKS: Record<number, string[]> = {
   2: ["rocket-turret", "longeye-post", "supply-turret"],
   3: ["plasma-lance", "emp-turret", "flak-turret"],
   4: ["thunder-turret", "targeting-array", "aegis-interceptor", "radar-tower", "graviton-turret"],
-  // L5 is the exotic tier: the Trebuchet (owner's anchor) and the
-  // Beam Turret (kind written in Nov 23 2026 — DERIVED placement:
-  // the sustained-burn exotic stands at the top of the line beside
-  // the longest gun, for the owner's strike).
-  5: ["trebuchet", "beam-turret"],
+  5: ["trebuchet"],
 };
 
 /** Every turret kind fieldable at a Defense Systems level. */

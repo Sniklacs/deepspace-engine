@@ -70,52 +70,6 @@ export interface Expedition {
   zoneDef?: Zone;
 }
 
-/** THE LANDING RECORD (Command Overview, Nov 23 2026): what one
- *  resolved expedition actually brought home, written by
- *  resolveExpedition at the run's single resolution point — the same
- *  numbers it credits, never a second reckoning. Before this record
- *  existed, a returning team simply vanished from every board and the
- *  only trace was one Chronicle line: the owner stood in his own
- *  colony unable to see what his team had brought him. The Command
- *  Overview's LANDED section reads these records. Capped (the writer
- *  keeps the newest EXPEDITION_LANDINGS_CAP); ships whole in
- *  publicState — the player's own haul, nothing secret. */
-export interface ExpeditionLanding {
-  /** The expedition's id (the run this landing settles). */
-  id: string;
-  /** The run's launch label (the name it left under). */
-  label: string;
-  /** The destination's name as the resolver read it ("" when the
-   *  ground itself was lost — the label still names the run). */
-  zoneName: string;
-  /** When the run resolved (the expedition's completedAt). */
-  landedAt: number;
-  /** How the run ended, in the resolver's own branches:
-   *  clean / bumped / mauled / lost (the wildcard ladder),
-   *  radiation (a priced hit, no wildcard), lost-ground (the
-   *  homecoming — no yields, the ground was in no record). */
-  outcome: "clean" | "bumped" | "mauled" | "lost" | "radiation" | "lost-ground";
-  /** The yields the resolver credited, field for field. Zero/absent
-   *  lines are simply not rendered on the overview. */
-  embers: number;
-  suppliesScrap: number;
-  chipset: boolean;
-  plasma: number;
-  warplate: number;
-  relicDust: number;
-  /** A whole raw relic rode home to the Vault. */
-  relic: boolean;
-  relicCore: number;
-  codices: number;
-  /** The territory material's race (+1), when the ground paid one. */
-  materialRace?: RaceId;
-  /** Mild-zone incidental salvage, when it dropped. */
-  hazmat: number;
-  shots: number;
-  /** Scientists the run cost the colony. */
-  sciLost: number;
-}
-
 export interface StudyJob {
   id: string;
   kind: "ember" | "chipset";
@@ -567,13 +521,6 @@ export interface GameState {
    *  Ships whole in publicState — the player's own operations
    *  record, the vehicleFits precedent. */
   recovery?: import("./recovery").RecoveryState;
-  /** THE OFFICER'S COURSE (owner, Nov 22 2026; game/officer-course.ts):
-   *  the helm officer's working queue over the research prerequisite
-   *  graph — a goal the player picked (or accepted from his
-   *  suggestion) plus its chain, worked in order by the engine's
-   *  driver. Server-true like every real record: it survives reload.
-   *  Absent/null = no course laid in. */
-  officerCourse?: import("./officer-course").OfficerCourse | null;
   /** Fields whose first-entry assignment pop-up the player deferred —
    *  the pop-up does not nag twice; the field's surface keeps its own
    *  standing assign door. Work done while deferred seasons nobody. */
@@ -635,11 +582,6 @@ export interface GameState {
   revelationChorusMult?: number; // rv3 choice: 0.75 attention-gain preview of the anti-Chorus art
 
   expeditions: Expedition[];
-  /** THE LANDING RECORDS (see ExpeditionLanding): what the most
-   *  recent resolved runs brought home, newest last. Optional +
-   *  lazily created by the resolver — pre-record saves simply have
-   *  no landings to show until the next team comes home. */
-  expeditionLandings?: ExpeditionLanding[];
   studies: StudyJob[];
   completedExpeditions: number;
   totalEmbersLooted: number;

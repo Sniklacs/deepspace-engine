@@ -182,9 +182,6 @@ export const WEAPON_RECIPES: Record<string, ItemRecipe> = {
   "chain-gun-battery": recipe({ "weapon-mount": 1 }, { warplate: 3 }, 3),
   "rocket-turret": recipe({ "weapon-mount": 1 }, { warplate: 1, embers: 2 }, 7),
   "plasma-lance": recipe({ "weapon-mount": 1, "power-cell": 1 }, { plasma: 2 }, 4),
-  // The Beam Turret (Nov 23 2026): the Sunlance's composition at the
-  // turret ladder's top rung — mount + cell, plasma-dear.
-  "beam-turret": recipe({ "weapon-mount": 1, "power-cell": 1 }, { plasma: 4 }, 10),
   "flak-turret": recipe({ "weapon-mount": 1 }, { warplate: 2 }, 5),
   "emp-turret": recipe({ "weapon-mount": 1, "power-cell": 1 }, {}, 5),
   "thunder-turret": recipe({ "weapon-mount": 1, "hull-frame": 1 }, {}, 7),

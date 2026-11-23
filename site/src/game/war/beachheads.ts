@@ -170,10 +170,8 @@ export const BEACHHEAD_CONFIG = {
    *  the Wardens survive"). One assault compresses many exchanges:
    *  a recharging shield drinks turret fire shieldRechargeCycles
    *  times over; under a fed EMP field it never re-forms (×1).
-   *  Pencil: pool size and cycle count are calibration. The pool
-   *  cap is the owner's 2026-11-23 strike. */
+   *  Pencil: pool size and cycle count are calibration. */
   wardenShieldPerTroop: 0.5,
-  wardenShieldPoolCap: 2.4,
   shieldRechargeCycles: 2,
   /** Turret slice 2 (turrets.md §2.4): while a fed EMP field stands,
    *  the strike's energy-cycling power (weaponKindFor ≠ kinetic —
@@ -559,13 +557,7 @@ export type TurretKind =
   | "targeting-array"
   | "radar-tower"
   | "graviton-turret"
-  | "trebuchet"
-  // The Beam Turret (owner, Nov 23 2026): "put the beam turret in —
-  // we didn't draw it just to bank it — write it in." The stamped
-  // drawing (coils + glowing lens, CLASS-III BEAM TURRET) stood
-  // banked with no kind to wear it; this is its kind. A CONTINUOUS
-  // ray, not a gun that fires shots: the burn designations below.
-  | "beam-turret";
+  | "trebuchet";
 export const TURRET_KINDS: readonly TurretKind[] = [
   "chaingun",
   "plasma-lance",
@@ -580,7 +572,6 @@ export const TURRET_KINDS: readonly TurretKind[] = [
   "radar-tower",
   "graviton-turret",
   "trebuchet",
-  "beam-turret",
 ];
 
 export interface TurretSpec {
@@ -996,58 +987,6 @@ export const TURRETS: Record<TurretKind, TurretSpec> = {
     cycleS: 60,
     buildMinutes: 10,
   },
-  // The Beam Turret (owner, Nov 23 2026 — the kind written in so the
-  // stamped drawing has its slot). The beam family's standing law
-  // (Nov 22 2026): a CONTINUOUS ray from coils and a glowing lens —
-  // no barrel, no projectiles — that BURNS DEEPER the longer it
-  // holds on one target, and ABLATIVE armor is its counter (the
-  // armor table's beam pool eats the burn first; weapons.ts carries
-  // the kind's damage word "beam" so every strike prices it). DIRECT
-  // sight, like its medium sibling the Plasma Lance: it needs a
-  // line, and the line ends at its own section's horizon. Every
-  // number below is DERIVED from the sibling kinds' shape (the Lance
-  // is its base; the exotic premium rides the build bill and the
-  // ramp, not a fatter base) — pencils for the owner's strike, the
-  // kind's EXISTENCE is what is ruled.
-  "beam-turret": {
-    kind: "beam-turret",
-    name: "Beam Turret",
-    // DERIVED build: the dearest bill on the roster in dear
-    // materials — coils eat warplate, the lens eats plasma (the
-    // Lance's 30/10 grown to the heavy seat, supplies for the frame).
-    build: { supplies: 30, warplate: 25, plasma: 20 },
-    // DERIVED feed: it sips plasma the whole fight it burns in —
-    // under the Thresher's physical rockets (8), over the Lance (4).
-    feedPerFight: 6,
-    // DERIVED power: the Lance's 9 as the base burn BEFORE the hold
-    // ramp prices the sustained ray (BEAM_HOLD_FACTOR in the judge,
-    // beamRampFactor on the ground) — the ramp is its multiplier,
-    // exactly as the falloff is the siege guns'.
-    power: 9,
-    // DERIVED prey (§3 shape): it melts what it can hold — armor and
-    // siege whole (bulwark/thunder 1), Wardens near-whole under
-    // their shields (0.8); fast movers break the hold (reaver 0.4)
-    // and a lone spotter is a poor trade for the ray (longeye 0.5).
-    prey: { bulwark: 1, reaver: 0.4, longeye: 0.5, thunder: 1, warden: 0.8 },
-    weapon: true,
-    minSize: "bastion",
-    sight: "direct",
-    capBonusFrac: 0,
-    refillMultOwn: 0,
-    refillMultLinked: 0,
-    // Grid (§12, DERIVED): AREA — 1,609 m, one full mile, the Lance's
-    // own line: a beam needs a line, and lines end at the horizon
-    // of its own ground.
-    rangeM: 1609,
-    // CONTINUOUS: cycleS 0, the roster's own word for a piece with
-    // no cycle — the ray is either held or it is not. Its cadence
-    // story is the ramp (BEAM_RAMP_FULL_S), not a rate.
-    cycleS: 0,
-    // The build ladder's top rung (10) with the Trebuchet, the
-    // Radar Tower and the Graviton — the exotic takes the longest
-    // crane time on the roster.
-    buildMinutes: 10,
-  },
 };
 
 /** Pencil calibration (§2.10): a fed Targeting Array lifts every other
@@ -1103,46 +1042,6 @@ export const THRESHER_ROCKETS_PER_SALVO = 4;
  *  this yet. With this, all four rail guns carry owner-designated
  *  damage: Eye 250 · Thunder 100 · Trebuchet 75 · Thresher 15/rocket. */
 export const THUNDER_TURRET_SHELL_DAMAGE = 1.0;
-
-/** DAMAGE DESIGNATION — THE BEAM TURRET (Nov 23 2026; the numbers
- *  are DERIVED pencils — struck from the family's shape, named for
- *  the owner's grade; the mechanic itself is the Nov 22 2026 beam
- *  family law: a continuous ray that burns deeper the longer it
- *  holds). The ground judge (ground-fight.ts beamBurn) deals the
- *  burn per second: BEAM_BURN_PER_SEC at the moment the ray lands,
- *  deepening on beamRampFactor to BEAM_RAMP_MAX × over
- *  BEAM_RAMP_FULL_S seconds of UNBROKEN hold on one target — the
- *  target dying, leaving the line, or breaking sight ends the hold
- *  and the next target starts cold at ×1. The base burn sits just
- *  under the Plasma Lance's per-second price (its 0.72 shot every
- *  4 s ≈ 0.18/s): the beam opens weaker than the Lance and ends
- *  far hotter — that trade IS the piece. Ablative armor answers
- *  it: the burn's word is "beam", so an ablative soak pool eats
- *  the burn first (armor.ts), and a spent pool is gone until
- *  repair — a held ray is exactly how a pool gets spent. */
-export const BEAM_BURN_PER_SEC = 0.12;
-/** The burn's deepest multiplier over a held ray (DERIVED). */
-export const BEAM_RAMP_MAX = 4;
-/** Seconds of unbroken hold to reach full depth (DERIVED). */
-export const BEAM_RAMP_FULL_S = 8;
-
-/** The held-ray multiplier at `holdS` seconds of unbroken hold:
- *  ×1 at contact, deepening linearly to BEAM_RAMP_MAX at
- *  BEAM_RAMP_FULL_S, flat past it. One curve, every judge: the
- *  ground's per-second burn, the battle scene's packet, and (as
- *  its fight-average) the assault judge's BEAM_HOLD_FACTOR. */
-export function beamRampFactor(holdS: number): number {
-  if (!(holdS > 0)) return 1;
-  const t = Math.min(holdS / BEAM_RAMP_FULL_S, 1);
-  return 1 + t * (BEAM_RAMP_MAX - 1);
-}
-
-/** The assault judge's price of a held ray (DERIVED): the ramp's
- *  fight-average over a strike the beam can hold on — under the
- *  curve's sustained midpoint (2.5), because assaults break holds
- *  (the strike moves, screens, dies in pieces). The judge deals in
- *  one contribution per fight; this is that contribution's ramp. */
-export const BEAM_HOLD_FACTOR = 2;
 
 export function isTurretKind(kind: string): kind is TurretKind {
   return (TURRET_KINDS as readonly string[]).includes(kind);
@@ -1344,11 +1243,6 @@ export interface TurretFireResult {
   /** Wave 2: how many Rocket Turrets fired this fight (salvo siege,
    *  same falloff + spotter pricing as the Thunder). */
   rocketsFired: number;
-  /** The Beam Turret (Nov 23 2026): how many Beam Turrets held
-   *  their ray on the strike this fight — their power contribution
-   *  already carries BEAM_HOLD_FACTOR (the held ray's ramp, priced
-   *  as the fight-average the designation names). */
-  beamFired: number;
   /** Wave 2: a fed Targeting Array sharpened the bunker's guns this
    *  fight (their power carries TARGETING_ARRAY_SHARPEN). */
   arrayUp: boolean;
@@ -1397,7 +1291,7 @@ export function resolveTurretFire(
   now: number = 0,
 ): TurretFireResult {
   const total = TROOP_TYPES.reduce((n, t) => n + (atkCounts[t] ?? 0), 0);
-  const out: TurretFireResult = { power: 0, debit: 0, fired: [], silent: [], painted: false, thunderFired: 0, empUp: false, aegisUp: false, flakUp: false, trebuchetFired: 0, rocketsFired: 0, beamFired: 0, arrayUp: false, radarUp: false, gravitonUp: false };
+  const out: TurretFireResult = { power: 0, debit: 0, fired: [], silent: [], painted: false, thunderFired: 0, empUp: false, aegisUp: false, flakUp: false, trebuchetFired: 0, rocketsFired: 0, arrayUp: false, radarUp: false, gravitonUp: false };
   if (total <= 0) return out;
   // ONE FIRE SEAM (Nov 1 2026): with the pack record in hand, the
   // bunker's live fielded pack turrets stand in the same plan as its
@@ -1437,16 +1331,6 @@ export function resolveTurretFire(
       if (entry.spec.kind === "trebuchet") out.trebuchetFired += 1;
       out.painted = painted;
     }
-    // The Beam Turret (Nov 23 2026): no falloff and no spotter rule
-    // — a ray is priced by the HOLD: its contribution carries
-    // BEAM_HOLD_FACTOR, the ramp's fight-average (the designation
-    // block names the derivation). Direct fire: if the ray can be
-    // held on the strike at all, this is what a held burn is worth
-    // across the assault's exchanges.
-    if (entry.spec.kind === "beam-turret") {
-      power *= BEAM_HOLD_FACTOR;
-      out.beamFired += 1;
-    }
     // The Targeting Array sharpens every gun but itself (§2.10).
     if (out.arrayUp && entry.spec.kind !== "targeting-array") {
       power *= TARGETING_ARRAY_SHARPEN;
@@ -1461,9 +1345,8 @@ export interface EmpFieldResult {
   /** A fed EMP Turret's field stood over the bunker for this fight. */
   empUp: boolean;
   /** The strike's warden shield pool, in judge power units
-   *  (wardens × BEACHHEAD_CONFIG.wardenShieldPerTroop, capped at
-   *  BEACHHEAD_CONFIG.wardenShieldPoolCap — the judge's shield math:
-   *  the pool derives from the covering Warden count). */
+   *  (wardens × BEACHHEAD_CONFIG.wardenShieldPerTroop — the judge's
+   *  shield math: the pool derives from the covering Warden count). */
   shieldPool: number;
   /** Turret power the shield drank. A recharging shield (no EMP)
    *  drinks the pool shieldRechargeCycles times over the assault's
@@ -1499,12 +1382,10 @@ export function resolveEmpField(fire: TurretFireResult, strike: CommittedForce):
   // The Graviton's tear (§2.12): a fed Graviton pulls the shield pool
   // apart BEFORE it drinks — the pool that stands is what is left of
   // the strike's protection. It kills nothing; it makes things killable.
-  const shieldPool = Math.min(
+  const shieldPool =
     forceCounts(strike).warden *
-      BEACHHEAD_CONFIG.wardenShieldPerTroop *
-      (fire.gravitonUp ? 1 - GRAVITON_TEAR_FRAC : 1),
-    BEACHHEAD_CONFIG.wardenShieldPoolCap,
-  );
+    BEACHHEAD_CONFIG.wardenShieldPerTroop *
+    (fire.gravitonUp ? 1 - GRAVITON_TEAR_FRAC : 1);
   const cycles = fire.empUp ? 1 : BEACHHEAD_CONFIG.shieldRechargeCycles;
   const shieldSoak = Math.min(fire.power, shieldPool * cycles);
   let energyCut = 0;
@@ -1564,9 +1445,6 @@ function turretFireNote(fire: TurretFireResult): string {
   }
   if (fire.rocketsFired > 0) {
     s += " Rocket salvos blanketed the approach.";
-  }
-  if (fire.beamFired > 0) {
-    s += " The Beam Turret's ray held on the strike and burned deeper the longer it held.";
   }
   return s;
 }

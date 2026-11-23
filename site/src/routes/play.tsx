@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import {
   getState, createGameFn, switchGameFn, resetGameFn, deleteGameFn, trashAccountFn,
   cancelAccountDeletionFn, accountDeletionStatusFn,
-  launchFn, studyFn, deployFn, purifyFn, craftFn, beginResearchFn, officerCourseFn, crateVerbFn, chooseRevelationFn,
+  launchFn, studyFn, deployFn, purifyFn, craftFn, beginResearchFn, crateVerbFn, chooseRevelationFn,
   buildProbeFn, launchProbeFn, launchProbePairFn, collectProbeFn,
   soloFlightFn,
   startBuildingTierFn,
@@ -63,21 +63,9 @@ import { restoreSession } from "../game/session-restore";
 import { passwordIssues, type PasswordIssue } from "../game/password-policy";
 import { noteFullscreenUserOff } from "../game/fullscreen";
 import { subscribeGroundMode, groundModeSnapshot, groundModeServerSnapshot } from "../game/ground-mode";
-import { closeWindow, noteShellSurface, openWindow } from "../game/windows/window-store";
-import { helpDestination } from "../game/help-guide";
-import {
-  arriveHelp,
-  clearHelpArrival,
-  endHelpWalk,
-  getHelpGuideState,
-  retireHelpOffer,
-  subscribeHelpBack,
-  subscribeHelpCourse,
-  subscribeHelpGo,
-} from "../game/help-guide-store";
+import { noteShellSurface } from "../game/windows/window-store";
 import {
   registerSettingsDoorHost,
-  requestSettingsOpen,
   settingsOpenRequestsSnapshot,
   subscribeSettingsDoor,
 } from "../game/settings-door";
@@ -112,7 +100,7 @@ import { NowNextTable } from "../components/NowNext";
 import type { NowNextRow } from "../game/now-next";
 import type { ColonyBuildingId } from "../game/building-tiers";
 import { noteTutEvent } from "../game/tutorial/framework";
-import { openLearn, requestPrologueReplay, resetPrologueSessionServe, startTutorialAct, useTutorial } from "../game/tutorial/ui-store";
+import { doorDone, enterPlace, openLearn, requestPrologueReplay, resetPrologueSessionServe, startTutorialAct, tutorialSnapshot, useTutorial } from "../game/tutorial/ui-store";
 import { openGameHall } from "../game/competitions-ui-store";
 import { requestWarRoomOpen } from "../game/war-room-ui-store";
 
@@ -123,6 +111,7 @@ const goToWarRoom = (switchTab: (t: "arena") => void) => {
   requestWarRoomOpen();
   switchTab("arena");
 };
+import { PLACE_FOR_TAB } from "../game/tutorial/walkthroughs";
 import { crewFromHeroes } from "../game/war/battle-scene-ui-store";
 import { requestBattleEntry } from "../game/battle-entry";
 import {
@@ -485,6 +474,7 @@ function PlayPage() {
   //  choice (and the voice engine is told at the first gesture below,
   //  alongside its arm()).
   const [muted, setMuted] = useState(() => sound.muted);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [firstRunNotice, setFirstRunNotice] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -728,6 +718,7 @@ function PlayPage() {
     // visitor no open chrome, the same law as the door stash above.
     setCradleOpen(false);
     setSettingsOpen(false);
+    setHelpOpen(false);
     setFeedbackOpen(false);
     setGamesOpen(false);
     setCodexOpen(false);
@@ -1200,15 +1191,6 @@ function PlayPage() {
   };
 
   const switchTab = (t: Tab) => {
-    // THE OFFICER STEPS BACK (Nov 22 2026): a tab switch under the
-    // player's own power retires his standing offer and any
-    // show-through in flight — he never trails a player across
-    // rooms unasked. (Help-performed switches pass through here too,
-    // before the arrival is announced, so a directed trip is
-    // untouched: arriveHelp stands the new offer after this runs.)
-    retireHelpOffer();
-    clearHelpArrival();
-    if (getHelpGuideState().walkDestId) endHelpWalk();
     // THE ORIGIN LAW: a real switch files where the traveller came
     // from before the surface changes — every door in the game (the
     // bottom nav, the Atlas/comms FABs, cross-page Go buttons, the
@@ -1247,56 +1229,6 @@ function PlayPage() {
   const backTarget: Tab | null = hasOriginBack(originStack, tab)
     ? originBackTarget(originStack, tab)
     : null;
-
-  // THE HELM OFFICER'S DIRECTIONS, PERFORMED (owner, Nov 22 2026):
-  // the help guide (game/help-guide-store) asks; this host performs —
-  // switchTab files the Origin first, so the back door returns the
-  // player to exactly where they asked from, state intact. Window
-  // destinations open over the current room (their back is the
-  // window's own close). The arrival is announced once the surface
-  // stands, so the ring lands on a real anchor.
-  const helpNavRef = useRef<{ switchTab: typeof switchTab; goBack: typeof goBack } | null>(null);
-  helpNavRef.current = { switchTab, goBack };
-  const lastHelpDestRef = useRef<string | null>(null);
-  useEffect(() => {
-    const unsubGo = subscribeHelpGo((destId) => {
-      const dest = helpDestination(destId);
-      const nav = helpNavRef.current;
-      if (!dest || !nav) return;
-      lastHelpDestRef.current = destId;
-      const go = dest.go;
-      if (go.kind === "tab") nav.switchTab(go.tab as Tab);
-      else if (go.kind === "ground") nav.switchTab("colony");
-      else if (go.kind === "window") openWindow(go.window, go.props);
-      else if (go.kind === "settings") requestSettingsOpen();
-      else if (go.kind === "store") { setLedgerOpen(true); sound.click(); }
-      else if (go.kind === "learn") { openLearn(); sound.click(); }
-      window.setTimeout(() => arriveHelp(destId), 480);
-    });
-    const unsubBack = subscribeHelpBack(() => {
-      const nav = helpNavRef.current;
-      if (!nav) return;
-      const dest = lastHelpDestRef.current ? helpDestination(lastHelpDestRef.current) : null;
-      if (dest?.go.kind === "window") closeWindow(dest.go.window);
-      else nav.goBack();
-    });
-    return () => {
-      unsubGo();
-      unsubBack();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  // The course bus rides its own subscription so it always holds the
-  // live token: laying in / dropping / clearing the officer's queue
-  // posts through officerCourseFn, the course record's one door.
-  useEffect(() => {
-    if (!token) return;
-    const unsubCourse = subscribeHelpCourse((op, techId) => {
-      void act(() => officerCourseFn({ data: { token, op, techId } }), "success");
-    });
-    return unsubCourse;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
 
   // CIRCUIT SIGNPOST (owner 2026-10-24): the one route every site's
   // "More details in the Circuit Map" button takes. It carries the site
@@ -1384,15 +1316,43 @@ function PlayPage() {
     [],
   );
 
-  // FIRST-VISIT WALKTHROUGHS — RETIRED (owner, Nov 22 2026): entering
-  // a place no longer introduces it unasked. The two auto-fire
-  // enterPlace effects that stood here (tab entries + the store's
-  // first opening) are gone with the pop-up family: help is
-  // summoned, never pushed. The walkthrough CONTENT survives where
-  // the player asks for it — the Learn home's replay doors
-  // (replayWalkthrough) and the helm officer's show-throughs
-  // (game/help-guide.ts) — and the school's once-only records stay
-  // as they were, simply never fired by an arrival.
+  // FIRST-VISIT WALKTHROUGHS (owner 2026-10-17): entering a main place for
+  // the first time introduces it — a short click-through, purpose first.
+  // The school itself (tutorial ui-store + walkthroughs.ts) owns the
+  // once-only record and the clear-air gate; this effect only reports the
+  // entry and the two caller-side vetoes: the prologue's height owns the
+  // screen outright, and a LIVE battle window is up on the Battles tab
+  // (the battle has its own guided act — never talk over a fight). A
+  // vetoed first visit is not consumed; the place introduces itself on
+  // the next clear entry. Pre-founding there is no place to enter yet.
+  useEffect(() => {
+    if (!state?.race) return;
+    const place = PLACE_FOR_TAB[tab];
+    if (!place) return;
+    const storyOwnsScreen = state.prologue?.stage === "height";
+    const liveBattleUp =
+      tab === "battles" && (state.battles ?? []).some((b) => b.status === "active");
+    // THE DOOR (spec D3): the Cradle's first-visit walkthrough waits with
+    // the debrief until the guided battle is done (or the founder's first
+    // session has passed). A vetoed first visit is not consumed — the
+    // Cradle introduces itself on the next clear entry, exactly as before.
+    const doorWaits = place === "cradle" && !doorDone();
+    // THE DOOR STORY (prologue catch-up, Nov 2 2026): while the shell's
+    // story presenter has the prologue/meet up, no walkthrough card may
+    // stack on it (the card rides z-120, above the film) — the place
+    // introduces itself on the next clear entry, unconsumed, as with
+    // every other veto here.
+    const doorStoryUp = tutorialSnapshot().storyOpen;
+    enterPlace(place, { blocked: storyOwnsScreen || liveBattleUp || doorWaits || doorStoryUp });
+  }, [tab, state]);
+
+  // The storefront is a place too: its first opening introduces it.
+  useEffect(() => {
+    if (!ledgerOpen || !state?.race) return;
+    enterPlace("storefront", {
+      blocked: state.prologue?.stage === "height" || tutorialSnapshot().storyOpen,
+    });
+  }, [ledgerOpen, state]);
 
   // RAID RESPOND (owner 2026-10-04): "where is the respond button, how do we
   // even respond?" The war band's real response to an incoming raid is a
@@ -2004,6 +1964,10 @@ function PlayPage() {
   // PER-RACE (Nov 12 2026): "the adjutant" is THIS colony's posting —
   // the race's own hero — resolved from the granted record.
   const myAdjutant = playerAdjutant(state);
+  const adjutantAppointmentDue =
+    (state.earnedHeroes ?? []).some((h) => h.id === myAdjutant.def.id) &&
+    assignedEscortId(state, ADJUTANT_FIELD) !== myAdjutant.def.id &&
+    !fieldAssignmentDeferred(state, ADJUTANT_FIELD);
   return (
     <div className="min-h-screen bg-[#070910] text-gray-200">
       {/* PRESENCE (Nov 9 2026): RETURN TO AVATAR stands over every
@@ -2018,7 +1982,7 @@ function PlayPage() {
           Mounted at the root like ReturnToAvatar, over every branch
           the shell hosts; the read is game/crossings.ts's one read. */}
       <TransitLine state={state} />
-      <TutorialHost crew={crewFromHeroes(state.prologue?.heroes)} attackerRace={state.race} currentTab={tab} />
+      <TutorialHost crew={crewFromHeroes(state.prologue?.heroes)} attackerRace={state.race} currentTab={tab} appointmentDue={adjutantAppointmentDue} />
       {/* THE APPOINTMENT (the Adjutant, Nov 1 2026): the first-entry
           card that teaches the appointment verb by spending it on him.
           Both buttons are the game's REAL writes — assignFieldHeroFn
@@ -2128,7 +2092,6 @@ function PlayPage() {
           onRecoveryVerb: (verb, vehicle) => act(() => recoveryVerbFn({ data: { token: token!, verb, vehicle } }), "success"),
           onUnloadSalvage: () => act(() => unloadSalvageFn({ data: { token: token!, atBase: true } }), "success"),
           onEnterBattle: (battleId) => { requestBattleEntry(battleId); switchTab("battles"); },
-          onOfficerCourse: (op, techId) => act(() => officerCourseFn({ data: { token: token!, op, techId } }), "success"),
           token: token ?? undefined,
           onAction: (fn, label) => act(fn, label),
         }}
@@ -2414,6 +2377,7 @@ function PlayPage() {
         </>
       )}
       {toast && (tab === "circuit" || tab === "beachhead") && (<div className="pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-50 rounded-lg bg-black/85 border border-amber-400/40 px-4 py-2 text-sm text-amber-100 max-w-md shadow-lg">{toast}</div>)}
+      {helpOpen && <HelpModal onClose={() => setHelpOpen(false)} />}
       {codexOpen && <CodexModal onClose={() => { setCodexOpen(false); sound.tab(); }} />}
       <CradleSheet
         state={state}
@@ -2424,7 +2388,7 @@ function PlayPage() {
         onToggleMute={toggleMute}
         onToggleFullscreen={toggleFullscreen}
         onSettings={() => { setCradleOpen(false); setSettingsOpen(true); }}
-        onHelp={() => { setCradleOpen(false); openWindow("help-guide"); sound.click(); }}
+        onHelp={() => { setCradleOpen(false); setHelpOpen(true); }}
         onWatchPrologue={() => { setCradleOpen(false); requestPrologueReplay(); }}
         onFeedback={() => { setCradleOpen(false); setFeedbackOpen(true); sound.click(); }}
         onGames={() => { setCradleOpen(false); setGamesOpen(true); sound.click(); }}
@@ -2730,11 +2694,35 @@ function AuthScreen({ busy, onSignup, onLogin, onForgot }: {
   );
 }
 
-/* ---------------- How to Play — RETIRED (Nov 22 2026) ----------------
-   The MVP-era static text wall that stood here is gone: the Cradle
-   sheet's Help door now opens the helm officer's help window
-   (game/help-guide.ts) — searchable, directed, and current with
-   the game as it stands, where this wall was frozen at the MVP. */
+/* ---------------- How to Play modal ---------------- */
+
+function HelpModal({ onClose }: { onClose: () => void }) {
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+  const t = useT();
+  return (
+    <div className="fixed inset-0 z-[80] modal-wrap bg-black/70" onClick={onClose}>
+      <div className="my-auto max-w-lg rounded-2xl border border-amber-400/30 bg-[#0b0e16] p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between">
+          <h3 className="text-lg font-bold text-white">{t("help.title")}</h3>
+          <button onClick={onClose} className="rounded border border-white/15 px-3 py-2 text-xs text-gray-400 hover:bg-white/10">{t("help.close")}</button>
+        </div>
+        <div className="mt-3 space-y-3 text-sm text-gray-300">
+          <p><b className="text-amber-200">{t("play.help.step1Title", "1 · Send Explorations")}</b> {t("play.help.step1BodyA", "— fund teams into the Shatterlands (Exploration tab) to salvage")} <b className="text-amber-200">{t("play.help.resourceEmbers", "Embers")}</b> {t("play.help.step1BodyB", "and rare")} <b className="text-cyan-300">{t("play.help.resourceChipsets", "Chipsets")}</b>{t("play.help.step1BodyC", ". Exports run in real time; they keep going even logged out.")}</p>
+          <p><b className="text-amber-200">{t("play.help.step2Title", "2 · Study in the Lab")}</b> {t("play.help.step2BodyA", "— scientists study the fragments over real time to distill")} <b className="text-ember-soft">{t("play.help.resourceInsight", "insight")}</b>{t("play.help.step2BodyB", ".")}</p>
+          <p><b className="text-amber-200">{t("play.help.step3Title", "3 · Deploy recovered AI")}</b> {t("play.help.step3Body", "— spend Embers + insight to advance five domains: ⚔️ Weaponry, 🌾 Agriculture, 💰 Economy, ⚙️ Industry, 🚚 Logistics. Each grants passive bonuses.")}</p>
+          <p><b className="text-amber-200">{t("play.help.step4Title", "4 · Push deeper")}</b> {t("play.help.step4Body", "— growth funds riskier explorations. Watch your ☣️ taint and 🔺 Chorus — high taint dulls salvage; Purify it in the Colony tab. Hover any icon for details.")}</p>
+          <p><b className="text-amber-200">{t("play.help.step5Title", "5 · The deep needs gear")}</b> {t("play.help.step5Body", "— deep radiation sites sit in the ☢️ Hangar: suits let you EXPLORE, alloy-armed diggers (forged in the 🏭 Workshop from 5 race materials) let you EXTRACT. Under-geared runs show a pre-launch risk pop-up — you are always free to go, and you own what you risk.")}</p>
+          <p><b className="text-amber-200">{t("play.help.multiTitle", "Multiple colonies")}</b> {t("play.help.multiBodyA", "— the")} <b className="text-gray-200">{t("play.help.multiGames", "Games")}</b> {t("play.help.multiBodyB", "button in the header lets you found new colonies, switch active ones, reset a game (all the way back to race selection, to pick a new legend and name), or delete it. The whole account (all colonies) can be removed from the Account section.")}</p>
+          <p className="text-xs text-text-3">{t("play.help.mvpNote", "This is a colony-sim MVP on a persistent world that lives on in real time — a long game, not a click-session.")}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /* ---------------- First-Run nudge (beta feedback) ---------------- */
 function FirstRunNudge({ onDismiss }: { onDismiss: () => void }) {
@@ -3843,7 +3831,7 @@ function ExpeditionTab({ state, now, zoneId, arrivalZoneId, onDismissArrival, on
   };
 
   return (
-    <main className="mx-auto max-w-6xl px-6 py-8" data-testid="expeditions-tab">
+    <main className="mx-auto max-w-6xl px-6 py-8">
       {/* THE TRIP BRIEF (owner 2026-10-24): an Explore arrival from the
           globe opens on the trip itself — why he is here, what it needs,
           what he holds, what he is short — as a ledger, before anything
@@ -4594,11 +4582,6 @@ function LabTab({ state, now, onStudy, onDeploy, onBeginResearch, onAllocatePoin
         {([["deploy", t("lab.tabDeploy")], ["research", t("lab.tabResearch")], ["leaders", t("lab.tabLeaders", { n: leaderCount, cap: engineHelpers.leaderSlots(state) })]] as [typeof view, string][]).map(([id, label]) => (
           <button key={id} onClick={() => { setView(id); sound.tab(); }} className={`${BTN_TAB} ${view === id ? "bg-ember text-black shadow-[0_2px_14px_rgba(245,176,77,0.35)] hover:brightness-110" : "border border-white/25 bg-white/5 text-gray-100 hover:bg-white/10"}`}>{label}</button>
         ))}
-        {/* THE OFFICER'S COURSE DOOR (Nov 22 2026): the queue he keeps
-            stands one tap from the bench it works. */}
-        <button type="button" data-testid="officer-course-open" onClick={() => { openWindow("officer-course"); sound.click(); }} className={`${BTN_TAB} border border-amber-300/50 bg-amber-400/10 text-amber-100 hover:bg-amber-400/20`}>
-          {t("help.courseDoor", "🧭 Officer's course")}
-        </button>
       </div>
 
       <div className="mt-4 flex flex-wrap gap-3 items-center text-sm">
@@ -4860,7 +4843,7 @@ function ArmoryTab({ state, now, onBuild, onBuildPack, onBuildExtractorPack, onP
   // shortage line for that family — never a dead disabled button.
   const [familyHint, setFamilyHint] = useState<string | null>(null);
   return (
-    <main className="mx-auto max-w-6xl px-6 py-8" data-testid="armory-tab">
+    <main className="mx-auto max-w-6xl px-6 py-8">
       {/* armory interior behind the page header (owner 2026-10-01: every page
           gets a background picture) */}
       <PageBanner

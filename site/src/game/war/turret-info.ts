@@ -33,9 +33,6 @@ import {
   THRESHER_ROCKETS_PER_SALVO,
   GRAVITON_TEAR_FRAC,
   TARGETING_ARRAY_SHARPEN,
-  BEAM_BURN_PER_SEC,
-  BEAM_RAMP_MAX,
-  BEAM_RAMP_FULL_S,
   type TurretKind,
   type TurretSpec,
 } from "./beachheads";
@@ -114,7 +111,6 @@ const BLURB: Record<TurretKind, string> = {
   "radar-tower": "The beachhead's own early-warning ear. It kills surprise.",
   "graviton-turret": "A field projector that pulls protection apart. It has never killed anything.",
   trebuchet: "The longest gun on the roster — one huge shell, three miles out.",
-  "beam-turret": "Coils and a glowing lens — a held ray of light that burns deeper the longer it holds.",
 };
 
 /** One plain line on what it needs to be at its best (§2/§3). */
@@ -132,7 +128,6 @@ const OPTIMUM: Record<TurretKind, string> = {
   "radar-tower": "Stand it high on ground your side holds — it reads movement five miles out, but hills blind it, and it is the first thing raiders kill.",
   "graviton-turret": "Throw it at a shielded, armored push — it tears their protection down so the guns behind it feast on bare men.",
   trebuchet: "Feed it, paint for it, and be patient — one shell a minute means the Longeye's paint and a full depot decide what it kills.",
-  "beam-turret": "Give it one target and an unbroken line — the ray deepens the longer it holds, and anything that breaks the hold starts it cold. Ablative armor eats the burn first; keep it on bare hulls.",
 };
 
 /** The effect row for pieces whose fight is an effect, not a
@@ -159,11 +154,6 @@ function effectRow(spec: TurretSpec): TurretInfoRow | null {
       return {
         label: "TEARS DOWN",
         value: `${Math.round(GRAVITON_TEAR_FRAC * 100)}% of an enemy shield pool, before your guns fire`,
-      };
-    case "beam-turret":
-      return {
-        label: "BURNS",
-        value: `${dmgPts(BEAM_BURN_PER_SEC)} a second as the ray lands — deepening to ×${BEAM_RAMP_MAX} over ${BEAM_RAMP_FULL_S} s of unbroken hold. Ablative armor eats the burn first`,
       };
     case "emp-turret":
       return {

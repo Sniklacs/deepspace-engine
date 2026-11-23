@@ -85,7 +85,6 @@ import {
 import {
   EXCHANGE_TICK_S,
   FLAK_CYCLE_S,
-  beamBurn,
   fightTurretFire,
   flakFire,
   flakTargetFor,
@@ -170,24 +169,6 @@ export type TurretAutoEvent =
       vehicleId?: string;
       dmg: number;
     }
-  | {
-      /** THE BEAM (Nov 23 2026): one tick of a held ray — emitted
-       *  every step the beam burns, so the view's refreshed tracer
-       *  reads as what it is: continuous. `holdS` is the hold's age
-       *  at this tick (the ramp the burn priced); a holdS near 0 is
-       *  a fresh lock (the view voices the lock once, there). */
-      type: "beam";
-      turretId: string;
-      kind: TurretKind;
-      x1: number;
-      z1: number;
-      x2: number;
-      z2: number;
-      memberId: string | null;
-      vehicleId?: string;
-      holdS: number;
-      dmg: number;
-    }
   | { type: "silent"; turretId: string; kind: TurretKind };
 
 /** A FLAK gun standing in the fight (the sky pass): fielded from
@@ -217,41 +198,10 @@ export interface FlakAutoGun {
   silentTold: boolean;
 }
 
-/** A BEAM TURRET standing in the fight (Nov 23 2026): the one gun
- *  in this layer with no cycle — it LOCKS and HOLDS. The lock is
- *  the firing event (the Supply Law debits once per lock, at the
- *  per-shot grain supply-runs prices for the kind); the burn then
- *  runs every step through ground-fight's beamBurn at the hold's
- *  age, deepening on the ramp until the hold breaks — the target
- *  dies, leaves the band, or breaks the line — and the next lock
- *  starts cold. */
-export interface BeamAutoGun {
-  id: string;
-  kind: TurretKind;
-  x: number;
-  z: number;
-  /** The bunker whose depot feeds this gun. */
-  bunkerId: string;
-  /** Kit still on the build clock — stands, cannot fire. */
-  building: boolean;
-  /** The held target, by class + id. Null = no lock. */
-  lock: { type: "member" | "vehicle"; id: string } | null;
-  /** Seconds the current lock has held (the ramp's input). */
-  holdS: number;
-  /** Fight-clock second of the last burn step (the tick's dt). */
-  lastT: number;
-  /** The depot refused this gun: it stands silent until reset. */
-  dry: boolean;
-  /** The silence has been surfaced (one event per dry spell). */
-  silentTold: boolean;
-}
-
 export interface TurretAutoState {
   turrets: AutoTurret[];
   /** The sky pass's guns (empty where no flak stands). */
   flak: FlakAutoGun[];
-  /** The beam pass's guns (empty where no beam turret stands). */
-  beams: BeamAutoGun[];
   events: TurretAutoEvent[];
 }
 
@@ -276,41 +226,22 @@ export function deriveAutoGuns(
   scene: GroundScene,
   beachhead: Beachhead,
   viewerColonyId: string,
-): { turrets: AutoTurret[]; flak: FlakAutoGun[]; beams: BeamAutoGun[] } {
+): { turrets: AutoTurret[]; flak: FlakAutoGun[] } {
   const ownBunkers = new Set(
     beachhead.bunkers.filter((b) => holderOf(b, viewerColonyId) === "mine").map((b) => b.id),
   );
   const turrets: AutoTurret[] = [];
-  const beams: BeamAutoGun[] = [];
   for (const box of scene.boxes) {
     if (box.kind !== "turret" || !box.kitKind) continue;
     const kind = box.kitKind as TurretKind;
     if (!isAutoGunKind(kind)) continue;
+    const cycleS = autoTurretCycleS(kind);
+    if (cycleS <= 0) continue;
     // Emplaced kit is the bunker's holder's; a fielded pack is the
     // viewer's own record by construction. Enemy kit never stands
     // in this layer (the optics seats' rule, verbatim).
     const own = box.id.startsWith("gp-") || (box.bunkerId ? ownBunkers.has(box.bunkerId) : false);
     if (!own || !box.bunkerId) continue;
-    // THE BEAM PASS: the beam turret has no cycle to step — it
-    // stands in its own set and works by lock and hold.
-    if (kind === "beam-turret") {
-      beams.push({
-        id: box.id,
-        kind,
-        x: box.cx,
-        z: box.cz,
-        bunkerId: box.bunkerId,
-        building: box.buildProgress !== undefined && box.buildProgress < 1,
-        lock: null,
-        holdS: 0,
-        lastT: 0,
-        dry: false,
-        silentTold: false,
-      });
-      continue;
-    }
-    const cycleS = autoTurretCycleS(kind);
-    if (cycleS <= 0) continue;
     turrets.push({
       id: box.id,
       kind,
@@ -353,7 +284,7 @@ export function deriveAutoGuns(
       silentTold: false,
     });
   }
-  return { turrets, flak, beams };
+  return { turrets, flak };
 }
 
 /** One depot book per bunker, shared with the commanded layer.
@@ -393,9 +324,9 @@ export function createTurretAutoState(
   supply: Map<string, FightTurretSupply>,
   extraFeed?: ReadonlyMap<string, number>,
 ): TurretAutoState {
-  const { turrets, flak, beams } = deriveAutoGuns(scene, beachhead, viewerColonyId);
-  strikeAutoSupply(supply, [...turrets, ...flak, ...beams], beachhead, extraFeed);
-  return { turrets, flak, beams, events: [] };
+  const { turrets, flak } = deriveAutoGuns(scene, beachhead, viewerColonyId);
+  strikeAutoSupply(supply, [...turrets, ...flak], beachhead, extraFeed);
+  return { turrets, flak, events: [] };
 }
 
 /** MID-SESSION AUTO SYNC (Nov 14 2026 — the turret-deploy fix): a
@@ -436,8 +367,7 @@ export function syncTurretAuto(
   };
   state.turrets = reconcile(state.turrets, desired.turrets);
   state.flak = reconcile(state.flak ?? [], desired.flak);
-  state.beams = reconcile(state.beams ?? [], desired.beams);
-  strikeAutoSupply(supply, [...state.turrets, ...state.flak, ...state.beams], beachhead, extraFeed);
+  strikeAutoSupply(supply, [...state.turrets, ...state.flak], beachhead, extraFeed);
   return changed;
 }
 
@@ -456,13 +386,6 @@ export function resetTurretAuto(state: TurretAutoState): void {
     g.nextShotAt = FLAK_CYCLE_S * shotClock(g.id, 0);
     g.dry = false;
     g.silentTold = false;
-  }
-  for (const b of state.beams ?? []) {
-    b.lock = null;
-    b.holdS = 0;
-    b.lastT = 0;
-    b.dry = false;
-    b.silentTold = false;
   }
 }
 
@@ -503,12 +426,7 @@ interface PickedTarget {
  *  back to the closest-thing read: the gun does not spend feed
  *  shooting concrete, paint or no paint. Null = no honest shot
  *  this frame; the gun holds its cycle and looks again. */
-function pickTarget(
-  t: { kind: TurretKind; x: number; z: number; bunkerId: string },
-  fight: FightState,
-  boxes: GroundBox[],
-  paints?: TurretPaintInput,
-): PickedTarget | null {
+function pickTarget(t: AutoTurret, fight: FightState, boxes: GroundBox[], paints?: TurretPaintInput): PickedTarget | null {
   const spec = TURRETS[t.kind];
   // The judge's own LOS book for this gun (ground-fight's
   // losBoxesForShooter): pedestal and own bunker spared, every
@@ -598,112 +516,7 @@ export function stepTurretAuto(
       dmg,
     });
   }
-  stepBeamAuto(state, supply, fight, boxes, paints);
   stepFlakAuto(state, supply, fight);
-}
-
-/** THE BEAM PASS (Nov 23 2026): every beam turret standing in the
- *  fight works by LOCK and HOLD — no cycle, no volley. Each step:
- *  the held target is re-proven (alive, in the band, the line
- *  clear); a hold that fails is dropped and the next lock starts
- *  cold. A fresh lock passes the Supply Law gate ONCE (the lock is
- *  the firing event — a depot that cannot pay leaves the lens
- *  dark, told once, like any gun on this ground). A held lock
- *  burns through ground-fight's beamBurn at the hold's age: the
- *  ramp deepens while the hold stands, and a tick the judge
- *  refuses (the line broke inside the tick) ends the hold. */
-export function stepBeamAuto(
-  state: TurretAutoState,
-  supply: Map<string, FightTurretSupply>,
-  fight: FightState,
-  boxes: GroundBox[],
-  paints?: TurretPaintInput,
-): void {
-  if (fight.phase !== "fighting") return;
-  for (const b of state.beams ?? []) {
-    // The tick's grain: real seconds since this gun's last step,
-    // capped so a stalled frame never lands as one giant burn.
-    const dt = Math.min(Math.max(fight.t - b.lastT, 0), 0.1);
-    b.lastT = fight.t;
-    if (b.building || b.dry || dt <= 0) continue;
-    const spec = TURRETS[b.kind];
-    // Re-prove the hold: the locked body, still standing, still
-    // in the band, still on a clear line.
-    let member: ChorusMember | null = null;
-    let vehicle: FightVehicle | null = null;
-    if (b.lock?.type === "member") {
-      member = fight.members.find((m) => m.id === b.lock!.id && m.state !== "dead") ?? null;
-    } else if (b.lock?.type === "vehicle") {
-      vehicle = (fight.vehicles ?? []).find((v) => v.id === b.lock!.id && v.hullUnits > 0 && (v.altitudeM ?? 0) <= 0) ?? null;
-    }
-    const held = member ?? vehicle;
-    if (b.lock && !held) {
-      b.lock = null; // the target fell — the hold dies with it
-      b.holdS = 0;
-    } else if (held) {
-      const dist = Math.hypot(held.x - b.x, held.z - b.z);
-      const losBoxes = losBoxesForShooter(boxes, b.x, b.z, b.bunkerId);
-      if (dist > spec.rangeM || dist < turretMinRangeM(b.kind) || !losClear(b.x, b.z, held.x, held.z, losBoxes)) {
-        b.lock = null; // out of the band or the line broke — cold
-        b.holdS = 0;
-        member = null;
-        vehicle = null;
-      }
-    }
-    // No lock standing: acquire — a painted target first, then the
-    // closest-thing read (the cycle guns' own picker), and the
-    // Supply Law gate prices the lock before the lens lights.
-    if (!b.lock) {
-      const pick = pickTarget(b, fight, boxes, paints);
-      if (!pick) continue; // no honest target — the lens stays dark
-      const gate = fightTurretFire(supply.get(b.bunkerId), b.id, b.kind);
-      if (!gate.fired) {
-        b.dry = true;
-        if (!b.silentTold) {
-          b.silentTold = true;
-          state.events.push({ type: "silent", turretId: b.id, kind: b.kind });
-        }
-        continue;
-      }
-      if (pick.member) {
-        b.lock = { type: "member", id: pick.member.id };
-        member = pick.member;
-        vehicle = null;
-      } else if (pick.vehicle) {
-        b.lock = { type: "vehicle", id: pick.vehicle.id };
-        vehicle = pick.vehicle;
-        member = null;
-      } else {
-        continue;
-      }
-      b.holdS = 0;
-    }
-    const target = member ?? vehicle;
-    if (!target) continue;
-    const holdAtTick = b.holdS;
-    const dmg = beamBurn(fight, { x: b.x, z: b.z, kind: b.kind, bunkerId: b.bunkerId, id: b.id }, member, boxes, vehicle, holdAtTick, dt);
-    if (dmg <= 0) {
-      // The judge refused the tick (the crest line broke inside
-      // it, or the burn priced nothing): the hold is broken.
-      b.lock = null;
-      b.holdS = 0;
-      continue;
-    }
-    b.holdS = holdAtTick + dt;
-    state.events.push({
-      type: "beam",
-      turretId: b.id,
-      kind: b.kind,
-      x1: b.x,
-      z1: b.z,
-      x2: target.x,
-      z2: target.z,
-      memberId: member ? member.id : null,
-      ...(vehicle ? { vehicleId: vehicle.id } : {}),
-      holdS: holdAtTick,
-      dmg,
-    });
-  }
 }
 
 /** THE SKY PASS (owner, Nov 12 2026): every flak gun standing in

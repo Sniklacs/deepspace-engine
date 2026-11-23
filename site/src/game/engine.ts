@@ -1,4 +1,4 @@
-import type { DomainId, ExpeditionLanding, GameState, Leader, RaceId, ResearchJob, StudyJob, Zone } from "./types";
+import type { DomainId, GameState, Leader, RaceId, ResearchJob, StudyJob, Zone } from "./types";
 import { getRace } from "./races";
 import { getZone, MAX_DOMAIN_LEVEL, RUNG_TIMER_MS, rungOfZone, rungTimerMs, runTimerMs, legacyZoneBaseMs } from "./zones";
 import {
@@ -36,7 +36,6 @@ import {
   getOrbitalTech,
   isOrbitalTech,
 } from "./research";
-import { courseNextStep } from "./officer-course";
 import {
   DAILY_XP_CAP,
   SPECIALIZATION_MILESTONE,
@@ -670,45 +669,6 @@ function ensureReTime(state: GameState, now: number) {
   if (state.programDeploy === undefined) state.programDeploy = null;
 }
 
-/**
- * EXPEDITION HYGIENE (Nov 23 2026): `state.expeditions` is walked by many
- * hands on the advance path — the Daily Rite's signals, two timer
- * migrations, the resolve loop, the resolver's own removal filter, and
- * publicState behind them all. A non-object entry (a legacy scar: a null
- * where an older build's write went wrong) throws in EVERY one of those
- * walks, so one scarred slot killed every state read and froze every
- * timer on the board — the advance-isolation sweep guarded the first
- * two walks and the entry still died in the resolver's removal filter.
- * Strike non-object entries here, once, at the one point every advance
- * passes before any walk: an entry that is not an object is not a run
- * and carries nothing readable to lose. The strike is announced in the
- * colony log, never silent.
- */
-function ensureExpeditions(state: GameState) {
-  if (!Array.isArray(state.expeditions)) {
-    state.expeditions = [];
-    return;
-  }
-  const clean = state.expeditions.filter((e) => !!e && typeof e === "object");
-  if (clean.length !== state.expeditions.length) {
-    log(state, `🧹 The Cradle's books struck ${state.expeditions.length - clean.length} unreadable expedition record(s) — no readable run was lost.`);
-    state.expeditions = clean;
-  }
-}
-
-/**
- * UNREADABLE CLOCK (Nov 23 2026): a timer record whose startedAt or
- * durationMs is missing or non-finite — a legacy shape from an older
- * build — can never come due by arithmetic (NaN comparisons are false
- * forever), so its resolver's due check skips it on every pass and the
- * row parks on the Cradle board for good. The standing discipline: an
- * unreadable clock is DUE. The record settles through its family's own
- * resolution, exactly once, like any finished timer.
- */
-function clockUnreadable(startedAt: unknown, durationMs: unknown): boolean {
-  return !Number.isFinite(startedAt) || !Number.isFinite(durationMs);
-}
-
 /** The energy pool's lazy regen — no timer of its own, like every other clock. */
 function regenEnergy(state: GameState, now: number) {
   const cap = energyCapacity(state);
@@ -722,22 +682,6 @@ function regenEnergy(state: GameState, now: number) {
 function resolveProgramDeploy(state: GameState, now: number) {
   const j = state.programDeploy;
   if (!j) return;
-  // DRIFT REPAIR (Nov 23 2026): the landing writes into two containers a
-  // legacy save can hold in a drifted shape. A deployablePrograms stored
-  // as a map instead of a list made the push below throw — and because
-  // advance() runs unguarded on every state read, that one throw parked
-  // the deployment at "0 seconds" forever and froze every timer behind
-  // it. Repair the containers, keep every readable entry, land the deploy.
-  if (!Array.isArray(state.deployablePrograms)) {
-    const raw = state.deployablePrograms as unknown;
-    state.deployablePrograms =
-      raw && typeof raw === "object"
-        ? Object.values(raw).filter((v): v is string => typeof v === "string")
-        : [];
-  }
-  if (!state.deployedDomains || typeof state.deployedDomains !== "object" || Array.isArray(state.deployedDomains)) {
-    state.deployedDomains = { weaponry: 0, agriculture: 0, economy: 0, industry: 0, logistics: 0 };
-  }
   // TIME TOKENS: an earned token takes its own duration off the remaining time.
   // `durationMs` and `startedAt` are never moved, so the floor is always read
   // against the deployment's own base duration.
@@ -1783,8 +1727,7 @@ export function techsResearchedCount(state: GameState): number {
 
 /** Is a tech currently being researched (in-progress) by any Leader? */
 export function techInProgress(state: GameState, techId: string): boolean {
-  // SCAR GUARD (Nov 23 2026, patch composition): skip non-object entries.
-  return state.researchJobs.some((j) => !!j && typeof j === "object" && j.techId === techId && j.status === "researching");
+  return state.researchJobs.some((j) => j.techId === techId && j.status === "researching");
 }
 
 /** A tech is researchable when its predecessor in the same domain is done (or it's index 0). */
@@ -2805,7 +2748,6 @@ export function advance(state: GameState, now = Date.now()): GameState {
   const firedAlarm = sweepRaidAlarms(state, now); // SATELLITE KLAXON: incoming raids on watched nodes
   if (firedAlarm) broadcastRaidAlarm(state, firedAlarm); // alliance-wide: the whole war band hears it
   ensureReTime(state, now); // RE-TIME: energy pool + deploy slot (no-op on a fresh save)
-  ensureExpeditions(state); // EXPEDITION HYGIENE (Nov 23 2026): non-object entries struck once, before any walk can meet them
   // V7 daily rollover: when the UTC day turned since the last advance, finalize
   // yesterday (streak exactly-once + TD3 banked-forever claims), roll the fresh
   // list, and mark visit_cradle's free tick. Runs BEFORE the resolve loops so
@@ -2900,9 +2842,7 @@ export function advance(state: GameState, now = Date.now()): GameState {
   // Resolve completed studies.
   for (const s of state.studies) {
     if (!s || typeof s !== "object") continue; // SCAR GUARD (Nov 23 2026): not a study record
-    // UNREADABLE CLOCK: due (see clockUnreadable) — a study with a
-    // missing startedAt/durationMs settles here instead of parking.
-    if (s.status === "studying" && (clockUnreadable(s.startedAt, s.durationMs) || now - s.startedAt >= s.durationMs)) {
+    if (s.status === "studying" && now - s.startedAt >= s.durationMs) {
       s.status = "complete";
       // SETTLE ISOLATION (Nov 23 2026): the status flip above already
       // consumed the study exactly once; a yield that cannot be reckoned
@@ -2926,10 +2866,7 @@ export function advance(state: GameState, now = Date.now()): GameState {
     if (!j || typeof j !== "object") continue; // SCAR GUARD (Nov 23 2026): not a job record
     // TIME TOKENS: `timeTokenMs` is the earned time taken off this run; the job's
     // own `durationMs` stays its base, so the floor never drifts.
-    // UNREADABLE CLOCK: due (see clockUnreadable) — a job with a missing
-    // startedAt/durationMs, or a non-finite token cut, settles here
-    // instead of parking.
-    if (j.status === "researching" && (clockUnreadable(j.startedAt, j.durationMs) || !Number.isFinite(j.timeTokenMs ?? 0) || now + (j.timeTokenMs ?? 0) - j.startedAt >= j.durationMs)) {
+    if (j.status === "researching" && now + (j.timeTokenMs ?? 0) - j.startedAt >= j.durationMs) {
       // SETTLE ISOLATION (Nov 23 2026): one scarred job (a techId no
       // catalog can read) must never abort the whole advance. The
       // resolver flips the job's status before any step that can throw,
@@ -2955,11 +2892,6 @@ export function advance(state: GameState, now = Date.now()): GameState {
     }
   }
 
-  // THE OFFICER'S COURSE (owner, Nov 22 2026): with this pass's
-  // research resolved, the officer starts the course's next step if
-  // the bench is free — the queue works itself, in order.
-  driveOfficerCourse(state, now);
-
   // THE SAMITRA SANCTUARY: stays complete and the healed walk home;
   // the house's own research completes into its level. Same lazy,
   // idempotent discipline (war/sanctuary.ts resolveSanctuary).
@@ -2976,10 +2908,7 @@ export function advance(state: GameState, now = Date.now()): GameState {
   // Resolve completed expeditions.
   for (const e of state.expeditions) {
     if (!e || typeof e !== "object") continue; // SCAR GUARD (Nov 23 2026): not a run record
-    // UNREADABLE CLOCK: due (see clockUnreadable) — a run with a missing
-    // startedAt/durationMs comes home through the resolver below (whose
-    // own settle isolation catches any throw) instead of parking.
-    if (e.status === "out" && (clockUnreadable(e.startedAt, e.durationMs) || now - e.startedAt >= e.durationMs)) {
+    if (e.status === "out" && now - e.startedAt >= e.durationMs) {
       const completedBefore = state.completedExpeditions;
       try {
         resolveExpedition(state, e, now);
@@ -2997,7 +2926,6 @@ export function advance(state: GameState, now = Date.now()): GameState {
         console.error(`[advance] expedition ${e.id} (${e.zoneId}) failed to resolve; settling as a lost-ground homecoming:`, (err as Error)?.message || err);
         if (state.completedExpeditions === completedBefore) state.completedExpeditions += 1;
         log(state, `🚚 ${e.label} — the team came home the hard way; the Cradle's books couldn't reckon the run, so they brought back word of it, and nothing else.`);
-        recordExpeditionLanding(state, lostGroundLanding(e, e.zoneDef?.name ?? getZone(e.zoneId)?.name ?? "", now));
         state.expeditions = state.expeditions.filter((x) => x.id !== e.id);
       }
       // REWARDS (owner Nov 5 2026): a completed expedition pays its
@@ -3460,43 +3388,6 @@ function breakthroughPayload(state: GameState, domain: DomainId): { msg: string 
 }
 
 
-/** THE LANDING RECORD's cap + writer (Command Overview, Nov 23 2026):
- *  every resolution path — the full reckoning in resolveExpedition,
- *  its lost-ground homecoming, and advance()'s settle-isolation
- *  catch — writes through here, so a landed team stands on the
- *  record exactly once, however it came home. */
-export const EXPEDITION_LANDINGS_CAP = 10;
-
-export function recordExpeditionLanding(state: GameState, landing: ExpeditionLanding): void {
-  const list = state.expeditionLandings ?? (state.expeditionLandings = []);
-  list.push(landing);
-  while (list.length > EXPEDITION_LANDINGS_CAP) list.shift();
-}
-
-/** A lost-ground homecoming's landing: the team came home, the
- *  ground paid nothing — every yield line reads zero. */
-export function lostGroundLanding(e: { id: string; label: string }, zoneName: string, now: number): ExpeditionLanding {
-  return {
-    id: e.id,
-    label: e.label,
-    zoneName,
-    landedAt: now,
-    outcome: "lost-ground",
-    embers: 0,
-    suppliesScrap: 0,
-    chipset: false,
-    plasma: 0,
-    warplate: 0,
-    relicDust: 0,
-    relic: false,
-    relicCore: 0,
-    codices: 0,
-    hazmat: 0,
-    shots: 0,
-    sciLost: 0,
-  };
-}
-
 export function resolveExpedition(state: GameState, e: (typeof state.expeditions)[number], now: number) {
   e.status = "complete";
   e.completedAt = now;
@@ -3530,7 +3421,6 @@ export function resolveExpedition(state: GameState, e: (typeof state.expeditions
     // "Returns in 0s" forever and no reload could settle it, because
     // every reload re-ran the same poisoned advance.
     log(state, `🚚 ${e.label} — the team came home to a Cradle that no longer holds that ground on any map. They brought back word of it, and nothing else.`);
-    recordExpeditionLanding(state, lostGroundLanding(e, "", e.completedAt ?? now));
     state.expeditions = state.expeditions.filter((x) => x.id !== e.id);
     return;
   }
@@ -3633,21 +3523,16 @@ export function resolveExpedition(state: GameState, e: (typeof state.expeditions
   else if (wc === "lost") embers = Math.max(1, Math.round(embers * 0.1));
   state.resources.embers += embers;
   state.totalEmbersLooted += embers;
-  const suppliesScrap = Math.round(embers * suppliesScrapRate(state));
-  state.resources.supplies += suppliesScrap; // scrapped scrap (e1/a2 improve)
+  state.resources.supplies += Math.round(embers * suppliesScrapRate(state)); // scrapped scrap (e1/a2 improve)
 
   // Race territory material — each race's home region yields its UNIQUE
   // territory material (the alloy recipe needs own + 4 others).
-  let materialRace: RaceId | undefined;
   if (zone.owner !== "shared" && zone.owner !== "special") {
-    materialRace = zone.owner as RaceId;
-    state.resources.mats[materialRace] += 1;
+    state.resources.mats[zone.owner as RaceId] += 1;
   }
 
   // Mild-zone incidental salvage: rad 20-40 sometimes recovers 1-2 hazmat/shots.
   // (Never alloys — those are forged only.) A lost team brings none of it home.
-  let salvageHazmat = 0;
-  let salvageShots = 0;
   if (
     wc !== "lost" &&
     zone.radiationLevel >= MILD_SALVAGE_RAD_MIN &&
@@ -3655,8 +3540,8 @@ export function resolveExpedition(state: GameState, e: (typeof state.expeditions
     coin(MILD_SALVAGE_CHANCE)
   ) {
     const qty = 1 + (coin(MILD_SALVAGE_SECOND_UNIT_CHANCE) ? 1 : 0);
-    if (coin(MILD_SALVAGE_HAZMAT_SHARE)) { state.resources.hazmat += qty; salvageHazmat = qty; }
-    else { state.resources.shots += qty; salvageShots = qty; }
+    if (coin(MILD_SALVAGE_HAZMAT_SHARE)) state.resources.hazmat += qty;
+    else state.resources.shots += qty;
   }
 
   // Chipset roll (only special scientific sites carry high chance).
@@ -3929,32 +3814,6 @@ export function resolveExpedition(state: GameState, e: (typeof state.expeditions
     msg += ` 🔇 ${sectionDef.silentNames.join(", ")} stood silent on the section — no feed in the stores when the Chorus came. An unfed gun is a silent gun.`;
   }
   log(state, msg);
-
-  // THE LANDING RECORD (Command Overview, Nov 23 2026): the same
-  // numbers credited above, kept as a record before the run's own
-  // record is consumed below — the overview's LANDED section reads
-  // these, so "what did my team bring home" is answered by the
-  // resolution itself, never re-derived from the Chronicle prose.
-  recordExpeditionLanding(state, {
-    id: e.id,
-    label: e.label,
-    zoneName: zone.name,
-    landedAt: e.completedAt ?? now,
-    outcome: wc === "lost" ? "lost" : wc === "mauled" ? "mauled" : wc === "bumped" ? "bumped" : radiationHit ? "radiation" : "clean",
-    embers,
-    suppliesScrap,
-    chipset: gotChipset,
-    plasma: plasmaSalvaged,
-    warplate: warplateFound + finisherPlate,
-    relicDust: relicDustFound,
-    relic: !!relicFound,
-    relicCore: relicCoreFound,
-    codices: gotCodex,
-    materialRace,
-    hazmat: salvageHazmat,
-    shots: salvageShots,
-    sciLost,
-  });
 
   state.expeditions = state.expeditions.filter((x) => x.id !== e.id);
 }
@@ -4292,56 +4151,6 @@ export function deployProgram(
 // ------- research tree (knowledge track: Codices + appointed Leaders) -------
 
 /** Appoint a Leader to research a tech: one project per Leader, one per project. */
-/**
- * THE OFFICER'S COURSE DRIVER (owner, Nov 22 2026; the record and
- * the graph live in game/officer-course.ts). Called from advance()
- * right after research resolution: if a course is laid in, no
- * research is running, and the next step is unresearched, the
- * officer starts it — a free active Leader takes the bench,
- * specialty-aligned first (his pick is a pencil; the player's own
- * appointments always win because a busy bench simply waits).
- * The engine's own begin-verbs stay the truth: a refusal (codices
- * short, a gate unmet) is recorded verbatim as the course's waiting
- * reason for the ledger, never papered over.
- * Re-entrancy: beginResearch advances the state itself, so a guard
- * keeps the nested advance from driving twice.
- */
-let officerCourseDriveActive = false;
-export function driveOfficerCourse(state: GameState, now = Date.now()): void {
-  if (officerCourseDriveActive) return;
-  const course = state.officerCourse;
-  if (!course || course.steps.length === 0) return;
-  // SCAR GUARD (Nov 23 2026, patch composition): a drifted save can
-  // carry non-object entries in these arrays — the advance loops skip
-  // them, and this driver must never be the walk that dies on one.
-  if (state.researchJobs.some((j) => !!j && typeof j === "object" && j.status === "researching")) return;
-  const next = courseNextStep(state);
-  if (!next) {
-    if (course.waitingReason) course.waitingReason = undefined;
-    return;
-  }
-  const free = state.leaders.filter((l) => !!l && typeof l === "object" && l.status === "active" && !l.assignment);
-  if (free.length === 0) {
-    course.waitingReason = "No Leader is free to take the bench.";
-    return;
-  }
-  const leader = free.find((l) => specialtyAligns(l, next)) ?? free[0];
-  officerCourseDriveActive = true;
-  try {
-    const r = beginResearch(state, next, leader.id, now);
-    course.waitingReason = r.ok ? undefined : (r.error ?? "The bench is not ready.");
-  } catch (err) {
-    // SETTLE ISOLATION (Nov 23 2026, patch composition): this driver
-    // runs inside advance(); a throw from the bench's own verbs (a
-    // scarred record on an action path) must never abort the advance.
-    // The course waits, with the reason on its ledger.
-    console.error(`[advance] officer course step ${next} failed to start; the course waits:`, (err as Error)?.message || err);
-    course.waitingReason = "The bench could not take the next step — the Cradle's books couldn't reckon it.";
-  } finally {
-    officerCourseDriveActive = false;
-  }
-}
-
 export function beginResearch(state: GameState, techId: string, leaderId: string, now = Date.now()): { ok: boolean; error?: string; state: GameState } {
   advance(state, now);
   if (!state.race) return fail("Choose a race first.");

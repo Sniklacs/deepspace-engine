@@ -219,11 +219,6 @@ export const TEX = {
   doorAligned: 39,
   bunkerEnemy: 40,
   doorEnemy: 41,
-  // THE BEAM TURRET (Nov 23 2026 — appended, no existing slot
-  // moves): the kind written in so its stamped drawing has a slot;
-  // its machinery + wreck faces take the next two indices.
-  turretBeam: 42,
-  turretBeamWreck: 43,
 } as const;
 
 /** Emplaced kind → its WRECK machinery texture slot (turret death). */
@@ -241,7 +236,6 @@ export const TEX_TURRET_WRECK_BY_KIND: Record<string, number> = {
   "radar-tower": TEX.turretRadarWreck,
   "graviton-turret": TEX.turretGravitonWreck,
   "trebuchet": TEX.turretTrebuchetWreck,
-  "beam-turret": TEX.turretBeamWreck,
 };
 
 /** The texture slot a turret box samples: its kind's face, or its
@@ -267,7 +261,6 @@ export const TEX_TURRET_BY_KIND: Record<string, number> = {
   "radar-tower": TEX.turretRadar,
   "graviton-turret": TEX.turretGraviton,
   "trebuchet": TEX.turretTrebuchet,
-  "beam-turret": TEX.turretBeam,
 };
 
 /** A bunker plating slot → its door-face slot. The original four

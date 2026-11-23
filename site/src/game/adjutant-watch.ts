@@ -5,18 +5,6 @@
 // long, or if you're just bumbling around. He should just pop in —
 // 'hey, what the fuck, what are you doing' — let me show you this."
 //
-// RETIRED Nov 22 2026 (owner ruling, same man, plainer words): the
-// dude "pops up too much asking if you need help but he doesn't
-// help you with anything — what's the point." The watch's TRIGGERS
-// and its offer component (AdjutantWatch.tsx, deleted) are dead:
-// help is summoned, never pushed — see game/help-guide.ts and
-// components/tutorial/HelpGuide.tsx. What survives in this module
-// is its TRUTH readers (watchRaidTruth and kin): the helm officer's
-// director (game/officer-director.ts) reads the same state the same
-// way, so his suggestions can never drift from the surface's truth.
-// The trigger machine below is kept only as the pinned record the
-// tests describe; nothing mounts it.
-//
 // Dictated minutes after the owner sat on the raid panel mashing Load
 // Troops at zero ship capacity while the adjutant said nothing. This
 // module is the WATCH: a pure, clock-injected state machine that
@@ -43,9 +31,6 @@
 //
 // ALL NUMBERS ARE PENCILS — the owner's pen retunes them here, one
 // line each, like PROLOGUE_SERVE_ABSENCE_MS before them.
-
-import { raidTroopCapacity, raidTroopCount } from "./raids";
-import type { GameState } from "./types";
 
 // ============================================================================
 // §1 THE PENCILS
@@ -104,23 +89,6 @@ export interface WatchRaidTruth {
 export interface WatchContext {
   surface: string;
   raid: WatchRaidTruth | null;
-}
-
-/** The forming raid's truth, projected from GameState — restored
- *  Nov 22 2026 from the retired AdjutantWatch component, which held
- *  the only copy: the director reads the raid through this, so his
- *  raid steps can never drift from the desk's truth. */
-export function watchRaidTruth(state: GameState): WatchRaidTruth | null {
-  const raids = state.worldMap?.raids ?? [];
-  const raid = raids.find((r) => r.status === "preparing");
-  if (!raid) return null;
-  return {
-    preparing: true,
-    targetSet: Boolean(raid.targetServerId || raid.targetColonyId),
-    shipsAssigned: raid.shipIds.length,
-    troopsLoaded: raidTroopCount(raid),
-    troopCapacity: raidTroopCapacity(raid),
-  };
 }
 
 export type WatchPatternId = "raid-no-target" | "raid-no-ships" | "raid-nothing-loaded" | "world-no-target";
@@ -335,10 +303,10 @@ export const ADJUTANT_LINE_FALLBACKS: Readonly<Record<string, string>> = Object.
 
   // -- the Settings doors (his off switch lives beside the
   //    Prologue's, in the sheet's own key family) --
-  "settings.adjutant": "Your helm officer",
-  "settings.adjutantSub": "He stands in every room and knows the game cold. Tap his face when you can't find something — he takes you straight to it. He speaks when work finishes, and he always knows your next step.",
-  "settings.adjutantPopups": "Helm officer in the rooms",
-  "settings.adjutantPopupsSub": "On: he stands in every room — quiet, tappable, speaking the news and keeping your course. Off: he does not stand in the rooms at all. He never pops up to ask if you need help, either way.",
+  "settings.adjutant": "Your adjutant",
+  "settings.adjutantSub": "He teaches the school — and he watches while you work. When a page starts eating your time, he pops up and offers to show you the road.",
+  "settings.adjutantPopups": "Adjutant pop-ups",
+  "settings.adjutantPopupsSub": "When on, your adjutant steps in when you look stuck — sitting too long on a page, mashing a button that's giving nothing back, or circling the doors. When off, he never pops up unasked; the lessons stay one tap away in Learn, as always.",
 });
 
 /** Every key the watch speaks — the i18n gate derives its audit from

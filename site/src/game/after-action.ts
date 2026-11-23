@@ -35,7 +35,6 @@
 import type { GameState } from "./types";
 import type { RaidParty, RaidLoot } from "./raids";
 import { battleEarnFacts } from "./hero-earn";
-import { dustForChorusGrade } from "./relics";
 import { planetDefById } from "./system-view";
 import { WORLD_CONFIG } from "./world-config";
 
@@ -48,8 +47,7 @@ export type AfterActionOutcome =
   | "worked"
   | "picked-clean"
   | "closed"
-  | "resolved"
-  | "standoff";
+  | "resolved";
 
 export interface AfterActionLoot {
   supplies: number;
@@ -114,14 +112,6 @@ export interface AfterActionReport {
   myCasualties?: number;
   foeCasualties?: number;
   arena?: boolean;
-  /** Chorus fights: the garrison's grade (battleEarnFacts' grade —
-   *  the same number relic dust prices off). */
-  chorusGrade?: number;
-  /** Chorus fights, won: the relic dust the wreckage paid (relics'
-   *  dustForChorusGrade — the filing and the payment derive from the
-   *  one function, so the report can never promise what the Vault
-   *  didn't get). */
-  relicDust?: number;
 }
 
 function worldNameOf(worldId: string): string {
@@ -229,14 +219,6 @@ function rallyReport(state: GameState, rally: NonNullable<GameState["rallies"]>[
     };
   }
   if (rally.outcome) {
-    // The outcome record stores only a victory boolean — a STANDOFF
-    // (the battle's own result) must not file as a defeat, so the
-    // linked battle's result words it when it stands (Nov 23 2026,
-    // the chorus-report conviction: standoffs filed as "Lost").
-    const linked = rally.battleId
-      ? (state.battles ?? []).find((b) => b && b.id === rally.battleId)
-      : undefined;
-    const standoff = linked?.result?.outcome === "standoff";
     return {
       id: `aar-rally-${rally.id}`,
       kind: "rally",
@@ -245,7 +227,7 @@ function rallyReport(state: GameState, rally: NonNullable<GameState["rallies"]>[
       worldId,
       worldName: worldNameOf(worldId),
       targetLabel: rally.target?.label,
-      outcome: standoff ? "standoff" : rally.outcome.victory ? "won" : "lost",
+      outcome: rally.outcome.victory ? "won" : "lost",
       won: rally.outcome.victory,
       rallyName: rally.name || undefined,
       lootSupplies: Math.max(0, Math.floor(rally.outcome.lootSupplies ?? 0)),
@@ -260,26 +242,6 @@ function battleReport(state: GameState, battle: NonNullable<GameState["battles"]
   if (!facts) return null;
   const mine = facts.mySide === "attacker" ? battle.casualties.attacker : battle.casualties.defender;
   const foe = facts.mySide === "attacker" ? battle.casualties.defender : battle.casualties.attacker;
-  // The verdict is the battle's OWN result: a standoff files as a
-  // standoff, never flattened into a loss (Nov 23 2026 — the filed
-  // report of a Chorus standoff read "You attacked — Lost" while the
-  // game's own log said both sides broke off).
-  const standoff = battle.result?.outcome === "standoff";
-  // Chorus facts: the grade the garrison stood at, and — on a win —
-  // the relic dust the wreckage paid, derived from the same function
-  // settleRelicBattles pays by (relics.ts), so report and Vault agree.
-  const chorusGrade = facts.kind === "chorus-raid" && facts.grade != null ? facts.grade : undefined;
-  const relicDust =
-    facts.kind === "chorus-raid" && facts.won ? dustForChorusGrade(facts.grade ?? 1) : undefined;
-  // A rally-pooled battle's loot is the rally outcome's split — this
-  // colony's share of it is the loot that actually came home.
-  let lootSupplies: number | undefined;
-  if (battle.attacker.colonyId.startsWith("rally:") || battle.defender.colonyId.startsWith("rally:")) {
-    const rallies = state.rallies ?? {};
-    const rally = Object.values(rallies).find((r) => r && r.battleId === battle.id);
-    const share = rally?.outcome?.shares?.[state.gameId ?? ""];
-    if (typeof share === "number" && share > 0) lootSupplies = Math.floor(share);
-  }
   return {
     id: `aar-battle-${battle.id}`,
     kind: "battle",
@@ -287,7 +249,7 @@ function battleReport(state: GameState, battle: NonNullable<GameState["battles"]
     filedAt: now,
     worldId: WORLD_CONFIG.worldId,
     worldName: WORLD_CONFIG.worldName,
-    outcome: standoff ? "standoff" : "resolved",
+    outcome: "resolved",
     won: facts.won,
     zoneName: battle.zoneName || battle.zoneId,
     attackerName: battle.attacker.colonyName,
@@ -296,9 +258,6 @@ function battleReport(state: GameState, battle: NonNullable<GameState["battles"]
     myCasualties: Math.max(0, Math.floor(mine ?? 0)),
     foeCasualties: Math.max(0, Math.floor(foe ?? 0)),
     arena: battle.arena ? true : undefined,
-    ...(chorusGrade != null ? { chorusGrade } : {}),
-    ...(relicDust ? { relicDust } : {}),
-    ...(lootSupplies ? { lootSupplies } : {}),
   };
 }
 

@@ -178,7 +178,7 @@ export function ChatSurfaceBody() {
         messages={chat.messages}
         me={chat.me}
         phase={chat.phase}
-        errorText={chat.errorKey === "chat.loadFailed" ? t("chat.loadFailed", "The channel did not load. It keeps trying on its own.") : null}
+        errorText={chat.errorKey === "chat.loadFailed" ? t("chat.loadFailed", "The channel did not load.") : null}
         retryText={t("chat.retry", "Try again")}
         openingText={t("chat.opening", "Opening the channel…")}
         onRetry={() => void refreshChat()}
