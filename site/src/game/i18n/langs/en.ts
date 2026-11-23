@@ -1205,7 +1205,7 @@ export const en: Catalogue = {
   "chat.translateUnavailable": "This line cannot be translated on this device.",
   "chat.translatedFrom": "Translated from {language}",
   "chat.opening": "Opening the channel…",
-  "chat.loadFailed": "The channel did not load. It keeps trying on its own.",
+  "chat.loadFailed": "The channel did not load.",
   "chat.retry": "Try again",
   "chat.newMessages": "{n} new",
   "chat.today": "Today",

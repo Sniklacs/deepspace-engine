@@ -790,7 +790,7 @@ export const es: Catalogue = {
   "chat.translateUnavailable": "Esta línea no se puede traducir en este dispositivo.",
   "chat.translatedFrom": "Traducido del {language}",
   "chat.opening": "Abriendo el canal…",
-  "chat.loadFailed": "El canal no se cargó. Seguirá intentándolo por su cuenta.",
+  "chat.loadFailed": "El canal no se cargó.",
   "chat.retry": "Reintentar",
   "chat.newMessages": "{n} nuevos",
   "chat.today": "Hoy",

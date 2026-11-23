@@ -785,7 +785,7 @@ export const ptBR: Catalogue = {
   "chat.translateUnavailable": "Esta linha não pode ser traduzida neste dispositivo.",
   "chat.translatedFrom": "Traduzido do {language}",
   "chat.opening": "Abrindo o canal…",
-  "chat.loadFailed": "O canal não carregou. Ele continuará tentando sozinho.",
+  "chat.loadFailed": "O canal não carregou.",
   "chat.retry": "Tentar de novo",
   "chat.newMessages": "{n} novas",
   "chat.today": "Hoje",

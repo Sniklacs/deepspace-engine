@@ -785,7 +785,7 @@ export const ru: Catalogue = {
   "chat.translateUnavailable": "Эту строку нельзя перевести на этом устройстве.",
   "chat.translatedFrom": "Перевод с языка: {language}",
   "chat.opening": "Открываем канал…",
-  "chat.loadFailed": "Канал не загрузился. Он продолжит пытаться сам.",
+  "chat.loadFailed": "Канал не загрузился.",
   "chat.retry": "Попробовать снова",
   "chat.newMessages": "Новых: {n}",
   "chat.today": "Сегодня",
