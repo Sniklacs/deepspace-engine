@@ -140,16 +140,7 @@ export const ROOM_RACE_FALLBACK_DIR: Record<RoomId, string | null> = {
   "command-center": "cradle",
   "barracks": null,
   "forge": "forge",
-  // Shipyard → the race's own cradle family as a LABELLED holding skin
-  // (Race-Fit Audit, Nov 23 2026; Shipyard un-black, Nov 24 2026):
-  // this entry was null, so on every non-Draconian world the stage
-  // resolved NO backdrop at all and the room stood black — the hull
-  // wheel, dials and board are drawn to ride on a painting, and over
-  // the shell's bare #070910 they collapse to faint text. The cradle
-  // skin is the race's OWN family (never the Draconian painting worn
-  // as another race's), and the room names it a holding skin on a
-  // plate until the true per-race yard painting is drawn.
-  "shipyard": "cradle",
+  "shipyard": null,
   "buggy-cockpit": null,
   "ship-cockpit": null,
   "proving-ground": null,
