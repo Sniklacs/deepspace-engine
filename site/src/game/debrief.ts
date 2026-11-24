@@ -6,13 +6,11 @@
 //     planetary kind of like a checkup." Her morning reading is THE
 //     BENCHMARK — "that is the day, that is the opening day, that's
 //     the new time, the new day is born." So the debrief keys off the
-//     GAME'S OWN DAY: the day key every standing system already
-//     rolls on — the daily devotion list (daily.ts reconcileDaily)
-//     and the season clock (monetization utcDayKey) are the same
-//     game day. Since Nov 24 2026 that day turns at the reset hour
-//     (10:00 UTC — see monetization's GAME_DAY_RESET_UTC_HOUR), not
-//     at UTC midnight: midnight UTC is 19:00 in Atlanta, and the
-//     evening's play was landing in "tomorrow". Never a local-midnight
+//     GAME'S OWN DAY: the UTC day key every standing system already
+//     rolls on — the kitty's `todayKey` (war/alliances.ts, commented
+//     there as "the game's day boundary"), the daily devotion list
+//     (daily.ts reconcileDaily) and the season clock (monetization
+//     utcDayKey) are the same UTC calendar day. Never a local-midnight
 //     guess: the client learns the current day from the shipped
 //     `state.daily.dayKey`, and this record rolls inside advance()
 //     beside reconcileDaily.
@@ -118,7 +116,7 @@
 //     statically, so she names no week).
 
 import type { GameState } from "./types";
-import { gameDayStartMs, utcDayKey } from "./monetization";
+import { utcDayKey } from "./monetization";
 import { assignedEscortId, escortCandidates, ESCORT_FIELDS, type EscortFieldId } from "./escort";
 import { BARRACKS_DREAM_XP, barracksDreamReady, currentTrainXp } from "./war/barracks-hero";
 import {
@@ -447,12 +445,11 @@ export interface HallRecord {
   ladder: readonly LadderStanding[];
 }
 
-/** Epoch ms of the game day's start, from its key — the reset hour
- *  (monetization's gameDayStartMs), NOT UTC midnight: the debrief's day
- *  is the devotions' day, and its digest windows start when that day
- *  actually turns (Nov 24 2026 fix). */
+/** Epoch ms of the UTC day's start, from its key. */
 export function debriefDayStartMs(dayKey: string): number {
-  return gameDayStartMs(dayKey);
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(dayKey);
+  if (!m) return 0;
+  return Date.UTC(+m[1], +m[2] - 1, +m[3]);
 }
 
 /**

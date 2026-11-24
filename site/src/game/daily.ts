@@ -22,7 +22,7 @@
 //     cosmetic day count).
 //   • DAILY_ITEM_POOL — the 11-item v1 pool (§1.3), labels + categories.
 //   • generateDailyList — DETERMINISTIC server-side generator (seeded by the
-//     game-day key — no Math.random anywhere in the draw), constraint-honoring.
+//     UTC day key — no Math.random anywhere in the draw), constraint-honoring.
 //   • noteDailyEvent / noteDailyLaunch — the single event funnel (§4.2) that
 //     engine action fns call; dedupes via `completed`; zone-gates launches.
 //   • reconcileDaily — advance-time rollover: streak exactly-once (the
@@ -68,7 +68,7 @@ import { grantTimeToken } from "./time-tokens";
 // TD6 favor constants placeholders pending owner confirmation).
 // ======================================================================
 export const DAILY_CONFIG = {
-  listLength: 4, // TD1 — items per game day
+  listLength: 4, // TD1 — items per UTC day
   scripPerItem: 30, // TD2
   devotionPerItem: 1,
   bonusScrip: 80,
@@ -226,7 +226,7 @@ export function dailyItemAvailable(state: GameState, id: string): boolean {
 
 // ======================================================================
 // DETERMINISTIC GENERATOR (spec §4.2: "Deterministic generation, server-side,
-// from public-ish state only"). Seeded by the game-day key — the same (state,
+// from public-ish state only"). Seeded by the UTC day key — the same (state,
 // day) always draws the same list; no Math.random anywhere in the draw.
 // ======================================================================
 function hashSeed(s: string): number {
@@ -345,26 +345,6 @@ export function freshDaily(now: number): DailyState {
   };
 }
 
-/** SCAR HEAL (Nov 24 2026): the canonical spelling of a stored day key,
- *  or null when the value does not parse as a date at all. A legacy key
- *  in another dress — zero-padded ("2026-11-09") or a full ISO stamp —
- *  names a real day but never STRING-matches the canonical key
- *  utcDayKey writes, so reconcileDaily read it as a different day and
- *  re-rolled mid-day: the day's completions wiped and the streak
- *  bumped by a phantom boundary. Rewriting any parseable key in
- *  canonical form at the ensure makes the stored day mean the day it
- *  names; unparseable values are left for the existing guards. */
-export function canonicalDayKey(v: unknown): string | null {
-  if (typeof v !== "string") return null;
-  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(v.trim());
-  if (!m) return null;
-  const y = +m[1];
-  const mo = +m[2];
-  const da = +m[3];
-  if (mo < 1 || mo > 12 || da < 1 || da > 31) return null;
-  return `${y}-${mo}-${da}`;
-}
-
 /** V7 migration: old saves (any earlier version) load with a quiet fresh daily
  *  block (dayKey "" ≠ today → the first advance rolls today's list), zero
  *  Devotion and a zero streak. Idempotent. */
@@ -374,12 +354,6 @@ export function ensureDaily(state: GameState): void {
   } else {
     const d = state.daily as unknown as Record<string, unknown>;
     if (typeof d.dayKey !== "string") d.dayKey = "";
-    const canonKey = canonicalDayKey(d.dayKey);
-    if (canonKey !== null && canonKey !== d.dayKey) d.dayKey = canonKey;
-    if (typeof d.lastStreakDay === "string") {
-      const canonStreak = canonicalDayKey(d.lastStreakDay);
-      if (canonStreak !== null && canonStreak !== d.lastStreakDay) d.lastStreakDay = canonStreak;
-    }
     if (!Array.isArray(d.list)) d.list = [];
     if (!Array.isArray(d.events)) d.events = [];
     if (!Array.isArray(d.completed)) d.completed = [];
@@ -408,7 +382,7 @@ function utcDayGap(a: string, b: string): number {
 
 /**
  * Advance-time rollover (idempotent — only acts when the day key changed):
- *   1. Streak exactly-once per boundary game day (§2.3 / growUntouchedStreak):
+ *   1. Streak exactly-once per boundary UTC day (§2.3 / growUntouchedStreak):
  *      consecutive days with ≥1 completed item FROM PLAY. The auto-marked
  *      visit_cradle free tick does NOT count (it is not practice — see the
  *      module header note; otherwise every day would trivially qualify and

@@ -724,37 +724,10 @@ export function freshCurrency(): CurrencyState {
 export function freshEntitlements(): EntitlementsState {
   return { cosmetics: [], packs: [], passes: [], vehicles: [], conveniences: [], sigils: 0, scripFromPacks: 0, consumed: [], equips: {} };
 }
-/** THE GAME DAY (fix, Nov 24 2026): the day turns at
- *  GAME_DAY_RESET_UTC_HOUR — NOT at UTC midnight. UTC midnight is 19:00
- *  in Atlanta, mid-evening: an evening's play already belonged to
- *  "tomorrow", so the next morning's devotions stood finished from the
- *  night before — the owner's report: "my daily devotions are not
- *  resetting." At 10:00 UTC the turn falls at 05:00 EST / 06:00 EDT —
- *  after the night's play, before the morning's first look. This one
- *  derivation keys EVERY daily system (devotions, debrief, oracle rite,
- *  check-in, store day, season day) so they all turn together, as they
- *  were designed to. A pencil: strike a different hour here, nowhere
- *  else. (leader-xp's xpDayKey is a separate derivation for XP caps and
- *  does not turn with this one.) */
-export const GAME_DAY_RESET_UTC_HOUR = 10;
-const GAME_DAY_OFFSET_MS = GAME_DAY_RESET_UTC_HOUR * 3600_000;
-
-/** The game-day key for an instant (format shared with leader-xp's
- *  xpDayKey: unpadded Y-M-D — of the game day, per the offset above). */
+/** UTC day key (same convention as leader-xp's xpDayKey). */
 export function utcDayKey(now: number): string {
-  const d = new Date(now - GAME_DAY_OFFSET_MS);
+  const d = new Date(now);
   return `${d.getUTCFullYear()}-${d.getUTCMonth() + 1}-${d.getUTCDate()}`;
-}
-
-/** The instant the game day named by `key` begins (its reset hour), or
- *  0 for a key that does not parse. The parse-back companion of
- *  utcDayKey: window math over a day key (the debrief's digest) must
- *  start at the reset hour, not at UTC midnight, or its day runs out
- *  of step with the key that named it. */
-export function gameDayStartMs(key: string): number {
-  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(key);
-  if (!m) return 0;
-  return Date.UTC(+m[1], +m[2] - 1, +m[3]) + GAME_DAY_OFFSET_MS;
 }
 /** UTC week key (ISO-ish week number). */
 export function utcWeekKey(now: number): string {
