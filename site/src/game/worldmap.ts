@@ -307,36 +307,6 @@ export function ensureWorldMap(state: { worldMap?: WorldMapState }, now: number 
   if (!Array.isArray(wm.raidWarnings)) wm.raidWarnings = [];
   if (!Array.isArray(wm.incomingRaids)) wm.incomingRaids = [];
   if (!Array.isArray(wm.reportArchive)) wm.reportArchive = [];
-  // The ENTRIES were never repaired here (command-center null hunt,
-  // Nov 24 2026): the array checks above let a scarred entry sail
-  // through — a null known-colony entry threw in every Object.values
-  // walk, a colony whose ownerName never landed printed "null's
-  // Colony" on the globe, and an incoming raid holding a null entry
-  // or a null attackerNames threw inside buildGlobeMarkers
-  // (r.resolved / attackerNames.join) and unmounted the app on the
-  // pre-boundary build. Heal at the owning ensure, the house pattern:
-  // strike entries that are not records; a colony whose name is
-  // unreadable is named Unknown until the census speaks again; a
-  // raid's attacker names coerce to the string names it does carry.
-  for (const key of Object.keys(wm.known)) {
-    const c = wm.known[key] as KnownColony | null;
-    if (!c || typeof c !== "object" || Array.isArray(c)) {
-      delete wm.known[key];
-      continue;
-    }
-    if (typeof c.ownerName !== "string" || !c.ownerName.trim()) {
-      (c as { ownerName: string }).ownerName = "Unknown";
-    }
-  }
-  wm.incomingRaids = wm.incomingRaids.filter(
-    (r) => !!r && typeof r === "object" && !Array.isArray(r),
-  );
-  for (const r of wm.incomingRaids) {
-    const names = (r as { attackerNames?: unknown }).attackerNames;
-    (r as { attackerNames: string[] }).attackerNames = Array.isArray(names)
-      ? names.filter((n): n is string => typeof n === "string" && !!n)
-      : [];
-  }
   // Piloted-jump records (follow-ons F3): re-sanitized whole on every
   // ensure — a malformed arrival reads as absent, never half-trusted.
   wm.shipArrivals = Array.isArray(wm.shipArrivals)
@@ -391,13 +361,8 @@ export function colonyKey(serverId: string, colonyId: string): string {
   return `${serverId}:${colonyId}`;
 }
 
-/** Display name for a map marker: "Hans's Colony". An unreadable
- *  owner name (a scarred record whose name never landed) reads as an
- *  unknown colony — NEVER the raw value: this exact seam printed
- *  "null's Colony" on the Command Center's glass (null hunt,
- *  Nov 24 2026). */
+/** Display name for a map marker: "Hans's Colony". */
 export function colonyMarkerName(ownerName: string): string {
-  if (typeof ownerName !== "string" || !ownerName.trim()) return "Unknown colony";
   return `${ownerName}'s Colony`;
 }
 

@@ -667,12 +667,7 @@ export function battleEarnFacts(state: GameState, battle: Battle): BattleEarnFac
   } else if (
     battle.defender.colonyId === "chorus-site" ||
     battle.attacker.colonyId === "chorus-site" ||
-    battle.defender.colonyId.startsWith("chorus-") ||
-    // A Chorus STRIKE (chorus-strike.ts): the Chorus force ATTACKS and
-    // this colony defends. The chorusForce lookup below already reads
-    // the attacker side for the grade; the kind must agree, or a
-    // strike files as a "pvp" fight with no grade and no dust truth.
-    battle.attacker.colonyId.startsWith("chorus-")
+    battle.defender.colonyId.startsWith("chorus-")
   ) {
     kind = "chorus-raid";
   } else {

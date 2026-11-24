@@ -2397,7 +2397,6 @@ function PlayPage() {
           token={token ?? undefined}
           onAction={(fn, label) => act(fn, label)}
           onNavigate={switchTab}
-          onCommitSupplies={(z, s) => act(() => launchFn({ data: { token: token!, zoneId: z, scientists: s } }), "launch")}
           onGoLabView={(view) => { setLabViewRequest({ view, nonce: Date.now() }); switchTab("lab"); }}
           onGoWorkshop={(kind) => { setBenchRequest({ kind, nonce: Date.now() }); switchTab("expeditions"); }}
         />
