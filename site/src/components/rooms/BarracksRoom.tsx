@@ -5,12 +5,10 @@
 //
 //   CAVE — the iron-ring dial turns the REAL troop roster (TroopsTab's
 //     data: war/troops rosterByType/rosterByTier over state.troops).
-//     The hologram is the selected troop's own figure (TroopFigure:
-//     the Lab cave cut for Draconians, the race's own portrait for
-//     every other race — Race-Fit interim, Nov 24 2026); touch-spin
-//     by dragging the figure himself — the Draconian Warden carries
-//     his true back cut; every other figure has NO back in the game
-//     (named gap, carried front, said on the wall).
+//     The hologram is the selected troop's real cut (rooms-art
+//     BARRACKS_TROOP_CUTS); touch-spin by dragging the figure himself
+//     — Warden carries his true back cut; the other four have NO back
+//     cut in the game (named gap, carried front, said on the wall).
 //     Stats are carved text on the cave wall from real troop numbers
 //     (job, range, supply weight, at-home count, tier spread, OFF/DEF
 //     from the kind's real weapon family at its built tier). The
@@ -85,8 +83,7 @@ import { recommendedFieldsFor } from "../../game/hero-placement";
 import { defaultPlanForFormation } from "../../game/formation-plan";
 import type { FormationPlan, FormationPlanGroup } from "../../game/formations";
 import { radarTowerHeld } from "../../game/ground/ground-radar";
-import { BARRACKS_SKINS, BARRACKS_TROOP_CUTS, roomHasLabPainting, roomSkinResolution, troopPortraitUrl } from "../../game/rooms-art";
-import TroopFigure from "../TroopFigure";
+import { BARRACKS_SKINS, BARRACKS_TROOP_CUTS, ROOM_TROOP_CUTS, roomHasLabPainting } from "../../game/rooms-art";
 import { WORLD_CONFIG_PUBLIC } from "../../game/world-config";
 
 /** Cave order — the Lab band's order. */
@@ -127,13 +124,6 @@ export default function BarracksRoom({
 }) {
   const [face, setFace] = useState<"cave" | "quarters">("cave");
   const labPainting = roomHasLabPainting("barracks", raceId);
-  /** The skin this stage actually stands on — a "race-family"
-   *  source means the race's troops banner stands in as a holding
-   *  skin for the owed cave painting, and the room names it on a
-   *  plate (the Shipyard pattern, never silently). */
-  const skin = roomSkinResolution("barracks", raceId);
-  const skinRace = (raceId ?? WORLD_CONFIG_PUBLIC.raceLock ?? "").trim().toLowerCase();
-  const skinRaceName = skinRace ? skinRace.charAt(0).toUpperCase() + skinRace.slice(1) : "";
   return (
     <OperationsRoomShell room="barracks" raceId={raceId} title="Barracks"
       sub={face === "cave" ? "The Cave — the band lives here" : "Sleeping Quarters — rack, slate and posts"} onLeave={onLeave}>
@@ -145,15 +135,6 @@ export default function BarracksRoom({
         ? <Cave state={state} now={now} onMuster={onMuster} onToQuarters={() => setFace("quarters")} />
         : <Quarters state={state} onToCave={() => setFace("cave")} onNavigate={onNavigate}
             onOpenMailbox={onOpenMailbox} onAssignField={onAssignField} onSaveFormationPlan={onSaveFormationPlan} />}
-      {/* HOLDING SKIN PLATE — stands only where the race's troops
-          banner stands in for the owed cave painting; the true Lab
-          painting needs no plate. */}
-      {skin.source === "race-family" ? (
-        <p className="pointer-events-none absolute left-1/2 top-[1.5%] w-[88%] -translate-x-1/2 text-center text-[11px] font-semibold text-white/70"
-          data-testid="barracks-holding-skin" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-          Holding skin — the {skinRaceName} troops banner stands in for the barracks until her own cave painting is drawn.
-        </p>
-      ) : null}
     </OperationsRoomShell>
   );
 }
@@ -254,15 +235,8 @@ function Cave({ state, now, onMuster, onToQuarters }: {
   const gateTechId = tierGateLabel(mTier);
   const gateName = gateTechId ? getMusterTech(gateTechId).name : null;
 
-  // RACE-FIT (interim, Nov 24 2026): the band stands on the race's
-  // own portrait where one resolves (TroopFigure); the Lab cave cuts
-  // stand only for Draconians. The Warden's true back belongs to the
-  // Lab set — on a portrait world no back was drawn for any kind, so
-  // his front is carried around like the other four (said on the
-  // wall below, in the portrait set's own words).
-  const portrait = troopPortraitUrl(kind, race);
-  const hasBack = portrait === null && kind === "warden";
-  const showBack = hasBack && facing > 120 && facing < 240;
+  const showBack = kind === "warden" && facing > 120 && facing < 240;
+  const cut = showBack ? BARRACKS_TROOP_CUTS.wardenBack : CUT_OF[kind];
   const squash = Math.abs(Math.cos((facing * Math.PI) / 180));
   const figDrag = useRef<{ x: number; last: number; y: number; accY: number } | null>(null);
   const dialDrag = useRef<{ x: number; acc: number } | null>(null);
@@ -341,7 +315,7 @@ function Cave({ state, now, onMuster, onToQuarters }: {
             aria-label={`Turn the band to the ${label(g)}`}
             onClick={() => step(side === "prev" ? -1 : 1)}
             className={`absolute bottom-[24%] w-[13%] touch-manipulation bg-transparent opacity-45 active:opacity-80 ${side === "prev" ? "left-[1.5%]" : "right-[1.5%]"}`}>
-            <TroopFigure kind={g} raceId={race} draconianSrc={CUT_OF[g]} className="block w-full" />
+            <img src={CUT_OF[g]} alt="" aria-hidden="true" draggable={false} className="block w-full" />
           </button>
         );
       })}
@@ -400,9 +374,7 @@ function Cave({ state, now, onMuster, onToQuarters }: {
           <span aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 rounded-full"
             style={{ boxShadow: "inset 0 0 34px rgba(255,179,92,.4), 0 0 26px rgba(255,179,92,.30)" }} />
         )}
-        <TroopFigure kind={kind} raceId={race} draconianSrc={CUT_OF[kind]}
-          srcOverride={showBack ? BARRACKS_TROOP_CUTS.wardenBack : undefined}
-          alt={`${label(kind)} hologram — drag him to turn him, drag up or down to climb the ladder`}
+        <img src={cut} alt={`${label(kind)} hologram — drag him to turn him, drag up or down to climb the ladder`} draggable={false}
           className="block w-full"
           style={{
             transform: `scale(${DISTANCES[distIdx].scale * (0.9 + (stage / RANK_MAX) * 0.18)}) scaleX(${0.25 + 0.75 * squash})`,
@@ -414,9 +386,7 @@ function Cave({ state, now, onMuster, onToQuarters }: {
         </p>
         <p className="text-center text-[11px] text-sky-200/70" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
           drag him sideways to turn him · up or down to climb the ladder
-          {hasBack ? "" : portrait !== null
-            ? " — no back was drawn for his race's portrait set; his front is carried around (named on the wall)"
-            : " — no back cut was ever drawn for this kind; his front is carried around (named on the wall)"}
+          {kind === "warden" ? "" : " — no back cut was ever drawn for this kind; his front is carried around (named on the wall)"}
         </p>
       </div>
 
@@ -752,7 +722,7 @@ function Quarters({
         )}
       </div>
 
-      <FieldSlate state={state} raceId={race} onSaveFormationPlan={onSaveFormationPlan} onNavigate={onNavigate} />
+      <FieldSlate state={state} onSaveFormationPlan={onSaveFormationPlan} onNavigate={onNavigate} />
 
       {/* POSTS — stones at the quarters' foot; the bench stands beside
           the chosen post as name stones of the earned roster */}
@@ -826,10 +796,9 @@ function Quarters({
 // fires saveFormationPlanFn. No boxed panel — the table IS the field.
 // ============================================================================
 function FieldSlate({
-  state, raceId, onSaveFormationPlan, onNavigate,
+  state, onSaveFormationPlan, onNavigate,
 }: {
   state: GameState;
-  raceId?: string | null;
   onSaveFormationPlan: (formationId: string, plan: FormationPlan) => void;
   onNavigate: (tab: Tab) => void;
 }) {
@@ -885,7 +854,7 @@ function FieldSlate({
             className="absolute w-[9%] max-w-12 -translate-x-1/2 -translate-y-1/2 touch-none"
             style={{ left: `${(g.x / 1.5) * 100}%`, top: `${(g.y / 1.5) * 100}%` }}
             onPointerDown={(e: RPointerEvent<HTMLDivElement>) => { dragId.current = g.id; (e.target as HTMLElement).setPointerCapture?.(e.pointerId); }}>
-            <TroopFigure kind={g.type} raceId={raceId} className="block w-full" style={{ filter: "drop-shadow(0 3px 5px rgba(0,0,0,.65))" }} />
+            <img src={ROOM_TROOP_CUTS[g.type]} alt="" aria-hidden="true" draggable={false} className="block w-full" style={{ filter: "drop-shadow(0 3px 5px rgba(0,0,0,.65))" }} />
             <span className="block text-center text-[10px] font-bold text-white/90" style={{ textShadow: "0 1px 6px rgba(0,0,0,.95)" }}>{g.count} · {g.role.replaceAll("_", " ").toLowerCase()}</span>
           </div>
         ))}

@@ -27,20 +27,10 @@
  *     colony ground (race-neutral game art) until the owed painting
  *     is drawn. Null is honest — it is not a stand-in painting.
  *
- * Shared cuts (doom-buggy, officers, ground, planet) are the
+ * Shared cuts (troops, doom-buggy, officers, ground, planet) are the
  * colony's working figures, shared by Formation / Radar / Satellite /
  * Beachhead / Operations in the Lab set itself; they resolve for
  * every race exactly as the game's other shared cut-outs do.
- *
- * TROOP FIGURES are the exception (Race-Fit interim, Nov 24 2026):
- * the Lab troop cuts are Draconian figures, and a Draconian figure
- * is not a shared cut-out — it is a race's own man. Room troop
- * figures therefore resolve per race through troopPortraitUrl /
- * TroopFigure (the TroopsTab portrait convention): Draconians keep
- * the Lab cuts below (their true skin); every other race stands on
- * its own portrait. Officers stay shared cuts by design — they are
- * named post-holders, the same people on every world; whether the
- * posts wear race faces is the owner's open ruling, not this seam's.
  */
 import { WORLD_CONFIG_PUBLIC } from "./world-config";
 
@@ -141,31 +131,6 @@ export const ROOM_TROOP_CUTS: Record<RoomTroopKind, string> = {
 };
 export const ROOM_TROOP_DISTANCE_CUT = "/art/rooms/shared/troop-distance.webp";
 
-/** The generic troop portraits — the tabs' fallback set (TroopsTab's
- *  TROOP_ART): /art/troops/{kind}.webp, race-neutral game art. */
-export const TROOP_PORTRAITS_GENERIC: Record<RoomTroopKind, string> = {
-  warden: "/art/troops/warden.webp",
-  bulwark: "/art/troops/bulwark.webp",
-  longeye: "/art/troops/longeye.webp",
-  reaver: "/art/troops/reaver.webp",
-  thunder: "/art/troops/thunder.webp",
-};
-
-/**
- * The per-race troop portrait — the exact convention TroopsTab and
- * FormationBuilder already resolve: /art/troops/{race}-{kind}.webp
- * (29 of 30 on disk; nephilim-reaver is the one not yet drawn).
- * Returns null where the Lab room cut stands instead: Draconians —
- * their rooms wear the Lab cuts, the true skin — and the no-race
- * case, mirroring roomSkinResolution's normalization (raceLock
- * stands in when no race is passed).
- */
-export function troopPortraitUrl(kind: RoomTroopKind, raceId?: string | null): string | null {
-  const race = normRace(raceId);
-  if (!race || race === "draconians") return null;
-  return `/art/troops/${race}-${kind}.webp`;
-}
-
 /**
  * Per-room RACE-FAMILY FALLBACK dir (PageBanner skinDir convention):
  * /art/{dir}/{race}-skin.webp in that race's own existing family.
@@ -173,14 +138,7 @@ export function troopPortraitUrl(kind: RoomTroopKind, raceId?: string | null): s
  */
 export const ROOM_RACE_FALLBACK_DIR: Record<RoomId, string | null> = {
   "command-center": "cradle",
-  // Barracks → the race's own troops family as a LABELLED holding
-  // skin (Race-Fit interim, Nov 24 2026): this entry was null, so on
-  // every non-Draconian world the room stood on the shell's bare
-  // stage — no walls of its own at all. The troops skin is the
-  // race's OWN family (troops/{race}-skin.webp stands for all six),
-  // and the room names it a holding skin on a plate until the true
-  // per-race cave painting is drawn.
-  "barracks": "troops",
+  "barracks": null,
   "forge": "forge",
   // Shipyard → the race's own cradle family as a LABELLED holding skin
   // (Race-Fit Audit, Nov 23 2026; Shipyard un-black, Nov 24 2026):
@@ -192,32 +150,13 @@ export const ROOM_RACE_FALLBACK_DIR: Record<RoomId, string | null> = {
   // as another race's), and the room names it a holding skin on a
   // plate until the true per-race yard painting is drawn.
   "shipyard": "cradle",
-  // Cockpits → the race's own cradle family as LABELLED holding
-  // skins (Race-Fit interim, Nov 24 2026): both entries were null,
-  // so the camp-stage cockpit rooms stood on the bare stage on every
-  // non-Draconian world. The Lab furniture cuts keep their painted
-  // seats as interim furniture; the room names the cradle skin a
-  // holding skin on a plate until the true per-race cockpit
-  // paintings are drawn.
-  "buggy-cockpit": "cradle",
-  "ship-cockpit": "cradle",
+  "buggy-cockpit": null,
+  "ship-cockpit": null,
   "proving-ground": null,
   "formation": "formations",
-  // Radar → the race's own warroom family as a LABELLED holding
-  // skin (Race-Fit interim, Nov 24 2026): this entry was null, and
-  // the room papered over the bare stage by painting the shared
-  // (Draconian) colony ground across its own watch field — another
-  // race's ground worn as its own. The watch field now resolves
-  // through this same seam, and the room names the holding skin.
-  "radar": "warroom",
+  "radar": null,
   "satellite": null,
-  // Beachhead → the race's own cradle family as a LABELLED holding
-  // ground (Race-Fit interim, Nov 24 2026): this entry was null, so
-  // roomSkinResolution served the shared (Draconian) colony ground
-  // as the room's backdrop on every world. The cradle skin is the
-  // race's OWN family, named a holding ground on a plate until the
-  // true per-race beachhead ground painting is drawn.
-  "beachhead": "cradle",
+  "beachhead": null,
   "operations": "warroom",
   "camp": "cradle",
 };

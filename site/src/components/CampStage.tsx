@@ -28,8 +28,7 @@ import { useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import type { GameState } from "../game/types";
 import type { Tab } from "../game/nav-slots";
-import { ROOM_SHARED_ART, ROOM_TROOP_CUTS, roomSkinUrl, type RoomTroopKind } from "../game/rooms-art";
-import TroopFigure from "./TroopFigure";
+import { ROOM_SHARED_ART, ROOM_TROOP_CUTS } from "../game/rooms-art";
 import { WORLD_CONFIG_PUBLIC } from "../game/world-config";
 import { unreadCount } from "../game/mailbox";
 
@@ -38,12 +37,6 @@ export interface CampPlace {
   name: string;
   tab: Tab | "proving-plate" | "mail";
   art: string;
-  /** Set where the door's figure is a TROOP (Race-Fit interim, Nov
-   *  24 2026): the figure resolves per race through TroopFigure,
-   *  with `art` as the Draconian stand. Officer figures at the
-   *  doors (Azazel-3, Vesper, Semira, Enki) carry NO troopKind —
-   *  they are named post-holders and stand untouched by design. */
-  troopKind?: RoomTroopKind;
   /** desktop % layout (the Stringing's coded positions) */
   left: number; top: number; width: number;
   /** mobile re-grid % (the Stringing's media query) */
@@ -58,30 +51,17 @@ export const CAMP_PLACES: readonly CampPlace[] = [
   { id: "command", name: "Command Center", tab: "room-command", art: ROOM_SHARED_ART.planetOrbit, left: 33, top: 8.5, width: 26, mLeft: 34.5, mTop: 2.5, ox: 60.5, oy: 12.5, oxm: 62, oym: 4, tourLine: "Start where every order starts, Commander — the chair. The Globe turns over this table: the holdings of the sealed system, administered from right here." },
   { id: "ship-cockpit", name: "Ship Cockpit", tab: "room-ship", art: ROOM_SHARED_ART.officer, left: 79.5, top: 9.5, width: 20, mLeft: 67.5, mTop: 2.5, ox: 75.5, oy: 14, oxm: 59, oym: 4, tourLine: "This is her heart — the ship's own cockpit. Stick, throttle, turret, the works. When you fly, you fly from a post, not a menu." },
   { id: "radar", name: "Radar", tab: "room-radar", art: ROOM_SHARED_ART.semira, left: 0.5, top: 39, width: 16.5, mLeft: 1.5, mTop: 26.5, ox: 13.5, oy: 43, oxm: 27, oym: 29, tourLine: "Semira's watch. You drop your radar posts by hand where you want your eyes. Anything crossing your ring raises a knock — presence and bearing, never a count." },
-  { id: "barracks", name: "Barracks", tab: "room-barracks", art: "/art/rooms/barracks/warden-front.webp", troopKind: "warden", left: 19, top: 32, width: 21.5, mLeft: 34.5, mTop: 26.5, ox: 36.5, oy: 36, oxm: 58, oym: 29, tourLine: "Your troops don't live in a list — they live in the Cave, down in the rock. The Bulge Room and the Armory stand inside with them." },
+  { id: "barracks", name: "Barracks", tab: "room-barracks", art: "/art/rooms/barracks/warden-front.webp", left: 19, top: 32, width: 21.5, mLeft: 34.5, mTop: 26.5, ox: 36.5, oy: 36, oxm: 58, oym: 29, tourLine: "Your troops don't live in a list — they live in the Cave, down in the rock. The Bulge Room and the Armory stand inside with them." },
   { id: "operations", name: "Operations", tab: "room-operations", art: ROOM_SHARED_ART.planetOrbit, left: 42.5, top: 37.5, width: 22, mLeft: 67.5, mTop: 26.5, ox: 37.5, oy: 39, oxm: 58, oym: 54, tourLine: "The globe peeled away — clawed open the Draconian way — and the Circuit alive in the wound, your own skins standing at their sites. Tap JOIN and you float down into it." },
   { id: "forge", name: "Forge", tab: "room-forge", art: "/art/rooms/forge/forge-skin.webp", left: 65, top: 31, width: 19, mLeft: 1.5, mTop: 50.5, ox: 61.5, oy: 35, oxm: 59, oym: 29, tourLine: "Hear that? That's the Forge, and its fires never go out. What's worn gets mended here, what's broken gets made new." },
-  { id: "shipyard", name: "Shipyard", tab: "room-shipyard", art: "/art/rooms/shipyard/shipyard-skin.webp", left: 84.5, top: 37, width: 15.5, mLeft: 34.5, mTop: 50.5, ox: 80.5, oy: 41, oxm: 27, oym: 53, tourLine: "The gantry. Ships are born under that beam — walk up to one and touch her: she spins under your hand, front to back." },
-  { id: "proving", name: "Proving Ground", tab: "proving-plate", art: ROOM_TROOP_CUTS.thunder, troopKind: "thunder", left: 1.5, top: 69, width: 20, mLeft: 67.5, mTop: 50.5, ox: 18, oy: 73, oxm: 27, oym: 77, tourLine: "The range. Every gun in this camp earns its name here first — proven on these stakes before a single one is trusted on the field." },
-  { id: "formation", name: "Formation", tab: "room-formation", art: ROOM_TROOP_CUTS.longeye, troopKind: "longeye", left: 24.5, top: 63, width: 24.5, mLeft: 1.5, mTop: 74.5, ox: 44, oy: 67, oxm: 58, oym: 78, tourLine: "The Quick Flick Field. No plates off a board — you flick your squads onto the ground with a finger and the arrangement IS the formation." },
+  { id: "shipyard", name: "Shipyard", tab: "room-shipyard", art: "/art/rooms/shipyard/shipyard-skin.webp", left: 84.5, top: 37, width: 15.5, mLeft: 34.5, mTop: 50.5, ox: 80.5, oy: 41, oxm: 27, oym: 53, tourLine: "The gantry. Ships are born and healed under that beam — walk up to one and touch her: she spins under your hand, front to back." },
+  { id: "proving", name: "Proving Ground", tab: "proving-plate", art: ROOM_TROOP_CUTS.thunder, left: 1.5, top: 69, width: 20, mLeft: 67.5, mTop: 50.5, ox: 18, oy: 73, oxm: 27, oym: 77, tourLine: "The range. Every gun in this camp earns its name here first — proven on these stakes before a single one is trusted on the field." },
+  { id: "formation", name: "Formation", tab: "room-formation", art: ROOM_TROOP_CUTS.longeye, left: 24.5, top: 63, width: 24.5, mLeft: 1.5, mTop: 74.5, ox: 44, oy: 67, oxm: 58, oym: 78, tourLine: "The Quick Flick Field. No plates off a board — you flick your squads onto the ground with a finger and the arrangement IS the formation." },
   { id: "beachhead", name: "Beachhead", tab: "room-beachhead", art: ROOM_SHARED_ART.enki, left: 51.5, top: 65, width: 24.5, mLeft: 34.5, mTop: 74.5, ox: 48, oy: 69, oxm: 59, oym: 53, tourLine: "Enki's ground. You stage squads and load crates by hand, name your ground, and the embarkation ships out under the command ship's shadow." },
   { id: "buggy", name: "Buggy Cockpit", tab: "room-buggy", art: ROOM_SHARED_ART.doomBuggy, left: 78.5, top: 67, width: 21, mLeft: 67.5, mTop: 74.5, ox: 74.5, oy: 71, oxm: 59, oym: 77, tourLine: "The Doom Buggy, under her shelter. When you JOIN a fight from Operations, you can float down with your buggy under you — and this is the seat you'll land in." },
 ];
 
 /** The Tour's order — the Stringing's fixed stop order. */
-/** The standing race's adjective for the tour's one race-named
- *  sentence — "clawed open the {race} way" (Race-Fit interim, Nov
- *  24 2026). The id-derived fallback (capitalize, drop the trailing
- *  plural) covers any race the map has not met. */
-const RACE_WAY: Record<string, string> = {
-  draconians: "Draconian",
-  watchers: "Watcher",
-  grays: "Gray",
-  nephilim: "Nephilim",
-  anunnaki: "Anunnaki",
-  ashtar: "Ashtar",
-};
-
 export const CAMP_TOUR_ORDER: readonly string[] = [
   "command", "barracks", "forge", "shipyard", "ship-cockpit", "buggy",
   "proving", "formation", "radar", "satellite", "beachhead", "operations",
@@ -130,18 +110,6 @@ export default function CampStage({
 
   const tourPlace = tourIdx != null ? CAMP_PLACES.find((p) => p.id === CAMP_TOUR_ORDER[tourIdx]) ?? null : null;
 
-  // RACE-FIT (interim, Nov 24 2026): the camp stands on the standing
-  // race. The ground resolves through the room seam's cradle family
-  // (Draconians resolve to the shared colony ground — unchanged);
-  // the troop figures at the doors resolve per race; and the
-  // Operations tour line names the standing race's own way.
-  // ground-art's WORLD_ART is NOT touched — it holds only the
-  // draconians entry by design (the c225dac warning).
-  const campRace = (state.race ?? WORLD_CONFIG_PUBLIC.raceLock ?? "").trim().toLowerCase();
-  const campGround = roomSkinUrl("camp", campRace) ?? ROOM_SHARED_ART.colonyGround;
-  const raceWay = RACE_WAY[campRace]
-    ?? (campRace ? campRace.charAt(0).toUpperCase() + campRace.slice(1).replace(/s$/, "") : "Draconian");
-
   const openPlace = (p: CampPlace) => {
     if (p.tab === "proving-plate") { setProvingPlate(true); return; }
     if (p.tab === "mail") { onOpenMailbox(); return; }
@@ -174,7 +142,7 @@ export default function CampStage({
       </header>
 
       <div className="relative min-h-0 w-full flex-1 overflow-hidden">
-        <img src={campGround} alt="" aria-hidden="true" draggable={false}
+        <img src={ROOM_SHARED_ART.colonyGround} alt="" aria-hidden="true" draggable={false}
           className="pointer-events-none absolute inset-0 h-full w-full object-cover" />
 
         {CAMP_PLACES.map((p) => {
@@ -188,15 +156,9 @@ export default function CampStage({
                 className="block w-full touch-manipulation bg-transparent focus-visible:outline-none active:translate-y-0.5">
                 <span className="relative block">
                   {lit ? <span aria-hidden="true" className="absolute -inset-2 rounded-[50%] border-2 border-amber-300/80" style={{ boxShadow: "0 0 22px rgba(255,170,60,.55)" }} /> : null}
-                  {p.troopKind ? (
-                    <TroopFigure kind={p.troopKind} raceId={campRace} draconianSrc={p.art}
-                      className="mx-auto block max-h-[22vh] w-auto max-w-full object-contain"
-                      style={{ filter: "drop-shadow(0 6px 8px rgba(0,0,0,.6))" }} />
-                  ) : (
-                    <img src={p.art} alt="" aria-hidden="true" draggable={false}
-                      className="mx-auto block max-h-[22vh] w-auto max-w-full object-contain"
-                      style={{ filter: "drop-shadow(0 6px 8px rgba(0,0,0,.6))", borderRadius: p.art.endsWith("planet-orbit.webp") || p.art.includes("forge-skin") || p.art.includes("shipyard-skin") ? "50%" : undefined }} />
-                  )}
+                  <img src={p.art} alt="" aria-hidden="true" draggable={false}
+                    className="mx-auto block max-h-[22vh] w-auto max-w-full object-contain"
+                    style={{ filter: "drop-shadow(0 6px 8px rgba(0,0,0,.6))", borderRadius: p.art.endsWith("planet-orbit.webp") || p.art.includes("forge-skin") || p.art.includes("shipyard-skin") ? "50%" : undefined }} />
                 </span>
                 <span className="mt-1 block text-center text-[13px] font-semibold uppercase tracking-wider text-amber-50" style={{ textShadow: "0 2px 6px rgba(0,0,0,.95)" }}>{p.name}</span>
                 {status ? <span className="block text-center text-[11px] uppercase tracking-wide text-white/75" style={{ textShadow: "0 1px 5px rgba(0,0,0,.95)" }}>{status}</span> : null}
@@ -226,7 +188,7 @@ export default function CampStage({
         {tourPlace && !tourParked ? (
           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/60 to-transparent px-4 pb-4 pt-10" data-testid="camp-tour-bar">
             <p className="text-xs font-semibold uppercase tracking-widest text-amber-200">The Tour · Stop {(tourIdx ?? 0) + 1} of {CAMP_TOUR_ORDER.length} — {tourPlace.name}</p>
-            <p className="mt-1 max-w-2xl text-sm leading-relaxed text-white/90">{tourPlace.id === "operations" ? tourPlace.tourLine.replace("the Draconian way", `the ${raceWay} way`) : tourPlace.tourLine}</p>
+            <p className="mt-1 max-w-2xl text-sm leading-relaxed text-white/90">{tourPlace.tourLine}</p>
             <div className="mt-2 flex flex-wrap gap-2">
               <button type="button" disabled={tourIdx === 0} onClick={() => setTourIdx((i) => Math.max(0, (i ?? 0) - 1))}
                 className="rounded-full border border-white/25 px-3 py-2 text-sm text-white/85 disabled:opacity-40">← Back</button>

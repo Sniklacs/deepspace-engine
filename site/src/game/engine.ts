@@ -137,7 +137,7 @@ import { reconcileOracleSeason, sweepOracleFall } from "./oracle-fall";
 import { rollDebriefDay } from "./debrief";
 import { advanceBattles, ensureBattles, freshWarReserve } from "./war/battle-engine";
 import { ensureBattleRelicFolds, settleRelicBattles, rollDeepSiteDust, rollDustLandsDust, dustLandsPays, grantRelicDust, grantRelicPull, coreChanceFor, rollRelicCore, grantRelicCore, relicHashSeed, relicMulberry32, RELIC_CONFIG } from "./relics";
-import { advanceBeachhead, BEACHHEAD_LAYOUT_V, bunkerSize, relayoutBeachhead, repairCommittedForce, repairConversionState, repairForceParts, returnForce, sameController, seedFirstStripBeachhead, type ControllerRef } from "./war/beachheads";
+import { advanceBeachhead, BEACHHEAD_LAYOUT_V, bunkerSize, relayoutBeachhead, returnForce, sameController, seedFirstStripBeachhead, type ControllerRef } from "./war/beachheads";
 import { buildHomeGround } from "./home-ground";
 import { freshSiteName } from "./war/beachhead-names";
 // HERO EARN ENGINE (hero-earn.ts): deed ledger, hero XP, Oracle vouch, and
@@ -1476,30 +1476,11 @@ export function deploySectionTurret(
 
 export function ensureForwardBaseSites(state: GameState): void {
   if (!Array.isArray(state.forwardBaseSites)) state.forwardBaseSites = [];
-  // SCAR SWEEP (Nov 24 2026, beachhead eject hunt): this ensure derefed
-  // s.staged with no entry guard, so a null entry — a scar an older
-  // build's write left in the list — threw INSIDE the repair itself;
-  // and because this ensure ran only inside forward-base verbs, never
-  // on the read path, the scar otherwise sailed through
-  // getState/publicState to the client and threw at render in
-  // BeachheadRoom's site filter (s.beachheadId), unmounting the game.
-  // Strike non-record entries here, at the container's owner, exactly
-  // as ensureBeachheads strikes its own. advance() now calls this
-  // ensure in its preamble, so the read path heals the list too.
-  const cleanSites = state.forwardBaseSites.filter((s) => !!s && typeof s === "object");
-  if (cleanSites.length !== state.forwardBaseSites.length) {
-    log(state, `🧹 The Cradle's books struck ${state.forwardBaseSites.length - cleanSites.length} unreadable forward-base record(s) — no readable base was lost.`);
-    state.forwardBaseSites = cleanSites;
-  }
   for (const s of state.forwardBaseSites) {
-    if (!s.staged || typeof s.staged !== "object") s.staged = { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 };
+    if (!s.staged) s.staged = { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 };
     if (!Array.isArray(s.buildQueue)) s.buildQueue = [];
     if (typeof s.depot !== "number") s.depot = 0;
     if (typeof s.lastTickAt !== "number") s.lastTickAt = Date.now();
-    // A ship that is not a record cannot fly and cannot be read
-    // (fb.ship.phase in the room, the ship machine in the advance) —
-    // she stands down to no ship, the honest fallback.
-    if (s.ship !== undefined && s.ship !== null && typeof s.ship !== "object") s.ship = null;
   }
 }
 
@@ -1672,14 +1653,6 @@ export function ensureBeachheads(state: GameState, now: number): void {
     if (!Array.isArray(bh.bunkers)) bh.bunkers = [];
     else bh.bunkers = bh.bunkers.filter((b) => !!b && typeof b === "object");
     if (!Array.isArray(bh.sectors)) bh.sectors = [];
-    // SCAR REPAIR (Nov 24 2026, beachhead eject hunt): sector ENTRIES
-    // were never filtered — a null entry threw in beachheadSummary's
-    // map (s.id), at render, in both the room and the wide war.
-    else bh.sectors = bh.sectors.filter((s) => !!s && typeof s === "object");
-    // Same family, the ordnance list: advanceBeachhead's prune filter
-    // derefs o.landAt per entry — a null shell record killed the tick.
-    if (bh.ordnance !== undefined && !Array.isArray(bh.ordnance)) bh.ordnance = [];
-    else if (Array.isArray(bh.ordnance)) bh.ordnance = bh.ordnance.filter((o) => !!o && typeof o === "object");
     // Slice 2 backfill (design/beachhead-build.md): pre-column saves
     // gain the marching-columns ledger — no columns on the road, the
     // sequence starts where the (empty) ledger leaves it. Idempotent.
@@ -1697,23 +1670,6 @@ export function ensureBeachheads(state: GameState, now: number): void {
     // a stored size is never overwritten.
     for (const b of bh.bunkers) {
       if (!b.size) b.size = bunkerSize(b);
-      // SCAR REPAIR (Nov 24 2026, beachhead eject hunt): the records
-      // INSIDE a bunker were never repaired by any ensure, so their
-      // scars reached the client and threw at render in the room —
-      // emplaced kit (bunkerDefenses maps it; kitWrecked derefs each
-      // kit; the advance's own depot walk calls .some on it), the
-      // garrison force and both conversion forces (forceCounts
-      // iterates their parts). Healed here, at the container's owner,
-      // through war/beachheads' repair hands (the one kind source).
-      if (b.emplaced !== undefined && !Array.isArray(b.emplaced)) b.emplaced = [];
-      else if (Array.isArray(b.emplaced)) b.emplaced = b.emplaced.filter((k) => !!k && typeof k === "object");
-      if (b.garrison) b.garrison = repairCommittedForce(b.garrison);
-      if (b.conversion) b.conversion = repairConversionState(b.conversion);
-    }
-    // Column parts carry the same scar family — the room reduces
-    // col.parts directly, and the advance judges landings off them.
-    for (const c of bh.columns) {
-      c.parts = repairForceParts(c.parts);
     }
   }
 }
@@ -2863,7 +2819,6 @@ export function advance(state: GameState, now = Date.now()): GameState {
   ensureSanctuary(state); // THE SAMITRA SANCTUARY (owner 2026-10-22): the hospital (additive)
   ensureForwardBases(state, now); // BEACHHEADS: forward bases + shared server band pools (additive)
   ensureBeachheads(state, now); // BEACHHEADS PHASE 1 (design/beachhead.md): the wide-picture fronts (additive; seeds the first strip once)
-  ensureForwardBaseSites(state); // FORWARD BASES: the sites list heals on the read path too (Nov 24 2026, beachhead eject hunt — it ran only inside verbs, so a scarred site record reached the client and threw at render)
   ensureHomeGround(state, now); // THE HOME SECTION (owner Nov 3 2026): the Cradle's own section land (additive; seeds once, never war-ticked)
   ensureTurretPacks(state, now); // TURRET PACKS (Wave 2 WS4): pack ledger backfill + while-away build resolution (additive)
   ensureAlliances(state); // WAR BAND: alliance store + help budget + reinforcements (additive; never wiped by seasons)

@@ -98,8 +98,7 @@ import {
 import { squadDisplayName, squadOf, type StandingSquad } from "../../game/war/squads";
 import type { ManeuverVector } from "../../game/war/war-types";
 import { radarTowerHeld } from "../../game/ground/ground-radar";
-import { ROOM_SHARED_ART, ROOM_TROOP_DISTANCE_CUT } from "../../game/rooms-art";
-import TroopFigure from "../TroopFigure";
+import { ROOM_SHARED_ART, ROOM_TROOP_CUTS, ROOM_TROOP_DISTANCE_CUT } from "../../game/rooms-art";
 import { voiceEngine } from "../../game/voice/voice-engine";
 
 // ---------------------------------------------------------------------------
@@ -943,7 +942,7 @@ export default function FormationRoom({
                   animation: dropIdx >= 0 ? `formationDrop .45s ease-out ${(dropIdx * 0.26).toFixed(2)}s both` : undefined,
                 }}
                 onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setCommsId((cur) => (cur === g.id ? null : g.id)); } }}>
-                <TroopFigure kind={g.type} raceId={raceId}
+                <img src={ROOM_TROOP_CUTS[g.type]} alt="" aria-hidden="true" draggable={false}
                   className="block w-full"
                   style={{ filter: brushing || commsId === g.id ? "drop-shadow(0 0 10px rgba(255,220,120,.9)) drop-shadow(0 5px 6px rgba(0,0,0,.65))" : "drop-shadow(0 5px 6px rgba(0,0,0,.65))" }} />
                 <span className="block text-center text-[11px] font-bold leading-tight text-white/95" style={{ textShadow: "0 1px 6px rgba(0,0,0,.95)" }}>
@@ -960,7 +959,7 @@ export default function FormationRoom({
 
           {/* the scuttling figures, mid-flight */}
           {flies.map((f) => (
-            <FlyFigure key={f.key} fly={f} raceId={raceId} onDone={() => finishFly(f)} />
+            <FlyFigure key={f.key} fly={f} onDone={() => finishFly(f)} />
           ))}
 
           {/* dust */}
@@ -1003,7 +1002,7 @@ export default function FormationRoom({
                   clipPath: "polygon(2% 0, 97% 2%, 100% 92%, 95% 100%, 3% 98%, 0 9%)",
                   boxShadow: "inset 0 0 0 2px rgba(110,180,255,.35), inset 0 0 34px rgba(60,140,255,.18)",
                 }}>
-                <TroopFigure kind={popGroup.type} raceId={raceId}
+                <img src={ROOM_TROOP_CUTS[popGroup.type]} alt="" aria-hidden="true" draggable={false}
                   className="h-32 w-auto flex-none" style={{ filter: "drop-shadow(0 0 14px rgba(90,170,255,.55))" }} />
                 <div className="min-w-0 flex-1 text-[#dceeff]">
                   <p className="text-[19px] font-bold leading-tight text-[#fff6d8]" style={{ textShadow: "0 0 10px rgba(90,170,255,.6)" }}>
@@ -1286,7 +1285,7 @@ export default function FormationRoom({
                     className="touch-manipulation bg-transparent px-0.5 pb-0.5 pt-1 text-center"
                     style={{ transform: isHeld ? "translateY(-4px)" : undefined }}>
                     <span className="block" style={{ filter: isHeld ? "drop-shadow(0 0 8px rgba(255,220,120,.95))" : "drop-shadow(0 5px 4px rgba(0,0,0,.4))" }}>
-                      <TroopFigure kind={type} raceId={raceId}
+                      <img src={ROOM_TROOP_CUTS[type]} alt="" aria-hidden="true" draggable={false}
                         className="mx-auto block h-14 w-auto max-w-full"
                         style={loaded === 0 && ready === 0 ? { opacity: 0.45, filter: "grayscale(.5) brightness(.75)" } : undefined} />
                     </span>
@@ -1411,7 +1410,7 @@ function BulgePop({ group, groups }: { group: FormationPlanGroup; groups: Format
 /** One scuttling figure: rendered at its launch point, transitioned
  *  to its landing over 175 ms, and landed (done) on a 235 ms safety
  *  — the Lab's rule: an animation never holds the room hostage. */
-function FlyFigure({ fly, raceId, onDone }: { fly: FlyState; raceId?: string | null; onDone: () => void }) {
+function FlyFigure({ fly, onDone }: { fly: FlyState; onDone: () => void }) {
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
   useEffect(() => {
@@ -1419,7 +1418,7 @@ function FlyFigure({ fly, raceId, onDone }: { fly: FlyState; raceId?: string | n
     return () => clearTimeout(t);
   }, []);
   return (
-    <TroopFigure kind={fly.type} raceId={raceId}
+    <img src={ROOM_TROOP_CUTS[fly.type]} alt="" aria-hidden="true" draggable={false}
       className="pointer-events-none absolute z-40 w-[13%] max-w-[76px]"
       style={{
         left: `${fly.from.x}%`, top: `${fly.from.y}%`,

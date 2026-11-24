@@ -77,8 +77,6 @@ import {
   TROOP_TYPES,
   addCohort,
   availableWeight,
-  cohortCount,
-  cohortType,
   rosterByType,
   supplyWeight,
   tierPowerMult,
@@ -276,63 +274,6 @@ export interface CommittedForce {
   owner: ControllerRef;
   parts: ForcePart[];
   committedAt: number;
-}
-
-/** SCAR REPAIR (Nov 24 2026, beachhead eject hunt): a committed force's
- *  parts, healed in place. Force records are long-lived and were never
- *  repaired by any ensure, so a scar an older build wrote — a null
- *  part, a kind in a legacy field or capitalized ("Warden"), a count
- *  stored as a string, the parts container itself drifted off-array —
- *  sailed through every read and threw at RENDER in the room's
- *  derivations (forceCounts iterates the parts; the room reduces a
- *  column's parts directly). With no error boundary standing, that
- *  throw unmounted the whole game: the eject.
- *
- *  The heal reads through the ONE kind source (cohortType/cohortCount,
- *  the formation-load fix's): a part naming a recoverable kind keeps
- *  its bodies under the canonical kind with its count coerced to a
- *  number; a part naming no known kind, or no readable bodies, is
- *  struck. A non-array parts container reads as no readable bodies.
- *  Healthy parts pass through untouched. Idempotent. */
-export function repairForceParts(parts: unknown): ForcePart[] {
-  if (!Array.isArray(parts)) return [];
-  const out: ForcePart[] = [];
-  for (const p of parts) {
-    if (!p || typeof p !== "object") continue;
-    const type = cohortType(p);
-    const count = cohortCount(p);
-    if (!type || count <= 0) continue;
-    const rec = p as ForcePart;
-    out.push(rec.type === type && rec.count === count ? rec : { ...rec, type, count });
-  }
-  return out;
-}
-
-/** A committed force healed at its owning ensure: a non-record force
- *  (or one whose owner is not a record) reads as NO force — the honest
- *  fallback, exactly as an absent garrison reads. A record force keeps
- *  its owner and stamp; only its parts are repaired. */
-export function repairCommittedForce(f: unknown): CommittedForce | null {
-  if (!f || typeof f !== "object") return null;
-  const rec = f as CommittedForce;
-  if (!rec.owner || typeof rec.owner !== "object") return null;
-  rec.parts = repairForceParts(rec.parts);
-  return rec;
-}
-
-/** A conversion state healed at the same ensure: unreadable as a
- *  record, or its crew unreadable, reads as NO conversion (the bunker
- *  stands as its garrison/controller say). A readable conversion
- *  keeps its clock and both forces, parts repaired. */
-export function repairConversionState(c: unknown): ConversionState | null {
-  if (!c || typeof c !== "object") return null;
-  const rec = c as ConversionState;
-  if (!rec.by || typeof rec.by !== "object") return null;
-  const crew = repairCommittedForce(rec.crew);
-  if (!crew) return null;
-  rec.crew = crew;
-  rec.defenderForce = repairCommittedForce(rec.defenderForce);
-  return rec;
 }
 
 export function forceCounts(f: CommittedForce | null | undefined): Record<TroopType, number> {

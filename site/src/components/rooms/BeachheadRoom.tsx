@@ -34,15 +34,6 @@
 //     (forwardBaseShipFn load, forwardBaseLaunchFn launch).
 //   ARRIVALS — columns on the road are the real BeachheadColumns,
 //     drawn at columnPositionAt(now); nothing here is generated.
-//   THE MACHINE (beachhead pass, Nov 24 2026) — the buggy is THE
-//     Doom Buggy on her real parked record (vehicle-persistence):
-//     she stands here only when her record names this ground, with
-//     her state carved under her and her GET IN door beside her
-//     (board-request, the boarding build's one machine door). When
-//     she stands elsewhere a parking stone names her ground, her
-//     state and her door — a vehicle is never "just a card" again.
-//     The ship gets the same truth as a board stone when her record
-//     names this ground. Enki speaks through the voice engine.
 import { useMemo, useRef, useState } from "react";
 import type { PointerEvent as RPointerEvent } from "react";
 import OperationsRoomShell from "../OperationsRoomShell";
@@ -55,14 +46,7 @@ import {
 import { TROOP_TYPES, label, rosterByType, type TroopType } from "../../game/war/troops";
 import { packInventory, turretPackStateOf } from "../../game/turret-packs";
 import { assignedEscortId, escortCandidates } from "../../game/escort";
-import { ROOM_SHARED_ART, roomSkinResolution } from "../../game/rooms-art";
-import { WORLD_CONFIG_PUBLIC } from "../../game/world-config";
-import TroopFigure from "../TroopFigure";
-import { savedBuggyFor, savedShipFor } from "../../game/vehicle-persistence";
-import { BUGGY_TANK } from "../../game/vehicle-power";
-import { requestBoarding } from "../../game/board-request";
-import { homeGroundOf } from "../../game/home-ground";
-import { voiceEngine } from "../../game/voice/voice-engine";
+import { ROOM_SHARED_ART, ROOM_TROOP_CUTS } from "../../game/rooms-art";
 
 export type BeachheadRoomOrderOpts = { amount?: number; turret?: string; emplacedIndex?: number };
 export type BeachheadRoomVerb = "garrison" | "assault" | "relieve" | "withdraw" | "stock" | "emplace" | "dismantle" | "clearWreck";
@@ -111,35 +95,6 @@ export default function BeachheadRoom({
   const keeperId = assignedEscortId(state, "beachhead");
   const keeper = keeperId ? escortCandidates(state).find((c) => c.id === keeperId) ?? null : null;
 
-  // THE MACHINES THEMSELVES (beachhead pass, Nov 24 2026): the buggy
-  // in this room is THE Doom Buggy — her real parked record
-  // (vehicle-persistence, the boarding build's machine truth), never
-  // a painted card. She stands in the room only when her record names
-  // THIS beachhead's ground (a beachhead's groundId is its id — the
-  // same id BeachheadView hands GroundView); when she stands
-  // elsewhere the room says where, with her state, and her door walks
-  // to her there (board-request — the one machine door, not forked).
-  const buggyRec = state.vehicleMachines?.buggy ?? null;
-  const buggyHere = bh ? savedBuggyFor(state.vehicleMachines, bh.id) : null;
-  const shipHere = bh ? savedShipFor(state.vehicleMachines, bh.id) : null;
-  const homeGroundId = homeGroundOf(state)?.id ?? null;
-  const groundName = (groundId: string): string => {
-    if (homeGroundId && groundId === homeGroundId) return "the Cradle's ground";
-    const other = beachheads.find((b) => b.id === groundId);
-    return other ? `${other.name}'s ground` : "another ground";
-  };
-  const buggyHullPct = buggyRec ? Math.round(((buggyRec.hull01 ?? 1) as number) * 100) : null;
-  const buggyStateLine = buggyRec
-    ? buggyRec.destroyed
-      ? `a wreck where she stands — hull ${buggyHullPct}%`
-      : `hull ${buggyHullPct}%${buggyRec.power ? ` · fuel ${Math.round(buggyRec.power.fuel * 10) / 10} of ${BUGGY_TANK.fuel} packs · battery ${Math.round(buggyRec.power.battery * 10) / 10} of ${BUGGY_TANK.battery}` : ""}${typeof buggyRec.feed === "number" ? ` · gun feed aboard: ${Math.floor(buggyRec.feed)}` : ""}`
-    : null;
-  const shipStateLine = shipHere
-    ? shipHere.mode === "down"
-      ? "down — a wreck on this ground"
-      : `hull ${Math.round(((shipHere.hull01 ?? 1) as number) * 100)}%${typeof shipHere.feed === "number" ? ` · gun feed aboard: ${Math.floor(shipHere.feed)}` : ""}`
-    : null;
-
   const stagedTotal = TROOP_TYPES.reduce((s, t) => s + staged[t], 0);
   const loadedTotal = TROOP_TYPES.reduce((s, t) => s + loaded[t], 0);
   const myColumns = bh ? bh.columns.filter((c) => sameController(c.owner, viewer)) : [];
@@ -152,11 +107,11 @@ export default function BeachheadRoom({
         ? `${bh.columns.length} column${bh.columns.length === 1 ? "" : "s"} on the road`
         : "the road stands quiet";
 
-  // Enki speaks through the game's voice engine (beachhead pass,
-  // Nov 24 2026) — the raw speechSynthesis bypass the Formation room
-  // already struck is struck here too: one voice path for every room.
   const speak = (line: string) => {
-    voiceEngine.cue({ id: `beachhead-enki-${line.length}-${line.slice(0, 12)}`, line, speaker: { id: "enki" } });
+    try {
+      const synth = window.speechSynthesis;
+      if (synth) { synth.cancel(); synth.speak(new SpeechSynthesisUtterance(line)); }
+    } catch { /* the carved line still reads */ }
   };
   const enkiLine = bh
     ? `${summary?.heldByViewer ?? 0} of ${summary?.total ?? 0} mounds held. ${stagedTotal} staged, ${loadedTotal} loaded by hand. ${lastEvent}.`
@@ -170,28 +125,9 @@ export default function BeachheadRoom({
     setLoaded({ ...ZERO });
   };
 
-  /** The skin this stage stands on — a "race-family" source means
-   *  the race's cradle skin stands in as a holding ground for the
-   *  owed beachhead ground painting, named on a plate (the
-   *  Shipyard pattern). */
-  const skin = roomSkinResolution("beachhead", raceId);
-  const skinRace = (raceId ?? WORLD_CONFIG_PUBLIC.raceLock ?? "").trim().toLowerCase();
-  const skinRaceName = skinRace ? skinRace.charAt(0).toUpperCase() + skinRace.slice(1) : "";
-
   return (
     <OperationsRoomShell room="beachhead" raceId={raceId} title="Beachhead"
       sub="Enki's post — landing and embarkation" onLeave={onLeave}>
-      {/* HOLDING SKIN PLATE — stands only where the race's cradle
-          skin stands in for the owed ground painting. It sits at
-          13%, below the room's own front-status lines — at the
-          shell's 1.5% it collided with them on glass (drive frame
-          08, Nov 24 2026). */}
-      {skin.source === "race-family" ? (
-        <p className="pointer-events-none absolute left-1/2 top-[13%] z-10 w-[88%] -translate-x-1/2 text-center text-[11px] font-semibold text-white/70"
-          data-testid="beachhead-holding-skin" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-          Holding skin — the {skinRaceName} cradle stands in for the beachhead ground until her own ground painting is drawn.
-        </p>
-      ) : null}
       {!bh ? (
         <div className="absolute inset-x-[6%] top-[32%] text-center" data-testid="beachhead-room-empty">
           <p className="text-base text-white/90" style={{ textShadow: "0 2px 10px rgba(0,0,0,.95)" }}>No beachhead stands yet.</p>
@@ -205,14 +141,8 @@ export default function BeachheadRoom({
         </div>
       ) : (
         <>
-          {/* BOARD STONES — counts + last event, carved at the pad's edge.
-              z-10 (beachhead pass, Nov 24 2026): the ground layer below
-              is inset-0 and later in the DOM, so it stood OVER this row
-              and ate every tap meant for it — the wide-war door, the
-              front stones and the ship's door were dead under a
-              transparent sheet (elementFromPoint at their centers
-              returned the ground). The row stands above the ground. */}
-          <div className="absolute inset-x-[2%] top-[1.5%] z-10 flex flex-wrap gap-x-4 gap-y-0.5" data-testid="beachhead-board">
+          {/* BOARD STONES — counts + last event, carved at the pad's edge */}
+          <div className="absolute inset-x-[2%] top-[1.5%] flex flex-wrap gap-x-4 gap-y-0.5" data-testid="beachhead-board">
             <span className="text-[12px] font-bold uppercase tracking-wider text-white/85" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
               {bh.name} — mounds {summary?.total ?? 0} · held {summary?.heldByViewer ?? 0} · empty {summary?.empty ?? 0} · turning {summary?.converting ?? 0}
             </span>
@@ -230,13 +160,6 @@ export default function BeachheadRoom({
               style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
               The wide war — the standing face →
             </button>
-            {shipHere ? (
-              <button type="button" data-testid="ship-board" onClick={() => requestBoarding("ship", bh.id)}
-                className="touch-manipulation bg-transparent text-[12px] font-semibold text-amber-100/90 underline decoration-dotted underline-offset-4"
-                style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-                Your ship stands on this ground — {shipStateLine} · Get in →
-              </button>
-            ) : null}
           </div>
 
           {/* THE GROUND — mounds at their real positions, garrisons as figures */}
@@ -269,7 +192,7 @@ export default function BeachheadRoom({
                     </span>
                   </button>
                   {b.garrison && counts[topKind] > 0 ? (
-                    <TroopFigure kind={topKind} raceId={raceId}
+                    <img src={ROOM_TROOP_CUTS[topKind]} alt="" aria-hidden="true" draggable={false}
                       className="pointer-events-none absolute -top-7 right-[-14px] w-6" style={{ filter: "drop-shadow(0 3px 4px rgba(0,0,0,.6))" }} />
                   ) : null}
                 </div>
@@ -282,8 +205,8 @@ export default function BeachheadRoom({
               const pos = columnPositionAt(col, dest, now);
               const topKind = col.parts.reduce<TroopType>((best, p) => (p.count > (col.parts.find((q) => q.type === best)?.count ?? 0) ? p.type : best), col.parts[0]?.type ?? "warden");
               return (
-                <TroopFigure key={col.id} kind={topKind} raceId={raceId}
-                  testId={`column-${col.id}`}
+                <img key={col.id} src={ROOM_TROOP_CUTS[topKind]} alt="" aria-hidden="true" draggable={false}
+                  data-testid={`column-${col.id}`}
                   className="pointer-events-none absolute w-7 -translate-x-1/2 -translate-y-1/2 opacity-95"
                   style={{ left: `${4 + pos.x * 92}%`, top: `${14 + pos.y * 58}%`, filter: "drop-shadow(0 3px 5px rgba(0,0,0,.65))" }} />
               );
@@ -304,9 +227,7 @@ export default function BeachheadRoom({
               buggy to load her by hand; the buggy herself sends them */}
           <div className="absolute bottom-[15%] left-[2%] w-[30%] max-w-[260px]" data-testid="beachhead-apron">
             <p className="text-[11px] font-bold uppercase tracking-widest text-white/55" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-              {buggyHere
-                ? "The apron — tap a kind to stage · drag a figure onto the buggy to load"
-                : "The apron — tap a kind to stage · the buggy stands elsewhere, so the mound stones send the staged force"}
+              The apron — tap a kind to stage · drag a figure onto the buggy to load
             </p>
             <div className="mt-1 flex items-end gap-2">
               {TROOP_TYPES.map((t) => (
@@ -326,7 +247,7 @@ export default function BeachheadRoom({
                       }
                       setDragKind(null);
                     }}>
-                    <TroopFigure kind={t} raceId={raceId} className="block w-full" style={{ filter: "drop-shadow(0 3px 5px rgba(0,0,0,.6))", opacity: atHome[t] > 0 ? 1 : 0.35 }} />
+                    <img src={ROOM_TROOP_CUTS[t]} alt="" aria-hidden="true" draggable={false} className="block w-full" style={{ filter: "drop-shadow(0 3px 5px rgba(0,0,0,.6))", opacity: atHome[t] > 0 ? 1 : 0.35 }} />
                   </div>
                   <button type="button" data-testid={`stage-${t}`} disabled={atHome[t] - staged[t] - loaded[t] <= 0}
                     onClick={() => setStaged((s) => ({ ...s, [t]: s[t] + 1 }))}
@@ -345,50 +266,16 @@ export default function BeachheadRoom({
             </div>
           </div>
 
-          {/* THE BUGGY — the machine herself, on her parked record.
-              Standing here: tap her, loaded, with a mound chosen, and
-              she ships; her state is carved under her and her GET IN
-              door stands beside her (the one machine door — board-
-              request to this ground, where BeachheadView's GroundView
-              seats the player by the same verb as the walk-up door).
-              Standing elsewhere: no card pretends she is here — a
-              parking stone names her ground, her state, and her door. */}
-          {buggyHere ? (
-            <div ref={buggyRef} className="absolute bottom-[16%] left-[38%] w-[17%] max-w-40" data-testid="beachhead-buggy"
-              style={{ background: "radial-gradient(ellipse at 50% 38%, rgba(0,0,0,.52), transparent 72%)" }}>
-              <button type="button" data-testid="buggy-send" onClick={sendLoaded}
-                className="touch-manipulation bg-transparent" aria-label={loadedTotal > 0 ? "The loaded buggy — tap to send her to the chosen mound" : "The Doom Buggy — nothing loaded yet"}>
-                <img src={ROOM_SHARED_ART.doomBuggy} alt="" aria-hidden="true" draggable={false} className="block w-full" style={{ filter: "drop-shadow(0 5px 7px rgba(0,0,0,.65))" }} />
-                <span className="block text-center text-[11px] font-bold text-amber-100/90" style={{ textShadow: "0 1px 6px rgba(0,0,0,.95)" }}>
-                  {loadedTotal > 0 ? `Loaded: ${TROOP_TYPES.filter((t) => loaded[t] > 0).map((t) => `${label(t)} ×${loaded[t]}`).join(" · ")} — tap her to send` : "Nothing loaded — drag staged figures onto her"}
-                </span>
-              </button>
-              <p className="mt-0.5 text-center text-[10px] leading-snug text-white/75" style={{ textShadow: "0 1px 6px rgba(0,0,0,.95)" }} data-testid="buggy-state">
-                The Doom Buggy — {buggyRec?.destroyed ? "a wreck on this ground" : "standing on this ground"} · {buggyStateLine}
-              </p>
-              <button type="button" data-testid="buggy-board" onClick={() => requestBoarding("buggy", bh.id)}
-                className="mt-0.5 w-full touch-manipulation bg-transparent text-center text-[11px] font-bold uppercase tracking-wider text-amber-100/90 underline decoration-dotted underline-offset-4"
-                style={{ textShadow: "0 1px 6px rgba(0,0,0,.95)" }}>
-                Get in — her seat
-              </button>
-            </div>
-          ) : (
-            <div className="absolute bottom-[16%] left-[36%] w-[24%] max-w-60 px-1" data-testid="beachhead-buggy-away"
-              style={{ background: "radial-gradient(ellipse at 50% 42%, rgba(0,0,0,.55), transparent 74%)" }}>
-              <p className="text-[11px] leading-snug text-white/80" style={{ textShadow: "0 1px 6px rgba(0,0,0,.95)" }}>
-                {buggyRec
-                  ? <>The Doom Buggy stands on {groundName(buggyRec.groundId)} — {buggyStateLine}. She is not on this ground, so no hand loads her here.</>
-                  : <>The Doom Buggy has not stood on any ground yet — she waits at the Cradle.</>}
-              </p>
-              {buggyRec || homeGroundId ? (
-                <button type="button" data-testid="buggy-board" onClick={() => requestBoarding("buggy", buggyRec?.groundId ?? homeGroundId!)}
-                  className="mt-1 touch-manipulation bg-transparent text-[11px] font-bold uppercase tracking-wider text-amber-100/90 underline decoration-dotted underline-offset-4"
-                  style={{ textShadow: "0 1px 6px rgba(0,0,0,.95)" }}>
-                  Go to her — get in
-                </button>
-              ) : null}
-            </div>
-          )}
+          {/* THE BUGGY — tap her, loaded, with a mound chosen: she ships */}
+          <div ref={buggyRef} className="absolute bottom-[16%] left-[38%] w-[17%] max-w-40" data-testid="beachhead-buggy">
+            <button type="button" data-testid="buggy-send" onClick={sendLoaded}
+              className="touch-manipulation bg-transparent" aria-label={loadedTotal > 0 ? "The loaded buggy — tap to send her to the chosen mound" : "The Doom Buggy — nothing loaded yet"}>
+              <img src={ROOM_SHARED_ART.doomBuggy} alt="" aria-hidden="true" draggable={false} className="block w-full" style={{ filter: "drop-shadow(0 5px 7px rgba(0,0,0,.65))" }} />
+              <span className="block text-center text-[11px] font-bold text-amber-100/90" style={{ textShadow: "0 1px 6px rgba(0,0,0,.95)" }}>
+                {loadedTotal > 0 ? `Loaded: ${TROOP_TYPES.filter((t) => loaded[t] > 0).map((t) => `${label(t)} ×${loaded[t]}`).join(" · ")} — tap her to send` : "Nothing loaded — drag staged figures onto her"}
+              </span>
+            </button>
+          </div>
 
           {/* ORDER STONES — the chosen mound's verbs, on stones at the edge */}
           {selected ? (

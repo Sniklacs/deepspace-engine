@@ -236,7 +236,6 @@ import RadarRoom from "../components/rooms/RadarRoom";
 // retired — the whole satellite operation lives in Operations now
 // (rooms/OperationsRoom.tsx). The SatelliteRoom file is deleted.
 import BeachheadRoom from "../components/rooms/BeachheadRoom";
-import StageBoundary from "../components/StageBoundary";
 import OperationsRoom from "../components/rooms/OperationsRoom";
 import ReturnToAvatar from "../components/ReturnToAvatar";
 import TransitLine from "../components/TransitLine";
@@ -2124,24 +2123,17 @@ function PlayPage() {
         />
       )}
       {tab === "camp" ? (
-        <StageBoundary stage="camp" onBack={() => switchTab("colony")} backLabel="the Cradle">
         <CampStage
           state={state}
           onEnter={(t) => switchTab(t)}
           onOpenMailbox={() => { setMailboxOpen(true); sound.click(); }}
           onClose={() => { switchTab("colony"); requestAnimationFrame(() => document.getElementById("nav-tab-camp")?.focus()); }}
         />
-        </StageBoundary>
       ) : tab === "room-command" ? (
-        <StageBoundary stage="room-command" onBack={() => switchTab("camp")} backLabel="Camp">
         <CommandCenterRoom state={state} now={now} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onOpenOfficer={() => { openWindow("help-guide"); sound.click(); }} />
-        </StageBoundary>
       ) : tab === "room-barracks" ? (
-        <StageBoundary stage="room-barracks" onBack={() => switchTab("camp")} backLabel="Camp">
         <BarracksRoom state={state} now={now} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onOpenMailbox={() => { setMailboxOpen(true); sound.click(); }} onAssignField={(field, heroId) => act(() => assignFieldHeroFn({ data: { token: token!, field, heroId } }), "escort")} onSaveFormationPlan={(formationId, plan) => act(() => saveFormationPlanFn({ data: { token: token!, formationId, plan } }), "save formation plan")} onMuster={(type, count, tier) => act(() => musterTroopsFn({ data: { token: token!, type, count, tier: tier ?? 1 } }), "muster")} />
-        </StageBoundary>
       ) : tab === "room-forge" ? (
-        <StageBoundary stage="room-forge" onBack={() => switchTab("camp")} backLabel="Camp">
         <ForgeRoom
           state={state}
           now={now}
@@ -2158,9 +2150,7 @@ function PlayPage() {
           onForgeRoll={(recipeId, requestId) => act(() => forgeRollFn({ data: { token: token!, recipeId, requestId } }), "build")}
           onForgeMelt={(itemId) => act(() => forgeMeltFn({ data: { token: token!, itemId } }), "success")}
         />
-        </StageBoundary>
       ) : tab === "room-shipyard" ? (
-        <StageBoundary stage="room-shipyard" onBack={() => switchTab("camp")} backLabel="Camp">
         <ShipyardRoom
           state={state}
           now={now}
@@ -2171,21 +2161,13 @@ function PlayPage() {
           onAction={(fn, label) => act(fn, label)}
           onVehicleFit={(vehicle, change, fitCtx) => act(() => applyVehicleFitFn({ data: { token: token!, vehicle, change, atBase: fitCtx.atBase, moving: fitCtx.moving } }), "success")}
         />
-        </StageBoundary>
       ) : tab === "room-buggy" ? (
-        <StageBoundary stage="room-buggy" onBack={() => switchTab("camp")} backLabel="Camp">
         <BuggyCockpitRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onGetIn={() => getInMachine("buggy")} />
-        </StageBoundary>
       ) : tab === "room-ship" ? (
-        <StageBoundary stage="room-ship" onBack={() => switchTab("camp")} backLabel="Camp">
         <ShipCockpitRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onAssignField={(field, heroId) => act(() => assignFieldHeroFn({ data: { token: token!, field, heroId } }), "escort")} onOpenComms={() => { openWindow("comms"); sound.click(); }} onGetIn={() => getInMachine("ship")} />
-        </StageBoundary>
       ) : tab === "room-proving" ? (
-        <StageBoundary stage="room-proving" onBack={() => switchTab("camp")} backLabel="Camp">
         <ProvingGroundRoom raceId={state.race} onLeave={() => switchTab("camp")} />
-        </StageBoundary>
       ) : tab === "room-formation" ? (
-        <StageBoundary stage="room-formation" onBack={() => switchTab("camp")} backLabel="Camp">
         <FormationRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onOpenOfficer={() => { openWindow("help-guide"); sound.click(); }} onSaveFormationPlan={(formationId, plan) => act(() => saveFormationPlanFn({ data: { token: token!, formationId, plan } }), "save formation plan")} onOpenLoadout={() => switchTab("formations")} onCreateFormation={async (name, type, heroId) => {
           // MAKE (Formation Room re-carry, Nov 24 2026): the room's
           // CARVE NEW stone fires the real create verb; the new
@@ -2204,21 +2186,13 @@ function PlayPage() {
             return created?.id ?? null;
           } catch { return null; }
         }} />
-        </StageBoundary>
       ) : tab === "room-radar" ? (
-        <StageBoundary stage="room-radar" onBack={() => switchTab("camp")} backLabel="Camp">
         <RadarRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onEmplaceRadar={(beachheadId, bunkerId) => act(() => beachheadOrderFn({ data: { token: token!, beachheadId, bunkerId, verb: "emplace", troops: { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 }, turret: "radar-tower" } }), "emplace")} onWaypoints={(groundId, book) => { waypointsSyncFn({ data: { token: token!, groundId, book } }).catch(() => {}); }} />
-        </StageBoundary>
       ) : tab === "room-beachhead" ? (
-        <StageBoundary stage="room-beachhead" onBack={() => switchTab("camp")} backLabel="Camp">
         <BeachheadRoom state={state} now={now} raceId={state.race} onLeave={() => switchTab("camp")} onOpenWideWar={() => switchTab("beachhead")} onOrder={(beachheadId, bunkerId, verb, troops, opts) => act(() => beachheadOrderFn({ data: { token: token!, beachheadId, bunkerId, verb, troops, amount: opts?.amount, turret: opts?.turret, emplacedIndex: opts?.emplacedIndex } }), verb)} onForwardBaseShip={(siteId, loadAmount) => act(() => forwardBaseShipFn({ data: { token: token!, siteId, loadAmount } }), "forward base ship")} onForwardBaseLaunch={(siteId) => act(() => forwardBaseLaunchFn({ data: { token: token!, siteId } }), "forward base launch")} />
-        </StageBoundary>
       ) : tab === "room-operations" ? (
-        <StageBoundary stage="room-operations" onBack={() => switchTab("camp")} backLabel="Camp">
         <OperationsRoom state={state} now={now} raceId={state.race} token={token} onLeave={() => { const back = opsReturn?.tab ?? "camp"; if (opsReturn?.picker) setExpPickerSignal(Date.now()); setOpsReturn(null); setOpsFocusZoneId(null); switchTab(back); }} onNavigate={(t) => switchTab(t)} onEnterBattle={(battleId) => { requestBattleEntry(battleId); switchTab("battles"); }} onLaunchExpedition={(z, s) => act(() => launchFn({ data: { token: token!, zoneId: z, scientists: s } }), "launch")} onFormRaid={() => act(() => createRaidFn({ data: { token: token! } }), "createRaid")} onLaunchRaid={(raidId) => act(() => launchRaidFn({ data: { token: token!, raidId } }), "launchRaid")} onRallySite={({ name, zoneId, heart }) => act(() => rallyCreateFn({ data: { token: token!, name: `Rally at ${name}`.slice(0, 60), targetKind: heart ? "chorus-site" : "defense-point", targetLabel: name, zoneId, launchAt: Date.now() + 30 * 60_000 } }), "rally")} onRespondToRaid={(r) => { void respondToIncomingRaid(r); }} onEnterSiteGround={(zone) => requestReturnToAvatar(siteGroundId(zone.id))} onEnterHomeGround={() => { const hg = homeGroundOf(state); if (hg) requestReturnToAvatar(hg.id); }} onBeginResearch={(t, l) => act(() => beginResearchFn({ data: { token: token!, techId: t, leaderId: l } }), "research")} onOpenStore={() => { setLedgerOpen(true); sound.click(); }} onPrepareSite={(zone, s) => { setOpsFocusZoneId(zone.id); goPrepareAtBench(zone.id, s); }} onGoThere={(dest) => act(() => soloFlightFn({ data: { token: token!, ...goThereFnArgs(dest) } }), "soloFlight")} focusZoneId={opsFocusZoneId} onFocusConsumed={() => setOpsFocusZoneId(null)} />
-        </StageBoundary>
       ) : tab === "circuit" ? (
-        <StageBoundary stage="circuit" onBack={() => switchTab("colony")} backLabel="the Cradle">
         <CircuitPage
           state={state}
           token={token!}
@@ -2261,9 +2235,7 @@ function PlayPage() {
           onSheetZoneConsumed={() => setCircuitSheetZoneId(null)}
           onRespondToRaid={(r) => respondToIncomingRaid(r)}
         />
-        </StageBoundary>
       ) : tab === "beachhead" ? (
-        <StageBoundary stage="beachhead" onBack={() => switchTab("colony")} backLabel="the Cradle">
         <BeachheadPage
           state={state}
           now={now}
@@ -2271,7 +2243,6 @@ function PlayPage() {
           onAction={(fn, label) => act(fn, label)}
           onClose={() => { switchTab("colony"); requestAnimationFrame(() => document.getElementById("nav-tab-beachhead")?.focus()); }}
         />
-        </StageBoundary>
       ) : (
         <>
       <AppShell
@@ -2349,25 +2320,6 @@ function PlayPage() {
           </div>
         </div>
       )}
-      {/* THE TAB WINDOWS' BOUNDARY (Beachhead follow-up, Nov 24 2026):
-          the AppShell else-branch's tab faces render here, inside the
-          shell — until this wrap they stood outside any boundary, so
-          one render throw in a tab window unmounted the whole app (the
-          last eject door; the stage branches got their boundaries in
-          the Beachhead pass). The SAME StageBoundary stands here,
-          keyed by tab: each tab mounts its own boundary, a caught tab
-          resets when the player switches away and back, and Back
-          leaves the fallen window for a standing one — the Cradle for
-          every tab, Camp for the Cradle itself (mirroring the camp
-          stage's own boundary). On the healthy path the boundary
-          renders its children bare — no wrapper node, no layout or
-          chrome change. */}
-      <StageBoundary
-        key={tab}
-        stage={`tab-${tab}`}
-        onBack={() => switchTab(tab === "colony" ? "camp" : "colony")}
-        backLabel={tab === "colony" ? "Camp" : "the Cradle"}
-      >
       {tab === "colony" && (
         <CradleScreen
           state={state}
@@ -2598,7 +2550,6 @@ function PlayPage() {
         />
       )}
       {tab === "lab" && <LabTab state={state} now={now} viewRequest={labViewRequest} onGoExpeditions={() => switchTab("expeditions")} onStudy={(k, burn) => act(() => studyFn({ data: { token: token!, kind: k, ...(burn !== undefined ? { burn } : {}) } }), "study")} onDeploy={(d) => act(() => deployFn({ data: { token: token!, domain: d } }), "deploy")} onBeginResearch={(t, l) => act(() => beginResearchFn({ data: { token: token!, techId: t, leaderId: l } }), "research")} onAllocatePoint={(lid, attr) => act(() => allocateLeaderPointFn({ data: { token: token!, leaderId: lid, attr } }), "success")} onChooseSpec={(lid, path) => act(() => chooseSpecializationFn({ data: { token: token!, leaderId: lid, path } }), "success")} onChooseRevelation={(c) => act(() => chooseRevelationFn({ data: { token: token!, choice: c } }), "success")} onBuildProbe={() => act(() => buildProbeFn({ data: { token: token! } }), "buildProbe")} onLaunchProbe={(sid) => act(() => launchProbeFn({ data: { token: token!, serverId: sid } }), "launchProbe")} onCollectProbe={(pid) => act(() => collectProbeFn({ data: { token: token!, probeId: pid } }), "collectProbe")} onBuildTier={(id) => act(() => startBuildingTierFn({ data: { token: token!, buildingId: id } }), "build")} onGoCradle={() => switchTab("colony")} />}
-      </StageBoundary>
       </AppShell>
       <SettingsSheet
         open={settingsOpen}

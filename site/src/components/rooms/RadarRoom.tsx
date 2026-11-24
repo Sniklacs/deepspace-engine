@@ -46,9 +46,7 @@ import {
   type WaypointBook,
 } from "../../game/waypoints";
 import { HOME_GROUND_ID } from "../../game/home-ground";
-import { ROOM_SHARED_ART, roomSkinResolution, roomSkinUrl } from "../../game/rooms-art";
-import { WORLD_CONFIG_PUBLIC } from "../../game/world-config";
-import TroopFigure from "../TroopFigure";
+import { ROOM_SHARED_ART, ROOM_TROOP_CUTS } from "../../game/rooms-art";
 import { TURRET_SPRITES } from "../../game/turret-art";
 import { voiceEngine } from "../../game/voice/voice-engine";
 
@@ -163,24 +161,9 @@ export default function RadarRoom({
     return { x: 50 + ring.rx * Math.cos(a), y: 50 + ring.ry * Math.sin(a) };
   };
 
-  /** The skin this stage stands on — a "race-family" source means
-   *  the race's warroom banner stands in as a holding skin for the
-   *  owed radar painting, named on a plate (the Shipyard pattern). */
-  const skin = roomSkinResolution("radar", raceId);
-  const skinRace = (raceId ?? WORLD_CONFIG_PUBLIC.raceLock ?? "").trim().toLowerCase();
-  const skinRaceName = skinRace ? skinRace.charAt(0).toUpperCase() + skinRace.slice(1) : "";
-
   return (
     <OperationsRoomShell room="radar" raceId={raceId} title="Radar"
       sub="Semira's watch — the perimeter stands here" onLeave={onLeave}>
-      {/* HOLDING SKIN PLATE — stands only where the race's warroom
-          banner stands in for the owed radar painting. */}
-      {skin.source === "race-family" ? (
-        <p className="pointer-events-none absolute left-1/2 top-[1.5%] z-10 w-[88%] -translate-x-1/2 text-center text-[11px] font-semibold text-white/70"
-          data-testid="radar-holding-skin" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-          Holding skin — the {skinRaceName} warroom banner stands in for the radar room until her own painting is drawn.
-        </p>
-      ) : null}
       {/* emitter glow under the holo */}
       <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-[86%] h-24 w-56 -translate-x-1/2 rounded-[50%] bg-cyan-400/15 blur-xl" />
 
@@ -199,12 +182,7 @@ export default function RadarRoom({
           }}
           onPointerUp={() => { dragRef.current = null; }}
         >
-          {/* the watch field's ground resolves through the room
-              seam (Race-Fit interim, Nov 24 2026): Draconians keep
-              the shared colony ground; every other race's field
-              stands on its own warroom family — never the Draconian
-              ground painting worn as its own. */}
-          <img src={roomSkinUrl("radar", raceId) ?? ROOM_SHARED_ART.colonyGround} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover opacity-90" />
+          <img src={ROOM_SHARED_ART.colonyGround} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover opacity-90" />
           {/* the watch ring + its six handles */}
           <svg className="absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
             <ellipse cx={50} cy={50} rx={ring.rx} ry={ring.ry} fill="rgba(56,189,248,.07)" stroke="#38bdf8" strokeWidth={0.5} strokeDasharray="2 1.4" />
@@ -236,12 +214,8 @@ export default function RadarRoom({
                 }
               }}
             >
-              {p.tower ? (
-                <img src={TURRET_SPRITES[RADAR_TOWER_KIND as TurretKind]} alt="" draggable={false}
-                  className="w-full drop-shadow-[0_0_10px_rgba(56,189,248,.8)]" />
-              ) : (
-                <TroopFigure kind="longeye" raceId={raceId} className="mx-auto w-3/5 opacity-70" />
-              )}
+              <img src={p.tower ? TURRET_SPRITES[RADAR_TOWER_KIND as TurretKind] : ROOM_TROOP_CUTS.longeye} alt="" draggable={false}
+                className={p.tower ? "w-full drop-shadow-[0_0_10px_rgba(56,189,248,.8)]" : "mx-auto w-3/5 opacity-70"} />
             </button>
           ))}
           {/* the hero's real stand, when he stands on the home ground */}

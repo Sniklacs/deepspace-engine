@@ -430,7 +430,7 @@ export function playerAlliance(state: GameState): Alliance | null {
   if (!store || !state.gameId) return null;
   for (const id of Object.keys(store)) {
     const a = store[id];
-    if (a && Array.isArray(a.members) && a.members.some((m) => m.colonyId === state.gameId)) {
+    if (a && Array.isArray(a.members) && a.members.some((m) => !!m && typeof m === "object" && m.colonyId === state.gameId)) {
       return a;
     }
   }
@@ -464,18 +464,28 @@ export function buildGlobeMarkers(state: GameState, now: number): GlobeMarker[] 
 
   // Incoming raids — pulsing markers riding the home position (inbound to
   // the player's colony), fanned slightly so several don't stack.
-  const raids = (wm?.incomingRaids ?? []).filter((r) => !r.resolved);
+  // Scar second wall (command-center null hunt, Nov 24 2026):
+  // ensureWorldMap heals these records at the source, but this builder
+  // is read by surfaces that may hold a state the ensure has not
+  // reached — a null entry or a non-array attackerNames must read as
+  // "Unknown raiders", never throw and never print a raw null.
+  const raids = (wm?.incomingRaids ?? []).filter(
+    (r) => !!r && typeof r === "object" && !r.resolved,
+  );
   raids.forEach((r, i) => {
     const fan = (i - (raids.length - 1) / 2) * 7;
     const etaMs = Math.max(0, (r.landsAt || now) - now);
     const etaMin = Math.floor(etaMs / 60000);
     const etaSec = Math.floor((etaMs % 60000) / 1000);
+    const attackerNames = Array.isArray(r.attackerNames)
+      ? r.attackerNames.filter((n) => typeof n === "string" && !!n)
+      : [];
     markers.push({
       id: `raid:${r.raidId}`,
       layer: "raids",
       lat: Math.max(-78, Math.min(78, homePos.lat + fan * 0.4)),
       lon: homePos.lon + fan,
-      label: r.attackerNames.join(", ") || "Unknown raiders",
+      label: attackerNames.join(", ") || "Unknown raiders",
       sublabel: `Touchdown in ${etaMin > 0 ? `${etaMin}m ` : ""}${etaSec}s`,
       color: GLOBE_LAYER_META.raids.color,
       icon: "raid",
@@ -506,6 +516,7 @@ export function buildGlobeMarkers(state: GameState, now: number): GlobeMarker[] 
   // Known colonies — husks split into their own layer.
   const known = wm ? Object.values(wm.known) : [];
   for (const c of known) {
+    if (!c || typeof c !== "object") continue; // scar second wall — see raids above
     const key = `${c.serverId}:${c.id}`;
     const pos = colonyGlobePosition(key);
     const isHusk = c.status === "husk";
@@ -538,8 +549,11 @@ export function buildGlobeMarkers(state: GameState, now: number): GlobeMarker[] 
   // stays pure and never seeds the store.
   const myAlliance = playerAlliance(state);
   if (myAlliance) {
-    const memberIds = new Set(myAlliance.members.map((m) => m.colonyId));
+    const memberIds = new Set(
+      myAlliance.members.filter((m) => !!m && typeof m === "object").map((m) => m.colonyId),
+    );
     for (const c of known) {
+      if (!c || typeof c !== "object") continue; // scar second wall — see raids above
       if (c.status === "husk") continue; // dead ground — the husks layer owns it
       if (c.id === state.gameId) continue; // home itself — the home layer owns it
       const mine = !!c.subClaim; // the player's own sub colony, held for the band
