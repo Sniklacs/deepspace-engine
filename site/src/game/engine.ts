@@ -147,7 +147,6 @@ import { processHeroEarn } from "./hero-earn";
 // hero-earn's twin scan paying battle/arena wins into unclaimedRewards.
 import { processBattleRewards } from "./battle-rewards";
 import { processAfterActionReports } from "./after-action";
-import { advanceChorusStrikes, settleChorusStrikes } from "./chorus-strike";
 import { accrueEscortExperience, assignFieldHero, escortCandidates, escortHeroUnit, ESCORT_CONFIG } from "./escort";
 import {
   createMemorial,
@@ -2833,13 +2832,6 @@ export function advance(state: GameState, now = Date.now()): GameState {
     }
   }
   colonyNodeId(state); // every colony stands on a node (backfills old saves)
-  // CHORUS STRIKES (game/chorus-strike.ts) — Hook A: file a strike
-  // whose trigger stands and stand up the battle of any strike whose
-  // touchdown came due. Runs BEFORE the klaxon sweep so a strike
-  // filed this tick can sound its alarm this tick, and before
-  // advanceBattles so a strike that landed while the commander was
-  // away resolves on this same tick through the real path.
-  for (const line of advanceChorusStrikes(state, now)) log(state, line);
   const firedAlarm = sweepRaidAlarms(state, now); // SATELLITE KLAXON: incoming raids on watched nodes
   if (firedAlarm) broadcastRaidAlarm(state, firedAlarm); // alliance-wide: the whole war band hears it
   ensureReTime(state, now); // RE-TIME: energy pool + deploy slot (no-op on a fresh save)
@@ -3147,14 +3139,6 @@ export function advance(state: GameState, now = Date.now()): GameState {
   // actual cohorts (newest-first) and lands in the memorial feed. Idempotent
   // per battle; no-op until a creator stamps a commit.
   resolveRosterCasualties(state);
-  // CHORUS STRIKES — Hook B: settle landed strikes whose battles
-  // resolved (the defense rally resolves defender-side, the stakes
-  // land exactly once). Runs AFTER resolveRosterCasualties (the
-  // casualties are real; rally losses read off the pledge book) and
-  // BEFORE advanceRallies, so the pooled rally path never resolves a
-  // strike's defense rally attacker-side — and before after-action
-  // filing, so the strike's report carries the settled truth.
-  for (const line of settleChorusStrikes(state, now)) log(state, line);
   // ARENA (war/arena.ts): sweep stale challenges (locks release) and record
   // resolved arena bouts — the bout ledger feeds the public ladder; the
   // `arena-result` fx tells the guest's save. Runs AFTER

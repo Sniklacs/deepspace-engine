@@ -501,11 +501,11 @@ export default function OperationsRoom({
             >
               {/* the footprint: covered glow or honest dark */}
               {isCovered && (
-                <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-[62%] h-16 w-24 -translate-x-1/2 rounded-full"
+                <div aria-hidden="true" className="absolute left-1/2 top-[62%] h-16 w-24 -translate-x-1/2 rounded-full"
                   style={{ background: stage > 0 ? "radial-gradient(ellipse at center, rgba(56,214,255,.28), transparent 70%)" : "radial-gradient(ellipse at center, rgba(0,0,0,.6), transparent 70%)" }} />
               )}
               {isFocus && (
-                <div aria-hidden="true" className="ops-focus-ring pointer-events-none absolute left-1/2 top-[55%] h-20 w-20 -translate-x-1/2 -translate-y-1/2 rounded-full" style={{ border: "2px solid rgba(56,214,255,.8)" }} />
+                <div aria-hidden="true" className="ops-focus-ring absolute left-1/2 top-[55%] h-20 w-20 -translate-x-1/2 -translate-y-1/2 rounded-full" style={{ border: "2px solid rgba(56,214,255,.8)" }} />
               )}
               <button
                 type="button"
