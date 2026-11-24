@@ -14,7 +14,6 @@ import { readdirSync, statSync } from "node:fs";
 import { XSOLLA_WEBHOOK_PATH, handleXsollaWebhookRequest, webhookResponse } from "./src/game/payments/webhook-route";
 import { BETA_SIGNUP_PATH, betaSignupCorsHeaders, handleBetaSignupRequest, betaSignupResponse } from "./src/game/beta-signup-route";
 import { HIT_PATH, handleHitRequest, hitResponse } from "./src/game/hit-route";
-import { TICK_PATH, handleTickRequest, tickResponse } from "./src/game/tick-route";
 import { OWNER_PATH, handleOwnerRequest, ownerResponse } from "./src/game/owner-route";
 import { RESET_PASSWORD_PATH, handleResetPasswordRequest, resetPasswordResponse } from "./src/game/reset-route";
 import { OWNER_RECOVERY_PATH, handleOwnerRecoveryRequest, ownerRecoveryResponse } from "./src/game/owner-recovery-route";
@@ -266,27 +265,6 @@ export async function appFetch(req: Request): Promise<Response> {
       });
     }
     return hitResponse(await handleHitRequest({ rawBody: await req.text() }));
-  }
-  /**
-   * THE SERVER TICKER (Nov 24 2026) — the clock for away saves.
-   * Transport-layer for the same reason as the counter: status codes,
-   * not a page, and the dev host must behave identically. The handler
-   * owns the fail-closed secret gate; this host hands it the body +
-   * the Authorization header.
-   */
-  if (pathname === TICK_PATH) {
-    if (req.method !== "POST") {
-      return new Response(JSON.stringify({ ok: false, error: "method_not_allowed" }), {
-        status: 405,
-        headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", allow: "POST" },
-      });
-    }
-    return tickResponse(
-      await handleTickRequest({
-        rawBody: await req.text(),
-        authorization: req.headers.get("authorization"),
-      }),
-    );
   }
   /**
    * THE OWNER READOUT (owner 2026-10-26) — traffic + the beta list behind

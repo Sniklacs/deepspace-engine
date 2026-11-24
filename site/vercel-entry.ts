@@ -23,7 +23,6 @@ import {
   betaSignupResponse,
 } from "./src/game/beta-signup-route";
 import { HIT_PATH, handleHitRequest, hitResponse } from "./src/game/hit-route";
-import { TICK_PATH, handleTickRequest, tickResponse } from "./src/game/tick-route";
 import { isPortalWorldId } from "./src/game/site-origin";
 import { OWNER_PATH, handleOwnerRequest, ownerResponse } from "./src/game/owner-route";
 import { RESET_PASSWORD_PATH, handleResetPasswordRequest, resetPasswordResponse } from "./src/game/reset-route";
@@ -1041,35 +1040,6 @@ export default async function vercelHandler(
       for await (const chunk of req) chunks.push(chunk as Buffer);
       const rawBody = Buffer.concat(chunks).toString("utf-8");
       const webRes = hitResponse(await handleHitRequest({ rawBody }));
-      res.statusCode = webRes.status;
-      webRes.headers.forEach((value, key) => res.setHeader(key, value));
-      res.end(await webRes.text());
-      return;
-    }
-    // The server ticker (Nov 24 2026) — the clock for away saves.
-    // POST /api/tick { secret } runs one strikes-only sweep of this
-    // world's saves (game/ticker.ts). The handler owns the fail-closed
-    // secret gate (503 unconfigured / 403 mismatch, the raid
-    // endpoints' shape); this host only hands it the body + the
-    // Authorization header, exactly like serve.ts.
-    if (pathname === TICK_PATH) {
-      res.setHeader("cache-control", "no-store");
-      if (req.method !== "POST") {
-        res.statusCode = 405;
-        res.setHeader("content-type", "application/json; charset=utf-8");
-        res.setHeader("allow", "POST");
-        res.end(JSON.stringify({ ok: false, error: "method_not_allowed" }));
-        return;
-      }
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(chunk as Buffer);
-      const rawBody = Buffer.concat(chunks).toString("utf-8");
-      const webRes = tickResponse(
-        await handleTickRequest({
-          rawBody,
-          authorization: typeof req.headers.authorization === "string" ? req.headers.authorization : null,
-        }),
-      );
       res.statusCode = webRes.status;
       webRes.headers.forEach((value, key) => res.setHeader(key, value));
       res.end(await webRes.text());
