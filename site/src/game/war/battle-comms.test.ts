@@ -101,6 +101,9 @@ describe("comms event specs", () => {
       phase: false,
       reserve: false,
       siege: false,
+      // A squad hollering for help is an alarm, not a report
+      // (response squads, owner Nov 24 2026).
+      holler: true,
       // The Adjutant's lines are a person's voice, never an alarm
       // (the Adjutant build, Nov 1 2026; "siege" completes a map the
       // siege kind itself never got added to).

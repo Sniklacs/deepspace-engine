@@ -82,6 +82,7 @@ export type CommsEventKind =
   | "phase"
   | "reserve"
   | "siege"
+  | "holler"
   | "adjutant";
 
 export interface CommsSpec {
@@ -154,6 +155,18 @@ export function commsFor(kind: CommsEventKind, detail: string, speakerName?: str
       return { source: "RESERVE", message: detail, critical: false };
     case "siege":
       return { source: "SIEGE", message: detail, critical: false };
+    case "holler":
+      // RESPONSE SQUADS (owner Nov 24 2026): a squad whose attrition
+      // runs well ahead of the field hollers for help — the bubble is
+      // the squad's own call, sourced by its name (the caller passes
+      // it as speakerName) and carrying the spoken line verbatim as
+      // detail. Critical: a squad in trouble is the commander's
+      // business the moment it speaks.
+      return {
+        source: speakerName ? speakerName.toUpperCase() : "SQUAD",
+        message: detail,
+        critical: true,
+      };
     case "adjutant":
       // THE ADJUTANT (owner, Nov 1 2026): in the guided first battle the
       // drill is run by a person — the commander's adjutant, on the
@@ -184,6 +197,7 @@ export const COMMS_EVENT_KINDS: readonly CommsEventKind[] = [
   "phase",
   "reserve",
   "siege",
+  "holler",
   "adjutant",
 ];
 

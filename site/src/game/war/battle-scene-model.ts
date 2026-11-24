@@ -14,6 +14,7 @@
 import type { Battle, BattleSide, ManeuverVector } from "./war-types";
 import type { TroopType } from "./troops";
 import type { TurretKind } from "./beachheads";
+import { MIN_UNIT_SEPARATION, relaxSeparation } from "./unit-separation";
 
 /** Renderable unit kinds on the tactical map. */
 export type SceneUnitKind = TroopType | "dropship" | "turret";
@@ -690,6 +691,33 @@ function buildUnits(seed: number): SceneUnit[] {
         enterAtS: s.enterAtS,
         ...(s.onCall ? { onCall: true } : {}),
       });
+    }
+  }
+  // SPREAD THE MUSTER (arena spacing, owner Nov 24 2026): the random
+  // draws above lay men anywhere inside a lane — including exactly on
+  // top of each other, skins stacked so neither the commander nor the
+  // hit flashes can tell them apart. Before the scene ships, relax
+  // both position sets to the separation law (unit-separation.ts):
+  // the fighting stands per side (every squad shares the field at
+  // once, so stands separate across squads too), and the muster
+  // starts per side+vector wave (a wave lands together; waves an
+  // hour apart never share the ground). Deterministic — the same
+  // seed still lays out the same field, only an unstacked one.
+  const sepClamp = (p: { x: number; y: number }) => {
+    p.x = clampWorldX(p.x);
+    p.y = clampWorldY(p.y);
+  };
+  for (const side of ["attacker", "defender"] as BattleSide[]) {
+    const mine = units.filter((u) => u.side === side);
+    const stands = mine.map((u) => ({ x: u.tx, y: u.ty }));
+    relaxSeparation(stands, MIN_UNIT_SEPARATION, 64, sepClamp);
+    mine.forEach((u, i) => {
+      u.tx = stands[i].x;
+      u.ty = stands[i].y;
+    });
+    for (const vector of Object.keys(VECTOR_LANES) as ManeuverVector[]) {
+      const wave = mine.filter((u) => u.vector === vector);
+      relaxSeparation(wave, MIN_UNIT_SEPARATION, 64, sepClamp);
     }
   }
   return units;

@@ -164,6 +164,16 @@ import {
   type MoveWatch,
   type WatchUnit,
 } from "../../game/war/battle-comms";
+import { separateLiveUnits } from "../../game/war/unit-separation";
+import {
+  freshHollerLedger,
+  pickHoller,
+  recordHoller,
+  type HollerLedger,
+  type SquadAttrition,
+} from "../../game/war/response-holler";
+import { voiceEngine } from "../../game/voice/voice-engine";
+import { voiceDirectionFor } from "../../game/voice/voice-direction";
 import { battleSfx } from "../../game/war/battle-sfx";
 import {
   VOICE_DEFAULT_PACES,
@@ -1455,6 +1465,18 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
   // direct fire. A squad on the "return" discipline answers only while
   // this stamp is fresh (RETURN_FIRE_WINDOW_S).
   const squadUnderFireRef = useRef<Map<string, number>>(new Map());
+  // RESPONSE SQUADS — THE HOLLER (owner Nov 24 2026): the ledger of
+  // who has called for help and when (response-holler.ts judges the
+  // field against it — relative attrition, one voice at a time,
+  // cooldowns). Checked on a half-second throttle, never per frame.
+  const hollerLedgerRef = useRef<HollerLedger>(freshHollerLedger());
+  const hollerCheckRef = useRef(0);
+  // The separation law's world clamp (unit-separation.ts): figures
+  // pushed apart stay on the field.
+  const sepClamp = (p: { x: number; y: number }) => {
+    p.x = clampWorldX(p.x);
+    p.y = clampWorldY(p.y);
+  };
   // CHARGE breach (owner 2026-10-22): the lane x of a broken charge's
   // gap in the enemy line. The gap is real while a friendly unit holds
   // the far side of it; follow-on forces moving in the lane may pass.
@@ -1680,6 +1702,8 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       );
       squadKillAtRef.current = new Map();
       engineKillAtRef.current = { attacker: -99, defender: -99 };
+      hollerLedgerRef.current = freshHollerLedger();
+      hollerCheckRef.current = 0;
       clearRadarFeed();
     }
     registerTurrets(
@@ -2630,6 +2654,20 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
         }
       }
 
+      // --- separation (arena spacing, owner Nov 24 2026) ------------------
+      // No two figures on the same ground. Construction spread the
+      // muster (battle-scene-model), but the fight itself converges
+      // men — a hot drop lands a squad on one picked point, a cover
+      // follow stacks the coverer onto the covered, doctrine stamps
+      // walk squads through each other. After every position write of
+      // this tick (state machine, charge, cover, follow) and before
+      // combat reads positions, relax the live field to the separation
+      // law: MIN_UNIT_SEPARATION between every pair of standing
+      // figures, both sides, all squads (unit-separation.ts). Orders,
+      // ranges and targets are untouched — this is where a man STANDS,
+      // never what he was told to do.
+      separateLiveUnits(unitsRef.current, sepClamp);
+
       // --- combat ---------------------------------------------------------
       fireAcc += sdt;
       if (combatLive && fireAcc > 0.28) {
@@ -2846,6 +2884,65 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
         // The tick's damage resolves through the governor — scaled, capped
         // per squad, shields-first. No burst wipes.
         flushDamage();
+      }
+
+      // --- response squads: the holler (owner Nov 24 2026) ----------------
+      // A squad taking a pounding — its attrition running well ahead
+      // of every other squad on the field — hollers out for cover,
+      // backup, reinforcements (response-holler.ts judges it: relative
+      // attrition, present-tense fire, one voice at a time, cooldown
+      // discipline). The call stands three ways at once: a critical
+      // comms bubble sourced by the squad's name, a voice cue through
+      // the voice engine (the squad leader's own voice where a
+      // direction is defined for him, else the field voice), and a
+      // pulse on the squad's figures so the commander SEES who is
+      // calling. The guided drill carries no hustle comms (owner
+      // ruling 2026-11-05) — the holler never fires there. The holler
+      // only reports the need: a reserve answers it solely where the
+      // player designed one into his formation (strategy boundary,
+      // owner Nov 24 2026) — nothing here designates or moves one.
+      if (!scene.guided && t - hollerCheckRef.current >= 0.5) {
+        hollerCheckRef.current = t;
+        const bySquad = new Map<string, SceneUnit[]>();
+        for (const u of unitsRef.current) {
+          const arr = bySquad.get(u.squadId) ?? [];
+          arr.push(u);
+          bySquad.set(u.squadId, arr);
+        }
+        const names = new Map(buildSquads(unitsRef.current).map((s) => [s.id, s.name]));
+        const picture: SquadAttrition[] = [];
+        for (const [squadId, members] of bySquad) {
+          picture.push({
+            squadId,
+            side: members[0].side,
+            name: names.get(squadId) ?? squadId,
+            startStrength: members.reduce((s, u) => s + (u.entryHp01 ?? u.hp01), 0),
+            nowStrength: members.reduce((s, u) => s + (u.state === "dead" ? 0 : u.hp01), 0),
+            alive: members.filter((u) => u.state !== "dead").length,
+            entered: members.some((u) => u.state !== "staging"),
+            lastUnderFireS: squadUnderFireRef.current.get(squadId) ?? null,
+          });
+        }
+        const call = pickHoller(picture, t, hollerLedgerRef.current);
+        if (call) {
+          hollerLedgerRef.current = recordHoller(hollerLedgerRef.current, call.squadId, t);
+          postComms("holler", call.line, call.name);
+          // The squad's voice where one is defined: its leader's —
+          // the direction table resolves hero handles; without one,
+          // the field voice (narrator direction) carries the call.
+          const leaderUnit = unitsRef.current.find((u) => u.squadId === call.squadId && u.leader);
+          const slug = leaderUnit?.name
+            ? leaderUnit.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")
+            : "";
+          const speakerId = slug && voiceDirectionFor(slug) ? slug : "narrator";
+          voiceEngine.cue({
+            id: `holler-${call.squadId}-${hollerLedgerRef.current.count}`,
+            line: call.line,
+            speaker: { id: speakerId },
+          });
+          const live = unitsRef.current.filter((u) => u.squadId === call.squadId && u.state !== "dead");
+          if (live.length > 0) highlightRef.current = { units: live, until: t + 6 };
+        }
       }
 
       // --- continuous voices + boots (Phase 2 — the Truth Law) ------------
@@ -6324,8 +6421,8 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
    *  drowned his charge; see game/war/bubble-lifetime.ts).
    *  Critical alerts pulse and carry the alert ping; routine comms get a
    *  softer blip. Both respect mute (the sfx live-gate). */
-  const postComms = (kind: CommsEventKind, detail: string) => {
-    const spec = commsFor(kind, detail, kind === "adjutant" ? adjutant.def.name : undefined);
+  const postComms = (kind: CommsEventKind, detail: string, speakerName?: string) => {
+    const spec = commsFor(kind, detail, kind === "adjutant" ? adjutant.def.name : speakerName);
     const id = commsIdRef.current++;
     const bubble = { id, source: spec.source, message: spec.message, critical: spec.critical, atS: simTRef.current };
     setComms((prev) => pushBubble(prev, bubble));
