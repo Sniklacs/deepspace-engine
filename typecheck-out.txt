@@ -1,6 +1,0 @@
-$ bun run scripts/typecheck-guard.ts
-=== TYPECHECK GUARD — the shipped app (src/), which `vite build` does not check ===
-typescript 5.9.3 · 127.9s · 78 diagnostics
-  undefined identifiers (fatal, never baselined) : 0
-  pre-existing type debt (baselined)             : 78 [TS18048×2 TS2307×1 TS2322×9 TS2339×30 TS2345×9 TS2353×1 TS2367×2 TS2739×3 TS2741×5 TS2769×3 TS2820×1 TS6133×9 TS7006×1 TS7053×2]
-TYPECHECK-GUARD: OK

@@ -298,11 +298,6 @@ export function emptyWorldMap(now: number): WorldMapState {
 export function ensureWorldMap(state: { worldMap?: WorldMapState }, now: number = Date.now()): WorldMapState {
   if (!state.worldMap) state.worldMap = emptyWorldMap(now);
   const wm = state.worldMap;
-  // The known-colonies map was never repaired here: a legacy save
-  // whose worldMap predates it (or holds it null) threw in every
-  // Object.values(wm.known) walk — resolveSubColonies first — and
-  // killed the state read (timer re-hunt, Nov 23 2026).
-  if (!wm.known || typeof wm.known !== "object" || Array.isArray(wm.known)) wm.known = {};
   if (!Array.isArray(wm.raids)) wm.raids = [];
   if (!Array.isArray(wm.raidWarnings)) wm.raidWarnings = [];
   if (!Array.isArray(wm.incomingRaids)) wm.incomingRaids = [];

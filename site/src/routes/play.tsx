@@ -238,6 +238,7 @@ import OperationsRoom from "../components/rooms/OperationsRoom";
 import ReturnToAvatar from "../components/ReturnToAvatar";
 import TransitLine from "../components/TransitLine";
 import { consumeReturnRequest, subscribeReturnRequests, returnRequestSnapshot, requestReturnToAvatar } from "../game/presence-return";
+import { boardRequestSnapshot, consumeBoardRequest, requestBoarding, subscribeBoardRequests, type BoardMachine } from "../game/board-request";
 import { subscribeCrossingReturns, crossingReturnSnapshot } from "../game/crossing-return";
 import { globeViewStore } from "../game/globe-view-store";
 import { homeGroundOf } from "../game/home-ground";
@@ -904,6 +905,44 @@ function PlayPage() {
     route();
     return subscribeReturnRequests(route);
   }, [state]);
+
+  // THE MACHINE DOOR — ROUTING (boarding fix, Nov 23 2026): a
+  // cockpit's GET IN names a machine and the ground she stands on
+  // (game/board-request.ts). This effect walks the shell to the tab
+  // that owns that ground — the presence router's own table — and
+  // the ground's host consumes the request and opens the ground
+  // with the board intent. The one exception is consumed HERE: an
+  // arrival world (xw:) has no board host yet (named gap — a
+  // machine left abroad is still reached by presence return +
+  // walk-up), so the router eats its request rather than leaving
+  // it standing to misroute a later mount.
+  useEffect(() => {
+    if (!state) return;
+    const route = () => {
+      const req = boardRequestSnapshot();
+      if (!req) return;
+      const gid = req.groundId;
+      if (gid === homeGroundOf(state)?.id || gid.startsWith("subsec-")) switchTab("colony");
+      else if ((state.beachheads ?? []).some((b) => b.id === gid)) switchTab("beachhead");
+      else if (gid.startsWith(SITE_GROUND_PREFIX)) switchTab("circuit");
+      else if (gid.startsWith("xw:")) consumeBoardRequest(req.nonce);
+    };
+    route();
+    return subscribeBoardRequests(route);
+  }, [state]);
+
+  // A cockpit's GET IN, one word for both rooms (boarding fix):
+  // the machine's ground is read off her parked record; no record
+  // stands = she waits at the home door park, so the home ground
+  // is her ground. Falls back to the Cradle itself only when no
+  // home ground exists yet (a colony still founding).
+  const getInMachine = (machine: BoardMachine) => {
+    if (!state) return;
+    const rec = state.vehicleMachines?.[machine] ?? null;
+    const gid = rec?.groundId ?? homeGroundOf(state)?.id ?? null;
+    if (gid) requestBoarding(machine, gid);
+    else switchTab("colony");
+  };
 
   // TRANSIT LINE — TAP ROUTING (Nov 13 2026): the line's tap names
   // a crossing; this walks the shell to the tab that owns it. The
@@ -2120,9 +2159,9 @@ function PlayPage() {
           onVehicleFit={(vehicle, change, fitCtx) => act(() => applyVehicleFitFn({ data: { token: token!, vehicle, change, atBase: fitCtx.atBase, moving: fitCtx.moving } }), "success")}
         />
       ) : tab === "room-buggy" ? (
-        <BuggyCockpitRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} />
+        <BuggyCockpitRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onGetIn={() => getInMachine("buggy")} />
       ) : tab === "room-ship" ? (
-        <ShipCockpitRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onAssignField={(field, heroId) => act(() => assignFieldHeroFn({ data: { token: token!, field, heroId } }), "escort")} onOpenComms={() => { openWindow("comms"); sound.click(); }} />
+        <ShipCockpitRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onAssignField={(field, heroId) => act(() => assignFieldHeroFn({ data: { token: token!, field, heroId } }), "escort")} onOpenComms={() => { openWindow("comms"); sound.click(); }} onGetIn={() => getInMachine("ship")} />
       ) : tab === "room-proving" ? (
         <ProvingGroundRoom raceId={state.race} onLeave={() => switchTab("camp")} />
       ) : tab === "room-formation" ? (

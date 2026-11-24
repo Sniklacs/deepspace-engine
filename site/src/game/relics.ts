@@ -2221,16 +2221,6 @@ export function settleRelicBattles(state: GameState, now: number): number {
       winnerIsMine = !!rally && rally.callerId === myId;
     }
     if (!winnerIsMine) return;
-    // A Chorus STRIKE battle (chorus-strike.ts) — the Chorus force
-    // ATTACKED this colony and the colony defended — is NOT priced
-    // here: this branch reads the grade off battle.zoneId, which for
-    // a strike names the colony's ground, not the strike's origin,
-    // so it would pay grade-1 dust whatever force actually came (the
-    // §1.12 trap). The strike's own settle pays its dust off the
-    // strike record, gated by CHORUS_STRIKE_DUST_ON_DEFENSE_WIN —
-    // this path stands down so the win is never paid twice, and
-    // never paid by accident.
-    if (b.defender.colonyId === myId && b.attacker.colonyId.startsWith(CHORUS_SITE_COLONY_ID_PREFIX)) return;
     const foeId =
       b.attacker.colonyId === myId || b.attacker.colonyId === winner
         ? b.defender.colonyId

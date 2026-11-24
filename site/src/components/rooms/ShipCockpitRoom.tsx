@@ -2,11 +2,21 @@
 // The camp stage: the command ship's helm standing at its camp
 // place — the Green Halo painting as the room, the jet stick and
 // thrust lever cuts at their painted seats. ONE verb: GET IN,
-// worked into the stick itself — honest about boarding law, like
-// the Buggy room: she is boarded by walking up (~6 m) on the
-// ground; GET IN walks the player to her real door (the beachhead
-// ground / her home ground at the Cradle), never a fake flight
-// inside the room.
+// worked into the stick itself.
+//
+// GET IN IS THE MACHINE DOOR (boarding fix, Nov 23 2026): the
+// first integration wired it to the beachhead TAB — every ship
+// entry dumped the player on the wide-war face, wherever she
+// actually stood, and the seat was never reached (the owner's
+// floor report). GET IN now raises the board request
+// (game/board-request): the shell routes to the ground HER record
+// names, the ground's host opens it, and GroundView stands the
+// player at her side and fires the same mounting verb the walk-up
+// BOARD door fires — the seat is the ground's own real seat (the
+// Green Halo skin on it, in CockpitDash), never a fake flight
+// inside this room. Boarding is never fuel-gated: a dry ship
+// still takes her pilot in, and the flight gate speaks from the
+// seat, exactly as at her side in person.
 //
 // CREW POSTS: the four painted crew stations on the console edge
 // are the tap targets for the game's REAL hero-post appointments
@@ -45,7 +55,7 @@ const STATIONS: { id: string; label: string; field: EscortFieldId; left: number 
 ];
 
 export default function ShipCockpitRoom({
-  state, raceId, onLeave, onNavigate, onAssignField, onOpenComms,
+  state, raceId, onLeave, onNavigate, onAssignField, onOpenComms, onGetIn,
 }: {
   state: GameState;
   raceId?: string | null;
@@ -53,6 +63,8 @@ export default function ShipCockpitRoom({
   onNavigate: (tab: Tab) => void;
   onAssignField: (field: EscortFieldId, heroId: string | null) => void;
   onOpenComms: () => void;
+  /** GET IN — the machine door: to her ground, and into her seat */
+  onGetIn: () => void;
 }) {
   const [stationId, setStationId] = useState("pilot");
   const station = STATIONS.find((s) => s.id === stationId) ?? STATIONS[0];
@@ -77,8 +89,8 @@ export default function ShipCockpitRoom({
       <button
         type="button"
         data-testid="ship-get-in"
-        aria-label="Get in — go to the ground where she stands"
-        onClick={() => onNavigate("beachhead")}
+        aria-label="Get in — to the ground where she stands, and into her seat"
+        onClick={onGetIn}
         className="absolute touch-manipulation bg-transparent"
         style={{ left: "12%", top: "42%", width: "26%", height: "26%" }}
       >
@@ -101,13 +113,8 @@ export default function ShipCockpitRoom({
             : "She stands at the door park — no parked record yet."}
         </p>
         <p className="mt-1 text-[12px] leading-snug text-white/65" style={shadow}>
-          Boarding is walk-up, by law — GET IN takes you to her ground; step up to her there.
+          GET IN takes you to the ground where she stands and puts you in her seat — stick, throttle and the snapback switch are live in there. Boarding is never fuel-gated: a dry ship still takes you in, and her tanks are loaded from the seat.
         </p>
-        <button type="button" data-testid="ship-home-ground-door" onClick={() => onNavigate("colony")}
-          className="mt-1.5 touch-manipulation bg-transparent text-right text-[12px] font-semibold text-sky-200/90 underline decoration-dotted underline-offset-4"
-          style={shadow}>
-          Her home ground stands at the Cradle →
-        </button>
       </div>
 
       {/* THE LOGISTICS SEAT's standing reads (its station is below):

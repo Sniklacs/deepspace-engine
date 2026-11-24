@@ -2254,6 +2254,8 @@ export default function GroundView({
   homeWaypoint,
   onFlyHome,
   resumePose,
+  boardIntent,
+  onBoardIntentSettled,
   machineRace,
   buggyAboardShip,
   onRecoveryVerb,
@@ -2566,6 +2568,21 @@ export default function GroundView({
    *  this only speaks for a cold entry (a new session, a fresh
    *  login). Absent/null = spawn at the door, as always. */
   resumePose?: Pose | null;
+  /** THE MACHINE DOOR'S INTENT (boarding fix, Nov 23 2026;
+   *  game/board-request.ts): the host opened this ground because a
+   *  cockpit's GET IN named this machine. On the first frames after
+   *  she stands on this ground, the loop walks the hero to her side
+   *  (inside her own boarding radius) and fires the SAME mounting
+   *  verb the walk-up BOARD door fires — the arrival is placement,
+   *  the mounting is the ground's own verb with its gates read
+   *  live. Absent = no door named her; the ground behaves exactly
+   *  as it always did. */
+  boardIntent?: "buggy" | "ship" | null;
+  /** The intent settled — seated, answered at her side (wrecked /
+   *  down / not standing here), or timed out. The host clears its
+   *  held intent on this word so a later plain visit to the ground
+   *  never replays a spent boarding. */
+  onBoardIntentSettled?: (() => void) | null;
   /** The colony's race id — the machines' POWER ORDER reads it
    *  (game/vehicle-power.ts: the fleet burns fuel first; the Unbound
    *  invert). Absent = the fleet default order. */
@@ -3541,7 +3558,14 @@ export default function GroundView({
    *  R/F keys run it up/down on desktop; the ship panel's slider
    *  owns it on touch. Reset to 0 at every takeoff. */
   const shipThrottleRef = useRef(0);
-  const vehPropsRef = useRef({ enableVehicles: !!enableVehicles, pilotLevel: pilotLevel ?? 1, hasShip: !!hasShip, fits: vehicleFits ?? null, fitSig: "", buggyName: "Doom Buggy", shipName: "Ship", machines: vehicleMachines ?? null, onMachines: onVehicleMachines ?? null, onPilotXp: onPilotXp ?? null, groundId: beachhead.id, groundLabel: beachhead.name, onPresence: onPresenceStand ?? null, resumePose: resumePose ?? null, machineRace: machineRace ?? null, beltToken: beltToken ?? null, aboard: !!buggyAboardShip, onRecoveryVerb: onRecoveryVerb ?? null, gravLvl: gravimetricLvl ?? 0, engLvl: scanEngineerLvl ?? 0 });
+  // THE MACHINE DOOR (boarding fix, Nov 23 2026): the board
+  // intent's one-shot latch for the frame loop — fired (or settled
+  // after its grace) exactly once per held intent; re-armed in the
+  // render body (inside the vehPropsRef assignment below) whenever
+  // no intent stands.
+  const boardDoorDoneRef = useRef(false);
+  const boardDoorWaitRef = useRef(0);
+  const vehPropsRef = useRef({ enableVehicles: !!enableVehicles, pilotLevel: pilotLevel ?? 1, hasShip: !!hasShip, fits: vehicleFits ?? null, fitSig: "", buggyName: "Doom Buggy", shipName: "Ship", machines: vehicleMachines ?? null, onMachines: onVehicleMachines ?? null, onPilotXp: onPilotXp ?? null, groundId: beachhead.id, groundLabel: beachhead.name, onPresence: onPresenceStand ?? null, resumePose: resumePose ?? null, boardIntent: boardIntent ?? null, onBoardIntentSettled: onBoardIntentSettled ?? null, machineRace: machineRace ?? null, beltToken: beltToken ?? null, aboard: !!buggyAboardShip, onRecoveryVerb: onRecoveryVerb ?? null, gravLvl: gravimetricLvl ?? 0, engLvl: scanEngineerLvl ?? 0 });
   vehPropsRef.current = {
     enableVehicles: !!enableVehicles,
     pilotLevel: pilotLevel ?? 1,
@@ -3557,6 +3581,8 @@ export default function GroundView({
     groundLabel: beachhead.name,
     onPresence: onPresenceStand ?? null,
     resumePose: resumePose ?? null,
+    boardIntent: boardIntent ?? null,
+    onBoardIntentSettled: onBoardIntentSettled ?? null,
     machineRace: machineRace ?? null,
     beltToken: beltToken ?? null,
     aboard: !!buggyAboardShip,
@@ -3564,6 +3590,13 @@ export default function GroundView({
     gravLvl: gravimetricLvl ?? 0,
     engLvl: scanEngineerLvl ?? 0,
   };
+  // The board door re-arms when no intent stands (the host clears
+  // its held intent on the settle word; a later GET IN is a fresh
+  // arrival, never a replay of this one).
+  if (!boardIntent) {
+    boardDoorDoneRef.current = false;
+    boardDoorWaitRef.current = 0;
+  }
   // THE PLANET STITCH (Nov 20 2026): the loop reads the stitch
   // through this ref (the vehPropsRef pattern — the colonies arrive
   // by fetch after mount, and the frame loop must never close over a
@@ -3802,6 +3835,17 @@ export default function GroundView({
   // effect that owns it) — the same pipe every look drag rides.
   const dashSteerRef = useRef(0);
   const dashLookRef = useRef<((dx: number, dy: number, nowMs: number) => void) | null>(null);
+  // THE MACHINE DOOR (boarding fix, Nov 23 2026): the board
+  // intent's one-shot latch for the frame loop — fired (or settled
+  // after its grace) exactly once per held intent; re-armed in the
+  // render body whenever no intent stands.
+  // The seat's mounting verbs, handed to the frame loop through a
+  // ref (the vehPropsRef pattern): the handlers are declared below
+  // the loop in the component body, so the loop reaches them here —
+  // assigned in the render body right after their definitions.
+  const vehSeatHandlersRef = useRef<{ mountBuggy: () => void; takeShip: () => void } | null>(null);
+  // (The board-door latch refs themselves are declared above
+  // vehPropsRef — the render body's re-arm touches them there.)
   const [cockpitCourse, setCockpitCourse] = useState<CockpitCourse | null>(null);
   const cockpitCourseKeyRef = useRef<string>("");
   // THE MARK READOUT (hud fix, Nov 22 2026): the tapped radar
@@ -7957,6 +8001,61 @@ export default function GroundView({
             // fill on her race's order.
             if (!veh.ship.power) veh.ship.power = createMachinePower(vp.machineRace);
             veh.machineDue = true;
+          }
+          // THE MACHINE DOOR ARRIVES (boarding fix, Nov 23 2026):
+          // a cockpit's GET IN named a machine on THIS ground
+          // (vp.boardIntent — game/board-request.ts, consumed by
+          // this ground's host). Now that she stands, the arrival
+          // is placement: the hero is stood at her side, inside her
+          // own boarding radius, and THE SAME verb the walk-up
+          // BOARD door fires does the mounting — its gates (wreck,
+          // down, dry, distance) read live off the pose at her
+          // side and answer in the seat stack exactly as they do
+          // in person. One-shot per intent: a refusal leaves him
+          // standing at her hull with the BOARD door in reach,
+          // never in a loop. If she does not stand on this ground
+          // at all (the buggy rides aboard the ship; a ground with
+          // no ship), the intent settles after a grace of frames
+          // with the word spoken — the door never hangs.
+          if (vp.boardIntent && !boardDoorDoneRef.current) {
+            const want = vp.boardIntent;
+            const target = want === "buggy" ? veh.buggy : veh.ship;
+            const seat = vehSeatHandlersRef.current;
+            if (target && seat) {
+              boardDoorDoneRef.current = true;
+              const tx = target.x + (want === "buggy" ? 2.2 : 3);
+              const tz = target.z + (want === "buggy" ? 1.2 : 2);
+              pose.x = tx;
+              pose.z = tz;
+              pose.yaw = Math.atan2(target.x - tx, target.z - tz);
+              body.x = tx;
+              body.z = tz;
+              body.vx = 0;
+              body.vz = 0;
+              if (want === "buggy") seat.mountBuggy();
+              else seat.takeShip();
+              // THE COCKPIT HE ASKED FOR: the camp door is a
+              // COCKPIT door — its room is the cockpit painting —
+              // so the seat it lands him in stands with the
+              // cockpit UP (first person: the dash, its wheel and
+              // stick in front of him), not the chase view. His
+              // own Camera button flips back whenever he wants
+              // the outside view. (The walk-up BOARD door never
+              // touches the camera — his ground, his view.)
+              setCamMode("first");
+              vp.onBoardIntentSettled?.();
+            } else if (target && !seat) {
+              // the handlers register in the render body before
+              // the loop's first frame — a frame without them just
+              // waits, it never settles an unseated arrival.
+            } else {
+              boardDoorWaitRef.current += 1;
+              if (boardDoorWaitRef.current > 360) {
+                boardDoorDoneRef.current = true;
+                setVehNote(t("veh.boardNotHere", "She doesn't stand on this ground — her record names another field. Her cockpit in the Camp reads where she lies."));
+                vp.onBoardIntentSettled?.();
+              }
+            }
           }
           // THE POCKET RESTORE (Nov 21 2026): the mount's first
           // wormhole read landed with his ship standing inside the
@@ -13384,6 +13483,11 @@ export default function GroundView({
     sound.click();
     vehSetMode("ship");
   };
+  // THE MACHINE DOOR's hands (boarding fix, Nov 23 2026): the
+  // frame loop fires these same mounting verbs when a board
+  // intent stands the player at the machine's side — one mounting
+  // truth for the walk-up BOARD door and the cockpit's GET IN.
+  vehSeatHandlersRef.current = { mountBuggy: vehMountBuggy, takeShip: vehTakeShip };
   /** The seated lift (pilot-recovery fix, Nov 21 2026): a pilot who
    *  boarded a dry ship and loaded her tanks from the seat lifts
    *  from the panel — the flight gate lives HERE, not at the door:
@@ -14809,6 +14913,76 @@ export default function GroundView({
         style={{ display: "none" }}
         className="absolute bottom-56 left-1/2 z-30 w-full -translate-x-1/2 flex-col items-center px-2"
       >
+        {/* THE LOAD ROW RIDES THIS SAME COLUMN (boarding fix,
+            Nov 23 2026): the load prompt used to stand as its own
+            absolute layer at bottom-72 — written when the doors
+            row below was ONE line. The row wraps to two lines on a
+            phone now, growing up into the load layer's band, and
+            the load button (later in the DOM, same z) swallowed
+            every tap across the BOARD door's whole face: walk-up
+            boarding beside a landed ship — the load offer's exact
+            standing conditions — loaded the buggy aboard instead
+            of seating the driver. One column, flow layout: the
+            stack can never overlap its own doors again. The loop
+            still toggles this row by its own ref. */}
+        <div
+          ref={loadPromptRef}
+          data-hud-chrome=""
+          style={{ display: "none" }}
+          className="mb-2 flex-col items-center"
+        >
+          <button
+            type="button"
+            data-testid="ground-load-prompt"
+            disabled={loadBusy}
+            className="flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-lg border border-emerald-300/60 bg-black/80 px-4 text-sm font-bold text-emerald-100 shadow-xl"
+            onClick={() => {
+              const verb = loadOfferRef.current;
+              const fn = vehPropsRef.current.onRecoveryVerb;
+              if (!verb || !fn || loadBusy) return;
+              sound.click();
+              setLoadBusy(true);
+              void fn(verb === "load" ? "load-buggy" : "unload-buggy")
+                .then((r) => {
+                  setLoadBusy(false);
+                  if (r && r.ok) {
+                    sound.success();
+                    showLoadNote(
+                      verb === "load"
+                        ? t("ground.loadBuggy.done", "The buggy drives aboard the command ship — she travels where the ship travels.")
+                        : t("ground.unloadBuggy.done", "The buggy stands by the ship, ready to drive."),
+                      6000,
+                    );
+                    if (verb === "load") {
+                      // She clears from this ground NOW — the aboard
+                      // flag lands with the state refresh a beat later
+                      // and the despawn seam would do the same; doing
+                      // it here keeps the receipt honest.
+                      const veh = vehRef.current;
+                      if (veh.mode === "buggy") veh.mode = "foot";
+                      veh.buggy = null;
+                      veh.machineDue = true;
+                    }
+                  } else {
+                    sound.error();
+                    showLoadNote(
+                      r && r.error ? r.error : t("ground.recovery.unreachable", "The ship didn't answer — try again."),
+                      10000,
+                    );
+                  }
+                })
+                .catch(() => {
+                  setLoadBusy(false);
+                  sound.error();
+                  showLoadNote(t("ground.recovery.unreachable", "The ship didn't answer — try again."), 10000);
+                });
+            }}
+          >
+            {loadOffer === "unload"
+              ? `🚚 ${t("ground.unloadBuggy.prompt", "Unload the buggy")}`
+              : `🚚 ${t("ground.loadBuggy.prompt", "Load the buggy aboard")}`}
+          </button>
+        </div>
         {/* The row WRAPS (pilot-recovery proof, Nov 21 2026): with
             three doors standing — Board / Work / Recovery — the
             unwrapped row ran wider than a phone screen and clipped
@@ -14896,72 +15070,10 @@ export default function GroundView({
           </div>
         )}
       </div>
-      {/* BUGGY LOAD — the door where he stands (Nov 14 2026): beside
-          his buggy with his ship landed, LOAD stands; beside his
-          landed ship with the buggy aboard, UNLOAD stands. One line
-          above the wheel door. The tap fires the recovery verb
-          through the host; the server's verdict is the receipt —
-          sound AND a line at the ground, each complete alone (Click
-          Law). A refusal speaks the server's own line verbatim: it
-          names the gate and the fix (Button Law). */}
-      <div
-        ref={loadPromptRef}
-        data-hud-chrome=""
-        style={{ display: "none" }}
-        className="absolute bottom-72 left-1/2 z-30 -translate-x-1/2"
-      >
-        <button
-          type="button"
-          data-testid="ground-load-prompt"
-          disabled={loadBusy}
-          className="flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-lg border border-emerald-300/60 bg-black/80 px-4 text-sm font-bold text-emerald-100 shadow-xl"
-          onClick={() => {
-            const verb = loadOfferRef.current;
-            const fn = vehPropsRef.current.onRecoveryVerb;
-            if (!verb || !fn || loadBusy) return;
-            sound.click();
-            setLoadBusy(true);
-            void fn(verb === "load" ? "load-buggy" : "unload-buggy")
-              .then((r) => {
-                setLoadBusy(false);
-                if (r && r.ok) {
-                  sound.success();
-                  showLoadNote(
-                    verb === "load"
-                      ? t("ground.loadBuggy.done", "The buggy drives aboard the command ship — she travels where the ship travels.")
-                      : t("ground.unloadBuggy.done", "The buggy stands by the ship, ready to drive."),
-                    6000,
-                  );
-                  if (verb === "load") {
-                    // She clears from this ground NOW — the aboard
-                    // flag lands with the state refresh a beat later
-                    // and the despawn seam would do the same; doing
-                    // it here keeps the receipt honest.
-                    const veh = vehRef.current;
-                    if (veh.mode === "buggy") veh.mode = "foot";
-                    veh.buggy = null;
-                    veh.machineDue = true;
-                  }
-                } else {
-                  sound.error();
-                  showLoadNote(
-                    r && r.error ? r.error : t("ground.recovery.unreachable", "The ship didn't answer — try again."),
-                    10000,
-                  );
-                }
-              })
-              .catch(() => {
-                setLoadBusy(false);
-                sound.error();
-                showLoadNote(t("ground.recovery.unreachable", "The ship didn't answer — try again."), 10000);
-              });
-          }}
-        >
-          {loadOffer === "unload"
-            ? `🚚 ${t("ground.unloadBuggy.prompt", "Unload the buggy")}`
-            : `🚚 ${t("ground.loadBuggy.prompt", "Load the buggy aboard")}`}
-        </button>
-      </div>
+      {/* BUGGY LOAD — the door where he stands (Nov 14 2026):
+          the load row itself now renders INSIDE the vehicle prompt
+          column above (boarding fix, Nov 23 2026 — see the note at
+          the column head); its handler and receipt live there. */}
       {/* GROUND SALVAGE (salvage build, Nov 22 2026): flying the
           field LOW in the ship, the fallen gear within reach
           offers its WORK door. The ship is visible doing it — no

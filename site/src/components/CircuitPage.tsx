@@ -31,6 +31,7 @@ import { getRace, raceText } from "../game/races";
 import { getZone, zoneFlavor, zoneName, ZONES } from "../game/zones";
 import { SITE_GROUND_PREFIX } from "../game/site-ground";
 import { consumeReturnRequest, returnRequestSnapshot, subscribeReturnRequests } from "../game/presence-return";
+import { boardRequestSnapshot, consumeBoardRequest, subscribeBoardRequests, type BoardMachine } from "../game/board-request";
 import { currentZoneForSlot, slotIdOf, snapshotGhosts, zoneDefFor } from "../game/living-sites";
 import { sectionRuinFor } from "../game/site-sections";
 import { siteFormForZone, siteFormGlyph } from "../game/ground/site-terrain";
@@ -242,6 +243,25 @@ export function CircuitPage({
     };
     open();
     return subscribeReturnRequests(open);
+  }, [state.siteEcology]);
+  // THE MACHINE DOOR (boarding fix, Nov 23 2026): a cockpit's GET
+  // IN named a machine standing on a site ground — open that
+  // site's ground with the board intent held for its GroundView.
+  // Consumed here so it can never replay.
+  const [boardIntent, setBoardIntent] = useState<BoardMachine | null>(null);
+  useEffect(() => {
+    const open = () => {
+      const req = boardRequestSnapshot();
+      if (!req || !req.groundId.startsWith(SITE_GROUND_PREFIX)) return;
+      const zone = zoneDefFor(state.siteEcology, req.groundId.slice(SITE_GROUND_PREFIX.length));
+      if (zone) {
+        consumeBoardRequest(req.nonce);
+        setBoardIntent(req.machine);
+        setSiteGroundZone(zone);
+      }
+    };
+    open();
+    return subscribeBoardRequests(open);
   }, [state.siteEcology]);
   // CIRCUIT SIGNPOST ARRIVAL (owner 2026-10-24): the node a site's button
   // carried the player to — ringed on arrival, cleared by the player's
@@ -1059,7 +1079,7 @@ export function CircuitPage({
            wearing the old site's refusal (the proof drive's
            Franken-page: Cinder's card under Hearth Lanes' banner).
            A different site's page is a different page. */
-        <SiteGroundPage key={siteGroundZone.id} state={state} now={now ?? Date.now()} token={token} zone={siteGroundZone} onClose={() => setSiteGroundZone(null)} />
+        <SiteGroundPage key={siteGroundZone.id} state={state} now={now ?? Date.now()} token={token} zone={siteGroundZone} boardIntent={boardIntent} onBoardIntentSettled={() => setBoardIntent(null)} onClose={() => { setSiteGroundZone(null); setBoardIntent(null); }} />
       )}
     </div>
   );

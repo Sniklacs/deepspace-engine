@@ -106,17 +106,6 @@ Watch item, named honestly: at phone width the tear is crowded — 30 sites at a
 - Typecheck **exactly 78, three ways** at 2cd8665: guard printed "78 diagnostics · undefined identifiers 0 · TYPECHECK-GUARD: OK"; `bun run typecheck` exit 0; direct `node node_modules/typescript/bin/tsc -p tsconfig.typecheck.json --noEmit | grep -c "error TS"` = 78. Re-verified at final HEAD c3a5a49 (guard OK, 78; direct count 78).
 - Suites: full run 6256 tests. Targeted (circuit-signpost + ops-board-wiring + loadout-lesson): 35 pass / 0 fail. Two regressions from this change, both fixed in 2cd8665 (help-guide destination index — the test now exempts exactly {"circuit", "room-satellite"} by name with the Nov 23 ruling written in it; tutorial-i18n en byte-mirror — 7 keys mirrored). `src/game/` sweep: 26 unique fails in BOTH this tree and base 2d71055 — **zero new failures attributable to this change**. (The ground-model bake fail is flaky in both trees; the 9c2866a baseline file is two pours stale — field-logged.)
 
-## POUR — FLEET UNIFORM ON 7021e01
+## POUR
 
-Poured fleet-wide under pour-as-you-go, TEST leg first (proj.py neutralize/restore, GET-verified), every leg `build-vercel.sh <world>` under pipefail (BUILD_RC=0 on all six) + vercel-deploy.py with the missing-files check, /api/health stamp verified per world before the next leg. The tree was frozen from the first build to this record. One incident: the Nephilim build's exec session died in a service restart mid-build (partial local output, no process, Nephilim still serving c225dac) — the leg was re-built clean and then deployed; no world was ever half-poured.
-
-| World | Project | serverBuild | Status |
-|---|---|---|---|
-| draconians-world (TEST) | the-unbound-draconians | 7021e01 | stamp landed; health "down / database" — the known Neon-side fault (unresolved, Hans's step); TEST logins/saves blocked, NOT a pour defect |
-| watchers-beta (production) | the-unbound | 7021e01 | up |
-| grays-world | the-unbound-grays | 7021e01 | up |
-| nephilim-world | the-unbound-nephilim | 7021e01 | up |
-| anunnaki-world | the-unbound-anunnaki | 7021e01 | up |
-| ashtar-world | the-unbound-ashtar | 7021e01 | up |
-
-**DONE — Operations fold poured fleet-wide, uniform on 7021e01, fail=0 — 2026-11-24T03:36:08Z.**
+Fleet-wide under pour-as-you-go; per-world stamps and the DONE line are recorded in the pour-record commit that follows this checkpoint.

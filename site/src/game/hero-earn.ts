@@ -156,14 +156,8 @@ export function freshHeroDeedProgress(): HeroDeedProgress {
 
 /** Backfill every hero-earn field on a (possibly legacy) save. Idempotent. */
 export function ensureHeroEarn(state: GameState): void {
-  // SCAR SWEEP (Nov 23 2026, timer re-hunt): the ledgers stay
-  // append-only for every READABLE record — a non-object entry is not
-  // a record, and one left standing threw in recordDeedId's walks and
-  // killed every state read behind it. Strike only the unreadable.
   if (!Array.isArray(state.heroDeeds)) state.heroDeeds = [];
-  else state.heroDeeds = state.heroDeeds.filter((r) => !!r && typeof r === "object");
   if (!Array.isArray(state.earnedHeroes)) state.earnedHeroes = [];
-  else state.earnedHeroes = state.earnedHeroes.filter((h) => !!h && typeof h === "object");
   if (!state.heroXpCaps || typeof state.heroXpCaps !== "object") state.heroXpCaps = {};
   if (!state.heroBattleGrants || typeof state.heroBattleGrants !== "object") state.heroBattleGrants = {};
   if (!state.heroEventIds || typeof state.heroEventIds !== "object") state.heroEventIds = {};
@@ -667,12 +661,7 @@ export function battleEarnFacts(state: GameState, battle: Battle): BattleEarnFac
   } else if (
     battle.defender.colonyId === "chorus-site" ||
     battle.attacker.colonyId === "chorus-site" ||
-    battle.defender.colonyId.startsWith("chorus-") ||
-    // A Chorus STRIKE (chorus-strike.ts): the Chorus force ATTACKS and
-    // this colony defends. The chorusForce lookup below already reads
-    // the attacker side for the grade; the kind must agree, or a
-    // strike files as a "pvp" fight with no grade and no dust truth.
-    battle.attacker.colonyId.startsWith("chorus-")
+    battle.defender.colonyId.startsWith("chorus-")
   ) {
     kind = "chorus-raid";
   } else {

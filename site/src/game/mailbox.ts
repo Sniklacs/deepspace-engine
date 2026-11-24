@@ -69,11 +69,7 @@ function newId(now: number): string {
 
 /** Lazily ensure the mailbox array exists (migration-safe for old saves). */
 export function ensureMailbox(state: GameState): MailMessage[] {
-  // A legacy box stored off-array (a map from an older build) is
-  // unreadable as a box: sendMail's unshift threw on it inside
-  // advance (the Daily Rite's day-turn delivery) and killed the read
-  // (timer re-hunt, Nov 23 2026). An unreadable box starts empty.
-  if (!Array.isArray(state.mailbox)) state.mailbox = [];
+  if (!state.mailbox) state.mailbox = [];
   return state.mailbox;
 }
 

@@ -31,6 +31,7 @@ import { engineHelpers } from "../../game/client-utils";
 import { enterPlace } from "../../game/tutorial/ui-store";
 import { homeGroundOf } from "../../game/home-ground";
 import { consumeReturnRequest, requestReturnToAvatar, returnRequestSnapshot, subscribeReturnRequests } from "../../game/presence-return";
+import { boardRequestSnapshot, consumeBoardRequest, subscribeBoardRequests, type BoardMachine } from "../../game/board-request";
 import { resolvePresence, presenceStandLine } from "../../game/presence";
 import { claimSurfaceDoor, releaseSurfaceDoor } from "../../game/surface-door";
 import { useRegisterControlSurface } from "../../game/windows/float-yield";
@@ -194,6 +195,25 @@ export default function CradleScreen({
     };
     open();
     return subscribeReturnRequests(open);
+  }, [state]);
+  // THE MACHINE DOOR (boarding fix, Nov 23 2026): a cockpit's GET
+  // IN named a machine standing on the home ground — open the
+  // ground with the board intent held for GroundView, which stands
+  // the player at her side and fires the mounting verb. Consumed
+  // here so it can never replay on a later plain visit.
+  const [boardIntent, setBoardIntent] = useState<BoardMachine | null>(null);
+  useEffect(() => {
+    const open = () => {
+      const req = boardRequestSnapshot();
+      if (!req) return;
+      if (req.groundId === homeGroundOf(state)?.id) {
+        consumeBoardRequest(req.nonce);
+        setBoardIntent(req.machine);
+        setGroundOpen(true);
+      }
+    };
+    open();
+    return subscribeBoardRequests(open);
   }, [state]);
   // ONE DOOR (owner, Nov 12 2026 — "Clean up the redundancy"): this
   // scene stands its own door onto the home ground, and the shell's
@@ -834,7 +854,9 @@ export default function CradleScreen({
           state={state}
           token={token}
           onAction={onAction}
-          onClose={() => setGroundOpen(false)}
+          boardIntent={boardIntent}
+          onBoardIntentSettled={() => setBoardIntent(null)}
+          onClose={() => { setGroundOpen(false); setBoardIntent(null); }}
         />
       )}
       {hall !== null && !sceneGone && (

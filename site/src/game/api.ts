@@ -627,7 +627,7 @@ export function publicState(st: GameState): GameState {
     // queues etc.) never reach the client. The report LEDGER is public by
     // design (§15.6 — composition/duration/casualties are the History Book's
     // observable source material; the client renders its own battles).
-    battles: (Array.isArray(st.battles) ? st.battles : []).filter((b) => !!b && typeof b === "object").map(battlePublicView),
+    battles: (Array.isArray(st.battles) ? st.battles : []).map(battlePublicView),
     // RELICS public view: records, dust, reveal — never the hidden XP.
     relics: relicsPublicView(st),
     // V11 prologue spine: the player's own story ledger — ships whole

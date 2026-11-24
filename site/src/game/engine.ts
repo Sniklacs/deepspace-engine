@@ -147,7 +147,6 @@ import { processHeroEarn } from "./hero-earn";
 // hero-earn's twin scan paying battle/arena wins into unclaimedRewards.
 import { processBattleRewards } from "./battle-rewards";
 import { processAfterActionReports } from "./after-action";
-import { advanceChorusStrikes, settleChorusStrikes } from "./chorus-strike";
 import { accrueEscortExperience, assignFieldHero, escortCandidates, escortHeroUnit, ESCORT_CONFIG } from "./escort";
 import {
   createMemorial,
@@ -560,7 +559,7 @@ export const ENERGY_BASE_CHARGES_PER_DAY = 20;
 export const ENERGY_PER_LOGISTICS_LEVEL = 2;
 
 export function energyCapacity(state: GameState): number {
-  return ENERGY_BASE_CHARGES_PER_DAY + ENERGY_PER_LOGISTICS_LEVEL * (state.deployedDomains?.logistics ?? 0);
+  return ENERGY_BASE_CHARGES_PER_DAY + ENERGY_PER_LOGISTICS_LEVEL * (state.deployedDomains.logistics ?? 0);
 }
 
 /** What a run draws from the pool: `2 + floor(k / 6)` charges. */
@@ -663,14 +662,6 @@ export function migrateTimersToRunTime(state: GameState, _now: number): void {
 
 /** Backfill the re-time's own state on a legacy save (idempotent, silent). */
 function ensureReTime(state: GameState, now: number) {
-  // A legacy save can hold deployedDomains null (the field's readers
-  // predate its backfill): energyCapacity below reads it first, and
-  // the throw killed every state read (timer re-hunt, Nov 23 2026).
-  // The honest fallback is resolveProgramDeploy's own: no readable
-  // record, no domains deployed.
-  if (!state.deployedDomains || typeof state.deployedDomains !== "object" || Array.isArray(state.deployedDomains)) {
-    state.deployedDomains = { weaponry: 0, agriculture: 0, economy: 0, industry: 0, logistics: 0 };
-  }
   const cap = energyCapacity(state);
   if (typeof state.energy !== "number" || !isFinite(state.energy) || state.energy < 0) {
     state.energy = cap; // a legacy colony comes back with a full pool
@@ -1630,27 +1621,13 @@ export function ensureBeachheads(state: GameState, now: number): void {
     }
   }
   if (!Array.isArray(state.beachheads)) state.beachheads = [];
-  // SCAR SWEEP (Nov 23 2026, timer re-hunt): a non-object entry — a
-  // null where an older build's write went wrong — threw on the first
-  // walk below (bh.bunkers), and because this ensure runs in advance's
-  // preamble, one scarred front killed every state read behind it:
-  // the client kept its last good state and every countdown on the
-  // board stood at 0. Strike them here, at the container's owner,
-  // exactly as ensureExpeditions strikes its own.
-  const cleanBh = state.beachheads.filter((bh) => !!bh && typeof bh === "object");
-  if (cleanBh.length !== state.beachheads.length) {
-    log(state, `🧹 The Cradle's books struck ${state.beachheads.length - cleanBh.length} unreadable beachhead record(s) — no readable front was lost.`);
-    state.beachheads = cleanBh;
-  }
   for (const bh of state.beachheads) {
     if (!Array.isArray(bh.bunkers)) bh.bunkers = [];
-    else bh.bunkers = bh.bunkers.filter((b) => !!b && typeof b === "object");
     if (!Array.isArray(bh.sectors)) bh.sectors = [];
     // Slice 2 backfill (design/beachhead-build.md): pre-column saves
     // gain the marching-columns ledger — no columns on the road, the
     // sequence starts where the (empty) ledger leaves it. Idempotent.
     if (!Array.isArray(bh.columns)) bh.columns = [];
-    else bh.columns = bh.columns.filter((c) => !!c && typeof c === "object");
     if (typeof bh.columnSeq !== "number") bh.columnSeq = bh.columns.length;
     if (typeof bh.lastAdvanceAt !== "number") bh.lastAdvanceAt = now;
     // Layout migration (owner, Oct 20 2026): worlds seeded on the retired
@@ -2576,11 +2553,6 @@ function ensureKnowledge(state: GameState) {
   if (typeof s.totalCodicesEarned !== "number") s.totalCodicesEarned = 0;
   if (!Array.isArray(s.techsResearched)) s.techsResearched = [];
   if (!Array.isArray(s.researchJobs)) s.researchJobs = [];
-  // studies was the one knowledge container this ensure never
-  // coerced: a drifted (map-shaped) studies field threw "not
-  // iterable" in advance's resolve loop and froze every timer behind
-  // it (timer re-hunt, Nov 23 2026).
-  if (!Array.isArray(s.studies)) s.studies = [];
   if (!Array.isArray(s.deedsCompleted)) s.deedsCompleted = [];
   if (typeof s.totalBreakthroughs !== "number") s.totalBreakthroughs = 0;
   if (!Array.isArray(state.leaders) || state.leaders.length === 0) {
@@ -2749,11 +2721,8 @@ function ensureHeroGear(state: GameState) {
     (g) => !!g && typeof g === "object" && typeof g.id === "string" && typeof g.defId === "string" && !!gearDef(g.defId),
   );
   const heroIds = new Set([
-    // SCAR GUARD (Nov 23 2026, timer re-hunt): a non-object entry in
-    // either hero ledger threw here (h.id) and killed the whole read;
-    // a ledger drifted off-array reads as no heroes at all.
-    ...(Array.isArray(state.prologue?.heroes) ? state.prologue.heroes : []).filter((h) => !!h && typeof h === "object").map((h) => h.id),
-    ...(Array.isArray(state.earnedHeroes) ? state.earnedHeroes : []).filter((h) => !!h && typeof h === "object").map((h) => h.id),
+    ...(state.prologue?.heroes ?? []).map((h) => h.id),
+    ...(state.earnedHeroes ?? []).map((h) => h.id),
   ]);
   const wornByKind = new Set<string>();
   for (const g of state.heroGear) {
@@ -2833,13 +2802,6 @@ export function advance(state: GameState, now = Date.now()): GameState {
     }
   }
   colonyNodeId(state); // every colony stands on a node (backfills old saves)
-  // CHORUS STRIKES (game/chorus-strike.ts) — Hook A: file a strike
-  // whose trigger stands and stand up the battle of any strike whose
-  // touchdown came due. Runs BEFORE the klaxon sweep so a strike
-  // filed this tick can sound its alarm this tick, and before
-  // advanceBattles so a strike that landed while the commander was
-  // away resolves on this same tick through the real path.
-  for (const line of advanceChorusStrikes(state, now)) log(state, line);
   const firedAlarm = sweepRaidAlarms(state, now); // SATELLITE KLAXON: incoming raids on watched nodes
   if (firedAlarm) broadcastRaidAlarm(state, firedAlarm); // alliance-wide: the whole war band hears it
   ensureReTime(state, now); // RE-TIME: energy pool + deploy slot (no-op on a fresh save)
@@ -3147,14 +3109,6 @@ export function advance(state: GameState, now = Date.now()): GameState {
   // actual cohorts (newest-first) and lands in the memorial feed. Idempotent
   // per battle; no-op until a creator stamps a commit.
   resolveRosterCasualties(state);
-  // CHORUS STRIKES — Hook B: settle landed strikes whose battles
-  // resolved (the defense rally resolves defender-side, the stakes
-  // land exactly once). Runs AFTER resolveRosterCasualties (the
-  // casualties are real; rally losses read off the pledge book) and
-  // BEFORE advanceRallies, so the pooled rally path never resolves a
-  // strike's defense rally attacker-side — and before after-action
-  // filing, so the strike's report carries the settled truth.
-  for (const line of settleChorusStrikes(state, now)) log(state, line);
   // ARENA (war/arena.ts): sweep stale challenges (locks release) and record
   // resolved arena bouts — the bout ledger feeds the public ladder; the
   // `arena-result` fx tells the guest's save. Runs AFTER
