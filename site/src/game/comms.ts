@@ -111,7 +111,7 @@ import {
   barracksRecord,
   trainXpOf,
 } from "./war/barracks-hero";
-import { musterCost, musterDurationMs, rosterByType, type TroopType } from "./war/troops";
+import { musterCost, musterDurationMs, type TroopType } from "./war/troops";
 import {
   currentKeeperXp,
   healCostFor,
@@ -319,13 +319,10 @@ export function buildCommsSnapshot(
   // real troop state; supplies are what a muster would draw on.
   const holder = heroes.find((h) => h.field === "barracks") ?? null;
   const holderId = holder?.id ?? null;
-  // The ONE shared derivation (FORMATION-LOAD FIX, Nov 24 2026): this
-  // forked loop trusted each record's kind string verbatim and threw
-  // outright on a null cohort entry — a scarred roster crashed the
-  // shell's comms build at login.
-  const byKind: Record<TroopType, number> = state.troops?.home.roster
-    ? rosterByType(state.troops.home.roster)
-    : { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 };
+  const byKind: Record<TroopType, number> = { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 };
+  for (const c of state.troops?.home.roster.cohorts ?? []) {
+    if (c.count > 0) byKind[c.type] += c.count;
+  }
   const queue = state.troops?.home.musterQueue ?? [];
   const barracks: CommsBarracksState = {
     holder: holder ? { id: holder.id, name: holder.name } : null,
@@ -347,7 +344,6 @@ export function buildCommsSnapshot(
   const sanctPatients = patientsIn(sanctRec);
   const woundedList: CommsSanctuaryWounded[] = [];
   for (const c of state.troops?.home.roster.cohorts ?? []) {
-    if (!c || typeof c !== "object") continue; // scarred entry — no wounded to tend
     const w = cohortWounded(c);
     if (c.count <= 0 || w <= 0) continue;
     const rank = cohortRank(c);

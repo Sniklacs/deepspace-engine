@@ -31,7 +31,6 @@ import { shipArtUrl, shipName } from "../game/worldmap";
 import { groundShipArt } from "../game/ground/buggy-skins";
 import { pactRefusalLine, relationToward } from "../game/diplomacy";
 import { consumeReturnRequest, returnRequestSnapshot, subscribeReturnRequests } from "../game/presence-return";
-import { boardRequestSnapshot, consumeBoardRequest, subscribeBoardRequests, type BoardMachine } from "../game/board-request";
 import { resolvePresence } from "../game/presence";
 import { claimSurfaceDoor, releaseSurfaceDoor } from "../game/surface-door";
 import { WORLD_CONFIG_PUBLIC } from "../game/world-config";
@@ -358,26 +357,6 @@ export default function BeachheadView({
     };
     open();
     return subscribeReturnRequests(open);
-  }, [variant, state]);
-  // THE MACHINE DOOR (boarding fix, Nov 23 2026): a cockpit's GET
-  // IN named a machine standing on one of this view's beachheads —
-  // select it, raise its ground, and hold the board intent for
-  // GroundView. Consumed here so it can never replay.
-  const [boardIntent, setBoardIntent] = useState<BoardMachine | null>(null);
-  useEffect(() => {
-    if (variant !== "page") return;
-    const open = () => {
-      const req = boardRequestSnapshot();
-      if (!req) return;
-      if (beachheads.some((b) => b.id === req.groundId)) {
-        consumeBoardRequest(req.nonce);
-        setBhId(req.groundId);
-        setBoardIntent(req.machine);
-        setOnGround(true);
-      }
-    };
-    open();
-    return subscribeBoardRequests(open);
   }, [variant, state]);
   const bh: Beachhead | undefined = beachheads.find((b) => b.id === bhId) ?? beachheads[0];
   const viewer: ControllerRef = useMemo(
@@ -4940,11 +4919,8 @@ export default function BeachheadView({
                 ? { x: state.presence.stand.x, z: state.presence.stand.z, yaw: state.presence.stand.yaw, pitch: 0 }
                 : null
             }
-            boardIntent={boardIntent}
-            onBoardIntentSettled={() => setBoardIntent(null)}
             onExit={(report) => {
               setOnGround(false);
-              setBoardIntent(null);
               // THE RADAR DISC'S ASK, honored (owner, Nov 2 2026;
               // re-ruled Nov 6 2026): the ground writes the ask only
               // when a glass tap's arm met a completed step through

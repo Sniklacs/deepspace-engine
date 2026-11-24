@@ -49,7 +49,7 @@ import {
 } from "../game/war/beachheads";
 import { leaderBattleRole } from "../game/leader-roles";
 import type { Specialty } from "../game/types";
-import { TROOP_TYPES, TROOP_JOBS, rosterByType, type TroopType } from "../game/war/troops";
+import { TROOP_TYPES, TROOP_JOBS, type TroopType } from "../game/war/troops";
 import { allianceOf } from "../game/war/alliances";
 import { ensureShipyard } from "../game/shipyard";
 import FormationBuilderOverlay from "./FormationBuilder";
@@ -94,13 +94,14 @@ function typeLabel(t: (k: string, f: string) => string, type: FormationType): st
   }
 }
 
-/** Player's mustered-at-home troops by type (heads). Reads through the
- * ONE shared derivation (rosterByType — FORMATION-LOAD FIX, Nov 24
- * 2026): this tab used to keep its own loop over the raw cohorts, which
- * trusted each record's kind string verbatim; a scarred kind counted
- * toward nothing and the loader offered only the clean kinds. */
+/** Player's mustered-at-home troops by type (heads). */
 function homeTroopsByType(state: GameState): Record<TroopType, number> {
-  return rosterByType(state.troops?.home.roster ?? { cohorts: [], committedWeight: 0, seq: 0 });
+  const out = {} as Record<TroopType, number>;
+  for (const ty of TROOP_TYPES) out[ty] = 0;
+  for (const c of state.troops?.home.roster.cohorts ?? []) {
+    out[c.type] = (out[c.type] ?? 0) + c.count;
+  }
+  return out;
 }
 
 /** Hero/leader roster available to lead formations. Leaders carry their

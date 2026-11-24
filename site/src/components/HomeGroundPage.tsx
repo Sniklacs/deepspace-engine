@@ -63,19 +63,12 @@ export default function HomeGroundPage({
   token,
   onAction,
   onClose,
-  boardIntent,
-  onBoardIntentSettled,
 }: {
   state: GameState;
   token?: string;
   onAction?: Act;
   /** ◀ Return — back to the Cradle scene. */
   onClose: () => void;
-  /** THE MACHINE DOOR (boarding fix, Nov 23 2026): a cockpit's
-   *  GET IN named this machine on the home ground — rides into
-   *  GroundView, which stands the player at her side and mounts. */
-  boardIntent?: "buggy" | "ship" | null;
-  onBoardIntentSettled?: () => void;
 }) {
   const t = useT();
   const hg = homeGroundOf(state);
@@ -297,8 +290,6 @@ export default function HomeGroundPage({
                   ? { x: state.presence.stand.x, z: state.presence.stand.z, yaw: state.presence.stand.yaw, pitch: 0 }
                   : null
               }
-              boardIntent={boardIntent ?? null}
-              onBoardIntentSettled={onBoardIntentSettled}
               enableVehicles
               vehicleFits={state}
             modifierParts={state.modifiers?.parts}

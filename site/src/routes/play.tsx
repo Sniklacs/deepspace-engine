@@ -20,7 +20,6 @@ import {
   turretPackBuildFn,
   extractorPackBuildFn,
   productionSyncFn,
-  forgeTendFn,
   productionRefineFn,
   productionStartFn,
   productionRepairFn,
@@ -37,7 +36,6 @@ import {
   setSquadCompositionFn,
   assignBarracksHeroFn,
   saveFormationPlanFn,
-  createFormationFn,
   beachheadOrderFn,
   waypointsSyncFn,
   forwardBaseShipFn,
@@ -240,7 +238,6 @@ import OperationsRoom from "../components/rooms/OperationsRoom";
 import ReturnToAvatar from "../components/ReturnToAvatar";
 import TransitLine from "../components/TransitLine";
 import { consumeReturnRequest, subscribeReturnRequests, returnRequestSnapshot, requestReturnToAvatar } from "../game/presence-return";
-import { boardRequestSnapshot, consumeBoardRequest, requestBoarding, subscribeBoardRequests, type BoardMachine } from "../game/board-request";
 import { subscribeCrossingReturns, crossingReturnSnapshot } from "../game/crossing-return";
 import { globeViewStore } from "../game/globe-view-store";
 import { homeGroundOf } from "../game/home-ground";
@@ -907,44 +904,6 @@ function PlayPage() {
     route();
     return subscribeReturnRequests(route);
   }, [state]);
-
-  // THE MACHINE DOOR — ROUTING (boarding fix, Nov 23 2026): a
-  // cockpit's GET IN names a machine and the ground she stands on
-  // (game/board-request.ts). This effect walks the shell to the tab
-  // that owns that ground — the presence router's own table — and
-  // the ground's host consumes the request and opens the ground
-  // with the board intent. The one exception is consumed HERE: an
-  // arrival world (xw:) has no board host yet (named gap — a
-  // machine left abroad is still reached by presence return +
-  // walk-up), so the router eats its request rather than leaving
-  // it standing to misroute a later mount.
-  useEffect(() => {
-    if (!state) return;
-    const route = () => {
-      const req = boardRequestSnapshot();
-      if (!req) return;
-      const gid = req.groundId;
-      if (gid === homeGroundOf(state)?.id || gid.startsWith("subsec-")) switchTab("colony");
-      else if ((state.beachheads ?? []).some((b) => b.id === gid)) switchTab("beachhead");
-      else if (gid.startsWith(SITE_GROUND_PREFIX)) switchTab("circuit");
-      else if (gid.startsWith("xw:")) consumeBoardRequest(req.nonce);
-    };
-    route();
-    return subscribeBoardRequests(route);
-  }, [state]);
-
-  // A cockpit's GET IN, one word for both rooms (boarding fix):
-  // the machine's ground is read off her parked record; no record
-  // stands = she waits at the home door park, so the home ground
-  // is her ground. Falls back to the Cradle itself only when no
-  // home ground exists yet (a colony still founding).
-  const getInMachine = (machine: BoardMachine) => {
-    if (!state) return;
-    const rec = state.vehicleMachines?.[machine] ?? null;
-    const gid = rec?.groundId ?? homeGroundOf(state)?.id ?? null;
-    if (gid) requestBoarding(machine, gid);
-    else switchTab("colony");
-  };
 
   // TRANSIT LINE — TAP ROUTING (Nov 13 2026): the line's tap names
   // a crossing; this walks the shell to the tab that owns it. The
@@ -2132,7 +2091,7 @@ function PlayPage() {
       ) : tab === "room-command" ? (
         <CommandCenterRoom state={state} now={now} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onOpenOfficer={() => { openWindow("help-guide"); sound.click(); }} />
       ) : tab === "room-barracks" ? (
-        <BarracksRoom state={state} now={now} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onOpenMailbox={() => { setMailboxOpen(true); sound.click(); }} onAssignField={(field, heroId) => act(() => assignFieldHeroFn({ data: { token: token!, field, heroId } }), "escort")} onSaveFormationPlan={(formationId, plan) => act(() => saveFormationPlanFn({ data: { token: token!, formationId, plan } }), "save formation plan")} onMuster={(type, count, tier) => act(() => musterTroopsFn({ data: { token: token!, type, count, tier: tier ?? 1 } }), "muster")} />
+        <BarracksRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onOpenMailbox={() => { setMailboxOpen(true); sound.click(); }} onAssignField={(field, heroId) => act(() => assignFieldHeroFn({ data: { token: token!, field, heroId } }), "escort")} onSaveFormationPlan={(formationId, plan) => act(() => saveFormationPlanFn({ data: { token: token!, formationId, plan } }), "save formation plan")} />
       ) : tab === "room-forge" ? (
         <ForgeRoom
           state={state}
@@ -2143,10 +2102,9 @@ function PlayPage() {
           onNavigate={(t) => switchTab(t)}
           onProdSync={() => act(() => productionSyncFn({ data: { token: token! } }), "build")}
           onProdRefine={(batches) => act(() => productionRefineFn({ data: { token: token!, batches } }), "refine")}
-          onProdStart={(kind, ref, tier) => act(() => productionStartFn({ data: { token: token!, kind, ref, tier, forge: true } }), "build")}
+          onProdStart={(kind, ref, tier) => act(() => productionStartFn({ data: { token: token!, kind, ref, tier } }), "build")}
           onProdRepair={(itemId) => act(() => productionRepairFn({ data: { token: token!, itemId } }), "build")}
           onRefinePlasma={() => act(() => refinePlasmaFn({ data: { token: token! } }), "refine")}
-          onForgeTend={(action) => act(() => forgeTendFn({ data: { token: token!, action } }), "build")}
           onForgeRoll={(recipeId, requestId) => act(() => forgeRollFn({ data: { token: token!, recipeId, requestId } }), "build")}
           onForgeMelt={(itemId) => act(() => forgeMeltFn({ data: { token: token!, itemId } }), "success")}
         />
@@ -2162,30 +2120,13 @@ function PlayPage() {
           onVehicleFit={(vehicle, change, fitCtx) => act(() => applyVehicleFitFn({ data: { token: token!, vehicle, change, atBase: fitCtx.atBase, moving: fitCtx.moving } }), "success")}
         />
       ) : tab === "room-buggy" ? (
-        <BuggyCockpitRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onGetIn={() => getInMachine("buggy")} />
+        <BuggyCockpitRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} />
       ) : tab === "room-ship" ? (
-        <ShipCockpitRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onAssignField={(field, heroId) => act(() => assignFieldHeroFn({ data: { token: token!, field, heroId } }), "escort")} onOpenComms={() => { openWindow("comms"); sound.click(); }} onGetIn={() => getInMachine("ship")} />
+        <ShipCockpitRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onAssignField={(field, heroId) => act(() => assignFieldHeroFn({ data: { token: token!, field, heroId } }), "escort")} onOpenComms={() => { openWindow("comms"); sound.click(); }} />
       ) : tab === "room-proving" ? (
         <ProvingGroundRoom raceId={state.race} onLeave={() => switchTab("camp")} />
       ) : tab === "room-formation" ? (
-        <FormationRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onOpenOfficer={() => { openWindow("help-guide"); sound.click(); }} onSaveFormationPlan={(formationId, plan) => act(() => saveFormationPlanFn({ data: { token: token!, formationId, plan } }), "save formation plan")} onOpenLoadout={() => switchTab("formations")} onCreateFormation={async (name, type, heroId) => {
-          // MAKE (Formation Room re-carry, Nov 24 2026): the room's
-          // CARVE NEW stone fires the real create verb; the new
-          // formation is found in the returned state the same way
-          // the Formations tab's muster finds it (name + leader).
-          try {
-            const res = await createFormationFn({ data: { token: token!, name, type, heroId } });
-            if (res && (res as { signedOut?: boolean }).signedOut) { localLogout(); return null; }
-            if (res && (res as { state?: GameState | null }).state) {
-              applyState((res as { state: GameState }).state);
-              setNow(Date.now());
-            }
-            if (!res || (res as { ok?: boolean }).ok === false) return null;
-            const fresh = (res as { state?: GameState }).state?.formations?.formations ?? [];
-            const created = fresh.find((f) => f.name === name && f.heroId === heroId && f.status === "standby");
-            return created?.id ?? null;
-          } catch { return null; }
-        }} />
+        <FormationRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onOpenOfficer={() => { openWindow("help-guide"); sound.click(); }} onSaveFormationPlan={(formationId, plan) => act(() => saveFormationPlanFn({ data: { token: token!, formationId, plan } }), "save formation plan")} />
       ) : tab === "room-radar" ? (
         <RadarRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onEmplaceRadar={(beachheadId, bunkerId) => act(() => beachheadOrderFn({ data: { token: token!, beachheadId, bunkerId, verb: "emplace", troops: { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 }, turret: "radar-tower" } }), "emplace")} onWaypoints={(groundId, book) => { waypointsSyncFn({ data: { token: token!, groundId, book } }).catch(() => {}); }} />
       ) : tab === "room-beachhead" ? (

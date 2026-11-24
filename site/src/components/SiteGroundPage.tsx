@@ -110,18 +110,11 @@ export default function SiteGroundPage({
   zone,
   worldId,
   onClose,
-  boardIntent,
-  onBoardIntentSettled,
 }: {
   state: GameState;
   now: number;
   token?: string;
   zone: Zone;
-  /** THE MACHINE DOOR (boarding fix, Nov 23 2026): a cockpit's
-   *  GET IN named this machine on this site's ground — rides into
-   *  GroundView, which stands the player at her side and mounts. */
-  boardIntent?: "buggy" | "ship" | null;
-  onBoardIntentSettled?: () => void;
   /** The world this page stands on (the arrival ground's world
    *  abroad; absent = the home world). Stamped onto the visit at
    *  entry — THE SITE DOOR (Nov 14 2026): a refusal must be able
@@ -653,20 +646,17 @@ export default function SiteGroundPage({
               </p>
             )}
             <div className="mt-1.5">
-              {/* EVERY kind stands as a send row (FORMATION-LOAD FIX,
-                  Nov 24 2026): kinds with none at home read "home
-                  holds 0" with dead buttons — never silently absent. */}
-              {TROOP_TYPES.map((ty) => (
-                <div key={ty} className={`mt-1 flex items-center gap-2 text-[12px] text-text-2 ${(homeByType[ty] ?? 0) > 0 ? "" : "opacity-50"}`}>
+              {TROOP_TYPES.filter((ty) => (homeByType[ty] ?? 0) > 0).map((ty) => (
+                <div key={ty} className="mt-1 flex items-center gap-2 text-[12px] text-text-2">
                   <span className="min-w-0 flex-1">
                     {t(`site.garrison.type.${ty}`, ty)} · {t("site.garrison.atHome", "home holds {n}", { n: homeByType[ty] ?? 0 })}
                   </span>
-                  <button type="button" data-testid={`site-garrison-send-${ty}`} disabled={(homeByType[ty] ?? 0) <= 0}
+                  <button type="button" data-testid={`site-garrison-send-${ty}`}
                     onClick={() => { if (token) runVerb(siteDropTroopsFn({ data: { token, zoneId: zone.id, troops: [{ type: ty, count: Math.min(5, homeByType[ty] ?? 0) }] } })); }}
                     className="flex min-h-[44px] items-center rounded-lg border border-orange-300/40 bg-orange-900/50 px-2.5 font-semibold text-orange-50">
                     {t("site.garrison.sendSome", "Send 5")}
                   </button>
-                  <button type="button" data-testid={`site-garrison-sendall-${ty}`} disabled={(homeByType[ty] ?? 0) <= 0}
+                  <button type="button" data-testid={`site-garrison-sendall-${ty}`}
                     onClick={() => { if (token) runVerb(siteDropTroopsFn({ data: { token, zoneId: zone.id, troops: [{ type: ty, count: homeByType[ty] ?? 0 }] } })); }}
                     className="flex min-h-[44px] items-center rounded-lg border border-orange-300/40 bg-orange-900/50 px-2.5 font-semibold text-orange-50">
                     {t("site.garrison.sendAll", "Send all")}
@@ -902,8 +892,6 @@ export default function SiteGroundPage({
                 ? { x: state.presence.stand.x, z: state.presence.stand.z, yaw: state.presence.stand.yaw, pitch: 0 }
                 : null
             }
-            boardIntent={boardIntent ?? null}
-            onBoardIntentSettled={onBoardIntentSettled}
             onExit={(report) => {
               setOnGround(false);
               doLeave();

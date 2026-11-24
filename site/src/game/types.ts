@@ -745,6 +745,13 @@ export interface GameState {
   // desk's shelf, and the exactly-once stamps that filed them.
   afterActionReports?: import("./after-action").AfterActionReport[];
   afterActionFiled?: Record<string, true>;
+  // chorusStrikes: the CHORUS STRIKE book (game/chorus-strike.ts) —
+  // strikes the Chorus has filed against this colony: the force
+  // snapshot, the warning record's id, the battle it stood up, and
+  // the settled stamp. Optional + lazily ensured by its own module
+  // in the timer scar discipline (a scarred record drops, never
+  // throws on the read path).
+  chorusStrikes?: import("./chorus-strike").ChorusStrike[];
   lastCheckinDay?: string;
   rewardLog?: import("./rewards").RewardEntry[];
   // totalCheckinDays / checkinStreakDays: the check-in's own lifetime

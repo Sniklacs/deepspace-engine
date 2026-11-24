@@ -373,15 +373,7 @@ export function FormationBuilder({
           <div className="mt-2 space-y-2">
             {TROOP_TYPES.map((type) => {
               const ownedTotal = TROOP_TIERS.reduce((n, tr) => n + owned[type][tr], 0);
-              // EVERY kind stands in the steppers (FORMATION-LOAD FIX,
-              // Nov 24 2026): a kind with none owned reads "none
-              // standing" instead of vanishing from the builder.
-              if (ownedTotal === 0) return (
-                <div key={type} className="opacity-50">
-                  <div className="mb-1 text-[11px] font-bold text-zinc-300">{TYPE_NAME[type]}</div>
-                  <p className="text-[10px] text-zinc-500">None standing — muster {TYPE_NAME[type]} at the Barracks first.</p>
-                </div>
-              );
+              if (ownedTotal === 0) return null;
               return (
                 <div key={type}>
                   <div className="mb-1 text-[11px] font-bold text-zinc-300">{TYPE_NAME[type]}</div>

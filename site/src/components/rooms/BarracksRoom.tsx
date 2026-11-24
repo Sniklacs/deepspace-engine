@@ -13,35 +13,9 @@
 //     (job, range, supply weight, at-home count, tier spread, OFF/DEF
 //     from the kind's real weapon family at its built tier). The
 //     Bulge pentagon (SVG) is drawn from five real derived numbers;
-//     its tap opens the standing drill read (never a cycle — a
-//     reading tap holds). The DISTANCE stone cycles figure scale.
+//     tap cycles its size. The DISTANCE stone cycles figure scale.
 //     Radar set in the rock: sweep + the real tower read, tap cycles
 //     the range steps.
-//   THE LEVEL FLIP (Hans, Nov 23 2026 — "look at all 13 levels… and
-//     then we can build them"): a rail of notch stones climbs the
-//     cave's left wall, one stone per rung of the REAL ladder
-//     (troop-ranks/troop-xp — the game's coded ladder carries 12
-//     rungs; the count gap vs the doctrine's 13 is named in the
-//     checkpoint, no rung invented). Tap a stone to stand on that
-//     stage, or drag the figure himself UP/DOWN to climb/descend
-//     (sideways still spins him). The wall carve and the Bulge
-//     redraw AT THE STAGE: the XP the stage stands on, how many of
-//     yours stand there, and the factors the fight reads (attack,
-//     guard divisor, health, speed, Halos, the Aegis at the top).
-//     The figure is the kind's one true cut at every rung — per-stage
-//     cuts are art owed (named in the checkpoint); his bearing grows
-//     a step per rung and his real rank marks are drawn on him (the
-//     blue Halos at Elite+, the Aegis ring at the Warmonger).
-//   THE MUSTER STONES — building troops IN the Barracks (Hans, same
-//     order): tier stones + count stones + a NEED/HAVE/SHORT ledger
-//     carved line by line, and the MUSTER stone fires the game's real
-//     muster verb (play.tsx's musterTroopsFn — the Troops tab's own
-//     door): real cost, real queue (one per type), real garrison cap,
-//     real research gates on T2–T4. New cohorts join the real roster
-//     at Runt — levels are earned in battle, never bought (the
-//     game's own law, troop-xp.ts). A blocked stone is never dead:
-//     it carves its reason (locked tier names its research; a busy
-//     queue names its ready clock; a short stockpile names the gap).
 //   SLEEPING QUARTERS — the second Lab painting as the surface.
 //     ARMORY rack: the game's real weapons (armory.ts raceFamilies +
 //     state.armory built tiers) hang as tags on the rack; tap a tag
@@ -60,22 +34,15 @@
 //     game; the six real fields stand instead (named in checkpoint).
 //     The Bulge sub-door → Mail (its ruled home). Doors in the walls
 //     = camp doors. Leave = the cave mouth (the shell's door).
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { PointerEvent as RPointerEvent } from "react";
 import OperationsRoomShell from "../OperationsRoomShell";
 import type { GameState } from "../../game/types";
 import type { Tab } from "../../game/nav-slots";
 import {
-  TROOP_JOBS, TROOP_RANGE_M, TROOP_TIERS, label, rosterByTier, rosterByType, rosterCount,
-  supplyWeight, tierPowerMult, musterCost, musterDurationMs, tierGateLabel, tierUnlocked,
-  homeGarrisonCap, type TroopType, type TroopTier,
+  TROOP_TYPES, TROOP_JOBS, TROOP_RANGE_M, label, rosterByTier, rosterByType,
+  supplyWeight, tierPowerMult, type TroopType,
 } from "../../game/war/troops";
-import { RANK_LEVEL_COUNT, RANK_MAX, ELITE_RANK, rankName, halosAt } from "../../game/war/troop-ranks";
-import {
-  TROOP_XP_THRESHOLDS, rankAttackMul, rankDefenseDivisor, rankHealthScale, rankSpeedMul, rankGroupsFor,
-} from "../../game/war/troop-xp";
-import { cradleTier } from "../../game/engine";
-import { getMusterTech } from "../../game/research";
 import { raceFamilies, weaponStats, modelName, type WeaponType, type WeaponTier } from "../../game/armory";
 import { ESCORT_FIELDS, assignedEscortId, type EscortFieldId } from "../../game/escort";
 import { HERO_BY_ID } from "../../game/heroes-data";
@@ -108,19 +75,15 @@ const FIELD_LABEL: Record<EscortFieldId, string> = {
 };
 
 export default function BarracksRoom({
-  state, now, raceId, onLeave, onNavigate, onOpenMailbox, onAssignField, onSaveFormationPlan, onMuster,
+  state, raceId, onLeave, onNavigate, onOpenMailbox, onAssignField, onSaveFormationPlan,
 }: {
   state: GameState;
-  now: number;
   raceId?: string | null;
   onLeave: () => void;
   onNavigate: (tab: Tab) => void;
   onOpenMailbox: () => void;
   onAssignField: (field: EscortFieldId, heroId: string | null) => void;
   onSaveFormationPlan: (formationId: string, plan: FormationPlan) => void;
-  /** The game's real muster verb — play.tsx wires musterTroopsFn,
-   *  the same door the Troops tab fires. */
-  onMuster: (type: TroopType, count: number, tier?: TroopTier) => void;
 }) {
   const [face, setFace] = useState<"cave" | "quarters">("cave");
   const labPainting = roomHasLabPainting("barracks", raceId);
@@ -132,7 +95,7 @@ export default function BarracksRoom({
           className="pointer-events-none absolute inset-0 h-full w-full object-cover" />
       ) : null}
       {face === "cave"
-        ? <Cave state={state} now={now} onMuster={onMuster} onToQuarters={() => setFace("quarters")} />
+        ? <Cave state={state} onToQuarters={() => setFace("quarters")} />
         : <Quarters state={state} onToCave={() => setFace("cave")} onNavigate={onNavigate}
             onOpenMailbox={onOpenMailbox} onAssignField={onAssignField} onSaveFormationPlan={onSaveFormationPlan} />}
     </OperationsRoomShell>
@@ -142,42 +105,12 @@ export default function BarracksRoom({
 // ============================================================================
 // THE CAVE
 // ============================================================================
-/** Muster counts the count-stones offer — the band raised by hand. */
-const MUSTER_COUNTS = [5, 10, 25, 50, 100] as const;
-
-/** "25m" / "2h 05m" / "1d 3h" — the muster clocks, carved plain. */
-function fmtSpan(ms: number): string {
-  if (ms <= 0) return "now";
-  const m = Math.floor(ms / 60000);
-  if (m < 60) return `${Math.max(1, m)}m`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ${String(m % 60).padStart(2, "0")}m`;
-  return `${Math.floor(h / 24)}d ${h % 24}h`;
-}
-
-function Cave({ state, now, onMuster, onToQuarters }: {
-  state: GameState;
-  now: number;
-  onMuster: (type: TroopType, count: number, tier?: TroopTier) => void;
-  onToQuarters: () => void;
-}) {
+function Cave({ state, onToQuarters }: { state: GameState; onToQuarters: () => void }) {
   const [idx, setIdx] = useState(0);
   const [facing, setFacing] = useState(0); // degrees, drag-spin on the figure himself
-  // THE BULGE DRILL: tapping the pentagon opens its standing drill
-  // read (Hans, Nov 23 2026 — a reading tap HOLDS; it never cycles,
-  // never advances, never throws the information away). The wall
-  // pentagon itself no longer changes size on tap — that cycling was
-  // the defect he graded "worthless."
-  const [bulgeOpen, setBulgeOpen] = useState(false);
+  const [bulgeSize, setBulgeSize] = useState(1); // 0 small · 1 full · 2 large
   const [distIdx, setDistIdx] = useState(0);
   const [radarIdx, setRadarIdx] = useState(0);
-  // THE FLIP: the ladder rung the commander is standing on.
-  const [stage, setStage] = useState(0);
-  // THE MUSTER STONES: chosen tier + count, and the carved word the
-  // stones answer with (a fired muster, or the reason one can't fire).
-  const [mTier, setMTier] = useState<TroopTier>(1);
-  const [mCount, setMCount] = useState<number>(25);
-  const [note, setNote] = useState<string | null>(null);
   const kind = BAND[idx];
   const roster = state.troops?.home.roster ?? null;
   const byType = roster ? rosterByType(roster) : null;
@@ -197,113 +130,28 @@ function Cave({ state, now, onMuster, onToQuarters }: {
     [state.beachheads, state.gameId],
   );
 
-  // ---- THE LADDER, read for this kind --------------------------------
-  // How many of this kind stand on each rung (all tiers together).
-  const atStage = useMemo(() => {
-    const out = new Array<number>(RANK_LEVEL_COUNT).fill(0);
-    if (!roster) return out;
-    for (const tr of TROOP_TIERS) {
-      for (const g of rankGroupsFor(roster, kind, tr)) out[g.rank] += g.count;
-    }
-    return out;
-  }, [roster, kind]);
-  /** The rung most of this kind stand on — where the flip opens. */
-  const homeStage = useMemo(() => {
-    let best = 0;
-    for (let l = 1; l < RANK_LEVEL_COUNT; l++) if (atStage[l] > atStage[best]) best = l;
-    return best;
-  }, [atStage]);
-  // On the first standing, the flip opens where this kind stands.
-  useEffect(() => { setStage(homeStage); }, [kind]); // eslint-disable-line react-hooks/exhaustive-deps
-  const standingHere = atStage[stage] ?? 0;
-  const stageHalos = halosAt(stage);
-  const fx = (n: number) => `×${n.toFixed(2)}`;
-
-  // ---- THE MUSTER, read whole ---------------------------------------
-  const techs = state.techsResearched ?? [];
-  const supplies = Math.floor(state.resources?.supplies ?? 0);
-  const queue = state.troops?.home.musterQueue ?? [];
-  const queuedOrder = queue.find((o) => o.type === kind) ?? null;
-  const queuedCount = queue.reduce((s, o) => s + o.count, 0);
-  const totalHome = roster ? rosterCount(roster) : 0;
-  const cap = homeGarrisonCap(cradleTier(state));
-  const roomLeft = cap - totalHome - queuedCount;
-  const mCost = musterCost(kind, mCount, mTier);
-  const mMs = musterDurationMs(mCount, mTier);
-  const shortSupplies = Math.max(0, mCost - supplies);
-  const tierOpen = tierUnlocked(techs, mTier);
-  const gateTechId = tierGateLabel(mTier);
-  const gateName = gateTechId ? getMusterTech(gateTechId).name : null;
-
   const showBack = kind === "warden" && facing > 120 && facing < 240;
   const cut = showBack ? BARRACKS_TROOP_CUTS.wardenBack : CUT_OF[kind];
   const squash = Math.abs(Math.cos((facing * Math.PI) / 180));
-  const figDrag = useRef<{ x: number; last: number; y: number; accY: number } | null>(null);
+  const figDrag = useRef<{ x: number; last: number } | null>(null);
   const dialDrag = useRef<{ x: number; acc: number } | null>(null);
 
-  // Bulge pentagon — five axes, every one a real number of this kind
-  // AT THE STAGE the commander stands on: his power and speed climb
-  // the ladder, Numbers counts his own standing on this rung.
+  // Bulge pentagon — five axes, every one a real number of this kind.
+  const totalTroops = byType ? TROOP_TYPES.reduce((s, t) => s + byType[t], 0) : 0;
   const axes = [
-    { name: "Power", v: Math.min(1, (supplyWeight(kind) * tierPowerMult(Math.round(avgTier)) * rankAttackMul(stage)) / 9) },
+    { name: "Power", v: Math.min(1, (supplyWeight(kind) * tierPowerMult(Math.round(avgTier))) / 6.4) },
     { name: "Range", v: TROOP_RANGE_M[kind] / 1000 },
-    { name: "Numbers", v: count > 0 ? standingHere / count : 0 },
-    { name: "Speed", v: rankSpeedMul(stage) / 1.5 },
-    { name: "Rank", v: rankAttackMul(stage) / 1.4 },
+    { name: "Numbers", v: totalTroops > 0 ? count / totalTroops : 0 },
+    { name: "Weight", v: supplyWeight(kind) / 2 },
+    { name: "Tier", v: avgTier / 4 },
   ];
-  // Pentagon geometry: shape radius 34 in a widened frame
-  // (viewBox -28 -16 156 132) so the vertices AND their labels stand
-  // INSIDE the drawing. The shipped geometry drew radius 62–80 in a
-  // 100-unit frame — the pentagon and its words were clipped off the
-  // edges before anyone tried to read them.
-  const bulgeScale = 34;
+  const bulgeScale = [44, 62, 80][bulgeSize];
   const pts = axes.map((a, i) => {
     const ang = (i / 5) * Math.PI * 2 - Math.PI / 2;
     return `${50 + Math.cos(ang) * a.v * bulgeScale},${50 + Math.sin(ang) * a.v * bulgeScale}`;
   }).join(" ");
-  /** Pentagon ring points at any radius — wall and drill share them. */
-  const ringAt = (scale: number) => axes.map((_, i) => {
-    const ang = (i / 5) * Math.PI * 2 - Math.PI / 2;
-    return `${50 + Math.cos(ang) * scale},${50 + Math.sin(ang) * scale}`;
-  }).join(" ");
 
-  const pickKind = (i: number) => {
-    setIdx(i);
-    setFacing(0);
-    setNote(null);
-    // The flip opens where most of the new kind stand.
-    const r = state.troops?.home.roster ?? null;
-    if (r) {
-      const counts = new Array<number>(RANK_LEVEL_COUNT).fill(0);
-      for (const tr of TROOP_TIERS) for (const g of rankGroupsFor(r, BAND[i], tr)) counts[g.rank] += g.count;
-      let best = 0;
-      for (let l = 1; l < RANK_LEVEL_COUNT; l++) if (counts[l] > counts[best]) best = l;
-      setStage(best);
-    } else setStage(0);
-  };
-  const step = (d: number) => pickKind((idx + d + BAND.length) % BAND.length);
-
-  /** The MUSTER stone's answer — fires the real verb, or carves why not. */
-  const fireMuster = () => {
-    if (!tierOpen) {
-      setNote(`Tier ${mTier} is locked — research «${gateName ?? gateTechId}» in the Lab to open it.`);
-      return;
-    }
-    if (queuedOrder) {
-      setNote(`A ${label(kind)} muster is already training — ready in ${fmtSpan(queuedOrder.completesAt - now)}. One queue per kind.`);
-      return;
-    }
-    if (shortSupplies > 0) {
-      setNote(`SHORT — ${shortSupplies.toLocaleString()} more supplies and the stone fires. Run explorations or claim devotion.`);
-      return;
-    }
-    if (mCount > roomLeft) {
-      setNote(`No room — the garrison cap is ${cap} and ${Math.max(0, roomLeft)} places stand open. Raise the Cradle or spend troops.`);
-      return;
-    }
-    setNote(`Mustering — ${mCount} ${label(kind)} at Tier ${mTier} take their places in ${fmtSpan(mMs)}. They join as Runts; their levels are earned in battle.`);
-    onMuster(kind, mCount, mTier);
-  };
+  const step = (d: number) => { setIdx((i) => (i + d + BAND.length) % BAND.length); setFacing(0); };
 
   return (
     <>
@@ -320,73 +168,25 @@ function Cave({ state, now, onMuster, onToQuarters }: {
         );
       })}
 
-      {/* THE NOTCH RAIL — one stone per rung of the ladder, climbing
-          the cave's left wall (Runt at the foot, Warmonger at the
-          top). Tap a stone to stand on that stage. */}
-      <div className="absolute left-[0.8%] top-[43%] flex h-[36%] flex-col-reverse items-center justify-between"
-        data-testid="cave-notch-rail" role="group" aria-label="The ladder — notch stones, one per level">
-        {Array.from({ length: RANK_LEVEL_COUNT }, (_, l) => (
-          <button key={l} type="button" data-testid={`cave-notch-${l}`}
-            aria-label={`Stand on ${rankName(l)} — level ${l + 1} of ${RANK_LEVEL_COUNT}`}
-            aria-pressed={stage === l}
-            onClick={() => setStage(l)}
-            className="touch-manipulation bg-transparent p-0.5">
-            <span aria-hidden="true" className="block rounded-full"
-              style={{
-                width: stage === l ? 13 : 8, height: stage === l ? 13 : 8,
-                background: stage === l ? "#ffb35c" : l >= ELITE_RANK ? "rgba(125,211,252,.55)" : "rgba(255,255,255,.28)",
-                boxShadow: stage === l ? "0 0 10px rgba(255,150,60,.9)" : l >= ELITE_RANK ? "0 0 6px rgba(125,211,252,.5)" : undefined,
-              }} />
-          </button>
-        ))}
-        <span aria-hidden="true" className="text-[9px] font-bold uppercase tracking-widest text-white/45"
-          style={{ writingMode: "vertical-rl", textShadow: "0 1px 6px rgba(0,0,0,.95)" }}>the ladder</span>
-      </div>
-
-      {/* THE HOLOGRAM — touch-spin by dragging the figure himself;
-          drag him UP or DOWN to climb and descend the ladder */}
+      {/* THE HOLOGRAM — touch-spin by dragging the figure himself */}
       <div className="absolute bottom-[17.5%] left-[6%] w-[38%] max-w-[300px] touch-none select-none"
         data-testid="cave-hologram"
-        onPointerDown={(e: RPointerEvent<HTMLDivElement>) => { figDrag.current = { x: e.clientX, last: e.clientX, y: e.clientY, accY: 0 }; (e.target as HTMLElement).setPointerCapture?.(e.pointerId); }}
+        onPointerDown={(e: RPointerEvent<HTMLDivElement>) => { figDrag.current = { x: e.clientX, last: e.clientX }; (e.target as HTMLElement).setPointerCapture?.(e.pointerId); }}
         onPointerMove={(e: RPointerEvent<HTMLDivElement>) => {
           if (!figDrag.current) return;
           const dx = e.clientX - figDrag.current.last; figDrag.current.last = e.clientX;
           setFacing((f) => ((f + dx * 0.9) % 360 + 360) % 360);
-          figDrag.current.accY += figDrag.current.y - e.clientY; figDrag.current.y = e.clientY;
-          if (Math.abs(figDrag.current.accY) > 34) {
-            const d = figDrag.current.accY > 0 ? 1 : -1;
-            setStage((s) => Math.min(RANK_MAX, Math.max(0, s + d)));
-            figDrag.current.accY = 0;
-          }
         }}
         onPointerUp={() => { figDrag.current = null; }}>
-        {/* His real rank marks, drawn on the hologram: the blue Halos
-            at Elite and above; the Aegis ring at the Warmonger. */}
-        {stageHalos > 0 && (
-          <svg aria-hidden="true" viewBox="0 0 100 30" className="pointer-events-none absolute -top-3 left-1/2 z-10 w-[62%] -translate-x-1/2"
-            style={{ filter: "drop-shadow(0 0 6px rgba(125,211,252,.8))" }}>
-            {Array.from({ length: stageHalos }, (_, i) => (
-              <ellipse key={i} cx="50" cy={8 + i * 7} rx={34 - i * 5} ry="5.5" fill="none" stroke="rgba(125,211,252,.9)" strokeWidth="2.4" />
-            ))}
-          </svg>
-        )}
-        {stage >= RANK_MAX && (
-          <span aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 rounded-full"
-            style={{ boxShadow: "inset 0 0 34px rgba(255,179,92,.4), 0 0 26px rgba(255,179,92,.30)" }} />
-        )}
-        <img src={cut} alt={`${label(kind)} hologram — drag him to turn him, drag up or down to climb the ladder`} draggable={false}
+        <img src={cut} alt={`${label(kind)} hologram — drag him to turn him`} draggable={false}
           className="block w-full"
           style={{
-            transform: `scale(${DISTANCES[distIdx].scale * (0.9 + (stage / RANK_MAX) * 0.18)}) scaleX(${0.25 + 0.75 * squash})`,
+            transform: `scale(${DISTANCES[distIdx].scale}) scaleX(${0.25 + 0.75 * squash})`,
             transformOrigin: "bottom center",
             filter: "drop-shadow(0 0 18px rgba(96,180,255,.45)) drop-shadow(0 8px 10px rgba(0,0,0,.6))",
           }} />
-        <p className="mt-1 text-center text-[11px] font-bold text-amber-100/85" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-          {rankName(stage)} · level {stage + 1} of {RANK_LEVEL_COUNT}
-        </p>
-        <p className="text-center text-[11px] text-sky-200/70" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-          drag him sideways to turn him · up or down to climb the ladder
-          {kind === "warden" ? "" : " — no back cut was ever drawn for this kind; his front is carried around (named on the wall)"}
+        <p className="mt-1 text-center text-[11px] text-sky-200/70" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
+          {kind === "warden" ? "drag him — front to back" : "drag him — no back cut was ever drawn for this kind; his front is carried around (named on the wall)"}
         </p>
       </div>
 
@@ -394,123 +194,26 @@ function Cave({ state, now, onMuster, onToQuarters }: {
       <div className="absolute right-[6.5%] top-[14.8%] w-[42.5%] max-w-[340px]" data-testid="cave-carve">
         <p className="text-xl font-black uppercase tracking-wide text-amber-50" style={{ textShadow: "0 2px 10px rgba(0,0,0,.95)" }}>{label(kind)}</p>
         <p className="text-[13px] font-semibold text-sky-200/90" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>{TROOP_JOBS[kind]}</p>
-        {/* THE STAGE CARVE — the rung he stands on, and what it is worth */}
-        <p className="mt-1.5 text-[13px] font-bold text-amber-100" data-testid="cave-stage-carve" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-          {rankName(stage)} — level {stage + 1} of {RANK_LEVEL_COUNT}
-          {stageHalos > 0 ? <span className="text-sky-200"> · {stageHalos} Halo{stageHalos > 1 ? "s" : ""}</span> : null}
-        </p>
-        <p className="text-[12px] leading-snug text-white/75" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-          {stage === 0
-            ? "Where every soldier starts — battle XP is the only road up."
-            : `Stands on ${TROOP_XP_THRESHOLDS[stage].toLocaleString()} battle XP, fought for and survived.`}
-          {stage >= RANK_MAX ? " Carries the Shield of Aegis — twice his health, spent before he bleeds." : ""}
-        </p>
-        <dl className="mt-2 space-y-0.5 text-[14px] leading-snug text-white/90" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-          <div className="flex justify-between gap-2"><dt>Yours here</dt><dd className="font-bold text-amber-100">{standingHere}</dd></div>
-          <div className="flex justify-between gap-2"><dt>Attack</dt><dd className="font-bold text-white">{fx(rankAttackMul(stage))}</dd></div>
-          <div className="flex justify-between gap-2"><dt>Guard ÷</dt><dd className="font-bold text-white">{fx(rankDefenseDivisor(stage))}</dd></div>
-          <div className="flex justify-between gap-2"><dt>Health</dt><dd className="font-bold text-white">{fx(rankHealthScale(stage))}</dd></div>
-          <div className="flex justify-between gap-2"><dt>Speed</dt><dd className="font-bold text-white">{fx(rankSpeedMul(stage))}</dd></div>
+        <dl className="mt-2 space-y-0.5 text-[13px] text-white/85" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
           <div className="flex justify-between gap-2"><dt>At home</dt><dd className="font-bold text-white">{count}</dd></div>
           <div className="flex justify-between gap-2"><dt>Tiers</dt><dd className="font-bold text-white">{[1, 2, 3, 4].filter((t) => tiers[t as 1] > 0).map((t) => `T${t} ×${tiers[t as 1]}`).join(" · ") || "—"}</dd></div>
-          <div className="flex justify-between gap-2"><dt>Range · weight</dt><dd className="font-bold text-white">{TROOP_RANGE_M[kind]} m · {supplyWeight(kind)}</dd></div>
+          <div className="flex justify-between gap-2"><dt>Range</dt><dd className="font-bold text-white">{TROOP_RANGE_M[kind]} m</dd></div>
+          <div className="flex justify-between gap-2"><dt>Supply weight</dt><dd className="font-bold text-white">{supplyWeight(kind)}</dd></div>
           <div className="flex justify-between gap-2"><dt>OFF · {raceFamilies(race)[FAMILY_ORDER(fam)]?.name ?? fam}</dt><dd className="font-bold text-white">{wstats.power}</dd></div>
           <div className="flex justify-between gap-2"><dt>DEF · guard</dt><dd className="font-bold text-white">{wstats.guard}</dd></div>
           <div className="flex justify-between gap-2"><dt>Weapon tier built</dt><dd className="font-bold text-white">{builtTier > 0 ? `T${builtTier}` : "not built"}</dd></div>
         </dl>
-      </div>
-
-      {/* THE BULGE — stands on the wall over the figure's shoulder,
-          the one stretch of cave wall nothing else works (the drive
-          shots convicted two earlier spots: inside the carve it
-          overflowed the panel; under the carve it collided with the
-          muster stones). Its words stand on a dark rock backing with
-          outlined type. TAP = the drill read opens and STAYS (never
-          a cycle, never an advance). */}
-      <div className="absolute left-[18.5%] top-[22%] w-[132px] text-center" data-testid="cave-bulge-stand">
-        <button type="button" data-testid="cave-bulge" aria-label="The Bulge — tap to read it standing"
-          onClick={() => setBulgeOpen(true)}
-          className="touch-manipulation bg-transparent">
-          <svg viewBox="-28 -16 156 132" className="block w-full" style={{ filter: "drop-shadow(0 2px 8px rgba(0,0,0,.8))" }} aria-hidden="true">
-            <ellipse cx="50" cy="50" rx="52" ry="50" fill="rgba(8,6,4,.62)" />
-            <polygon points={ringAt(bulgeScale)} fill="none" stroke="rgba(255,255,255,.3)" strokeWidth="0.7" />
-            <polygon points={ringAt(bulgeScale * 0.55)} fill="none" stroke="rgba(255,255,255,.14)" strokeWidth="0.6" />
-            <polygon points={pts} fill="rgba(255,150,60,.38)" stroke="#ffb35c" strokeWidth="1.4" />
-            {axes.map((a, i) => {
-              const ang = (i / 5) * Math.PI * 2 - Math.PI / 2;
-              const lx = 50 + Math.cos(ang) * 47, ly = 50 + Math.sin(ang) * 47;
-              const anchor = lx > 58 ? "start" : lx < 42 ? "end" : "middle";
-              return (
-                <text key={a.name} x={lx} y={ly} textAnchor={anchor} dominantBaseline="middle"
-                  fill="#ffe9c4" stroke="rgba(0,0,0,.9)" strokeWidth="0.4" paintOrder="stroke" fontSize="10.5" fontWeight="700">
-                  {a.name} {Math.round(a.v * 100)}
-                </text>
-              );
-            })}
+        {/* THE BULGE — pentagon from the real numbers above; tap cycles size */}
+        <button type="button" data-testid="cave-bulge" aria-label="The Bulge — tap to change its size"
+          onClick={() => setBulgeSize((s) => (s + 1) % 3)}
+          className="mt-2 touch-manipulation bg-transparent">
+          <svg viewBox="0 0 100 100" className="block" style={{ width: `${[92, 128, 164][bulgeSize]}px`, filter: "drop-shadow(0 2px 8px rgba(0,0,0,.8))" }} aria-hidden="true">
+            <polygon points={axes.map((_, i) => { const ang = (i / 5) * Math.PI * 2 - Math.PI / 2; return `${50 + Math.cos(ang) * bulgeScale},${50 + Math.sin(ang) * bulgeScale}`; }).join(" ")} fill="none" stroke="rgba(255,255,255,.25)" strokeWidth="0.7" />
+            <polygon points={pts} fill="rgba(255,150,60,.35)" stroke="#ffb35c" strokeWidth="1.2" />
+            {axes.map((a, i) => { const ang = (i / 5) * Math.PI * 2 - Math.PI / 2; return (<text key={a.name} x={50 + Math.cos(ang) * (bulgeScale + 9)} y={50 + Math.sin(ang) * (bulgeScale + 9)} fill="rgba(255,255,255,.85)" fontSize="6.5" textAnchor="middle" dominantBaseline="middle">{a.name}</text>); })}
           </svg>
         </button>
-        <p className="text-[11px] font-semibold leading-tight text-amber-100/75" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-          tap the Bulge — the read stands until you put it back
-        </p>
       </div>
-
-      {/* THE BULGE DRILL — the pentagon's standing read, on a basalt
-          slab in the cave's own skin. Opened by the pentagon's tap;
-          closed ONLY by its own back stone. Nothing here advances
-          the band, the flip, or the room — the information stays. */}
-      {bulgeOpen && (
-        <div className="absolute inset-x-[3%] top-[13%] z-30 max-h-[80%] overflow-y-auto px-4 py-3"
-          data-testid="cave-bulge-drill"
-          style={{
-            background: "linear-gradient(168deg, rgba(26,20,13,.97), rgba(10,8,5,.98))",
-            borderRadius: "26px 34px 24px 30px / 30px 24px 34px 26px",
-            boxShadow: "inset 0 0 30px rgba(0,0,0,.85), 0 6px 30px rgba(0,0,0,.7)",
-          }}>
-          <p className="text-center text-[17px] font-black uppercase tracking-wide text-amber-50" style={{ textShadow: "0 2px 10px rgba(0,0,0,.95)" }}>
-            {label(kind)} — the Bulge
-          </p>
-          <p className="text-center text-[13px] font-semibold text-sky-200/90" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-            at {rankName(stage)} · level {stage + 1} of {RANK_LEVEL_COUNT}
-          </p>
-          <svg viewBox="-28 -16 156 132" className="mx-auto block" style={{ width: "min(270px, 82%)" }} aria-hidden="true">
-            <polygon points={ringAt(bulgeScale)} fill="none" stroke="rgba(255,255,255,.3)" strokeWidth="0.7" />
-            <polygon points={ringAt(bulgeScale * 0.55)} fill="none" stroke="rgba(255,255,255,.14)" strokeWidth="0.6" />
-            <polygon points={pts} fill="rgba(255,150,60,.38)" stroke="#ffb35c" strokeWidth="1.4" />
-            {axes.map((a, i) => {
-              const ang = (i / 5) * Math.PI * 2 - Math.PI / 2;
-              const lx = 50 + Math.cos(ang) * 47, ly = 50 + Math.sin(ang) * 47;
-              const anchor = lx > 58 ? "start" : lx < 42 ? "end" : "middle";
-              return (
-                <text key={a.name} x={lx} y={ly} textAnchor={anchor} dominantBaseline="middle"
-                  fill="#ffe9c4" stroke="rgba(0,0,0,.9)" strokeWidth="0.4" paintOrder="stroke" fontSize="10.5" fontWeight="700">
-                  {a.name} {Math.round(a.v * 100)}
-                </text>
-              );
-            })}
-          </svg>
-          {/* The five axes in plain words — one fact per line, at a
-              size a healing eye reads standing in the room. */}
-          <dl className="mx-auto mt-1 max-w-[340px] space-y-1 text-[15px] leading-snug text-white/90" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-            <div className="flex justify-between gap-3"><dt>Power</dt><dd className="font-bold text-amber-100">strike weight ×{(supplyWeight(kind) * tierPowerMult(Math.round(avgTier)) * rankAttackMul(stage)).toFixed(1)}</dd></div>
-            <div className="flex justify-between gap-3"><dt>Range</dt><dd className="font-bold text-amber-100">{TROOP_RANGE_M[kind]} m</dd></div>
-            <div className="flex justify-between gap-3"><dt>Numbers</dt><dd className="font-bold text-amber-100">{standingHere} of your {count} stand here</dd></div>
-            <div className="flex justify-between gap-3"><dt>Speed</dt><dd className="font-bold text-amber-100">{fx(rankSpeedMul(stage))} of a Runt's pace, and climbing</dd></div>
-            <div className="flex justify-between gap-3"><dt>Rank</dt><dd className="font-bold text-amber-100">attack {fx(rankAttackMul(stage))} · guard ÷{rankDefenseDivisor(stage).toFixed(2)} · health {fx(rankHealthScale(stage))}</dd></div>
-            <div className="flex justify-between gap-3"><dt>Stage XP</dt><dd className="font-bold text-amber-100">{TROOP_XP_THRESHOLDS[stage].toLocaleString()} battle XP</dd></div>
-            <div className="flex justify-between gap-3"><dt>At home</dt><dd className="font-bold text-amber-100">{count} · tiers {[1, 2, 3, 4].filter((t) => tiers[t as 1] > 0).map((t) => `T${t} ×${tiers[t as 1]}`).join(" · ") || "—"}</dd></div>
-          </dl>
-          <button type="button" data-testid="cave-bulge-close" onClick={() => setBulgeOpen(false)}
-            className="mx-auto mt-3 block touch-manipulation px-5 py-2 text-[14px] font-black uppercase tracking-widest text-amber-100 active:translate-y-0.5"
-            style={{
-              borderRadius: "46% 54% 52% 48% / 58% 44% 56% 42%",
-              background: "radial-gradient(ellipse at 50% 30%, rgba(255,138,60,.25), rgba(16,11,6,.9) 74%)",
-              boxShadow: "inset 0 0 12px rgba(0,0,0,.8)",
-              textShadow: "0 2px 8px rgba(0,0,0,.95)",
-            }}>
-            ← Back to the wall
-          </button>
-        </div>
-      )}
 
       {/* RADAR SET IN THE ROCK (Lab: left 3.5%, top 24%) — tap cycles range */}
       <button type="button" data-testid="cave-radar" aria-label={`Cave radar — range ${RADAR_STEPS[radarIdx]}, tap to cycle`}
@@ -540,7 +243,7 @@ function Cave({ state, now, onMuster, onToQuarters }: {
         <div className="mt-1 flex gap-3">
           {BAND.map((k, i) => (
             <button key={k} type="button" aria-label={`Turn to the ${label(k)}`} data-testid={`cave-claw-${k}`}
-              onClick={() => pickKind(i)}
+              onClick={() => { setIdx(i); setFacing(0); }}
               className="touch-manipulation bg-transparent px-1 text-[11px] font-bold uppercase tracking-wider"
               style={{ color: i === idx ? "#ffd9a0" : "rgba(255,255,255,.5)", textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
               {label(k)}
@@ -557,89 +260,9 @@ function Cave({ state, now, onMuster, onToQuarters }: {
         Distance<br />{DISTANCES[distIdx].name}
       </button>
 
-      {/* THE MUSTER STONES — build troops here, in the Barracks.
-          Tier stones, count stones, the NEED/HAVE/SHORT ledger carved
-          line by line, and the MUSTER stone on the real verb. */}
-      <div className="absolute bottom-[1.8%] right-[2%] w-[41%] max-w-[330px]" data-testid="cave-muster">
-        <p className="text-right text-[11px] font-bold uppercase tracking-widest text-amber-100/85" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-          Muster the {label(kind)}
-        </p>
-        {/* tier stones — locked tiers stay standing and name their gate */}
-        <div className="mt-1 flex items-center justify-end gap-2" role="group" aria-label="Muster tier">
-          <span className="text-[10px] uppercase tracking-widest text-white/50" style={{ textShadow: "0 1px 6px rgba(0,0,0,.95)" }}>Tier</span>
-          {TROOP_TIERS.map((tr) => {
-            const open = tierUnlocked(techs, tr);
-            const sel = mTier === tr;
-            return (
-              <button key={tr} type="button" data-testid={`cave-tier-${tr}`} aria-pressed={sel}
-                aria-label={open ? `Tier ${tr}` : `Tier ${tr} — locked, research ${getMusterTech(tierGateLabel(tr) ?? "")?.name ?? ""} in the Lab`}
-                onClick={() => {
-                  setMTier(tr);
-                  setNote(open ? null : `Tier ${tr} is locked — research «${getMusterTech(tierGateLabel(tr) ?? "")?.name ?? tierGateLabel(tr)}» in the Lab to open it.`);
-                }}
-                className="touch-manipulation bg-transparent px-1 text-[13px] font-black"
-                style={{ color: sel ? "#ffb35c" : open ? "rgba(255,255,255,.75)" : "rgba(255,255,255,.35)", textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-                {open ? `T${tr}` : `🔒T${tr}`}
-              </button>
-            );
-          })}
-        </div>
-        <p className="text-right text-[10px] text-emerald-200/80" style={{ textShadow: "0 1px 6px rgba(0,0,0,.95)" }}>tier power ×{tierPowerMult(mTier)}</p>
-        {/* count stones */}
-        <div className="mt-0.5 flex items-center justify-end gap-2" role="group" aria-label="How many to muster">
-          <span className="text-[10px] uppercase tracking-widest text-white/50" style={{ textShadow: "0 1px 6px rgba(0,0,0,.95)" }}>Raise</span>
-          {MUSTER_COUNTS.map((n) => (
-            <button key={n} type="button" data-testid={`cave-count-${n}`} aria-pressed={mCount === n}
-              onClick={() => { setMCount(n); setNote(null); }}
-              className="touch-manipulation bg-transparent px-1 text-[13px] font-black"
-              style={{ color: mCount === n ? "#ffb35c" : "rgba(255,255,255,.7)", textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-              {n}
-            </button>
-          ))}
-        </div>
-        {/* THE LEDGER — one fact per line, carved before the stone fires */}
-        <dl className="mt-1 space-y-0 text-right text-[12px] leading-snug text-white/85" data-testid="cave-muster-ledger"
-          style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-          <div>NEED — {mCost.toLocaleString()} supplies</div>
-          <div>HAVE — {supplies.toLocaleString()} supplies</div>
-          <div style={{ color: shortSupplies > 0 ? "#fca5a5" : undefined }}>
-            {shortSupplies > 0 ? `SHORT — ${shortSupplies.toLocaleString()} supplies` : "SHORT — none"}
-          </div>
-          <div>ROOM — {Math.max(0, roomLeft).toLocaleString()} of {cap.toLocaleString()} places open</div>
-          <div>READY — {fmtSpan(mMs)} of training, then they join as Runts</div>
-        </dl>
-        {queuedOrder ? (
-          <p className="mt-1 text-right text-[12px] font-semibold text-emerald-200/90" data-testid="cave-muster-queue"
-            style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-            Training — {queuedOrder.count} × {label(kind)} T{queuedOrder.tier ?? 1} · ready in {fmtSpan(queuedOrder.completesAt - now)}
-            <span aria-hidden="true" className="mt-0.5 block h-1 overflow-hidden rounded-full bg-white/15">
-              <span className="block h-full bg-emerald-400/80" style={{ width: `${Math.min(100, Math.max(0, ((now - queuedOrder.startedAt) / Math.max(1, queuedOrder.completesAt - queuedOrder.startedAt)) * 100))}%` }} />
-            </span>
-          </p>
-        ) : null}
-        <button type="button" data-testid="cave-muster-fire" onClick={fireMuster}
-          className="mt-1.5 w-full touch-manipulation py-2 text-center text-[13px] font-black uppercase tracking-widest text-amber-100 active:translate-y-0.5"
-          style={{
-            borderRadius: "46% 54% 52% 48% / 58% 44% 56% 42%",
-            background: "radial-gradient(ellipse at 50% 30%, rgba(255,138,60,.28), rgba(16,11,6,.88) 74%)",
-            boxShadow: "inset 0 0 14px rgba(0,0,0,.8), 0 0 14px rgba(255,150,60,.22)",
-            textShadow: "0 2px 8px rgba(0,0,0,.95)",
-          }}>
-          ⚒ Muster {mCount} {label(kind)} · T{mTier}
-        </button>
-        {note ? (
-          <p role="status" data-testid="cave-muster-note" className="mt-1 text-right text-[12px] leading-snug text-amber-100/95"
-            style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>{note}</p>
-        ) : null}
-      </div>
-
-      {/* SLEEPING QUARTERS door — on the left wall, above the radar
-          (was Lab: right 3%, bottom 12.5%. The right wall now carries
-          the carve, the Bulge, and the muster stones; the drive shots
-          showed the door colliding with all three, so it crossed the
-          cave — a door on the wall, clear of every reading surface) */}
+      {/* SLEEPING QUARTERS door (Lab: right 3%, bottom 12.5%, w 25%) */}
       <button type="button" data-testid="cave-quarters-door" onClick={onToQuarters}
-        className="absolute left-[2%] top-[11%] w-[19%] max-w-32 touch-manipulation bg-transparent py-2 text-left text-[13px] font-bold uppercase tracking-widest text-amber-100/90 active:translate-y-0.5"
+        className="absolute bottom-[12.5%] right-[3%] w-[25%] max-w-44 touch-manipulation bg-transparent py-3 text-center text-sm font-bold uppercase tracking-widest text-amber-100/90 active:translate-y-0.5"
         style={{ textShadow: "0 2px 10px rgba(0,0,0,.95)" }}>
         Sleeping<br />Quarters →
       </button>

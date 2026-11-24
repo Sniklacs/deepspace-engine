@@ -895,7 +895,21 @@ export function advanceRallies(state: GameState, now: number): void {
     // after the work that justifies them, so a caught rally simply
     // holds its state and retries next tick.
     try {
-    if (r.state === "open" && r.launchAt <= now) {
+    // CHORUS STRIKE defense rallies (chorus-strike.ts): a defense
+    // rally keyed to a Chorus strike (target.zoneId === the strike's
+    // raidId) is NOT a pooled attack — its pledges join the strike
+    // Battle as defender segments at touchdown, and the strike's own
+    // settle resolves it defender-side. The pooled auto-launch and
+    // the pooled resolve must never touch it: launched from here it
+    // would stand up a phantom second battle against a scratch
+    // garrison and file a second, wrong report. (Structural read of
+    // the strike book — no import; the strike module owns the shape.)
+    const strikeBook = (state as { chorusStrikes?: { raidId?: unknown }[] }).chorusStrikes;
+    const strikeKeyed =
+      r.target?.kind === "defense-point" &&
+      Array.isArray(strikeBook) &&
+      strikeBook.some((s) => !!s && typeof s === "object" && s.raidId === r.target.zoneId);
+    if (r.state === "open" && r.launchAt <= now && !strikeKeyed) {
       // The timer fired — the pool marches even if the caller's away.
       const force = rallyForce(r);
       if (force.troops > 0 || force.heroes.length > 0) {
@@ -919,7 +933,7 @@ export function advanceRallies(state: GameState, now: number): void {
         const a = allianceOf(state, r.callerId);
         syncRallyTo(state, r, a ? a.members.map((m) => m.colonyId) : []);
       }
-    } else if (r.state === "launched") {
+    } else if (r.state === "launched" && !strikeKeyed) {
       resolveRally(state, r, now);
     }
     } catch (err) {

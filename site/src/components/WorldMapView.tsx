@@ -35,7 +35,7 @@ import {
   raidTroopCount,
   type RaidParty,
 } from "../game/raids";
-import { TROOP_TYPES, rosterByType, type TroopType } from "../game/war/troops";
+import type { TroopType } from "../game/war/troops";
 import { gleanTargetBlockReason, targetBlockReason } from "../game/raid-targeting";
 import { pactRefusalLine, stanceToward } from "../game/diplomacy";
 import { TurretThumb } from "./TurretThumb";
@@ -250,13 +250,14 @@ function readyShips(state: GameState): { id: string; name: string; class: ShipCl
   return out;
 }
 
-/** Player's mustered troops by type (heads). Reads through the ONE
- * shared derivation (rosterByType — FORMATION-LOAD FIX, Nov 24 2026):
- * this panel used to keep its own loop over the raw cohorts, which
- * trusted each record's kind string verbatim; a scarred kind counted
- * toward nothing and its row never rendered. */
-function homeTroopsByType(state: GameState): Record<TroopType, number> {
-  return rosterByType(state.troops?.home.roster ?? { cohorts: [], committedWeight: 0, seq: 0 });
+/** Player's mustered troops by type (heads). */
+function homeTroopsByType(state: GameState): Partial<Record<TroopType, number>> {
+  const out: Partial<Record<TroopType, number>> = {};
+  const cohorts = state.troops?.home.roster.cohorts ?? [];
+  for (const c of cohorts) {
+    out[c.type] = (out[c.type] ?? 0) + c.count;
+  }
+  return out;
 }
 
 function RaidPanel({
@@ -738,19 +739,13 @@ function RaidPanel({
               <span className="text-gray-500"> / {raidTroopCapacity(raid).toLocaleString()} · {t("raid.cargo", "cargo")}: {raidLootCapacity(raid).toLocaleString()}</span>
             </p>
             <div className="mt-1 space-y-1">
-              {/* EVERY kind stands as a row (FORMATION-LOAD FIX, Nov 24
-                  2026): kinds with none at home read 0 and cannot load —
-                  they are never silently absent from the panel. */}
-              {TROOP_TYPES.map((type) => {
-                const have = homeTroops[type] ?? 0;
-                return (
-                <div key={type} className={`flex items-center gap-2 text-[11px] ${have > 0 ? "" : "opacity-50"}`}>
+              {(Object.entries(homeTroops) as [TroopType, number][]).filter(([, n]) => n > 0).map(([type, have]) => (
+                <div key={type} className="flex items-center gap-2 text-[11px]">
                   <span className="w-20 text-gray-300">{type} <span className="text-gray-500">({have.toLocaleString()})</span></span>
                   <input
                     type="number"
                     min={1}
                     max={have}
-                    disabled={have <= 0}
                     value={troopInputs[type] ?? ""}
                     onChange={(e) => setTroopInputs((prev) => ({ ...prev, [type]: e.target.value }))}
                     placeholder="0"
@@ -758,7 +753,6 @@ function RaidPanel({
                   />
                   <button
                     type="button"
-                    disabled={have <= 0}
                     onClick={async () => {
                       sound.click();
                       const asked = Math.trunc(Number(troopInputs[type] ?? 0));
@@ -801,8 +795,7 @@ function RaidPanel({
                     {t("raid.loadTroops", "Load Troops")}
                   </button>
                 </div>
-                );
-              })}
+              ))}
             </div>
             {hint === "troopCount" && (
               <p className="mt-1 text-[11px] text-amber-200/80">{t("raid.troopCountHint", "Enter how many to load first.")}</p>
@@ -810,7 +803,7 @@ function RaidPanel({
             {hint === "troopNoHandler" && (
               <p className="mt-1 text-[11px] text-amber-200/80">{t("raid.troopNoHandlerHint", "Troop loading isn't wired up — try again in a moment.")}</p>
             )}
-            {TROOP_TYPES.every((ty) => (homeTroops[ty] ?? 0) === 0) && (
+            {(Object.entries(homeTroops) as [TroopType, number][]).filter(([, n]) => (n ?? 0) > 0).length === 0 && (
               <p className="mt-1 text-[11px] text-amber-200/80">{t("raid.noTroopsHint", "No troops mustered. Build troops at the Cradle first, then load them here.")}</p>
             )}
           </div>
