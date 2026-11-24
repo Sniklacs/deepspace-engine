@@ -2073,7 +2073,7 @@ function PlayPage() {
       ) : tab === "room-command" ? (
         <CommandCenterRoom state={state} now={now} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onOpenOfficer={() => { openWindow("help-guide"); sound.click(); }} />
       ) : tab === "room-barracks" ? (
-        <BarracksRoom state={state} now={now} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onOpenMailbox={() => { setMailboxOpen(true); sound.click(); }} onAssignField={(field, heroId) => act(() => assignFieldHeroFn({ data: { token: token!, field, heroId } }), "escort")} onSaveFormationPlan={(formationId, plan) => act(() => saveFormationPlanFn({ data: { token: token!, formationId, plan } }), "save formation plan")} onMuster={(type, count, tier) => act(() => musterTroopsFn({ data: { token: token!, type, count, tier: tier ?? 1 } }), "muster")} />
+        <BarracksRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onOpenMailbox={() => { setMailboxOpen(true); sound.click(); }} onAssignField={(field, heroId) => act(() => assignFieldHeroFn({ data: { token: token!, field, heroId } }), "escort")} onSaveFormationPlan={(formationId, plan) => act(() => saveFormationPlanFn({ data: { token: token!, formationId, plan } }), "save formation plan")} />
       ) : tab === "room-forge" ? (
         <ForgeRoom
           state={state}
