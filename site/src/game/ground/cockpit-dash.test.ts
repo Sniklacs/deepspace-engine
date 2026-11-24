@@ -24,14 +24,6 @@ import {
   courseToScenePoint,
   relBearingDeg,
   stepWheelAngle,
-  BUGGY_SPEED_PEG_KMH,
-  STICK_TILT_MAX_DEG,
-  emptyCockpitFrame,
-  leverTravelPct,
-  needleDeg,
-  speedFrac,
-  stickTiltDeg,
-  wrapDeg180,
   wheelTargetDeg,
   type CockpitCourse,
 } from "./cockpit-dash";
@@ -147,37 +139,6 @@ describe("the course reads in the disc's own frame", () => {
     expect(relBearingDeg(10, 350)).toBe(20); // across north, no 340s
     expect(relBearingDeg(350, 10)).toBe(-20);
     expect(relBearingDeg(180, 0)).toBe(-180); // dead astern reads the seam, either sign honest
-  });
-
-  test("the skin's furniture reads the frame's real inputs (Nov 23 2026)", () => {
-    // wrap: the aim's relative bearing never leaves [−180, 180)
-    expect(wrapDeg180(190)).toBe(-170);
-    expect(wrapDeg180(-190)).toBe(170);
-    expect(wrapDeg180(540)).toBe(-180);
-    expect(wrapDeg180(Number.NaN)).toBe(0);
-    // the stick tilts with the aim and stops at its travel
-    expect(stickTiltDeg(12)).toBe(12);
-    expect(stickTiltDeg(95)).toBe(STICK_TILT_MAX_DEG);
-    expect(stickTiltDeg(-95)).toBe(-STICK_TILT_MAX_DEG);
-    expect(stickTiltDeg(190)).toBe(-STICK_TILT_MAX_DEG); // wrapped first
-    // levers: ship thrust is already 0..1; buggy throttle is signed
-    expect(leverTravelPct(0.4, false)).toBe(0.4);
-    expect(leverTravelPct(2, false)).toBe(1);
-    expect(leverTravelPct(0, true)).toBe(0.5);
-    expect(leverTravelPct(-1, true)).toBe(0);
-    expect(leverTravelPct(1, true)).toBe(1);
-    // needles sweep −120°..+120° over the fraction, clamped
-    expect(needleDeg(0)).toBe(-120);
-    expect(needleDeg(1)).toBe(120);
-    expect(needleDeg(0.5)).toBe(0);
-    expect(needleDeg(7)).toBe(120);
-    // speed fraction pegs at the buggy's law base, never past
-    expect(speedFrac(BUGGY_SPEED_PEG_KMH / 2, BUGGY_SPEED_PEG_KMH)).toBeCloseTo(0.5, 6);
-    expect(speedFrac(9999, BUGGY_SPEED_PEG_KMH)).toBe(1);
-    // the empty frame carries the new fields at rest
-    const f = emptyCockpitFrame();
-    expect(f.throttle).toBe(0);
-    expect(f.aimRelDeg).toBe(0);
   });
 
   test("the presence shape carries NO distance — by type", () => {

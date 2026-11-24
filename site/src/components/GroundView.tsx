@@ -3793,15 +3793,6 @@ export default function GroundView({
   // The course is the standing designation resolved by the disc
   // tick into a bearing read (game/ground/cockpit-dash).
   const cockpitFrameRef = useRef<CockpitFrame>(emptyCockpitFrame());
-  // THE COCKPIT SKIN'S HANDS (rooms 5+6 integration, Nov 23 2026):
-  // the dash wheel is a REAL steering hand — its drag writes this
-  // channel and the frame loop adds it into the very steerIn the
-  // judges step on (so the wheel both turns the machine and turns
-  // WITH it, one truth). The aim stick's drag feeds the look
-  // pipeline through the loop's own pushLook (assigned in the
-  // effect that owns it) — the same pipe every look drag rides.
-  const dashSteerRef = useRef(0);
-  const dashLookRef = useRef<((dx: number, dy: number, nowMs: number) => void) | null>(null);
   const [cockpitCourse, setCockpitCourse] = useState<CockpitCourse | null>(null);
   const cockpitCourseKeyRef = useRef<string>("");
   // THE MARK READOUT (hud fix, Nov 22 2026): the tapped radar
@@ -5095,41 +5086,6 @@ export default function GroundView({
   // two presses in quick succession as the auto-fire toggle —
   // this ref is the first press's timestamp (0 = none live).
   const padTapRef = useRef(0);
-  // THE TRIGGER'S CORE (rooms 5+6 integration, Nov 23 2026): the
-  // fire pad's press logic, lifted out of its JSX so the cockpit
-  // dash's FIRE — on the buggy's aim stick, standalone + movable
-  // in the ship — speaks the EXACT same press: the seat's refusal
-  // at idle, the double-tap auto latch (500 ms, the pad's own
-  // law), the pack gate spoken on the press. The pad keeps its
-  // pointer capture + firing-thumb steering around this core.
-  const firePressCore = (nowMs: number) => {
-    if (vehMode !== "foot") nameUnbackedFit();
-    if (phase === "idle") {
-      const refusal = vehMode !== "foot" ? seatedGunRefusalNow() : null;
-      if (refusal) setVehNote(refusal);
-      else startFight();
-    }
-    firingRef.current = true;
-    if (nowMs - padTapRef.current <= 500) {
-      padTapRef.current = 0;
-      if (deviceSnapshot().autoFire) {
-        flipAutoFire();
-        sound.click();
-      } else {
-        showPadNote(t("ground.pack.autoOff", "Auto Fire is off — its switch lives in Controls."), false);
-        sound.error();
-      }
-    } else {
-      padTapRef.current = nowMs;
-    }
-    if (phase === "fighting" && vehMode === "foot" && (packRef.current?.pack ?? 0) < 1) {
-      packDryRef.current = true;
-      speakPackGate();
-    }
-  };
-  const fireReleaseCore = () => {
-    firingRef.current = false;
-  };
   const shotsFiredRef = useRef(0);
   const fightIndexRef = useRef(session?.fightIndex ?? 0);
   const poseRef = useRef<Pose | null>(null);
@@ -6149,7 +6105,6 @@ export default function GroundView({
     // the fine-aim sensitivity prices the firing thumb's steering,
     // invert-Y flips the vertical before it queues.
     const look = createLookState();
-    dashLookRef.current = (dx: number, dy: number, nowMs: number) => pushLook(dx, dy, nowMs, false);
     const pushLook = (dx: number, dy: number, nowMs: number, fine: boolean) => {
       const s = deviceSnapshot();
       const sens = s.lookSens * (fine ? s.fineAimSens : 1);
@@ -8093,7 +8048,7 @@ export default function GroundView({
             veh.machineDue = true;
           }
           const steerKeys = (keys.has("ArrowRight") ? 1 : 0) - (keys.has("ArrowLeft") ? 1 : 0);
-          const steerIn = Math.max(-1, Math.min(1, strafe + steerKeys + dashSteerRef.current));
+          const steerIn = Math.max(-1, Math.min(1, strafe + steerKeys));
           // ---------- AUTOPILOT — she flies the route herself
           // (FREE-TRAVEL LAW phase 2, Nov 20 2026): while it stands,
           // the inputs the machine steps below consume come from
@@ -8253,17 +8208,6 @@ export default function GroundView({
           // consume below, so the wheel in the dash turns on the
           // machine's truth, never on a parallel guess.
           cockpitFrameRef.current.steer = steerIn;
-          // THE SKIN'S LEVERS + AIM (rooms 5+6): the throttle the
-          // judges step on and the aim against her heading, on the
-          // same record — the dash's cut-outs ride these.
-          cockpitFrameRef.current.throttle =
-            veh.mode === "ship" ? shipThrottleRef.current : veh.mode === "buggy" ? buggyThrottle : 0;
-          {
-            const headingNow2 =
-              veh.mode === "buggy" ? veh.buggy?.heading : veh.mode === "ship" ? veh.ship?.heading : undefined;
-            cockpitFrameRef.current.aimRelDeg =
-              headingNow2 === undefined ? 0 : ((pose.yaw - headingNow2) * 180) / Math.PI;
-          }
           if (veh.mode === "buggy" && veh.buggy) {
             // THE BURN (burn-cascade build): a dry machine's throttle
             // is not read — she coasts to her stop and the refusal
@@ -9024,11 +8968,7 @@ export default function GroundView({
         const lookingNow =
           lookPtr.id !== -1 || steerRef.current.id !== -1 || pinch.aId !== -1 || look.rx !== 0 || look.ry !== 0;
         const ret = stepSnapback(snapback, {
-          // THE SNAPBACK SWITCH (ship cockpit, Nov 23 2026): the
-          // device record's stickSnapback — OFF stands the machine
-          // down entirely (seated:false clears its state) and the
-          // look holds its course where the hand left it.
-          seated: seatedDrive && headingNow !== undefined && deviceSnapshot().stickSnapback,
+          seated: seatedDrive && headingNow !== undefined,
           heading: headingNow ?? pose.yaw,
           yaw: pose.yaw,
           pitch: pose.pitch,
@@ -13827,21 +13767,6 @@ export default function GroundView({
           model={discModel}
           course={cockpitCourse}
           onMarkTap={resolveMarkTap}
-          autoFire={autoFireUi}
-          onFireDown={firePressCore}
-          onFireUp={fireReleaseCore}
-          onSteer={(v) => { dashSteerRef.current = v; }}
-          onAimDrag={(dx, dy, nowMs) => dashLookRef.current?.(dx, dy, nowMs)}
-          onThrottleSet={(v) => { apCancelByHand(); shipThrottleRef.current = v; }}
-          onDashButton={(id) => {
-            // THE SHIP'S PAINTED DASH BUTTONS (rooms 5+6): the
-            // verbs that exist in this seat, no others.
-            sound.click();
-            if (id === "comms") openWindow("comms");
-            else if (id === "nav") { setNavOpen(true); setPanel(null); }
-            else if (id === "sys") openSeatRecovery("ship");
-            else if (id === "weap") openLogisticsWheel();
-          }}
         />
       )}
       {/* THERE IS NO EXIT BUTTON HERE (NO DEATH-DODGE, owner
@@ -16643,16 +16568,57 @@ export default function GroundView({
             // whose gun cannot bear at all (the wreck, the parked
             // ship) speaks its refusal instead of opening a fight
             // the gun can't join.
-            // The press itself — refusal at idle, the double-tap
-            // auto latch (500 ms between TAPS, the event's own
-            // timestamp), the pack gate spoken on the press — is
-            // the shared core (firePressCore, beside padTapRef):
-            // the cockpit dash's FIRE speaks this same press.
-            firePressCore(e.timeStamp);
+            if (vehMode !== "foot") nameUnbackedFit();
+            if (phase === "idle") {
+              const refusal = vehMode !== "foot" ? seatedGunRefusalNow() : null;
+              if (refusal) setVehNote(refusal);
+              else startFight();
+            }
             try {
               e.currentTarget.setPointerCapture(e.pointerId);
             } catch {
               /* capture is a nicety; the hold itself is the contract */
+            }
+            firingRef.current = true;
+            // DOUBLE-TAP AUTO FIRE (owner, Nov 20 2026): two
+            // presses in quick succession flip the auto latch —
+            // on, the gun keeps firing (and eating the pack)
+            // while the player's aim stays free on the camera;
+            // the next double-tap stops it. A single press is a
+            // plain hold and flips nothing — the Nov 2 single-
+            // press flip is superseded on this pad. The latch's
+            // other laws stand: the Settings toggle arms it, and
+            // it dies with the fight or the pack (frame loop).
+            // The gap is measured between the TAPS (the
+            // event's own timestamp), not between handler
+            // runs: on a struggling phone the main thread can
+            // run a handler hundreds of ms after the tap
+            // landed, and the player's two taps were still
+            // two taps. 500 ms window: the platform-standard
+            // double-tap threshold (350 ms starved the
+            // gesture on loaded devices — proof rounds 2–4,
+            // Nov 20–21 2026).
+            const nowMs = e.timeStamp;
+            if (nowMs - padTapRef.current <= 500) {
+              padTapRef.current = 0;
+              if (deviceSnapshot().autoFire) {
+                flipAutoFire();
+                sound.click();
+              } else {
+                showPadNote(t("ground.pack.autoOff", "Auto Fire is off — its switch lives in Controls."), false);
+                sound.error();
+              }
+            } else {
+              padTapRef.current = nowMs;
+            }
+            // THE GATE SPEAKS ON THE PRESS (Button Law): in a
+            // fight, on foot, with an empty pack, the press
+            // itself says why the gun will not shoot — the same
+            // line the loop's dry stop speaks, one receipt for
+            // the one dry event.
+            if (phase === "fighting" && vehMode === "foot" && (packRef.current?.pack ?? 0) < 1) {
+              packDryRef.current = true;
+              speakPackGate();
             }
             // THE FIRING THUMB STEERS (Slice 3): register this
             // pointer as the steering pointer — the loop's move

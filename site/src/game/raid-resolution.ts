@@ -37,7 +37,6 @@ import type { DefenderGroundingCard, RaidResultPayload } from "./raid-protocol";
 import { removeTroopsNewestFirst, rosterByType, rosterCount } from "./war/troops";
 import { ensureWorldMap, type KnownColony } from "./worldmap";
 import { sendMail } from "./mailbox";
-import { mailReportFromRaidResult } from "./battle-report-mail";
 import { subColonyDefenderStocks, subColonySpotId } from "./subcolony-defense";
 import { bleedSubColonyTroops, seizeSubColony } from "./subcolonies";
 import { kittyBalance, kittyDebit } from "./subcolony-kitty";
@@ -326,14 +325,6 @@ export function applyRaidResultToDefender(
       body: `${outcome} Your losses: ${defenderLossesApplied} troops. Loot taken: ${appliedLoot.supplies} supplies, ${appliedLoot.embers} embers.`,
       category: "battle",
       sentAt: now,
-      // The Bulge face's structured report (item 13), built from the
-      // APPLIED truth — the loot actually deducted and the losses
-      // actually bled above, not the attacker's claimed payload.
-      report: mailReportFromRaidResult({
-        ...result,
-        lootTaken: appliedLoot,
-        defenderLosses: defenderLossesApplied,
-      }),
     });
   }
 
@@ -498,16 +489,6 @@ function applySubColonyVerdict(
       body: lines.join(" "),
       category: "battle",
       sentAt: now,
-      // The Bulge face's structured report (item 13), from the APPLIED
-      // truth — kitty loot actually taken, garrison losses actually bled.
-      report: {
-        ...mailReportFromRaidResult({
-          ...result,
-          lootTaken: appliedLoot,
-          defenderLosses: defenderLossesApplied,
-        }),
-        zoneName: `Your sub colony (${place})`,
-      },
     });
   }
 

@@ -471,15 +471,6 @@ export function buildReport(battle: Battle): BattleReport {
     fobStage: f.fobStage,
     power,
     casualties: cas,
-    // REAL PENTAGON DATA (Nov 23 2026, additive): the heroes' levels,
-    // copied by value from the commit-time snapshots — the snapshot
-    // is the lock, so a filed report can never be rewritten by a
-    // later level-up. The other optional fields (squadCasualties,
-    // damageByFamily, defenseStacks) have no source in the battle
-    // record and are deliberately NOT filed — see war-types.ts.
-    ...(f.heroSquad.length
-      ? { heroLevels: f.heroSquad.map((h) => Math.max(0, Math.trunc(h.level) || 0)) }
-      : {}),
   });
   const winnerColonyId = battle.result?.winnerColonyId;
   const winnerColonyName =

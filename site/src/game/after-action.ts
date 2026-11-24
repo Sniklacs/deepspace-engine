@@ -35,8 +35,6 @@
 import type { GameState } from "./types";
 import type { RaidParty, RaidLoot } from "./raids";
 import { battleEarnFacts } from "./hero-earn";
-import { sendMail } from "./mailbox";
-import { mailReportFromBattleReport } from "./battle-report-mail";
 import { dustForChorusGrade } from "./relics";
 import { planetDefById } from "./system-view";
 import { WORLD_CONFIG } from "./world-config";
@@ -370,43 +368,7 @@ export function processAfterActionReports(state: GameState, now: number): string
 
   for (const battle of state.battles ?? []) {
     if (!battle || battle.status !== "resolved" || !battle.result) continue;
-    const key = `battle:${battle.id}`;
-    const alreadyFiled = !!filed[key];
-    file(key, build(() => battleReport(state, battle, now)));
-    // BATTLE REPORTS LIVE IN THE MAIL (Nov 23 2026): a local battle
-    // that files its after-action report also delivers the Bulge
-    // face's structured report into the mailbox — built from the
-    // battle's own filed ledger entry (state.battleReports) plus its
-    // public maneuver intel. Filed exactly once, on the same stamp
-    // as the after-action report; a missing ledger entry files no
-    // mail rather than an invented one.
-    if (!alreadyFiled) {
-      try {
-        const ledger = (state.battleReports ?? []).find((r) => r && r.battleId === battle.id);
-        if (ledger) {
-          const mine =
-            ledger.attacker.colonyId === state.gameId
-              ? "attacker"
-              : ledger.defender.colonyId === state.gameId
-                ? "defender"
-                : undefined;
-          const report = mailReportFromBattleReport(ledger, battle.maneuverIntel, mine);
-          const verdict = ledger.winnerColonyName
-            ? `${ledger.winnerColonyName} held the ground.`
-            : `The battle at ${ledger.zoneName || ledger.zoneId} ended in a standoff.`;
-          sendMail(state, {
-            from: "system",
-            subject: `⚔️ Battle report: ${ledger.zoneName || ledger.zoneId}`,
-            body: `${verdict} Your losses and theirs, squad by squad, stand in the report below — the report is the solution to the next fight.`,
-            category: "battle",
-            sentAt: now,
-            report,
-          });
-        }
-      } catch (err) {
-        console.error(`[advance] battle report mail failed to file:`, (err as Error)?.message || err);
-      }
-    }
+    file(`battle:${battle.id}`, build(() => battleReport(state, battle, now)));
   }
 
   return lines;

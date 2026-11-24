@@ -35,11 +35,6 @@ import {
   renameSquadFn,
   setSquadCompositionFn,
   assignBarracksHeroFn,
-  saveFormationPlanFn,
-  beachheadOrderFn,
-  waypointsSyncFn,
-  forwardBaseShipFn,
-  forwardBaseLaunchFn,
   recordBarracksPracticeFn,
   assignSanctuaryKeeperFn,
   admitSanctuaryPatientsFn,
@@ -220,19 +215,6 @@ import { subscribeRallyEntry, takeRallyEntry } from "../game/rally-entry";
 import { siteTier, worldSiteGlobePosition } from "../game/globe-layers";
 import BattlesTab from "../components/BattlesTab";
 import BeachheadPage from "../components/BeachheadPage";
-import CampStage from "../components/CampStage";
-import CommandCenterRoom from "../components/rooms/CommandCenterRoom";
-import BarracksRoom from "../components/rooms/BarracksRoom";
-import ForgeRoom from "../components/rooms/ForgeRoom";
-import ShipyardRoom from "../components/rooms/ShipyardRoom";
-import BuggyCockpitRoom from "../components/rooms/BuggyCockpitRoom";
-import ShipCockpitRoom from "../components/rooms/ShipCockpitRoom";
-import ProvingGroundRoom from "../components/rooms/ProvingGroundRoom";
-import FormationRoom from "../components/rooms/FormationRoom";
-import RadarRoom from "../components/rooms/RadarRoom";
-import SatelliteRoom from "../components/rooms/SatelliteRoom";
-import BeachheadRoom from "../components/rooms/BeachheadRoom";
-import OperationsRoom from "../components/rooms/OperationsRoom";
 import ReturnToAvatar from "../components/ReturnToAvatar";
 import TransitLine from "../components/TransitLine";
 import { consumeReturnRequest, subscribeReturnRequests, returnRequestSnapshot } from "../game/presence-return";
@@ -2063,61 +2045,7 @@ function PlayPage() {
           onClose={() => setArrivalWorldId(null)}
         />
       )}
-      {tab === "camp" ? (
-        <CampStage
-          state={state}
-          onEnter={(t) => switchTab(t)}
-          onOpenMailbox={() => { setMailboxOpen(true); sound.click(); }}
-          onClose={() => { switchTab("colony"); requestAnimationFrame(() => document.getElementById("nav-tab-camp")?.focus()); }}
-        />
-      ) : tab === "room-command" ? (
-        <CommandCenterRoom state={state} now={now} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onOpenOfficer={() => { openWindow("help-guide"); sound.click(); }} />
-      ) : tab === "room-barracks" ? (
-        <BarracksRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onOpenMailbox={() => { setMailboxOpen(true); sound.click(); }} onAssignField={(field, heroId) => act(() => assignFieldHeroFn({ data: { token: token!, field, heroId } }), "escort")} onSaveFormationPlan={(formationId, plan) => act(() => saveFormationPlanFn({ data: { token: token!, formationId, plan } }), "save formation plan")} />
-      ) : tab === "room-forge" ? (
-        <ForgeRoom
-          state={state}
-          now={now}
-          busy={busy}
-          raceId={state.race}
-          onLeave={() => switchTab("camp")}
-          onNavigate={(t) => switchTab(t)}
-          onProdSync={() => act(() => productionSyncFn({ data: { token: token! } }), "build")}
-          onProdRefine={(batches) => act(() => productionRefineFn({ data: { token: token!, batches } }), "refine")}
-          onProdStart={(kind, ref, tier) => act(() => productionStartFn({ data: { token: token!, kind, ref, tier } }), "build")}
-          onProdRepair={(itemId) => act(() => productionRepairFn({ data: { token: token!, itemId } }), "build")}
-          onRefinePlasma={() => act(() => refinePlasmaFn({ data: { token: token! } }), "refine")}
-          onForgeRoll={(recipeId, requestId) => act(() => forgeRollFn({ data: { token: token!, recipeId, requestId } }), "build")}
-          onForgeMelt={(itemId) => act(() => forgeMeltFn({ data: { token: token!, itemId } }), "success")}
-        />
-      ) : tab === "room-shipyard" ? (
-        <ShipyardRoom
-          state={state}
-          now={now}
-          token={token ?? undefined}
-          raceId={state.race}
-          onLeave={() => switchTab("camp")}
-          onNavigate={(t) => switchTab(t)}
-          onAction={(fn, label) => act(fn, label)}
-          onVehicleFit={(vehicle, change, fitCtx) => act(() => applyVehicleFitFn({ data: { token: token!, vehicle, change, atBase: fitCtx.atBase, moving: fitCtx.moving } }), "success")}
-        />
-      ) : tab === "room-buggy" ? (
-        <BuggyCockpitRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} />
-      ) : tab === "room-ship" ? (
-        <ShipCockpitRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onAssignField={(field, heroId) => act(() => assignFieldHeroFn({ data: { token: token!, field, heroId } }), "escort")} onOpenComms={() => { openWindow("comms"); sound.click(); }} />
-      ) : tab === "room-proving" ? (
-        <ProvingGroundRoom raceId={state.race} onLeave={() => switchTab("camp")} />
-      ) : tab === "room-formation" ? (
-        <FormationRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onOpenOfficer={() => { openWindow("help-guide"); sound.click(); }} onSaveFormationPlan={(formationId, plan) => act(() => saveFormationPlanFn({ data: { token: token!, formationId, plan } }), "save formation plan")} />
-      ) : tab === "room-radar" ? (
-        <RadarRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onEmplaceRadar={(beachheadId, bunkerId) => act(() => beachheadOrderFn({ data: { token: token!, beachheadId, bunkerId, verb: "emplace", troops: { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 }, turret: "radar-tower" } }), "emplace")} onWaypoints={(groundId, book) => { waypointsSyncFn({ data: { token: token!, groundId, book } }).catch(() => {}); }} />
-      ) : tab === "room-satellite" ? (
-        <SatelliteRoom state={state} now={now} raceId={state.race} onLeave={() => switchTab("camp")} onBeginResearch={(t, l) => act(() => beginResearchFn({ data: { token: token!, techId: t, leaderId: l } }), "research")} />
-      ) : tab === "room-beachhead" ? (
-        <BeachheadRoom state={state} now={now} raceId={state.race} onLeave={() => switchTab("camp")} onOpenWideWar={() => switchTab("beachhead")} onOrder={(beachheadId, bunkerId, verb, troops, opts) => act(() => beachheadOrderFn({ data: { token: token!, beachheadId, bunkerId, verb, troops, amount: opts?.amount, turret: opts?.turret, emplacedIndex: opts?.emplacedIndex } }), verb)} onForwardBaseShip={(siteId, loadAmount) => act(() => forwardBaseShipFn({ data: { token: token!, siteId, loadAmount } }), "forward base ship")} onForwardBaseLaunch={(siteId) => act(() => forwardBaseLaunchFn({ data: { token: token!, siteId } }), "forward base launch")} />
-      ) : tab === "room-operations" ? (
-        <OperationsRoom state={state} now={now} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onEnterBattle={(battleId) => { requestBattleEntry(battleId); switchTab("battles"); }} onLaunchExpedition={(z, s) => act(() => launchFn({ data: { token: token!, zoneId: z, scientists: s } }), "launch")} onOpenCircuitSite={(z) => openCircuitForSite(z)} onFormRaid={() => act(() => createRaidFn({ data: { token: token! } }), "createRaid")} onLaunchRaid={(raidId) => act(() => launchRaidFn({ data: { token: token!, raidId } }), "launchRaid")} onRallySite={({ name, zoneId, heart }) => act(() => rallyCreateFn({ data: { token: token!, name: `Rally at ${name}`.slice(0, 60), targetKind: heart ? "chorus-site" : "defense-point", targetLabel: name, zoneId, launchAt: Date.now() + 30 * 60_000 } }), "rally")} onRespondToRaid={(r) => { void respondToIncomingRaid(r); }} />
-      ) : tab === "circuit" ? (
+      {tab === "circuit" ? (
         <CircuitPage
           state={state}
           token={token!}

@@ -111,16 +111,6 @@ export function stepWheelAngle(current: number, target: number, dt: number): num
  *  place) — the dash only reads. */
 export interface CockpitFrame {
   steer: number;
-  /** THE DRIVE INPUT the judges step on (cockpit skin build,
-   *  Nov 23 2026): the ship's thrust lever setting 0..1, or the
-   *  buggy's signed throttle −1..1 — the throttle cut-outs in the
-   *  dash ride THIS, never a parallel guess. */
-  throttle: number;
-  /** THE AIM, relative: the look's yaw minus the machine's
-   *  heading, degrees wrapped to [−180, 180). The buggy's aim
-   *  stick tilts on it — where the gun's eye actually points
-   *  against where she rolls. */
-  aimRelDeg: number;
   /** THE JET STICK's attitude (Nov 10 2026): the ship judge's live
    *  pitch/bank, radians — the yoke FOLLOWS THE STICK through them
    *  (roll = bank, push/pull = pitch). 0 in the buggy seat. */
@@ -145,8 +135,6 @@ export interface CockpitFrame {
 export function emptyCockpitFrame(): CockpitFrame {
   return {
     steer: 0,
-    throttle: 0,
-    aimRelDeg: 0,
     pitch: 0,
     bank: 0,
     speedMps: 0,
@@ -157,53 +145,6 @@ export function emptyCockpitFrame(): CockpitFrame {
     tank: { battery: 1, fuel: 1 },
     hull: null,
   };
-}
-
-// ---- the skin's moving furniture (cockpit skin build, Nov 23 2026) -----------
-
-/** Wrap an angle to [−180, 180). */
-export function wrapDeg180(deg: number): number {
-  if (!Number.isFinite(deg)) return 0;
-  let r = deg % 360;
-  if (r >= 180) r -= 360;
-  if (r < -180) r += 360;
-  return r;
-}
-
-/** The aim stick's tilt, degrees: the aim's relative bearing
- *  clamped to the stick's physical travel (PENCIL ±30° — past
- *  that the stick stands at its stop and the eye keeps turning). */
-export const STICK_TILT_MAX_DEG = 30;
-export function stickTiltDeg(aimRelDeg: number): number {
-  const rel = wrapDeg180(aimRelDeg);
-  return Math.max(-STICK_TILT_MAX_DEG, Math.min(STICK_TILT_MAX_DEG, rel));
-}
-
-/** A lever's travel as a fraction 0..1 of its slot: the ship's
- *  thrust setting already lives 0..1; the buggy's signed throttle
- *  maps −1 (full reverse) .. 1 (full drive) onto the same slot. */
-export function leverTravelPct(value: number, signed: boolean): number {
-  if (!Number.isFinite(value)) return signed ? 0.5 : 0;
-  if (signed) return Math.max(0, Math.min(1, (value + 1) / 2));
-  return Math.max(0, Math.min(1, value));
-}
-
-/** A painted gauge's needle angle for a 0..1 fraction: the Lab
- *  faces sweep 240°, from −120° (empty, needle left-down) to
- *  +120° (full, right-down). */
-export const NEEDLE_SWEEP_DEG = 240;
-export function needleDeg(frac: number): number {
-  const f = Number.isFinite(frac) ? Math.max(0, Math.min(1, frac)) : 0;
-  return -NEEDLE_SWEEP_DEG / 2 + f * NEEDLE_SWEEP_DEG;
-}
-
-/** The buggy's speed fraction for her SPEED needle: her law base
- *  is 80 mph ≈ 128.7 km/h (vehicle speeds, Nov 20 2026); the
- *  needle pegs past it rather than invent a second scale. */
-export const BUGGY_SPEED_PEG_KMH = 128.7;
-export function speedFrac(speedKmh: number, pegKmh: number): number {
-  if (!Number.isFinite(speedKmh) || !(pegKmh > 0)) return 0;
-  return Math.max(0, Math.min(1, Math.abs(speedKmh) / pegKmh));
 }
 
 // ---- the power instrument ------------------------------------------------------

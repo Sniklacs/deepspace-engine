@@ -5370,24 +5370,6 @@ const deleteMailFn = createServerFn({ method: "POST" }).validator(
   return { ok: res.ok, error: res.error, state: res.state ? publicState(res.state) : undefined };
 });
 
-// Mailbox: save / unsave a message (Nov 23 2026 — saved mail never
-// purges; the flag must survive a state refetch, so it goes through
-// the server like read/delete do).
-const toggleMailSavedFn = createServerFn({ method: "POST" }).validator(
-  z.object({ token: z.string(), mailId: z.string(), saved: z.boolean() })
-).handler(async ({ data }): Promise<GameResult> => {
-  const accountId = await accountForToken(data.token);
-  if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const st = await loadActiveState(accountId);
-  if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const res = engine.toggleMailSaved(st, data.mailId, data.saved, Date.now());
-  if (res.ok && res.state) {
-    const saved = await saveActiveState(accountId, res.state);
-    if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
-  }
-  return { ok: res.ok, error: res.error, state: res.state ? publicState(res.state) : undefined };
-});
-
 // Gleaning: field a party bound for a husk in the player's own known
 // book (owner Nov 13 2026). The party then loads and launches through
 // the standing raid fns — same machinery, purpose "glean".
@@ -9010,7 +8992,6 @@ export {
   markMailReadFn,
   markAllMailReadFn,
   deleteMailFn,
-  toggleMailSavedFn,
   createRaidFn,
   createGleanFn,
   setRaidTargetFn,

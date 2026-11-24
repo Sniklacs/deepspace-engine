@@ -15,7 +15,6 @@ import { loadAllSaves, saveAccountSaves } from "./store";
 import { checkRaidAlarm, colonyNodeId } from "./satellites";
 import { allianceOf } from "./war/alliances";
 import { sendMail } from "./mailbox";
-import { mailReportFromRaidResult } from "./battle-report-mail";
 import type { IncomingRaidPayload, RaidResultPayload } from "./raid-protocol";
 import { fileShipJumpArrival, type ShipJumpPayload } from "./ship-jump";
 
@@ -162,10 +161,6 @@ export async function fileRaidResult(
         body: `${outcome} Your losses: ~${result.defenderLosses || 0} troops. Loot taken: ${loot.supplies || 0} supplies, ${loot.embers || 0} embers.`,
         category: "battle",
         sentAt: Date.now(),
-        // The Bulge face's structured report, from the payload's own
-        // facts (names, losses, loot — the payload carries no troop
-        // counts or power, so no pentagon is drawn for raid mail).
-        report: mailReportFromRaidResult(result),
       });
       await saveAccountSaves(accountId, saves);
       delivered = true;

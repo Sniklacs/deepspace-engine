@@ -37,8 +37,6 @@ function frameRef(frame: Partial<CockpitFrame>): MutableRefObject<CockpitFrame> 
   return {
     current: {
       steer: 0,
-      throttle: 0,
-      aimRelDeg: 0,
       pitch: 0,
       bank: 0,
       speedMps: 0,

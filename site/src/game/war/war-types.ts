@@ -468,22 +468,6 @@ export interface BattleResult {
 /** The append-only battle-report ledger entry (the §7 History Book's raw
  *  material; reuses the ledger pattern — appended once per battle, idempotent,
  *  never mutated). */
-/** The Lab Bulge face's real pentagon axes (Nov 23 2026): damage
- *  dealt, split by family. NOT the game's weapon-role families
- *  (frontline/assault/precision/siege/engine) — a different cut of the
- *  fight, recorded only when a battle engine actually measures it. */
-export type BattleDamageFamily = "kinetic" | "beam" | "pulse" | "explosive" | "chorus";
-
-/** The Lab Bulge face's defense stacks (Nov 23 2026), as filed when a
- *  battle engine measures them. The current engine tracks no such
- *  stacks — the field exists so a future filing can carry them
- *  additively; it is never synthesized from guard/power numbers. */
-export interface BattleDefenseStacks {
-  shield: number;
-  armor: number;
-  hull: number;
-}
-
 export interface BattleSideReport {
   colonyId: string;
   colonyName: string;
@@ -493,24 +477,6 @@ export interface BattleSideReport {
   fobStage: FobStage;
   power: number;
   casualties: number;
-  /** REAL PENTAGON DATA (Nov 23 2026, additive only) — optional fields
-   *  a filing may carry when the battle's own record holds them.
-   *  Absent = not recorded (older reports, or data the engine does
-   *  not measure); consumers must fall back, never invent.
-   *  · heroLevels: the committed heroes' levels, in heroNames order —
-   *    copied BY VALUE from the commit-time hero snapshots in
-   *    buildReport (the snapshot is the lock: later level-ups cannot
-   *    rewrite a filed report). Populated by the current filing.
-   *  · squadCasualties / damageByFamily / defenseStacks: NO current
-   *    source — battle casualties are per-side totals only, damage is
-   *    never split by family, and no Shield/Armor/Hull stacks are
-   *    tracked. Defined here so a future engine that measures them
-   *    files them without a shape change; the current filing leaves
-   *    them absent rather than derive them from unrelated numbers. */
-  heroLevels?: number[];
-  squadCasualties?: Record<string, number>;
-  damageByFamily?: Partial<Record<BattleDamageFamily, number>>;
-  defenseStacks?: BattleDefenseStacks;
 }
 export interface BattleReport {
   battleId: string;

@@ -33,24 +33,7 @@ export type PlaceId =
   | "alliance"
   | "beachhead"
   | "battles"
-  | "storefront"
-  // THE CAMP + THE TWELVE OPERATIONS (Rooms Integration, Nov 23 2026):
-  // the Stringing's places join the school as first-visit / replay
-  // places, in the camp's own names. The Tour's officer lines are the
-  // source of each purpose card (the Stringing, ts-spaces).
-  | "camp"
-  | "room-command"
-  | "room-barracks"
-  | "room-forge"
-  | "room-shipyard"
-  | "room-buggy"
-  | "room-ship"
-  | "room-proving"
-  | "room-formation"
-  | "room-radar"
-  | "room-satellite"
-  | "room-beachhead"
-  | "room-operations";
+  | "storefront";
 
 export interface WalkCard {
   id: string;
@@ -344,109 +327,6 @@ export const PLACES: readonly TutPlace[] = [
       },
     ],
   },
-  {
-    // Copy: the Stringing's Tour (camp frame + stop lines).
-    id: "camp",
-    name: "The Camp",
-    purpose:
-      "This is the camp strung into one place: twelve operations standing on your colony's own ground, every one of them one door from where you stand. Nothing here is a menu — the places themselves are the doors, and the officer walks the Tour from here.",
-    cards: [
-      {
-        id: "the-tour",
-        title: "Walk the Camp",
-        body: "Tap Walk the Camp and the officer walks you place to place, one stop at a time. Go through any door he lights and the Tour waits where you left it; Return to the Tour picks it up again. Leave it whenever you like — it never nags.",
-      },
-      {
-        id: "bulge-door",
-        title: "Reports ride under Barracks",
-        body: "The Bulge Room and its battle reports have no place of their own: they ride under the Barracks, and the reports themselves live in your Mail, where they can be saved and read again.",
-      },
-    ],
-  },
-  {
-    id: "room-command",
-    name: "Command Center",
-    purpose:
-      "Start where every order starts — the chair. The Globe turns over this table: the holdings of the sealed system, administered from right here. The Globe administers; fighting is watched from Operations.",
-    cards: [{ id: "the-table", title: "The table is the colony", body: "The holo table carries your colony's districts; the comms board calls formations and the nav board jumps you to a district's door. Every readout line on the table rim is itself a door." }],
-  },
-  {
-    id: "room-barracks",
-    name: "Barracks — the Cave",
-    purpose:
-      "Your troops don't live in a list — they live in the Cave, down in the rock, in their own colour and their own dirt. The Bulge Room and the Armory stand inside with them.",
-    cards: [{ id: "the-turntable", title: "Turn the band by hand", body: "Drag the cave dial or touch the hologram himself to spin him front to back. His stats are carved in the cave wall beside him, and the Sleeping Quarters door leads to the Armory rack, the Field Slate, and the heroes' Posts." }],
-  },
-  {
-    id: "room-forge",
-    name: "The Forge",
-    purpose:
-      "The Forge's fires never go out. What's worn gets mended here, what's broken gets made new — refine, components, and temper jobs run on the bench over the furnace mouth.",
-    cards: [{ id: "the-dials", title: "Stores stand on dials", body: "Five dials carry your material stores, with the job's NEED marked on the dial itself — short reads short before you ever start a burn." }],
-  },
-  {
-    id: "room-shipyard",
-    name: "The Shipyard",
-    purpose:
-      "Ships are born and healed under the gantry beam. Pick a hull on the wheel, read her cost on the dials, and pull the BUILD lever — the queue works one hull at a time, in order.",
-    cards: [{ id: "touch-her", title: "Touch her to inspect her", body: "The hull on the cradle spins under your hand, front to back — the same touch-spin as the Cave. The loadout bench at the cradle's side fits what she carries." }],
-  },
-  {
-    id: "room-buggy",
-    name: "Buggy Cockpit",
-    purpose:
-      "The Doom Buggy's seat. When you JOIN a fight from Operations you can float down with your buggy under you — and this is the seat you land in: wheel, throttle, aim stick, flares.",
-    cards: [{ id: "the-wheel", title: "The wheel is the steering", body: "You grab the wheel and turn it to steer; the aim stick carries FIRE on the stick itself. Step out and the rack beside her is where guns are fitted and loaded, by hand." }],
-  },
-  {
-    id: "room-ship",
-    name: "Ship Cockpit",
-    purpose:
-      "The command ship's helm — a true jet cockpit in the green family: stick, throttle, radar in the dash, and crew posts along the console edge who work their stations while you sit elsewhere.",
-    cards: [{ id: "the-posts", title: "Posts are worked by people", body: "Pilot, Gunner, Engineer, Logistics — appoint a hero to a post and they work it. Step into a seat yourself and you hold that post while you sit there." }],
-  },
-  {
-    id: "room-proving",
-    name: "Proving Ground",
-    purpose:
-      "The range — where every gun in this camp earns its name first, proven on the stakes before a single one is trusted on the field. This place is named honestly: its skin was never drawn, so it is not in yet, and its camp door carries that plate.",
-    cards: [{ id: "not-in-yet", title: "Not in yet — said plainly", body: "The Lab's proving piece was a capacity instrument with stand-in figures, not a drawn room. Carrying it in would ship stand-ins as the room, so the door waits for real artwork instead of faking a range." }],
-  },
-  {
-    id: "room-formation",
-    name: "Formation — the Quick Flick Field",
-    purpose:
-      "No plates off a board: you flick your squads onto the raw colony ground with a finger, brush them where they stand, and the arrangement IS the formation. Work one out and it can be recorded at the field's edge and ride into battle with you.",
-    cards: [{ id: "the-rail", title: "Squads stand on the rail", body: "Five squads stand ready at the field's edge. Flick one out, long-hold him to read who he is, and tap a recorded carving at the rim to set the whole field to it." }],
-  },
-  {
-    id: "room-radar",
-    name: "Radar",
-    purpose:
-      "Semira's watch: the colony ground opened up as a holo, and you drop your radar posts by hand where you want your eyes. Anything crossing your ring raises a knock — presence and bearing, never a count.",
-    cards: [{ id: "the-ring", title: "The ring is drawn by hand", body: "Drag the ring's handles to redraw the perimeter. A contact's readout stays presence-grade: rough bearing, rough distance band, standing colour — never exact numbers the watch could not know." }],
-  },
-  {
-    id: "room-satellite",
-    name: "Satellite",
-    purpose:
-      "Vesper's post: the eyes overhead, riding their tracks whether a room shows them or not. Drag an eye's track and its footprint moves with it; covered ground and dark ground are both information.",
-    cards: [{ id: "call-an-eye", title: "Call an eye to ground", body: "Pick a satellite in the sky itself and call its eye to named ground. Where no footprint falls, the ground reads dark — that darkness is the report." }],
-  },
-  {
-    id: "room-beachhead",
-    name: "Beachhead",
-    purpose:
-      "Enki's ground: the pad, the apron, the machine park. You stage squads and load buggies by hand, name your ground on the destination stones, and the embarkation ships out under the command ship's shadow.",
-    cards: [{ id: "by-hand", title: "Loaded by hand, always", body: "Nothing teleports onto a buggy here. Drag a squad onto her, watch the crate ride, and tap the loaded buggy herself to send her — the board lines at the pad's edge keep the count." }],
-  },
-  {
-    id: "room-operations",
-    name: "Operations",
-    purpose:
-      "The globe peeled away — clawed open the Draconian way — and the Circuit alive in the wound, operations standing at their sites with your own skins down there working. Watching becomes fighting through one door: JOIN floats you down into the site; RALLY plants your flag on it.",
-    cards: [{ id: "the-doors", title: "Launch doors stand at the rip's edge", body: "Ground Site, Exploration, and Raid launch from the rip itself, with satellite coverage read overhead — dark sites named dark before you commit." }],
-  },
 ];
 
 export function placeById(id: string): TutPlace | undefined {
@@ -468,19 +348,6 @@ export const PLACE_FOR_TAB: Readonly<Record<string, PlaceId>> = {
   alliance: "alliance",
   beachhead: "beachhead",
   battles: "battles",
-  camp: "camp",
-  "room-command": "room-command",
-  "room-barracks": "room-barracks",
-  "room-forge": "room-forge",
-  "room-shipyard": "room-shipyard",
-  "room-buggy": "room-buggy",
-  "room-ship": "room-ship",
-  "room-proving": "room-proving",
-  "room-formation": "room-formation",
-  "room-radar": "room-radar",
-  "room-satellite": "room-satellite",
-  "room-beachhead": "room-beachhead",
-  "room-operations": "room-operations",
 };
 
 // ============================================================================

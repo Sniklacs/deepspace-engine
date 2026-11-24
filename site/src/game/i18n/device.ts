@@ -81,12 +81,6 @@ export interface DeviceSettings {
    *  latching trigger is an instrument a player picks up on
    *  purpose, never a surprise. */
   autoFire: boolean;
-  /** STICK SNAPBACK (Ship Cockpit integration, Nov 23 2026): the
-   *  seated camera's snapback (camera-boom.ts) as the player's own
-   *  switch — ON: the look rides back to centre after a second
-   *  quiet (the standing law); OFF: the look holds its course
-   *  where the hand left it (the Lab helm's snapback toggle). */
-  stickSnapback: boolean;
   /** AUTO RUN (owner's ruling, Nov 2 2026): rides his burst latch —
    *  with burst latched, releasing the stick keeps the run going
    *  (steering by camera) until he eases off. Default ON: it IS
@@ -228,7 +222,6 @@ export function deviceDefaults(): DeviceSettings {
     // Controls — a default-off arm silently vetoed his ruling.
     // A stored record (a player who switched it off) still wins.
     autoFire: true, autoRun: true, prologueAutoplay: true, adjutantPopups: true,
-    stickSnapback: true,
     hudScale: 1, hudText: 1, rotSens: 1, railHome: null,
     voiceMicOpen: false, boomZoomM: BOOM_DEFAULT_M, navMode: "full",
     radarScale: 1, groundEngine: "classic",
@@ -352,7 +345,6 @@ export function resolveDeviceSettings(): DeviceSettings {
   const autoRun = rec.autoRun === false ? false : true;
   const prologueAutoplay = rec.prologueAutoplay === false ? false : true;
   const adjutantPopups = rec.adjutantPopups === false ? false : true;
-  const stickSnapback = rec.stickSnapback === false ? false : true;
   // The HUD dials (Nov 6 2026): clamped at read like every other dial
   // on this record — a hand-edited record can never mint an unusable
   // HUD, and a device that never chose reads the design defaults (1).
@@ -378,7 +370,7 @@ export function resolveDeviceSettings(): DeviceSettings {
   return {
     lang, chosen: !!(pinned ?? stored), suggested, quality, chatChime, burstAlerts,
     lookSens, fineAimSens, invertY, fireSteer, aimFriction,
-    stickSize, stickOpacity, stickColor, stickHome, autoFire, autoRun, prologueAutoplay, adjutantPopups, stickSnapback,
+    stickSize, stickOpacity, stickColor, stickHome, autoFire, autoRun, prologueAutoplay, adjutantPopups,
     hudScale, hudText, rotSens, railHome, voiceMicOpen, boomZoomM, navMode, radarScale, groundEngine,
   };
 }
@@ -526,16 +518,6 @@ export function setDeviceStickHome(home: StickHome | null): void {
 /** Auto fire: the latching trigger, per device (owner, Nov 2 2026). */
 export function setDeviceAutoFire(on: boolean): void {
   writeRecord({ autoFire: on });
-  snapshot = resolveDeviceSettings();
-  applyToDocument(snapshot);
-  emit();
-}
-
-/** Stick snapback: the seated camera's return-to-centre, per device
- *  (Ship Cockpit integration, Nov 23 2026). On by default — the
- *  standing camera law; off holds the look where the hand left it. */
-export function setDeviceStickSnapback(on: boolean): void {
-  writeRecord({ stickSnapback: on });
   snapshot = resolveDeviceSettings();
   applyToDocument(snapshot);
   emit();

@@ -297,7 +297,7 @@ import {
   enqueueSubColonyMuster as enqueueSubColonyMusterPure,
   seizeSubColony as seizeSubColonyPure,
 } from "./subcolonies";
-import { markRead, markAllRead, deleteMail, sendMail, setMailSaved } from "./mailbox";
+import { markRead, markAllRead, deleteMail, sendMail } from "./mailbox";
 import {
   RAID_MAX_MEMBERS,
   RAID_TRAVEL_OUT_MS,
@@ -5659,17 +5659,6 @@ export function markAllMailRead(state: GameState, now = Date.now()): { ok: boole
 export function deleteMailMsg(state: GameState, mailId: string, now = Date.now()): { ok: boolean; error?: string; state: GameState } {
   advance(state, now);
   if (!deleteMail(state, mailId)) return { ok: false, error: "Message not found.", state };
-  return { ok: true, state };
-}
-
-/** Mailbox: save / unsave a message (Nov 23 2026 — the Bulge Room mail
- *  law: a saved message NEVER purges when the cap bites). The flag lives
- *  on the message record (game/mailbox.ts setMailSaved), so it persists
- *  with the save exactly like read/delete — this wrapper is what makes
- *  the sheet's toggle survive a state refetch. */
-export function toggleMailSaved(state: GameState, mailId: string, saved: boolean, now = Date.now()): { ok: boolean; error?: string; state: GameState } {
-  advance(state, now);
-  if (!setMailSaved(state, mailId, saved)) return { ok: false, error: "Message not found.", state };
   return { ok: true, state };
 }
 

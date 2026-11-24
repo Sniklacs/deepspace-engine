@@ -9,15 +9,7 @@
 // word is coined by the nav.
 import type { IconName } from "../components/icons";
 
-export const NAV_IDS = ["colony", "camp", "room-command", "room-barracks", "room-forge", "room-shipyard", "room-buggy", "room-ship", "room-proving", "room-formation", "room-radar", "room-satellite", "room-beachhead", "room-operations", "expeditions", "lab", "armory", "troops", "heroes", "loadout", "formations", "arena", "market", "alliance", "battles", "beachhead", "circuit", "world", "sanctuary"] as const;
-
-/** The twelve operation stages (Rooms Integration, Nov 23 2026) —
- *  reached through the Camp hub's doors, not the BottomNav row; the
- *  Camp itself IS a nav slot. Beachhead's operation stage is distinct
- *  from the standing `beachhead` tab (the wide-war page): the room
- *  stage is the Lab face's home, its door routes onward in play.tsx. */
-export const ROOM_TAB_IDS = ["room-command", "room-barracks", "room-forge", "room-shipyard", "room-buggy", "room-ship", "room-proving", "room-formation", "room-radar", "room-satellite", "room-beachhead", "room-operations"] as const;
-export type RoomTabId = (typeof ROOM_TAB_IDS)[number];
+export const NAV_IDS = ["colony", "expeditions", "lab", "armory", "troops", "heroes", "loadout", "formations", "arena", "market", "alliance", "battles", "beachhead", "circuit", "world", "sanctuary"] as const;
 export type NavTabId = (typeof NAV_IDS)[number];
 /** The Tab union the router/screens use — derived, so no screen can be orphaned. */
 export type Tab = NavTabId;
@@ -32,9 +24,6 @@ export interface NavSlot {
 
 export const NAV: readonly NavSlot[] = [
   { id: "colony", label: "Cradle", icon: "building" },
-  // THE CAMP (Rooms Integration, Nov 23 2026 — the Stringing in-game):
-  // the twelve operations standing on one colony ground, each a door.
-  { id: "camp", label: "Camp", icon: "emblem" },
   { id: "expeditions", label: "Exploration", icon: "march" },
   { id: "lab", label: "Lab", icon: "flask" },
   { id: "armory", label: "Armory", icon: "armor" },
