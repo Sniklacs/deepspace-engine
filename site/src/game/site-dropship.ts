@@ -32,7 +32,7 @@
 // ============================================================================
 
 import type { GameState } from "./types";
-import { emptyTroopHome, type TroopCohort, type TroopType } from "./war/troops";
+import { cohortCount, cohortType, emptyTroopHome, type TroopCohort, type TroopType } from "./war/troops";
 import { ensureSiteWorks, siteWorksOf, type SiteWorks } from "./site-works";
 
 /** The home-to-site hop, in ms. PENCIL: five minutes flat — the
@@ -52,12 +52,19 @@ export function homeRoster(state: GameState): TroopCohort[] {
 
 export function countsByType(cohorts: readonly TroopCohort[]): Partial<Record<TroopType, number>> {
   const out: Partial<Record<TroopType, number>> = {};
-  for (const c of cohorts) out[c.type] = (out[c.type] ?? 0) + c.count;
+  // Kinds/counts through the shared cohortType/cohortCount (FORMATION-
+  // LOAD FIX, Nov 24 2026): one source with rosterByType — a scarred
+  // record can no longer throw here or vanish its kind from the
+  // dropship pickers.
+  for (const c of cohorts ?? []) {
+    const kind = cohortType(c);
+    if (kind) out[kind] = (out[kind] ?? 0) + cohortCount(c);
+  }
   return out;
 }
 
 export function totalHeads(cohorts: readonly TroopCohort[]): number {
-  return cohorts.reduce((n, c) => n + c.count, 0);
+  return (cohorts ?? []).reduce((n, c) => n + cohortCount(c), 0);
 }
 
 /**

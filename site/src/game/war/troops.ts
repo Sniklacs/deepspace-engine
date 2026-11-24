@@ -126,6 +126,64 @@ export function supplyWeight(type: TroopType): number {
 export function isTroopType(t: string): t is TroopType {
   return (TROOP_TYPES as readonly string[]).includes(t);
 }
+
+/** Normalize a raw troop-kind value to a TroopType (FORMATION-LOAD FIX,
+ * Nov 24 2026). Long-lived saves can carry kinds as older builds wrote
+ * them — capitalized, padded — and every count derivation used to trust
+ * the string verbatim, so a scarred kind counted toward NO kind and the
+ * loading pickers offered only the kinds whose records were clean
+ * (Hans, live on production Nov 23 2026: "I can only load Reavers").
+ * Returns null when the value names no kind the game knows. */
+export function normalizeTroopType(raw: unknown): TroopType | null {
+  if (typeof raw !== "string") return null;
+  const t = raw.trim().toLowerCase();
+  return isTroopType(t) ? (t as TroopType) : null;
+}
+
+/** The kind a cohort-shaped record stands for, however an older build
+ * wrote it: `type` first, then a legacy `kind` field, case-folded.
+ * Null when the record is not an object or names no known kind. Every
+ * roster derivation reads kinds through here — one source, no forks. */
+export function cohortType(c: unknown): TroopType | null {
+  if (!c || typeof c !== "object") return null;
+  const rec = c as { type?: unknown; kind?: unknown };
+  return normalizeTroopType(rec.type) ?? normalizeTroopType(rec.kind);
+}
+
+/** A cohort-shaped record's headcount as a number: numeric strings an
+ * older build wrote read as the number they name; anything else (and
+ * any non-record) reads 0. */
+export function cohortCount(c: unknown): number {
+  if (!c || typeof c !== "object") return 0;
+  const n = Number((c as { count?: unknown }).count);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+/** KIND REPAIR (FORMATION-LOAD FIX, Nov 24 2026): rewrite each record's
+ * kind to its canonical TroopType when one is recoverable (legacy
+ * `kind` field, capitalization, padding) and coerce a numeric-string
+ * count back to a number. Records naming no known kind are left as
+ * they stand — the derivations skip them safely rather than throwing
+ * or silently folding real troops into a kind they are not. Runs on
+ * every ensure pass (via backfillTiers), so a scarred save heals on
+ * its next read. Idempotent. */
+export function repairCohortKinds(list: readonly unknown[] | undefined): void {
+  for (const c of list ?? []) {
+    if (!c || typeof c !== "object") continue;
+    const rec = c as { type?: unknown; kind?: unknown; count?: unknown };
+    const kind = cohortType(rec);
+    if (kind) {
+      if (rec.type !== kind) rec.type = kind;
+      // The legacy `kind` field has done its work once the type stands
+      // canonical — drop it so the record carries one kind, not two.
+      if ("kind" in rec) delete rec.kind;
+    }
+    if (typeof rec.count === "string") {
+      const n = Number(rec.count);
+      if (Number.isFinite(n)) rec.count = n;
+    }
+  }
+}
 export function isTroopTier(n: number | undefined): n is TroopTier {
   return n === 1 || n === 2 || n === 3 || n === 4;
 }
@@ -213,7 +271,14 @@ export function availableWeight(r: TroopRoster): number {
 
 export function rosterByType(r: TroopRoster): Record<TroopType, number> {
   const out = { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 };
-  for (const c of r.cohorts) out[c.type] += c.count;
+  // Kinds and counts read through cohortType/cohortCount (FORMATION-LOAD
+  // FIX, Nov 24 2026): a scarred record — null entry, legacy kind field,
+  // string count — can no longer throw here or vanish its kind from
+  // every loading surface at once.
+  for (const c of r?.cohorts ?? []) {
+    const kind = cohortType(c);
+    if (kind) out[kind] += cohortCount(c);
+  }
   return out;
 }
 
@@ -226,9 +291,13 @@ export function rosterByTier(r: TroopRoster): Record<TroopType, Record<TroopTier
     thunder: { 1: 0, 2: 0, 3: 0, 4: 0 },
     warden: { 1: 0, 2: 0, 3: 0, 4: 0 },
   };
-  for (const c of r.cohorts) {
+  for (const c of r?.cohorts ?? []) {
+    // cohortType first (FORMATION-LOAD FIX, Nov 24 2026): an unknown or
+    // scarred kind used to throw on out[c.type] and kill the read.
+    const kind = cohortType(c);
+    if (!kind) continue;
     const tier: TroopTier = isTroopTier(c.tier) ? c.tier : 1;
-    out[c.type][tier] += c.count;
+    out[kind][tier] += cohortCount(c);
   }
   return out;
 }
@@ -247,6 +316,25 @@ export function rosterPower(r: TroopRoster): number {
 /** Backfill migration: cohorts (or muster orders) saved before tiers existed
  *  read as T1. Idempotent — run on every ensure pass. */
 export function backfillTiers(r: TroopRoster, orders?: MusterOrder[]): void {
+  // SCAR STRIKE (FORMATION-LOAD FIX, Nov 24 2026): a non-record entry
+  // in the cohort list — the proven production scar, a null where an
+  // older build's write went wrong — carries no troops and no
+  // information, and every unguarded downstream walk (comms, medpacks,
+  // room summaries) throws on it. Strike non-records here, at the
+  // owning ensure, the scar-sweep discipline of the timer fix.
+  if (r && Array.isArray(r.cohorts)) {
+    r.cohorts = r.cohorts.filter((c) => !!c && typeof c === "object");
+  }
+  if (Array.isArray(orders)) {
+    const kept = orders.filter((o) => !!o && typeof o === "object");
+    if (kept.length !== orders.length) orders.splice(0, orders.length, ...kept);
+  }
+  // KIND REPAIR (FORMATION-LOAD FIX, Nov 24 2026): heal scarred kind
+  // strings and string counts on the same ensure pass that backfills
+  // tiers, so the stored records themselves converge on the canonical
+  // shape and every downstream walk sees clean kinds.
+  repairCohortKinds(r?.cohorts);
+  repairCohortKinds(orders);
   // SCAR GUARDS (Nov 23 2026): a non-record cohort/order carries no tier
   // to backfill — skip it rather than throwing inside ensureTroops.
   for (const c of r.cohorts ?? []) {
