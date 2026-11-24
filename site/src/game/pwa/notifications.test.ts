@@ -10,18 +10,12 @@
 import { describe, test, expect } from "bun:test";
 import {
   NOTIF_ASK_KEY,
-  PUSH_OPTOUT_KEY,
   notificationState,
   notifAskResolved,
-  pushOptedOut,
   requestNotificationPermission,
   resolveNotifAsk,
   showGameNotification,
   subscribeNotificationState,
-  subscribePush,
-  syncPushSubscription,
-  unsubscribePush,
-  type PushApi,
 } from "./notifications";
 
 // ---- browser fakes -------------------------------------------------------
@@ -164,153 +158,5 @@ describe("showGameNotification — a call-out that only claims what happened", (
     expect(await showGameNotification("Research finished")).toBe(true);
     expect(FakeNotification.constructed).toEqual([{ title: "Research finished" }]);
     workerPresent = true;
-  });
-});
-
-// ---- Web Push subscription (Nov 24 2026) ---------------------------------
-// The closed-game door. The browser fakes grow a pushManager; the
-// server seam is a fake PushApi that records its calls — the module
-// must subscribe ONLY after a grant, bind the browser's own
-// subscription JSON to the account, honor the device opt-out in the
-// visit sync, and stand down silently where PushManager doesn't exist.
-
-class FakePushSub {
-  endpoint = "https://push.example/device-1";
-  unsubscribed = false;
-  toJSON() {
-    return { endpoint: this.endpoint, keys: { p256dh: "pk-1", auth: "ak-1" } };
-  }
-  async unsubscribe(): Promise<boolean> {
-    this.unsubscribed = true;
-    return true;
-  }
-}
-
-let currentSub: FakePushSub | null = null;
-let subscribeCalls = 0;
-const FAKE_VAPID_PUBLIC =
-  "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U";
-
-function installPushBrowser(permission: string, withPushManager = true) {
-  installBrowser(permission);
-  currentSub = null;
-  subscribeCalls = 0;
-  const g = globalThis as Record<string, unknown>;
-  g.navigator = {
-    serviceWorker: {
-      getRegistration: async () => ({
-        showNotification: async () => {},
-        ...(withPushManager
-          ? {
-              pushManager: {
-                getSubscription: async () => currentSub,
-                subscribe: async () => {
-                  subscribeCalls++;
-                  currentSub = new FakePushSub();
-                  return currentSub;
-                },
-              },
-            }
-          : {}),
-      }),
-    },
-  };
-}
-
-function fakePushApi(publicKey: string | null = FAKE_VAPID_PUBLIC) {
-  const calls: { subscribed: unknown[]; unsubscribed: string[]; configs: number } = {
-    subscribed: [],
-    unsubscribed: [],
-    configs: 0,
-  };
-  const api: PushApi = {
-    getConfig: async () => {
-      calls.configs++;
-      return { ok: true, publicKey };
-    },
-    subscribe: async (_token, sub) => {
-      calls.subscribed.push(sub);
-      return { ok: true };
-    },
-    unsubscribe: async (_token, endpoint) => {
-      calls.unsubscribed.push(endpoint);
-      return { ok: true };
-    },
-  };
-  return { api, calls };
-}
-
-describe("subscribePush — the door action, only after a grant", () => {
-  test("granted → subscribes the browser and binds it to the account", async () => {
-    installPushBrowser("granted");
-    const { api, calls } = fakePushApi();
-    expect(await subscribePush("tok-1", api)).toBe("subscribed");
-    expect(subscribeCalls).toBe(1);
-    expect(calls.subscribed).toEqual([
-      { endpoint: "https://push.example/device-1", keys: { p256dh: "pk-1", auth: "ak-1" } },
-    ]);
-  });
-
-  test("an existing subscription is re-bound, not re-created", async () => {
-    installPushBrowser("granted");
-    currentSub = new FakePushSub();
-    const { api, calls } = fakePushApi();
-    expect(await subscribePush("tok-1", api)).toBe("subscribed");
-    expect(subscribeCalls).toBe(0);
-    expect(calls.subscribed).toHaveLength(1);
-  });
-
-  test("not granted → stands down, no config read, no subscribe", async () => {
-    installPushBrowser("default");
-    const { api, calls } = fakePushApi();
-    expect(await subscribePush("tok-1", api)).toBe("down");
-    expect(calls.configs).toBe(0);
-    expect(subscribeCalls).toBe(0);
-  });
-
-  test("no PushManager (WebView, iOS tab) → unsupported, silently", async () => {
-    installPushBrowser("granted", false);
-    const { api } = fakePushApi();
-    expect(await subscribePush("tok-1", api)).toBe("unsupported");
-  });
-
-  test("a world with no keys → down, and the browser is never subscribed", async () => {
-    installPushBrowser("granted");
-    const { api } = fakePushApi(null);
-    expect(await subscribePush("tok-1", api)).toBe("down");
-    expect(subscribeCalls).toBe(0);
-  });
-});
-
-describe("the visit sync + the Settings off switch — off stays off", () => {
-  test("opted out → the sync returns 'off' and touches nothing", async () => {
-    installPushBrowser("granted");
-    memStore.set(PUSH_OPTOUT_KEY, "1");
-    const { api, calls } = fakePushApi();
-    expect(pushOptedOut()).toBe(true);
-    expect(await syncPushSubscription("tok-1", api)).toBe("off");
-    expect(calls.configs).toBe(0);
-    expect(subscribeCalls).toBe(0);
-  });
-
-  test("unsubscribePush sets the opt-out, drops the browser sub, unbinds the server", async () => {
-    installPushBrowser("granted");
-    currentSub = new FakePushSub();
-    const theSub = currentSub;
-    const { api, calls } = fakePushApi();
-    expect(await unsubscribePush("tok-1", api)).toBe("unsubscribed");
-    expect(theSub.unsubscribed).toBe(true);
-    expect(calls.unsubscribed).toEqual(["https://push.example/device-1"]);
-    expect(pushOptedOut()).toBe(true);
-    // And the next visit sync honors the player's word.
-    expect(await syncPushSubscription("tok-1", api)).toBe("off");
-  });
-
-  test("a door tap turns it back on: subscribePush clears the opt-out", async () => {
-    installPushBrowser("granted");
-    memStore.set(PUSH_OPTOUT_KEY, "1");
-    const { api } = fakePushApi();
-    expect(await subscribePush("tok-1", api)).toBe("subscribed");
-    expect(pushOptedOut()).toBe(false);
   });
 });

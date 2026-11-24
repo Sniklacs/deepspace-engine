@@ -61,12 +61,9 @@ import {
 } from "../../game/graphics-quality";
 import {
   notificationState,
-  pushOptedOut,
   requestNotificationPermission,
   showGameNotification,
   subscribeNotificationState,
-  subscribePush,
-  unsubscribePush,
   type NotificationState,
 } from "../../game/pwa/notifications";
 import { useDeviceSettings, useT } from "../i18n/I18n";
@@ -190,28 +187,7 @@ export default function SettingsSheet({
         t("notif.onTitle", "Notifications on"),
         t("notif.onBody", "Landings call out like this."),
       );
-      // And the closed-game door: register this device for real push.
-      if (player?.token) {
-        const r = await subscribePush(player.token);
-        setPushOff(r === "off");
-      }
     }
-  };
-  // PHONE PUSH OFF SWITCH (strike notifications, Nov 24 2026): the
-  // browser's permission can only be revoked in the browser's own
-  // settings, but THIS is the game's switch — it unbinds the device
-  // from the server's sender and records the opt-out the visit sync
-  // honors. Turning it back on is the button that replaces it.
-  const [pushOff, setPushOff] = useState<boolean>(() => pushOptedOut());
-  const turnOffPush = async () => {
-    if (!player?.token) return;
-    await unsubscribePush(player.token);
-    setPushOff(true);
-  };
-  const turnOnPush = async () => {
-    if (!player?.token) return;
-    const r = await subscribePush(player.token);
-    setPushOff(r === "off");
   };
 
   return (
@@ -889,48 +865,12 @@ export default function SettingsSheet({
           </p>
           <div data-testid="settings-notifications" className="space-y-1.5">
             {notifState === "granted" && (
-              <>
-                <p className="text-[12px] leading-snug text-emerald-200" data-testid="settings-notifications-state">
-                  {t(
-                    "settings.notifOn",
-                    "On — landings call out on this device. Turn off any time in the browser's site settings.",
-                  )}
-                </p>
-                {/* The push switch: only where an account door exists
-                    (the sheet's player record carries the token). */}
-                {player?.token &&
-                  (pushOff ? (
-                    <>
-                      <p className="text-[12px] leading-snug text-zinc-300">
-                        {t(
-                          "settings.pushOff",
-                          "Phone call-outs are off on this device — a strike's warning cannot reach a closed game here.",
-                        )}
-                      </p>
-                      <button
-                        type="button"
-                        data-testid="settings-push-action"
-                        onClick={() => {
-                          void turnOnPush();
-                        }}
-                        className="min-h-[44px] rounded-lg border border-cyan-300/40 bg-cyan-950/70 px-3 text-[12px] font-bold text-cyan-100 active:scale-[0.97]"
-                      >
-                        {t("settings.pushTurnOn", "Turn on phone call-outs")}
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      data-testid="settings-push-action"
-                      onClick={() => {
-                        void turnOffPush();
-                      }}
-                      className="min-h-[44px] rounded-lg border border-white/20 bg-black/50 px-3 text-[12px] font-bold text-zinc-200 active:scale-[0.97]"
-                    >
-                      {t("settings.pushTurnOff", "Turn off phone call-outs on this device")}
-                    </button>
-                  ))}
-              </>
+              <p className="text-[12px] leading-snug text-emerald-200" data-testid="settings-notifications-state">
+                {t(
+                  "settings.notifOn",
+                  "On — landings call out on this device. Turn off any time in the browser's site settings.",
+                )}
+              </p>
             )}
             {notifState === "default" && (
               <>

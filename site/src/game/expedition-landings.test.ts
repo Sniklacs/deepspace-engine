@@ -15,6 +15,7 @@ import { describe, expect, test } from "bun:test";
 import { advance, launchExpedition, newGame, resolveExpedition, EXPEDITION_LANDINGS_CAP } from "./engine";
 import { getZone } from "./zones";
 import { publicState } from "./api";
+import { expeditionAttritionSentence } from "./expedition-attrition";
 import type { GameState } from "./types";
 
 const NOW = 1_760_000_000_000;
@@ -131,6 +132,83 @@ describe("the landing record", () => {
     expect(landings[0].id).toBe("exp-cap-2");
     expect(landings[landings.length - 1].id).toBe(`exp-cap-${total - 1}`);
     expect(out.expeditions.length).toBe(0);
+  });
+
+  test("the landing carries the run's shape — target and force sent (Commit Supplies, Nov 24 2026)", () => {
+    const { s, id } = launched();
+    const e = s.expeditions.find((x) => x.id === id)!;
+    resolveExpedition(s, e, NOW + 60_000);
+    const l = (s.expeditionLandings ?? [])[0];
+    // resolveExpedition consumed the run's own record; the landing
+    // is the only place its shape survives — the overview's Commit
+    // Supplies button and the attrition percentage read these.
+    expect(l.zoneId).toBe("observatories");
+    expect(l.scientists).toBe(2);
+  });
+
+  test("the report he receives: ONE expedition mail per landing, carrying the same attrition", () => {
+    const { s, id, dueAt } = launched();
+    const out = advance(JSON.parse(JSON.stringify(s)) as GameState, dueAt);
+    const l = (out.expeditionLandings ?? [])[0];
+    expect(l.id).toBe(id);
+    const mails = (out.mailbox ?? []).filter((m) => m.category === "expedition");
+    expect(mails.length).toBe(1);
+    expect(mails[0].subject.includes(l.label)).toBe(true);
+    // The mail's attrition IS the record's reckoning — same helper,
+    // same numbers; the two surfaces cannot tell two stories.
+    expect(mails[0].body.includes(expeditionAttritionSentence(l))).toBe(true);
+    // Exactly once: a later read files no second report.
+    const again = advance(out, dueAt + 60_000);
+    expect((again.mailbox ?? []).filter((m) => m.category === "expedition").length).toBe(1);
+  });
+
+  test("a run WITH losses: the record, the colony's scientists, and the mail all agree", () => {
+    const s = stocked();
+    const res = launchExpedition(s, "observatories", 10, NOW);
+    if (!res.ok) throw new Error("launch refused: " + res.error);
+    const e = s.expeditions[s.expeditions.length - 1];
+    // The projected radiation loss the player signed up for, set
+    // high; the dice stubbed so the layer-1 coin lands (the house
+    // pattern, crates.test.ts). The wildcard may add more — the
+    // assertions bind the surfaces to EACH OTHER and to the state
+    // delta, never to a guessed total.
+    e.lossPct = 50;
+    const before = s.scientists;
+    const origRandom = Math.random;
+    Math.random = () => 0;
+    try {
+      resolveExpedition(s, e, NOW + 60_000);
+    } finally {
+      Math.random = origRandom;
+    }
+    const l = (s.expeditionLandings ?? [])[0];
+    expect(l.sciLost).toBeGreaterThan(0);
+    expect(l.sciLost).toBe(before - s.scientists);
+    expect(l.scientists).toBe(10);
+    const pct = Math.round((l.sciLost / 10) * 100);
+    const sentence = expeditionAttritionSentence(l);
+    expect(sentence.includes(`${l.sciLost} of 10 scientists lost (${pct}%)`)).toBe(true);
+    const mails = (s.mailbox ?? []).filter((m) => m.category === "expedition");
+    expect(mails.length).toBe(1);
+    expect(mails[0].body.includes(sentence)).toBe(true);
+    // The Chronicle notice carries the same sentence.
+    const log = (s.log ?? []) as unknown as string[];
+    expect(JSON.stringify(log).includes(sentence)).toBe(true);
+  });
+
+  test("a lost-ground landing still stamps the force sent and reports attrition none", () => {
+    const { s, id, dueAt } = launched();
+    const e = s.expeditions.find((x) => x.id === id)!;
+    e.zoneId = "risen-ground-no-longer-on-any-map";
+    delete (e as { zoneDef?: unknown }).zoneDef;
+    const out = advance(JSON.parse(JSON.stringify(s)) as GameState, dueAt);
+    const l = (out.expeditionLandings ?? [])[0];
+    expect(l.outcome).toBe("lost-ground");
+    expect(l.scientists).toBe(2);
+    expect(l.sciLost).toBe(0);
+    const mails = (out.mailbox ?? []).filter((m) => m.category === "expedition");
+    expect(mails.length).toBe(1);
+    expect(mails[0].body.includes("Attrition: none — all 2 scientists came home.")).toBe(true);
   });
 
   test("landings ship to the client through publicState", () => {

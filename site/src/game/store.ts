@@ -26,11 +26,6 @@
 //     blob is wrapped as the single game "0" and written back).
 //   sessions(token TEXT PRIMARY KEY, account_id TEXT NOT NULL,
 //            created_at BIGINT NOT NULL)           -- one row per session token
-//   push_subscriptions(endpoint TEXT PRIMARY KEY, account_id TEXT NOT NULL,
-//            p256dh TEXT NOT NULL, auth TEXT NOT NULL,
-//            created_at BIGINT NOT NULL, last_seen_at BIGINT)
-//     one row per device endpoint (the endpoint IS the key); mirrors
-//     data/push-subscriptions.json on the fallback backend.
 //   feedback(id INTEGER PRIMARY KEY CHECK (id = 1), data JSONB NOT NULL)
 //     a single row holding the whole FeedbackFile {version:1, submissions:[...]}
 //     — mirrors the one-file shape of data/feedback.json.
@@ -83,7 +78,6 @@ const WORLD_WORMHOLE_PATH = path.join(DATA_DIR, "world-wormhole.json");
 const WORLD_WRECKS_PATH = path.join(DATA_DIR, "world-wrecks.json");
 const MARKET_PATH = path.join(DATA_DIR, "market.json");
 const BETA_SIGNUPS_PATH = path.join(DATA_DIR, "beta-signups.json");
-const PUSH_SUBSCRIPTIONS_PATH = path.join(DATA_DIR, "push-subscriptions.json");
 const HITS_PATH = path.join(DATA_DIR, "hits.json");
 // Chat + mail, slice A1: ONE file on the fallback backend holding all six tables
 // (the same one-file shape as feedback.json), and six real tables on Postgres.
@@ -185,21 +179,6 @@ function ensureTables(): Promise<void> {
       await db().query(`CREATE TABLE IF NOT EXISTS beta_signups (
         email TEXT PRIMARY KEY,
         created_at BIGINT NOT NULL
-      )`);
-      // Phone push subscriptions (STRIKE-NOTIFICATIONS-AUDIT §4): one
-      // row per DEVICE endpoint — the endpoint IS the key (the
-      // beta_signups pattern), so a re-subscribe from the same browser
-      // conflicts and refreshes instead of duplicating. A subscription
-      // belongs to an account but outlives any one session; dead
-      // endpoints are pruned by the sender on a 404/410, and account
-      // deletion takes the rows with it (api.ts purgeAccount).
-      await db().query(`CREATE TABLE IF NOT EXISTS push_subscriptions (
-        endpoint TEXT PRIMARY KEY,
-        account_id TEXT NOT NULL,
-        p256dh TEXT NOT NULL,
-        auth TEXT NOT NULL,
-        created_at BIGINT NOT NULL,
-        last_seen_at BIGINT
       )`);
       // Traffic counter (owner 2026-10-26 — "any hit that comes through I
       // got to have it"): one row per landing-page hit. Deliberately thin —
@@ -2421,113 +2400,6 @@ export async function hasPoolShare(accountId: string, phrase: string): Promise<b
     }
   }
   return readCommandPoolFile().shares.some((x) => x.accountId === accountId && x.phrase === phrase);
-}
-
-// ------- phone push subscriptions (STRIKE-NOTIFICATIONS-AUDIT §4) -------
-// One row per device endpoint, owned by an account. The fallback
-// backend mirrors the table in data/push-subscriptions.json (the
-// beta-signups one-file shape), so the headless battery exercises the
-// identical rules. Keys (p256dh/auth) are the subscription's own
-// encryption material — they are how the push service expects to be
-// addressed, stored nowhere else, and never logged.
-export interface PushSubscriptionRecord {
-  endpoint: string;
-  accountId: string;
-  p256dh: string;
-  auth: string;
-  createdAt: number;
-  lastSeenAt: number | null;
-}
-export interface PushSubscriptionsFile {
-  version: 1;
-  subscriptions: PushSubscriptionRecord[];
-}
-const PUSH_SUBSCRIPTIONS_VERSION = 1 as const;
-
-function readPushSubscriptionsFile(): PushSubscriptionRecord[] {
-  const f = readJson<Partial<PushSubscriptionsFile>>(PUSH_SUBSCRIPTIONS_PATH, {
-    version: PUSH_SUBSCRIPTIONS_VERSION,
-    subscriptions: [],
-  });
-  return Array.isArray(f?.subscriptions) ? f.subscriptions : [];
-}
-
-/** Insert or refresh one device subscription for an account. The
- *  endpoint is the key: a browser re-subscribing (key rotation, a
- *  second colony on the same account) replaces the row wholesale. */
-export async function savePushSubscription(
-  accountId: string,
-  sub: { endpoint: string; p256dh: string; auth: string },
-  now: number,
-): Promise<void> {
-  if (USE_DB) {
-    await ensureTables();
-    await db().query(
-      `INSERT INTO push_subscriptions (endpoint, account_id, p256dh, auth, created_at, last_seen_at)
-       VALUES ($1, $2, $3, $4, $5, $5)
-       ON CONFLICT (endpoint) DO UPDATE SET
-         account_id = EXCLUDED.account_id,
-         p256dh = EXCLUDED.p256dh,
-         auth = EXCLUDED.auth,
-         last_seen_at = EXCLUDED.last_seen_at`,
-      [sub.endpoint, accountId, sub.p256dh, sub.auth, now],
-    );
-    return;
-  }
-  const subs = readPushSubscriptionsFile().filter((s) => s.endpoint !== sub.endpoint);
-  subs.push({
-    endpoint: sub.endpoint,
-    accountId,
-    p256dh: sub.p256dh,
-    auth: sub.auth,
-    createdAt: now,
-    lastSeenAt: now,
-  });
-  writeJson(PUSH_SUBSCRIPTIONS_PATH, { version: PUSH_SUBSCRIPTIONS_VERSION, subscriptions: subs });
-}
-
-/** Every device subscription an account holds (phone, desktop, …). */
-export async function listPushSubscriptions(accountId: string): Promise<PushSubscriptionRecord[]> {
-  if (USE_DB) {
-    await ensureTables();
-    const res = await db().query(
-      "SELECT endpoint, account_id, p256dh, auth, created_at, last_seen_at FROM push_subscriptions WHERE account_id = $1 ORDER BY created_at ASC",
-      [accountId],
-    );
-    return res.rows.map((r: { endpoint: string; account_id: string; p256dh: string; auth: string; created_at: unknown; last_seen_at: unknown }) => ({
-      endpoint: r.endpoint,
-      accountId: r.account_id,
-      p256dh: r.p256dh,
-      auth: r.auth,
-      createdAt: Number(r.created_at),
-      lastSeenAt: r.last_seen_at === null || r.last_seen_at === undefined ? null : Number(r.last_seen_at),
-    }));
-  }
-  return readPushSubscriptionsFile().filter((s) => s.accountId === accountId);
-}
-
-/** Remove one subscription by endpoint — the unsubscribe door and the
- *  sender's dead-endpoint prune both land here. */
-export async function removePushSubscription(endpoint: string): Promise<void> {
-  if (USE_DB) {
-    await ensureTables();
-    await db().query("DELETE FROM push_subscriptions WHERE endpoint = $1", [endpoint]);
-    return;
-  }
-  const subs = readPushSubscriptionsFile().filter((s) => s.endpoint !== endpoint);
-  writeJson(PUSH_SUBSCRIPTIONS_PATH, { version: PUSH_SUBSCRIPTIONS_VERSION, subscriptions: subs });
-}
-
-/** Account deletion takes the subscriptions with it (the
- *  revokeAllSessions sweep's sibling — api.ts purgeAccount). */
-export async function deletePushSubscriptionsForAccount(accountId: string): Promise<void> {
-  if (USE_DB) {
-    await ensureTables();
-    await db().query("DELETE FROM push_subscriptions WHERE account_id = $1", [accountId]);
-    return;
-  }
-  const subs = readPushSubscriptionsFile().filter((s) => s.accountId !== accountId);
-  writeJson(PUSH_SUBSCRIPTIONS_PATH, { version: PUSH_SUBSCRIPTIONS_VERSION, subscriptions: subs });
 }
 
 /** The whole ledger — the aggregate's input. */

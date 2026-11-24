@@ -115,6 +115,7 @@ export default function CradleScreen({
   onNavigate,
   onGoLabView,
   onGoWorkshop,
+  onCommitSupplies,
 }: {
   state: GameState;
   now: number;
@@ -160,6 +161,11 @@ export default function CradleScreen({
    *  Exploration — PlayPage owns the benchRequest (kind null = the bench
    *  itself). Absent → plain Exploration tab. */
   onGoWorkshop?: (kind: CraftKind | null) => void;
+  /** COMMIT SUPPLIES (owner, Nov 24 2026): the Command Overview's
+   *  landed boxes commit a run again through the page's real launch
+   *  verb — PlayPage owns it (launchFn through act()). Absent → the
+   *  boxes carry no commit block. */
+  onCommitSupplies?: (zoneId: string, scientists: number) => void;
 }) {
   const t = useT();
   const race = getRace(state.race!);
@@ -370,6 +376,7 @@ export default function CradleScreen({
             now={now}
             onNavigate={onNavigate}
             onOpenTradingPost={() => onNavigate("market")}
+            onCommitSupplies={onCommitSupplies}
           />
 
           {/* ---- B2 · the Cradle overview (owner 2026-10-01: the name plate +

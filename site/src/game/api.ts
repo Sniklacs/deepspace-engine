@@ -370,13 +370,7 @@ import {
   countPoolShares,
   hasPoolShare,
   loadPoolShares,
-  savePushSubscription,
-  listPushSubscriptions,
-  removePushSubscription,
-  deletePushSubscriptionsForAccount,
 } from "./store";
-import { drainPendingPushes } from "./push-outbox";
-import { flushPendingPushes, sendDrainedPushes, vapidPublicKey } from "./push-send";
 import { foundingReplayGameId, recordFoundingKey } from "./founding-wait";
 import {
   aggregatePool,
@@ -597,8 +591,8 @@ export function publicState(st: GameState): GameState {
   // V11 prologue spine: the player's OWN story (stage, sealed height records,
   // squad, final stand, History Book + ash echoes) ships whole — nothing here
   // is server-secret, so the block rides `rest` into the payload untouched.
-  const { revelationCounters: _rc, revelationChoice: _rch, revelationFirstOpenAt: _rfo, revelationCorruptionGainMult: _rcm, revelationDrainPerMin: _rdp, revelationChorusMult: _rm, revelationsResolved: _rr, acknowledgedOnce: _ao, currency: _cur, entitlements: _ent, battlePass: _bp, daily: _daily, warReserve: _wr, timeTokenLedger: _ttl, allianceFx: _afx, allianceFxDone: _afxd, pendingPushes: _pp, ...rest } = st;
-  void _rc; void _rch; void _rfo; void _rcm; void _rdp; void _rm; void _rr; void _ao; void _cur; void _ent; void _bp; void _daily; void _wr; void _ttl; void _afx; void _afxd; void _pp;
+  const { revelationCounters: _rc, revelationChoice: _rch, revelationFirstOpenAt: _rfo, revelationCorruptionGainMult: _rcm, revelationDrainPerMin: _rdp, revelationChorusMult: _rm, revelationsResolved: _rr, acknowledgedOnce: _ao, currency: _cur, entitlements: _ent, battlePass: _bp, daily: _daily, warReserve: _wr, timeTokenLedger: _ttl, allianceFx: _afx, allianceFxDone: _afxd, ...rest } = st;
+  void _rc; void _rch; void _rfo; void _rcm; void _rdp; void _rm; void _rr; void _ao; void _cur; void _ent; void _bp; void _daily; void _wr; void _ttl; void _afx; void _afxd;
   const vis = new Set(engine.visibleRevelations(st));
   const w = walletView(st);
   return {
@@ -908,17 +902,8 @@ async function saveActiveState(accountId: string, updated: GameState): Promise<b
     console.error(`saveActiveState: cannot save — ${!saves ? "no saves found" : "missing gameId"} for account ${accountId}`);
     return false;
   }
-  // PHONE PUSH (push-outbox): entries come OUT of the state before it
-  // persists — a persisted queue would re-send on the next load — and
-  // go out only once the save has landed. A failed send never fails
-  // the save (push-send swallows its own errors).
-  const drainedPushes = drainPendingPushes(updated);
   saves.games[updated.gameId] = updated;
-  const saved = await saveAccountSaves(accountId, saves);
-  if (saved && drainedPushes.length > 0) {
-    await sendDrainedPushes(accountId, drainedPushes, Date.now());
-  }
-  return saved;
+  return await saveAccountSaves(accountId, saves);
 }
 
 // Cross-server: deliver pending raid battle results to defender servers.
@@ -1099,19 +1084,6 @@ const getState = createServerFn({ method: "POST" }).validator(
   if (active && grantAdjutantPosting(active, Date.now())) {
     try { await saveAccountSaves(accountId, saves); } catch { /* the read still stands */ }
   }
-  // PHONE PUSH (push-outbox): the advance above may have queued a
-  // strike warning or settlement. Drain + send on this touch, and
-  // persist the cleared outbox with the save it rode in on — the
-  // adjutant correction's pattern — so no later load can re-send it.
-  if (active) {
-    const flushedPushes = await flushPendingPushes(accountId, active, Date.now()).catch((e) => {
-      console.warn("[getState] push flush failed:", e?.message || e);
-      return [] as import("./push-outbox").PendingPush[];
-    });
-    if (flushedPushes.length > 0) {
-      try { await saveAccountSaves(accountId, saves); } catch { /* the read still stands */ }
-    }
-  }
   // Cross-server: deliver any raid battle results that resolved during advance.
   // flushRaidResultDeliveries saves the state if it delivered anything.
   if (active) {
@@ -1141,71 +1113,6 @@ const getState = createServerFn({ method: "POST" }).validator(
     await maybeSweepMilestoneLadders(accountId, active);
   }
   return { ok: true, username: accountId, state: active ? publicState(active) : undefined, games: allSummaries(saves), activeGameId: saves.activeGameId, showFirstRunNotice };
-});
-
-// ---------------------------------------------------------------------------
-// PHONE PUSH (STRIKE-NOTIFICATIONS-AUDIT §4–§5): the subscription
-// doors. Identity is the session token, resolved server-side — the
-// client never asserts an account id. The public key is configuration,
-// not a secret: it is how a browser ADDRESSES this world's sender when
-// it subscribes. The private key never leaves the deployment env.
-// ---------------------------------------------------------------------------
-
-/** The world's VAPID public key, or null when this deployment carries
- *  no keys (push stands down honestly — the client shows no door it
- *  cannot walk through). */
-const getPushConfigFn = createServerFn({ method: "POST" }).validator(
-  z.object({ token: z.string().optional() })
-).handler(async ({ data }): Promise<{ ok: boolean; signedOut?: boolean; publicKey: string | null }> => {
-  const accountId = await accountForToken(data.token);
-  if (!accountId) return { ok: false, signedOut: true, publicKey: null };
-  return { ok: true, publicKey: vapidPublicKey() };
-});
-
-/** Bind this device's push subscription to the signed-in account.
- *  The endpoint is the store key: a re-subscribe refreshes the row. */
-const subscribePushFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    subscription: z.object({
-      endpoint: z.string().min(1).max(2048),
-      keys: z.object({
-        p256dh: z.string().min(1).max(256),
-        auth: z.string().min(1).max(256),
-      }),
-    }),
-  })
-).handler(async ({ data }): Promise<{ ok: boolean; signedOut?: boolean; error?: string }> => {
-  const accountId = await accountForToken(data.token);
-  if (!accountId) return { ok: false, signedOut: true, error: "Not signed in." };
-  await savePushSubscription(
-    accountId,
-    {
-      endpoint: data.subscription.endpoint,
-      p256dh: data.subscription.keys.p256dh,
-      auth: data.subscription.keys.auth,
-    },
-    Date.now(),
-  );
-  return { ok: true };
-});
-
-/** Unbind one device endpoint — the Settings off switch and the
- *  permission-revocation cleanup both land here. Only the account's
- *  OWN endpoints can be removed through this door. */
-const unsubscribePushFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    endpoint: z.string().min(1).max(2048),
-  })
-).handler(async ({ data }): Promise<{ ok: boolean; signedOut?: boolean; error?: string }> => {
-  const accountId = await accountForToken(data.token);
-  if (!accountId) return { ok: false, signedOut: true, error: "Not signed in." };
-  const mine = await listPushSubscriptions(accountId);
-  if (mine.some((s) => s.endpoint === data.endpoint)) {
-    await removePushSubscription(data.endpoint);
-  }
-  return { ok: true };
 });
 
 // Create a new colony/game, set it active, and return its state.
@@ -1395,9 +1302,6 @@ async function purgeAccount(accountId: string): Promise<void> {
   // threads CLOSED, so the other participant keeps the thread and their own lines.
   // Nothing of the deleted colony's voice survives anywhere on the world.
   await deleteChatByAccount(accountId);
-  // The phone doors go with it too: a deleted account keeps no push
-  // subscriptions (the revokeAllSessions sweep's sibling).
-  await deletePushSubscriptionsForAccount(accountId);
   await revokeAllSessions(accountId);
 }
 
@@ -8098,14 +8002,6 @@ async function withColony(
         await commitOutbox(saves, accountId);
         const finalState = engine.advance(saves.games[activeGameId], Date.now());
         await attachEcology(finalState);
-        // PHONE PUSH (push-outbox): both advances above may have
-        // queued a strike warning or settlement. Drain + send here,
-        // then persist the cleared outbox — commitOutbox's discipline
-        // (persist, deliver, persist the clearing) applied to push.
-        const flushedPushes = await flushPendingPushes(accountId, finalState, Date.now());
-        if (flushedPushes.length > 0) {
-          try { await saveAccountSaves(accountId, saves); } catch { /* the verb's answer still stands */ }
-        }
         // The work's own payload rides home (space follow-ons, Nov 9
         // 2026): work functions have returned `value` (and beltUnloadFn
         // its `moved` receipt) since they were written, but this return
@@ -9020,9 +8916,6 @@ const setMemorialEpitaphFn = createServerFn({ method: "POST" }).validator(
 
 export {
   getState,
-  getPushConfigFn,
-  subscribePushFn,
-  unsubscribePushFn,
   createGameFn,
   listGamesFn,
   switchGameFn,

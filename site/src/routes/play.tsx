@@ -93,8 +93,6 @@ import {
   requestNotificationPermission,
   resolveNotifAsk,
   showGameNotification,
-  subscribePush,
-  syncPushSubscription,
 } from "../game/pwa/notifications";
 import { RACES, UNBOUND_LEGEND, getRace } from "../game/races";
 import FoundingPlacement from "../components/FoundingPlacement";
@@ -488,21 +486,9 @@ function PlayPage() {
           t("notif.onTitle", "Notifications on"),
           t("notif.onBody", "Landings call out like this."),
         );
-        // The closed-game door (strike notifications, Nov 24 2026):
-        // a granted ask also registers this device for real push, so
-        // a strike's warning can reach the phone with the game shut.
-        if (token) void subscribePush(token);
       }
     }
   };
-  // PUSH VISIT SYNC (Nov 24 2026): a player who granted the permission
-  // before Web Push existed — or who granted on another surface —
-  // gets this device subscribed quietly on a signed-in visit. No
-  // prompt, no nag; the Settings opt-out stands above it, and where
-  // PushManager doesn't exist it stands down silently.
-  useEffect(() => {
-    if (token) void syncPushSubscription(token);
-  }, [token]);
   const [busy, setBusy] = useState(false);
   // THE FOUNDING WAIT (Nov 22 2026): the founding arc as a state machine
   // (game/founding-wait.ts). doFound opens an arc; the arc — not the raw
@@ -2411,6 +2397,7 @@ function PlayPage() {
           token={token ?? undefined}
           onAction={(fn, label) => act(fn, label)}
           onNavigate={switchTab}
+          onCommitSupplies={(z, s) => act(() => launchFn({ data: { token: token!, zoneId: z, scientists: s } }), "launch")}
           onGoLabView={(view) => { setLabViewRequest({ view, nonce: Date.now() }); switchTab("lab"); }}
           onGoWorkshop={(kind) => { setBenchRequest({ kind, nonce: Date.now() }); switchTab("expeditions"); }}
         />

@@ -90,7 +90,6 @@ import {
   type Rally,
 } from "./war/rallies";
 import { allianceOf, logAllianceActivity, queueAllianceFx } from "./war/alliances";
-import { queuePush, strikeLandedPush, strikeSettledPush } from "./push-outbox";
 
 // ---------------------------------------------------------------------------
 // THE PENCILS — every unruled number in ONE named place (brief §3).
@@ -531,16 +530,6 @@ export function landChorusStrike(state: GameState, strike: ChorusStrike, now: nu
   openBattle(state, battle);
   strike.status = "landed";
   strike.battleId = battle.id;
-  // PHONE PUSH — THE LANDING (Hans's strike, Nov 24 2026: a warning
-  // when the klaxon goes off AND a warning when they hit, to
-  // everybody). Queued at the flip itself, so exactly-once rides the
-  // status change — a landed strike never re-enters this path, and
-  // the tag dedupes any replay. NO satellite gate: the landing is an
-  // EVENT on the colony's own ground, not intel — the log line
-  // below speaks it to everyone, blind or not, and so does the
-  // phone. No suppression for a player who is on right now, either:
-  // he struck that down by name.
-  queuePush(state, strikeLandedPush(strike.id, battle.zoneName, now));
   return `⚔️ The Chorus has come — a strike force out of ${siteName(strike.originZoneId)} is at the gates of ${battle.zoneName}. The garrison stands.`;
 }
 
@@ -714,13 +703,6 @@ export function settleChorusStrike(state: GameState, strike: ChorusStrike, now: 
       : outcome === "attacker_victory"
         ? `The Chorus broke through at ${battle.zoneName}.`
         : `The strike at ${battle.zoneName} ended in a standoff — both sides broke off.`;
-  // PHONE PUSH — THE SETTLEMENT (STRIKE-NOTIFICATIONS-AUDIT §2c):
-  // queued here, inside the once-only region — the settled stamp
-  // above already landed, so no replay can queue a second. No intel
-  // gate applies: this is the colony's OWN battle result, the same
-  // reckoning the report carries to a blind colony's mail. One push
-  // (P3), on EVERY settlement (P1) — held, broke through, standoff.
-  queuePush(state, strikeSettledPush(strike.id, outcome, battle.zoneName, now));
   return `⚔️ Chorus strike settled: ${verdict} Your losses: ${battle.casualties.defender} troops.${lootLine}${dustLine} The full report stands in your mail.`;
 }
 
