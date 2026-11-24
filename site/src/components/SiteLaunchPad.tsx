@@ -53,11 +53,6 @@ function reasonLine(
   }
 }
 
-// OPERATIONS FOLD (Nov 23 2026): the Operations Room's launch face reads
-// the SAME refusal wording the pad speaks — one wording, two surfaces.
-export const padReasonLine = reasonLine;
-export const PAD_BENCH_REASONS = BENCH_REASONS;
-
 export default function SiteLaunchPad({
   state,
   zone,

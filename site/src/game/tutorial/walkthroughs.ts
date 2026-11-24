@@ -428,10 +428,10 @@ export const PLACES: readonly TutPlace[] = [
   },
   {
     id: "room-satellite",
-    name: "Satellite — the sky over Operations",
+    name: "Satellite",
     purpose:
-      "Vesper's watch, folded into Operations: the eyes ride their tracks over the torn globe whether a room shows them or not. Dragging an eye moves the read, never the coverage — coverage is the eye's stage. Covered ground and dark ground are both information.",
-    cards: [{ id: "call-an-eye", title: "Call an eye to ground", body: "In Operations, tap a site and call its eye to ground from the sky block on the basalt. Where the footprint is dark, the ground reads dark — that darkness is the report." }],
+      "Vesper's post: the eyes overhead, riding their tracks whether a room shows them or not. Drag an eye's track and its footprint moves with it; covered ground and dark ground are both information.",
+    cards: [{ id: "call-an-eye", title: "Call an eye to ground", body: "Pick a satellite in the sky itself and call its eye to named ground. Where no footprint falls, the ground reads dark — that darkness is the report." }],
   },
   {
     id: "room-beachhead",
@@ -478,7 +478,7 @@ export const PLACE_FOR_TAB: Readonly<Record<string, PlaceId>> = {
   "room-proving": "room-proving",
   "room-formation": "room-formation",
   "room-radar": "room-radar",
-  "room-satellite": "room-operations",
+  "room-satellite": "room-satellite",
   "room-beachhead": "room-beachhead",
   "room-operations": "room-operations",
 };

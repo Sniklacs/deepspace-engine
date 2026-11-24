@@ -20,7 +20,6 @@ import {
   turretPackBuildFn,
   extractorPackBuildFn,
   productionSyncFn,
-  forgeTendFn,
   productionRefineFn,
   productionStartFn,
   productionRepairFn,
@@ -231,18 +230,16 @@ import ShipCockpitRoom from "../components/rooms/ShipCockpitRoom";
 import ProvingGroundRoom from "../components/rooms/ProvingGroundRoom";
 import FormationRoom from "../components/rooms/FormationRoom";
 import RadarRoom from "../components/rooms/RadarRoom";
-// SATELLITE FOLD (Nov 23 2026): the Satellite Room's destination is
-// retired — the whole satellite operation lives in Operations now
-// (rooms/OperationsRoom.tsx). The SatelliteRoom file is deleted.
+import SatelliteRoom from "../components/rooms/SatelliteRoom";
 import BeachheadRoom from "../components/rooms/BeachheadRoom";
 import OperationsRoom from "../components/rooms/OperationsRoom";
 import ReturnToAvatar from "../components/ReturnToAvatar";
 import TransitLine from "../components/TransitLine";
-import { consumeReturnRequest, subscribeReturnRequests, returnRequestSnapshot, requestReturnToAvatar } from "../game/presence-return";
+import { consumeReturnRequest, subscribeReturnRequests, returnRequestSnapshot } from "../game/presence-return";
 import { subscribeCrossingReturns, crossingReturnSnapshot } from "../game/crossing-return";
 import { globeViewStore } from "../game/globe-view-store";
 import { homeGroundOf } from "../game/home-ground";
-import { SITE_GROUND_PREFIX, siteGroundId } from "../game/site-ground";
+import { SITE_GROUND_PREFIX } from "../game/site-ground";
 import RiskModal from "../components/RiskModal";
 import ArenaPanel from "../components/ArenaPanel";
 import AllianceTab from "../components/AllianceTab";
@@ -427,14 +424,6 @@ function PlayPage() {
   // whether the Plan picker was the launching surface (so it can reopen).
   const [circuitFocusZoneId, setCircuitFocusZoneId] = useState<string | null>(null);
   const [circuitOrigin, setCircuitOrigin] = useState<{ tab: Tab; picker: boolean } | null>(null);
-  // OPERATIONS FOLD (Nov 23 2026): the Circuit's standalone destination
-  // is retired — every signpost route now lands in Operations carrying
-  // the same site + origin the Circuit trip used to carry. opsFocus
-  // names the site Operations selects on arrival; opsReturn is where
-  // the room's back/leave returns to (and whether the Plan picker
-  // reopens, exactly as the Circuit's origin did).
-  const [opsFocusZoneId, setOpsFocusZoneId] = useState<string | null>(null);
-  const [opsReturn, setOpsReturn] = useState<{ tab: Tab; picker: boolean } | null>(null);
   const [expPickerSignal, setExpPickerSignal] = useState(0);
   // PREPARE WALKS (owner 2026-10-24): a launch pad's "Go Back & Prepare"
   // (or a bench-refusal's Go button) files two things here: the BENCH
@@ -1229,12 +1218,6 @@ function PlayPage() {
   };
 
   const switchTab = (t: Tab) => {
-    // SATELLITE FOLD (Nov 23 2026): the Satellite Room's destination is
-    // retired — any route still naming it lands in Operations, where
-    // the whole satellite operation now stands. Aliased FIRST, before
-    // the origin stack records the destination, so Back can never
-    // resurrect the dead tab.
-    if (t === "room-satellite") t = "room-operations";
     // THE OFFICER STEPS BACK (Nov 22 2026): a tab switch under the
     // player's own power retires his standing offer and any
     // show-through in flight — he never trails a player across
@@ -1333,17 +1316,15 @@ function PlayPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
-  // CIRCUIT SIGNPOST (owner 2026-10-24), REPOINTED (Nov 23 2026): the
-  // one route every site's "More details in Operations" button takes.
-  // The Circuit's standalone destination is retired; the route carries
-  // the site AND the origin exactly as it always did — Operations
-  // selects the site on arrival, and the room's leave returns the
-  // player to the surface they left (their destination still selected
-  // — expZoneId is owned here, so it survives the trip untouched).
+  // CIRCUIT SIGNPOST (owner 2026-10-24): the one route every site's
+  // "More details in the Circuit Map" button takes. It carries the site
+  // AND the origin: the Circuit's back returns the player to the surface
+  // they left (their destination still selected — expZoneId is owned
+  // here, so it survives the trip untouched).
   const openCircuitForSite = (zoneId: string, fromPicker = false) => {
-    setOpsFocusZoneId(zoneId);
-    setOpsReturn({ tab, picker: fromPicker });
-    setTab("room-operations");
+    setCircuitFocusZoneId(zoneId);
+    setCircuitOrigin({ tab, picker: fromPicker });
+    setTab("circuit");
     if (typeof window !== "undefined") window.scrollTo({ top: 0 });
   };
 
@@ -2092,7 +2073,7 @@ function PlayPage() {
       ) : tab === "room-command" ? (
         <CommandCenterRoom state={state} now={now} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onOpenOfficer={() => { openWindow("help-guide"); sound.click(); }} />
       ) : tab === "room-barracks" ? (
-        <BarracksRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onOpenMailbox={() => { setMailboxOpen(true); sound.click(); }} onAssignField={(field, heroId) => act(() => assignFieldHeroFn({ data: { token: token!, field, heroId } }), "escort")} onSaveFormationPlan={(formationId, plan) => act(() => saveFormationPlanFn({ data: { token: token!, formationId, plan } }), "save formation plan")} />
+        <BarracksRoom state={state} now={now} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onOpenMailbox={() => { setMailboxOpen(true); sound.click(); }} onAssignField={(field, heroId) => act(() => assignFieldHeroFn({ data: { token: token!, field, heroId } }), "escort")} onSaveFormationPlan={(formationId, plan) => act(() => saveFormationPlanFn({ data: { token: token!, formationId, plan } }), "save formation plan")} onMuster={(type, count, tier) => act(() => musterTroopsFn({ data: { token: token!, type, count, tier: tier ?? 1 } }), "muster")} />
       ) : tab === "room-forge" ? (
         <ForgeRoom
           state={state}
@@ -2103,10 +2084,9 @@ function PlayPage() {
           onNavigate={(t) => switchTab(t)}
           onProdSync={() => act(() => productionSyncFn({ data: { token: token! } }), "build")}
           onProdRefine={(batches) => act(() => productionRefineFn({ data: { token: token!, batches } }), "refine")}
-          onProdStart={(kind, ref, tier) => act(() => productionStartFn({ data: { token: token!, kind, ref, tier, forge: true } }), "build")}
+          onProdStart={(kind, ref, tier) => act(() => productionStartFn({ data: { token: token!, kind, ref, tier } }), "build")}
           onProdRepair={(itemId) => act(() => productionRepairFn({ data: { token: token!, itemId } }), "build")}
           onRefinePlasma={() => act(() => refinePlasmaFn({ data: { token: token! } }), "refine")}
-          onForgeTend={(action) => act(() => forgeTendFn({ data: { token: token!, action } }), "build")}
           onForgeRoll={(recipeId, requestId) => act(() => forgeRollFn({ data: { token: token!, recipeId, requestId } }), "build")}
           onForgeMelt={(itemId) => act(() => forgeMeltFn({ data: { token: token!, itemId } }), "success")}
         />
@@ -2131,10 +2111,12 @@ function PlayPage() {
         <FormationRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onOpenOfficer={() => { openWindow("help-guide"); sound.click(); }} onSaveFormationPlan={(formationId, plan) => act(() => saveFormationPlanFn({ data: { token: token!, formationId, plan } }), "save formation plan")} />
       ) : tab === "room-radar" ? (
         <RadarRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onEmplaceRadar={(beachheadId, bunkerId) => act(() => beachheadOrderFn({ data: { token: token!, beachheadId, bunkerId, verb: "emplace", troops: { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 }, turret: "radar-tower" } }), "emplace")} onWaypoints={(groundId, book) => { waypointsSyncFn({ data: { token: token!, groundId, book } }).catch(() => {}); }} />
+      ) : tab === "room-satellite" ? (
+        <SatelliteRoom state={state} now={now} raceId={state.race} onLeave={() => switchTab("camp")} onBeginResearch={(t, l) => act(() => beginResearchFn({ data: { token: token!, techId: t, leaderId: l } }), "research")} />
       ) : tab === "room-beachhead" ? (
         <BeachheadRoom state={state} now={now} raceId={state.race} onLeave={() => switchTab("camp")} onOpenWideWar={() => switchTab("beachhead")} onOrder={(beachheadId, bunkerId, verb, troops, opts) => act(() => beachheadOrderFn({ data: { token: token!, beachheadId, bunkerId, verb, troops, amount: opts?.amount, turret: opts?.turret, emplacedIndex: opts?.emplacedIndex } }), verb)} onForwardBaseShip={(siteId, loadAmount) => act(() => forwardBaseShipFn({ data: { token: token!, siteId, loadAmount } }), "forward base ship")} onForwardBaseLaunch={(siteId) => act(() => forwardBaseLaunchFn({ data: { token: token!, siteId } }), "forward base launch")} />
       ) : tab === "room-operations" ? (
-        <OperationsRoom state={state} now={now} raceId={state.race} token={token} onLeave={() => { const back = opsReturn?.tab ?? "camp"; if (opsReturn?.picker) setExpPickerSignal(Date.now()); setOpsReturn(null); setOpsFocusZoneId(null); switchTab(back); }} onNavigate={(t) => switchTab(t)} onEnterBattle={(battleId) => { requestBattleEntry(battleId); switchTab("battles"); }} onLaunchExpedition={(z, s) => act(() => launchFn({ data: { token: token!, zoneId: z, scientists: s } }), "launch")} onFormRaid={() => act(() => createRaidFn({ data: { token: token! } }), "createRaid")} onLaunchRaid={(raidId) => act(() => launchRaidFn({ data: { token: token!, raidId } }), "launchRaid")} onRallySite={({ name, zoneId, heart }) => act(() => rallyCreateFn({ data: { token: token!, name: `Rally at ${name}`.slice(0, 60), targetKind: heart ? "chorus-site" : "defense-point", targetLabel: name, zoneId, launchAt: Date.now() + 30 * 60_000 } }), "rally")} onRespondToRaid={(r) => { void respondToIncomingRaid(r); }} onEnterSiteGround={(zone) => requestReturnToAvatar(siteGroundId(zone.id))} onEnterHomeGround={() => { const hg = homeGroundOf(state); if (hg) requestReturnToAvatar(hg.id); }} onBeginResearch={(t, l) => act(() => beginResearchFn({ data: { token: token!, techId: t, leaderId: l } }), "research")} onOpenStore={() => { setLedgerOpen(true); sound.click(); }} onPrepareSite={(zone, s) => { setOpsFocusZoneId(zone.id); goPrepareAtBench(zone.id, s); }} onGoThere={(dest) => act(() => soloFlightFn({ data: { token: token!, ...goThereFnArgs(dest) } }), "soloFlight")} focusZoneId={opsFocusZoneId} onFocusConsumed={() => setOpsFocusZoneId(null)} />
+        <OperationsRoom state={state} now={now} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onEnterBattle={(battleId) => { requestBattleEntry(battleId); switchTab("battles"); }} onLaunchExpedition={(z, s) => act(() => launchFn({ data: { token: token!, zoneId: z, scientists: s } }), "launch")} onOpenCircuitSite={(z) => openCircuitForSite(z)} onFormRaid={() => act(() => createRaidFn({ data: { token: token! } }), "createRaid")} onLaunchRaid={(raidId) => act(() => launchRaidFn({ data: { token: token!, raidId } }), "launchRaid")} onRallySite={({ name, zoneId, heart }) => act(() => rallyCreateFn({ data: { token: token!, name: `Rally at ${name}`.slice(0, 60), targetKind: heart ? "chorus-site" : "defense-point", targetLabel: name, zoneId, launchAt: Date.now() + 30 * 60_000 } }), "rally")} onRespondToRaid={(r) => { void respondToIncomingRaid(r); }} />
       ) : tab === "circuit" ? (
         <CircuitPage
           state={state}

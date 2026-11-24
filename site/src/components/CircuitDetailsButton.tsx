@@ -38,7 +38,7 @@ export default function CircuitDetailsButton({
       }}
       className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-cyan-300/30 bg-cyan-400/10 px-3 text-xs font-medium text-cyan-200 hover:bg-cyan-400/20 ${className ?? ""}`}
     >
-      {t("play.zones.circuitDetails", "More details in Operations")}
+      {t("play.zones.circuitDetails", "More details in the Circuit Map")}
       <span aria-hidden="true">→</span>
     </button>
   );

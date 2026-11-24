@@ -453,7 +453,6 @@ import {
   startModuleJob,
   startRepairJob,
   startWeaponJob,
-  tendForge,
   type ComponentId,
   type ModuleBuildId,
   type ProdResult,
@@ -2371,49 +2370,32 @@ const productionStartFn = createServerFn({ method: "POST" }).validator(
     kind: z.enum(["component", "weapon", "armor", "module", "hull"]),
     ref: z.string().min(1).max(64),
     tier: z.number().int().min(1).max(3).optional(),
-    // Fired from the Forge room's furnace: the burn is paced by the
-    // forge's heat (game/production.ts). The bench desk omits it.
-    forge: z.boolean().optional(),
   })
 ).handler(async ({ data }): Promise<GameResult> =>
   withColony(data.token, async (st, ctx) => {
     let res: ProdResult | undefined;
-    const burn = data.forge === true;
     switch (data.kind) {
       case "component":
         if (!PRODUCTION_COMPONENT_IDS.includes(data.ref)) return { ok: false, error: "No such component on the line." };
-        res = startComponentJob(st, data.ref as ComponentId, ctx.now, burn);
+        res = startComponentJob(st, data.ref as ComponentId, ctx.now);
         break;
       case "weapon":
-        res = startWeaponJob(st, data.ref, ctx.now, burn);
+        res = startWeaponJob(st, data.ref, ctx.now);
         break;
       case "armor":
         if (!PRODUCTION_ARMOR_KINDS.includes(data.ref)) return { ok: false, error: "No such armor kind on the line." };
-        res = startArmorJob(st, data.ref as ArmorKind, data.tier ?? 1, ctx.now, burn);
+        res = startArmorJob(st, data.ref as ArmorKind, data.tier ?? 1, ctx.now);
         break;
       case "module":
         if (!PRODUCTION_MODULE_IDS.includes(data.ref)) return { ok: false, error: "No such module on the line." };
-        res = startModuleJob(st, data.ref as ModuleBuildId, ctx.now, burn);
+        res = startModuleJob(st, data.ref as ModuleBuildId, ctx.now);
         break;
       case "hull":
         if (!PRODUCTION_HULL_CLASSES.includes(data.ref)) return { ok: false, error: "No such hull on the line." };
-        res = startHullJob(st, data.ref as ShipClass, ctx.now, burn);
+        res = startHullJob(st, data.ref as ShipClass, ctx.now);
         break;
     }
     return res && res.ok ? { ok: true, note: res.note } : { ok: false, error: res?.error ?? "The line refused the job." };
-  })
-);
-
-/** THE FORGE'S HANDS (Nov 23 2026): work the furnace's heat — stoke
- *  the coals, pump the bellows, prime a cold burn. The heat lives in
- *  the production state and paces the room's burns (production.ts
- *  owns the numbers); this door only carries the token to it. */
-const forgeTendFn = createServerFn({ method: "POST" }).validator(
-  z.object({ token: z.string(), action: z.enum(["stoke", "pump", "prime"]) })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st, ctx) => {
-    const res = tendForge(st, ctx.now, data.action);
-    return { ok: true, note: res.note };
   })
 );
 
@@ -8999,7 +8981,6 @@ export {
   productionRefineFn,
   productionStartFn,
   productionRepairFn,
-  forgeTendFn,
   jumpShipFn,
   soloFlightFn,
   stagingPostPlantFn,

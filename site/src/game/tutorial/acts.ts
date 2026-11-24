@@ -1276,26 +1276,26 @@ export const LOADOUT_ACT: TutAct = {
       id: "the-road-out",
       title: "The road out",
       purpose:
-        "There is no teleport in this game — a machine gets to its ground because somebody takes it there. The Circuit lives in the Operations room now — every site on your world stands in the torn globe, and a site's own ground door puts your boots on its dirt. This is the road out.",
+        "There is no teleport in this game — a machine gets to its ground because somebody takes it there. The Circuit is the map of every site on your world, and a site's own door puts your boots on its dirt. This is the road out.",
       steps: [
         {
           id: "the-circuit",
-          body: "Open Operations — the Circuit lives in the room now, every site standing in the torn globe. Tap a site and its facts carve on the basalt: what holds it, what's on it, what it offers. Beside the site stands its ground door — the arch marked GROUND. It puts you on the ground in person, at the site's pickup point, the way every honest arrival in this game works. Any site with a deposit serves for this run — pick one near home. Your colony's rack rides with you; the pack you loaded is aboard for the planting.",
+          body: "Open the Circuit — the map of your world, every site a node on it. Tap a node and its sheet opens: what holds it, what's on it, what it offers. On that sheet stands the door: Walk this site. It puts you on the ground in person, at the site's pickup point, the way every honest arrival in this game works. Any site with a deposit serves for this run — pick one near home. Your colony's rack rides with you; the pack you loaded is aboard for the planting.",
           chunks: [
-            "Open Operations — the Circuit lives in the room now, every site standing in the torn globe. Tap a site and its facts carve on the basalt: what holds it, what's on it, what it offers.",
-            "Beside the site stands its ground door — the arch marked GROUND. It puts you on the ground in person, at the site's pickup point, the way every honest arrival in this game works.",
+            "Open the Circuit — the map of your world, every site a node on it. Tap a node and its sheet opens: what holds it, what's on it, what it offers.",
+            "On that sheet stands the door: Walk this site. It puts you on the ground in person, at the site's pickup point, the way every honest arrival in this game works.",
             "Any site with a deposit serves for this run — pick one near home. Your colony's rack rides with you; the pack you loaded is aboard for the planting.",
           ],
           done: { kind: "read" },
         },
         {
           id: "walk-in",
-          body: "Go on, then. Operations, a site in the tear, its ground door — step through and stand on its ground. I'll be here when your boots touch dirt.",
+          body: "Go on, then. Circuit, a site node, Walk this site — step through and stand on its ground. I'll be here when your boots touch dirt.",
           chunks: [
-            "Go on, then. Operations, a site in the tear, its ground door — step through and stand on its ground. I'll be here when your boots touch dirt.",
+            "Go on, then. Circuit, a site node, Walk this site — step through and stand on its ground. I'll be here when your boots touch dirt.",
           ],
           focus: "site-door",
-          doLabel: "In Operations, tap a site, then tap its ground door — 'Walk this site'.",
+          doLabel: "On the Circuit, tap a site node, then tap 'Walk this site'.",
           done: { kind: "event", event: "site", orderKind: "entered" },
         },
       ],

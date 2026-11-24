@@ -231,14 +231,14 @@ export const HELP_DESTINATIONS: HelpDestination[] = [
   },
   {
     id: "circuit",
-    name: "Operations — the Circuit inside",
-    blurb: "The island's sites stand in the Operations room's torn globe — every site a door, its ground door beside it.",
-    aka: ["circuit", "map", "island", "sites map", "nodes", "operations"],
-    go: tab("room-operations"),
-    anchor: "[data-testid='ops-rip']",
+    name: "The Circuit",
+    blurb: "The island's sites on one map — every node a door.",
+    aka: ["circuit", "map", "island", "sites map", "nodes"],
+    go: tab("circuit"),
+    anchor: "[data-testid='circuit-focus-ring']",
     showThrough: [
-      { line: "Tap a site standing in the tear to read its facts.", point: "[data-testid='ops-rip']" },
-      { line: "The arch beside a site is its ground door — tap it and you walk that ground." },
+      { line: "Tap a node to stand on that site.", point: "[data-testid='circuit-focus-ring']" },
+      { line: "The ring marks where you stand." },
     ],
   },
   {
@@ -389,13 +389,13 @@ export const HELP_DESTINATIONS: HelpDestination[] = [
   },
   {
     id: "room-satellite",
-    name: "Satellite — the sky over Operations",
-    blurb: "Vesper's watch, folded into Operations — the eyes ride over the tear; covered and dark ground both speak.",
+    name: "Satellite",
+    blurb: "Vesper's post — the eyes overhead; covered and dark ground both speak.",
     aka: ["satellite", "eyes overhead", "coverage", "vesper", "orbit"],
-    go: tab("room-operations"),
-    anchor: "[data-testid='ops-satellite-block']",
+    go: tab("room-satellite"),
+    anchor: "[data-testid='room-stage-satellite']",
     showThrough: [
-      { line: "The eyes ride their tracks over the tear — tap one to read its ground." },
+      { line: "Drag an eye and its footprint moves." },
       { line: "Dark ground is information too." }
     ],
   },

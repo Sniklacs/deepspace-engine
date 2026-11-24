@@ -284,12 +284,6 @@ export interface ProdJob {
   /** repair only: the benched piece, out of the locker until the
    *  job lands and it returns whole. */
   item?: SalvageItem;
-  /** Fired from the Forge room's furnace (Nov 23 2026): the burn is
-   *  paced by the forge's heat — held in the band it runs full pace,
-   *  let the heat fall and it crawls. Jobs ordered at the bench desk
-   *  carry no flag and run the line's standard pace. One queue, one
-   *  set of stores, one landing path either way. */
-  forgeBurn?: boolean;
 }
 
 export interface ProductionState {
@@ -297,16 +291,10 @@ export interface ProductionState {
   parts: Record<string, number>;
   jobs: ProdJob[];
   seq: number;
-  /** The forge's heat (the Lab Forge's temperature, restored
-   *  Nov 23 2026): `level` 60..1000 as of timestamp `at`. Settled
-   *  forward on every production read — see settleForgeHeat. */
-  heat?: { level: number; at: number };
 }
 
 export function emptyProduction(): ProductionState {
-  // A fresh line's furnace stands cold (the Lab's start); at = 0
-  // until the first settle stamps the clock.
-  return { parts: {}, jobs: [], seq: 1, heat: { level: FORGE_HEAT_START, at: 0 } };
+  return { parts: {}, jobs: [], seq: 1 };
 }
 
 /** Tolerantly read the colony's production state (the salvage /
@@ -342,135 +330,7 @@ export function ensureProduction(holder: { production?: ProductionState | Partia
     }
   }
   if (typeof st.seq !== "number" || !(st.seq >= 1)) st.seq = 1;
-  const h = st.heat;
-  if (!h || typeof h !== "object" || typeof h.level !== "number" || !Number.isFinite(h.level) || typeof h.at !== "number" || !Number.isFinite(h.at)) {
-    // at = 0: the first settle stamps the clock and applies no decay
-    // or pace shift for time that predates the record.
-    st.heat = { level: FORGE_HEAT_START, at: 0 };
-  } else {
-    h.level = Math.max(FORGE_HEAT_MIN, Math.min(FORGE_HEAT_MAX, h.level));
-    if (h.at < 0) h.at = 0;
-  }
   return st;
-}
-
-// ---- THE FORGE'S HEAT — the Lab Forge's temperature, restored ---------------
-// The approved Lab Forge (Nov 23 2026) ran on one heat: 60..1000,
-// raised by hand — STOKE +70 a tap, PUMP +46 a second held — always
-// cooling, with a working band (540..860) that governed the burn's
-// pace: in the band ×1.0, above it ×1.12, below it the job crawls at
-// ×0.35. The gauge reads degrees (90 + level × 1.15). The integrated
-// room shipped the needle without the heat; this is the heat, kept in
-// the production state itself — one truth, settled on the same reads
-// that land jobs.
-//
-// DISSIPATION (Hans's ruling, Nov 23 2026, 23:02 EST): the cooling
-// runs at the Lab's own rate, verbatim — "just leave it alone burning
-// in the room; the dissipation — what you had there in the original
-// was just fine." An earlier pass slowed the drain ×8 for line-length
-// burns (FORGE_DRAIN_SCALE); Hans struck the pencil the same night.
-// The furnace falls fast when nobody tends it: that IS the tending
-// game. Every number here is the Lab's own, verbatim.
-
-export const FORGE_HEAT_MIN = 60;
-export const FORGE_HEAT_MAX = 1000;
-export const FORGE_HEAT_START = 170;
-export const FORGE_BAND_LO = 540;
-export const FORGE_BAND_HI = 860;
-export const FORGE_STOKE_GAIN = 70;
-export const FORGE_PUMP_GAIN = 46;
-export const FORGE_PRIME_GAIN = 120;
-
-/** The gauge's degrees for a heat level (the Lab's own read). */
-export function forgeTempOf(level: number): number {
-  return Math.round(90 + level * 1.15);
-}
-
-/** The pace a heat level gives a burn (the Lab's own rates). */
-export function forgeHeatRate(level: number): number {
-  if (level < FORGE_BAND_LO) return 0.35;
-  if (level <= FORGE_BAND_HI) return 1;
-  return 1.12;
-}
-
-export function forgeInBand(level: number): boolean {
-  return level >= FORGE_BAND_LO && level <= FORGE_BAND_HI;
-}
-
-/** Cooling, the Lab's drain verbatim, in closed form: drain/sec =
- *  4 + (level−150)×0.006 + 5.5 while a burn runs (the Lab tick's own
- *  line) — an exponential slide toward the floor. Pure: the server
- *  settles with it and the room displays with it, one math. */
-export function forgeHeatDecay(level: number, elapsedMs: number, burning: boolean): number {
-  if (!(elapsedMs > 0)) return Math.max(FORGE_HEAT_MIN, Math.min(FORGE_HEAT_MAX, level));
-  const k = 0.006;
-  const c = 4 - 150 * 0.006 + (burning ? 5.5 : 0);
-  const eq = c / k;
-  const t = elapsedMs / 1000;
-  const v = (level + eq) * Math.exp(-k * t) - eq;
-  return Math.max(FORGE_HEAT_MIN, Math.min(FORGE_HEAT_MAX, v));
-}
-
-/** The heat as of `now`, read off the settled record (no mutation). */
-export function forgeHeatNow(st: GameState, now: number): number {
-  const prod = ensureProduction(st);
-  const h = prod.heat!;
-  if (h.at <= 0 || now <= h.at) return h.level;
-  const burning = prod.jobs.some((j) => j.forgeBurn);
-  return forgeHeatDecay(h.level, now - h.at, burning);
-}
-
-/** Settle the heat forward to `now`: cool it by the elapsed span and
- *  pace every running forge burn by the heat the span STARTED at —
- *  its readyAt stretches (cold crawl) or draws in (above the band).
- *  Desk jobs (no forgeBurn flag) are never touched. Runs at the head
- *  of resolveProductionJobs, so every production read settles it. */
-export function settleForgeHeat(st: GameState, now: number): void {
-  const prod = ensureProduction(st);
-  const h = prod.heat!;
-  if (h.at <= 0) {
-    h.at = now;
-    return;
-  }
-  const elapsed = now - h.at;
-  if (elapsed <= 0) return;
-  const rate = forgeHeatRate(h.level);
-  if (rate !== 1) {
-    for (const j of prod.jobs) {
-      if (j.forgeBurn && j.startedAt <= h.at && j.readyAt > h.at) {
-        j.readyAt = Math.round(j.readyAt + elapsed * (1 - rate));
-      }
-    }
-  }
-  const burning = prod.jobs.some((j) => j.forgeBurn);
-  h.level = forgeHeatDecay(h.level, elapsed, burning);
-  h.at = now;
-}
-
-export type ForgeTendAction = "stoke" | "pump" | "prime";
-
-/** WORK THE HEAT — the room's hands on the furnace. Settles first,
- *  then: stoke +70 (the coal iron), pump +46 (one second of the
- *  bellows — the room sends a pulse a second while held), prime +120
- *  (the Lab's own courtesy: firing a burn from cold banks the coals
- *  up first — refused once the heat already stands at the band). */
-export function tendForge(st: GameState, now: number, action: ForgeTendAction): { ok: boolean; level: number; note: string } {
-  settleForgeHeat(st, now);
-  const prod = ensureProduction(st);
-  const h = prod.heat!;
-  if (action === "stoke") {
-    h.level = Math.min(FORGE_HEAT_MAX, h.level + FORGE_STOKE_GAIN);
-    return { ok: true, level: h.level, note: `Stoked — the furnace stands at ${forgeTempOf(h.level)}°.` };
-  }
-  if (action === "pump") {
-    h.level = Math.min(FORGE_HEAT_MAX, h.level + FORGE_PUMP_GAIN);
-    return { ok: true, level: h.level, note: `The bellows breathe — ${forgeTempOf(h.level)}°.` };
-  }
-  if (h.level >= FORGE_BAND_LO) {
-    return { ok: true, level: h.level, note: `The heat already stands in the band at ${forgeTempOf(h.level)}° — no priming needed.` };
-  }
-  h.level = Math.min(FORGE_HEAT_MAX, h.level + FORGE_PRIME_GAIN);
-  return { ok: true, level: h.level, note: `Banked up for the burn — ${forgeTempOf(h.level)}°.` };
 }
 
 export function partCount(st: GameState, id: ComponentId): number {
@@ -588,7 +448,7 @@ function startJob(
   cost: ProdCost,
   minutes: number,
   now: number,
-  extra?: { tier?: number; item?: SalvageItem; forgeBurn?: boolean },
+  extra?: { tier?: number; item?: SalvageItem },
 ): ProdResult {
   const prod = ensureProduction(st);
   resolveProductionJobs(st, now);
@@ -607,7 +467,6 @@ function startJob(
     readyAt: now + Math.max(1, Math.round(minutes)) * MIN,
     ...(extra?.tier !== undefined ? { tier: extra.tier } : {}),
     ...(extra?.item ? { item: extra.item } : {}),
-    ...(extra?.forgeBurn ? { forgeBurn: true } : {}),
   };
   prod.seq += 1;
   prod.jobs.push(job);
@@ -615,17 +474,17 @@ function startJob(
 }
 
 /** BUILD A COMPONENT (spec §4 bills + clocks, verbatim). */
-export function startComponentJob(st: GameState, id: ComponentId, now: number, forgeBurn = false): ProdResult {
+export function startComponentJob(st: GameState, id: ComponentId, now: number): ProdResult {
   const def = COMPONENT_DEFS[id];
   if (!def) return { ok: false, error: "No such component on the line." };
-  return startJob(st, "component", id, def.name, { bill: def.bill, parts: {}, raceMat: 0 }, def.minutes, now, { forgeBurn });
+  return startJob(st, "component", id, def.name, { bill: def.bill, parts: {}, raceMat: 0 }, def.minutes, now);
 }
 
 /** BUILD A WEAPON at its wave-2 bill (components + raw, expanding to
  *  the catalogue bill exactly). Output routing (decision D3): a pack
  *  kind lands in the pack pool; any other weapon lands as a locker
  *  instance the fit doors can seat. */
-export function startWeaponJob(st: GameState, weaponId: string, now: number, forgeBurn = false): ProdResult {
+export function startWeaponJob(st: GameState, weaponId: string, now: number): ProdResult {
   const def = weaponDef(weaponId);
   const rec = WEAPON_RECIPES[weaponId];
   if (!def || !rec) return { ok: false, error: "That weapon is not built on the line." };
@@ -637,12 +496,11 @@ export function startWeaponJob(st: GameState, weaponId: string, now: number, for
     { bill: rec.raw, parts: rec.components, raceMat: 0 },
     rec.minutes,
     now,
-    { forgeBurn },
   );
 }
 
 /** BUILD PLATING of one kind at one tier (armor.ts billPerTier × tier). */
-export function startArmorJob(st: GameState, kind: ArmorKind, tier: number, now: number, forgeBurn = false): ProdResult {
+export function startArmorJob(st: GameState, kind: ArmorKind, tier: number, now: number): ProdResult {
   const def = armorKindDef(kind);
   const t = Math.max(1, Math.min(3, Math.floor(tier) || 0));
   if (t < 1) return { ok: false, error: "Name a plating tier — 1, 2 or 3." };
@@ -655,13 +513,13 @@ export function startArmorJob(st: GameState, kind: ArmorKind, tier: number, now:
     { bill: rec.raw, parts: {}, raceMat: 0 },
     rec.minutes,
     now,
-    { tier: t, forgeBurn },
+    { tier: t },
   );
 }
 
 /** BUILD A MODULE: a tool-seat module (mining / salvage) or an
  *  extractor pack, at the spec's restated bills. */
-export function startModuleJob(st: GameState, moduleId: ModuleBuildId, now: number, forgeBurn = false): ProdResult {
+export function startModuleJob(st: GameState, moduleId: ModuleBuildId, now: number): ProdResult {
   const rec = MODULE_RECIPES[moduleId];
   if (!rec) return { ok: false, error: "That module is not built on the line." };
   return startJob(
@@ -672,14 +530,13 @@ export function startModuleJob(st: GameState, moduleId: ModuleBuildId, now: numb
     { bill: rec.raw, parts: rec.components, raceMat: 0 },
     rec.minutes,
     now,
-    { forgeBurn },
   );
 }
 
 /** BUILD A HULL on the line (spec §1 parts bill + race material kept;
  *  decision D2: she lands in the personal roster beside the yard's
  *  own builds, named by shipFromBuild as every hull is). */
-export function startHullJob(st: GameState, shipClass: ShipClass, now: number, forgeBurn = false): ProdResult {
+export function startHullJob(st: GameState, shipClass: ShipClass, now: number): ProdResult {
   const rec = HULL_RECIPES[shipClass];
   if (!rec) return { ok: false, error: "No such hull on the line." };
   const raceMat = SHIP_COST[shipClass]?.raceMaterial ?? 0;
@@ -691,7 +548,6 @@ export function startHullJob(st: GameState, shipClass: ShipClass, now: number, f
     { bill: rec.raw, parts: rec.components, raceMat },
     rec.minutes,
     now,
-    { forgeBurn },
   );
 }
 
@@ -749,7 +605,7 @@ export function itemDisplayName(item: SalvageItem): string {
  *  Gates, in order: the piece stands in the locker · it is a remnant
  *  (a whole piece needs no repair) · the line builds its kind (a
  *  price exists) · a slot is free · the stores cover 40%. */
-export function startRepairJob(st: GameState, itemId: string, now: number, forgeBurn = false): ProdResult {
+export function startRepairJob(st: GameState, itemId: string, now: number): ProdResult {
   const salvage = ensureSalvage(st);
   const idx = salvage.gear.findIndex((g) => g.id === itemId);
   if (idx < 0) {
@@ -765,7 +621,6 @@ export function startRepairJob(st: GameState, itemId: string, now: number, forge
   const res = startJob(st, "repair", item.id, name, { bill, parts: {}, raceMat: 0 }, repairMinutesForItem(item), now, {
     tier: item.tier,
     item: { ...item },
-    forgeBurn,
   });
   if (!res.ok) return res;
   // The piece is on the bench now — out of the locker until it lands.
@@ -778,11 +633,8 @@ export function startRepairJob(st: GameState, itemId: string, now: number, forge
 // ---- landing (resolve-on-read, the pack pattern) ---------------------------------------------------
 
 /** Land every finished job. Idempotent; safe on any read. Returns
- *  the landed jobs' names, for receipts. The forge's heat settles at
- *  the head of the same read (settleForgeHeat), so a burn's pace is
- *  applied before its landing is judged. */
+ *  the landed jobs' names, for receipts. */
 export function resolveProductionJobs(st: GameState, now: number): string[] {
-  settleForgeHeat(st, now);
   const prod = ensureProduction(st);
   const landed: string[] = [];
   const still: ProdJob[] = [];

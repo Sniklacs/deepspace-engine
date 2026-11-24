@@ -65,10 +65,7 @@ export const NAV: readonly NavSlot[] = [
   // page — one module, one page. Always present (the Proving Shore is a
   // standing rehearsal front), NOT war-gated like Battles.
   { id: "beachhead", label: "Beachhead", icon: "emblem" },
-  // CIRCUIT RETIRED AS A DESTINATION (Nov 23 2026): the Circuit lives
-  // inside Operations now — no nav slot. The "circuit" Tab id stays in
-  // NAV_IDS: CircuitPage still HOSTS the site ground (SiteGroundPage)
-  // that the ground doors cross into.
+  { id: "circuit", label: "Circuit", icon: "map" },
   // WORLD MAP (design/abandoned-colonies-world-map.md §2): colonies, not
   // sites. Owner-named markers, abandonment states, scout reports.
   { id: "world", label: "World", icon: "globe" },

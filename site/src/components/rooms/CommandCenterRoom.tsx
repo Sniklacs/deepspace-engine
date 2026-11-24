@@ -58,7 +58,7 @@ function lawColor(m: GlobeMarker): string {
 /** The door a tapped holding opens — the owning operation, where one exists. */
 function doorFor(m: GlobeMarker): { tab: Tab; label: string } {
   switch (m.ref.kind) {
-    case "satellite": return { tab: "room-operations", label: "Operations — the sky" };
+    case "satellite": return { tab: "room-satellite", label: "Satellite post" };
     case "beachhead": return { tab: "beachhead", label: "Beachhead" };
     case "raid": return { tab: "battles", label: "Battles" };
     default: return { tab: "world", label: "World globe" };
@@ -101,7 +101,7 @@ export default function CommandCenterRoom({
       { tab: "room-shipyard", name: "Shipyard", read: "the gantry" },
       { tab: "room-formation", name: "Formation", read: `${state.formations?.formations.length ?? 0} recorded` },
       { tab: "room-radar", name: "Radar", read: towerHeld ? "tower held" : "no tower" },
-      { tab: "room-operations", name: "Satellite", read: `${awake} eyes awake — worked in Operations` },
+      { tab: "room-satellite", name: "Satellite", read: `${awake} eyes awake` },
       { tab: "room-beachhead", name: "Beachhead", read: `${state.beachheads?.length ?? 0} standing` },
       { tab: "room-operations", name: "Operations", read: `${overview.counts.moving} moving` },
       { tab: "world", name: "World", read: WORLD_CONFIG_PUBLIC.worldName },

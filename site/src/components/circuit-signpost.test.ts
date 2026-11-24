@@ -5,12 +5,6 @@
 // is centered and ringed (clearing on the next interaction); and the
 // trip remembers its origin, so the Circuit's back returns the player to
 // the surface they left (picker reopened if they left from the picker).
-// REPOINTED (Nov 23 2026): the Circuit's standalone destination is
-// retired — the signpost now reads "More details in Operations" and the
-// route lands in the Operations Room with the site selected + pulsed;
-// the return leg remembers the origin exactly as before. The Circuit
-// pins below that concern CircuitPage's ground-host machinery (the
-// site-ground return path) still stand — that host did not retire.
 // Source-pins follow the warroom-laws.test.ts precedent. Assertions use
 // .includes() only — never toContain-family matchers (typecheck guard).
 import { describe, expect, test } from "bun:test";
@@ -26,13 +20,12 @@ const circuit = read("CircuitPage.tsx");
 const globe = read("WorldGlobe.tsx");
 const worldMap = read("WorldMapView.tsx");
 const play = read("../routes/play.tsx");
-const ops = read("rooms/OperationsRoom.tsx");
 const count = (src: string, needle: string) => src.split(needle).length - 1;
 
 describe("the signpost button itself", () => {
   test("is a real button with a per-site testid and the owner's wording", () => {
     expect(button.includes("data-testid={`circuit-details-${zoneId}`}")).toBe(true);
-    expect(button.includes('t("play.zones.circuitDetails", "More details in Operations")')).toBe(true);
+    expect(button.includes('t("play.zones.circuitDetails", "More details in the Circuit Map")')).toBe(true);
   });
   test("holds the Button Law's 44px tap height", () => {
     expect(button.includes("min-h-11")).toBe(true);
@@ -82,18 +75,12 @@ describe("every site entry outside the Circuit carries the button", () => {
 });
 
 describe("the route carries the site, and the arrival centers + rings its node", () => {
-  test("play.tsx owns the one route: focus id + remembered origin + the Operations tab", () => {
+  test("play.tsx owns the one route: focus id + remembered origin + the circuit tab", () => {
     expect(play.includes("const openCircuitForSite = (zoneId: string, fromPicker = false) => {")).toBe(true);
-    expect(play.includes("setOpsFocusZoneId(zoneId);")).toBe(true);
-    expect(play.includes("setOpsReturn({ tab, picker: fromPicker });")).toBe(true);
-    expect(play.includes('setTab("room-operations");')).toBe(true);
-    expect(play.includes("focusZoneId={opsFocusZoneId}")).toBe(true);
+    expect(play.includes("setCircuitFocusZoneId(zoneId);")).toBe(true);
+    expect(play.includes("setCircuitOrigin({ tab, picker: fromPicker });")).toBe(true);
+    expect(play.includes('setTab("circuit");')).toBe(true);
     expect(play.includes("focusZoneId={circuitFocusZoneId}")).toBe(true);
-  });
-  test("the arrived site pulses in the tear, and the focus is consumed once", () => {
-    expect(ops.includes("ops-focus-ring")).toBe(true);
-    expect(ops.includes("onFocusConsumed?.()")).toBe(true);
-    expect(play.includes("onFocusConsumed={() => setOpsFocusZoneId(null)}")).toBe(true);
   });
   test("the Circuit finds the node by zone id, zooms to it, and centers it", () => {
     expect(circuit.includes("focusZoneId?: string | null")).toBe(true);
@@ -128,10 +115,6 @@ describe("the return leg remembers where the player came from", () => {
   test("the Circuit's close returns to the origin surface, not a generic landing", () => {
     expect(play.includes('const back = circuitOrigin?.tab ?? "colony";')).toBe(true);
     expect(play.includes("switchTab(back);")).toBe(true);
-  });
-  test("Operations' leave returns to the signpost's origin the same way", () => {
-    expect(play.includes('const back = opsReturn?.tab ?? "camp";')).toBe(true);
-    expect(play.includes("if (opsReturn?.picker) setExpPickerSignal(Date.now());")).toBe(true);
   });
   test("a picker-launched trip reopens the picker on return", () => {
     expect(play.includes("if (circuitOrigin?.picker) setExpPickerSignal(Date.now());")).toBe(true);
