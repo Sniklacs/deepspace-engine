@@ -14,16 +14,7 @@ import { NAV_IDS } from "./nav-slots";
 
 describe("the destination index covers the game's real surfaces", () => {
   test("every shell tab is a destination he can direct to", () => {
-    // RETIRED DESTINATIONS (owner Nov 23 2026): two tab ids are exempt
-    // BY NAME — "circuit" (the Circuit lives inside Operations now; the
-    // tab remains only as the site-ground HOST, reached through ground
-    // doors and returns, never directed to as a browsing destination)
-    // and "room-satellite" (the Satellite Room folded into Operations;
-    // switchTab aliases the id to room-operations). Every other shell
-    // tab must carry a destination, as before.
-    const RETIRED = new Set(["circuit", "room-satellite"]);
     for (const navId of NAV_IDS) {
-      if (RETIRED.has(navId)) continue;
       const dest = HELP_DESTINATIONS.find((d) => d.go.kind === "tab" && d.go.tab === navId);
       expect(dest != null).toBe(true);
     }

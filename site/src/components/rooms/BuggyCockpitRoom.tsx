@@ -4,36 +4,29 @@
 // stick cuts standing at their painted seats. ONE verb: GET IN,
 // worked into the wheel itself.
 //
-// GET IN IS THE MACHINE DOOR (boarding fix, Nov 23 2026): the
-// first integration wired it to the beachhead TAB — every buggy
-// entry dumped the player on the wide-war face, wherever she
-// actually stood, and the seat was never reached (the owner's
-// floor report). GET IN now raises the board request
-// (game/board-request): the shell routes to the ground HER record
-// names, the ground's host opens it, and GroundView stands the
-// player at her side and fires the same mounting verb the walk-up
-// BOARD door fires — the seat is the ground's own real seat (the
-// Lab skin on it, in CockpitDash), never a fake seat in this room.
-// Boarding stays walk-up law on the ground itself: the mounting
-// gates read live off the pose at her side, wrecked and dry answer
-// with the seat's own lines, and boarding is never fuel-gated.
-// The room's reads are the buggy's real parked record
+// GET IN is honest about the game's boarding law: machines are
+// boarded by WALKING UP (buggy ~4 m — Free-Travel Law; there is no
+// programmatic seat-in anywhere in the game, and none is faked
+// here). GET IN walks the player to the machine's real door — the
+// beachhead ground, whose Take-the-ground stands him beside her —
+// and the carved line under the wheel says exactly that. The
+// room's reads are the buggy's real parked record
 // (state.vehicleMachines): where she stands, her hull as left,
 // the feed aboard her gun. The Lab's mock pilot/stores never cross.
 import OperationsRoomShell from "../OperationsRoomShell";
 import type { GameState } from "../../game/types";
+import type { Tab } from "../../game/nav-slots";
 import { BUGGY_COCKPIT_CUTS, ROOM_SHARED_ART } from "../../game/rooms-art";
 
 const shadow = { textShadow: "0 2px 8px rgba(0,0,0,.95)" } as const;
 
 export default function BuggyCockpitRoom({
-  state, raceId, onLeave, onGetIn,
+  state, raceId, onLeave, onNavigate,
 }: {
   state: GameState;
   raceId?: string | null;
   onLeave: () => void;
-  /** GET IN — the machine door: to her ground, and into her seat */
-  onGetIn: () => void;
+  onNavigate: (tab: Tab) => void;
 }) {
   const rec = state.vehicleMachines?.buggy ?? null;
   const hullPct = rec ? Math.round(((rec.hull01 ?? 1) as number) * 100) : null;
@@ -44,8 +37,8 @@ export default function BuggyCockpitRoom({
       <button
         type="button"
         data-testid="buggy-get-in"
-        aria-label="Get in — to the ground where she stands, and into her seat"
-        onClick={onGetIn}
+        aria-label="Get in — go to the ground where she stands"
+        onClick={() => onNavigate("beachhead")}
         className="absolute touch-manipulation bg-transparent"
         style={{ left: "32%", top: "55%", width: "36%", height: "30%" }}
       >
@@ -78,8 +71,13 @@ export default function BuggyCockpitRoom({
             : "She stands at the door park — no parked record yet; the ground by the command door is her home."}
         </p>
         <p className="mt-1 text-[12px] leading-snug text-white/65" style={shadow}>
-          GET IN takes you to the ground where she stands and puts you in her seat — the wheel, the stick and FIRE are live in there. Stepping out leaves you at her side; the walk-up BOARD door by her hull is the other way in.
+          Boarding is walk-up, by law — GET IN takes you to the beachhead; Take the ground there and step up to her.
         </p>
+        <button type="button" data-testid="buggy-home-ground-door" onClick={() => onNavigate("colony")}
+          className="mt-1.5 touch-manipulation bg-transparent text-left text-[12px] font-semibold text-sky-200/90 underline decoration-dotted underline-offset-4"
+          style={shadow}>
+          Her home ground stands at the Cradle →
+        </button>
       </div>
     </OperationsRoomShell>
   );

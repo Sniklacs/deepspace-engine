@@ -110,18 +110,11 @@ export default function SiteGroundPage({
   zone,
   worldId,
   onClose,
-  boardIntent,
-  onBoardIntentSettled,
 }: {
   state: GameState;
   now: number;
   token?: string;
   zone: Zone;
-  /** THE MACHINE DOOR (boarding fix, Nov 23 2026): a cockpit's
-   *  GET IN named this machine on this site's ground — rides into
-   *  GroundView, which stands the player at her side and mounts. */
-  boardIntent?: "buggy" | "ship" | null;
-  onBoardIntentSettled?: () => void;
   /** The world this page stands on (the arrival ground's world
    *  abroad; absent = the home world). Stamped onto the visit at
    *  entry — THE SITE DOOR (Nov 14 2026): a refusal must be able
@@ -899,8 +892,6 @@ export default function SiteGroundPage({
                 ? { x: state.presence.stand.x, z: state.presence.stand.z, yaw: state.presence.stand.yaw, pitch: 0 }
                 : null
             }
-            boardIntent={boardIntent ?? null}
-            onBoardIntentSettled={onBoardIntentSettled}
             onExit={(report) => {
               setOnGround(false);
               doLeave();
