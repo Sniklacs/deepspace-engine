@@ -38,8 +38,7 @@ import { useMemo, useState } from "react";
 import OperationsRoomShell from "../OperationsRoomShell";
 import type { GameState } from "../../game/types";
 import type { Tab } from "../../game/nav-slots";
-import { SHIP_COCKPIT_CUTS, roomSkinResolution } from "../../game/rooms-art";
-import { WORLD_CONFIG_PUBLIC } from "../../game/world-config";
+import { SHIP_COCKPIT_CUTS } from "../../game/rooms-art";
 import { assignedEscortId, type EscortFieldId } from "../../game/escort";
 import { HERO_BY_ID } from "../../game/heroes-data";
 import { recommendedFieldsFor } from "../../game/hero-placement";
@@ -84,24 +83,8 @@ export default function ShipCockpitRoom({
   const formations = state.formations?.formations ?? [];
   const pilotName = rec?.pilotHeroId ? (HERO_BY_ID[rec.pilotHeroId]?.name ?? rec.pilotHeroId) : null;
 
-  /** The skin this stage stands on — a "race-family" source means
-   *  the race's cradle skin stands in as a holding skin for the
-   *  owed cockpit painting, named on a plate (the Shipyard
-   *  pattern). */
-  const skin = roomSkinResolution("ship-cockpit", raceId);
-  const skinRace = (raceId ?? WORLD_CONFIG_PUBLIC.raceLock ?? "").trim().toLowerCase();
-  const skinRaceName = skinRace ? skinRace.charAt(0).toUpperCase() + skinRace.slice(1) : "";
-
   return (
     <OperationsRoomShell room="ship-cockpit" raceId={raceId} title="Ship Cockpit" sub="The command ship's helm" onLeave={onLeave}>
-      {/* HOLDING SKIN PLATE — stands only where the race's cradle
-          skin stands in for the owed cockpit painting. */}
-      {skin.source === "race-family" ? (
-        <p className="pointer-events-none absolute left-1/2 top-[1.5%] z-10 w-[88%] -translate-x-1/2 text-center text-[11px] font-semibold text-white/70"
-          data-testid="ship-cockpit-holding-skin" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-          Holding skin — the {skinRaceName} cradle stands in for the cockpit until her own cockpit painting is drawn.
-        </p>
-      ) : null}
       {/* the jet stick at its painted seat — GET IN worked into it */}
       <button
         type="button"

@@ -76,8 +76,7 @@ import { allianceOf } from "../../game/war/alliances";
 import { useT } from "../i18n/I18n";
 import { presenceStandLine } from "../../game/presence";
 import { WORLD_CONFIG_PUBLIC } from "../../game/world-config";
-import { ROOM_SHARED_ART, type RoomTroopKind } from "../../game/rooms-art";
-import TroopFigure from "../TroopFigure";
+import { ROOM_SHARED_ART, ROOM_TROOP_CUTS, type RoomTroopKind } from "../../game/rooms-art";
 import { currentZoneForSlot, slotIdOf, snapshotGhosts } from "../../game/living-sites";
 import { sectionRuinFor } from "../../game/site-sections";
 import { siteFormForZone, siteFormGlyph } from "../../game/ground/site-terrain";
@@ -519,7 +518,7 @@ export default function OperationsRoom({
                 {node.kind === "cradle" ? (
                   <img src={ROOM_SHARED_ART.doomBuggy} alt="" draggable={false} className="mx-auto w-full" style={{ opacity: isCovered ? 1 : 0.6, filter: threatened ? "drop-shadow(0 0 12px rgba(239,68,68,.95))" : isSel ? "drop-shadow(0 0 10px rgba(255,150,60,.85))" : battle ? "drop-shadow(0 0 10px rgba(239,68,68,.8))" : undefined }} />
                 ) : (
-                  <TroopFigure kind={cut} raceId={raceId} className="mx-auto max-h-24 w-auto" style={{ height: "9vh", opacity: isCovered ? 1 : 0.55, filter: threatened ? "drop-shadow(0 0 12px rgba(239,68,68,.95))" : isSel ? "drop-shadow(0 0 10px rgba(255,150,60,.85))" : battle ? "drop-shadow(0 0 10px rgba(239,68,68,.8))" : "drop-shadow(0 2px 4px rgba(0,0,0,.8))" }} />
+                  <img src={ROOM_TROOP_CUTS[cut]} alt="" draggable={false} className="mx-auto max-h-24 w-auto" style={{ height: "9vh", opacity: isCovered ? 1 : 0.55, filter: threatened ? "drop-shadow(0 0 12px rgba(239,68,68,.95))" : isSel ? "drop-shadow(0 0 10px rgba(255,150,60,.85))" : battle ? "drop-shadow(0 0 10px rgba(239,68,68,.8))" : "drop-shadow(0 2px 4px rgba(0,0,0,.8))" }} />
                 )}
                 <span
                   aria-hidden="true"

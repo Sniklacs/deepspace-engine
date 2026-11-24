@@ -22,8 +22,7 @@
 // the feed aboard her gun. The Lab's mock pilot/stores never cross.
 import OperationsRoomShell from "../OperationsRoomShell";
 import type { GameState } from "../../game/types";
-import { BUGGY_COCKPIT_CUTS, ROOM_SHARED_ART, roomSkinResolution } from "../../game/rooms-art";
-import { WORLD_CONFIG_PUBLIC } from "../../game/world-config";
+import { BUGGY_COCKPIT_CUTS, ROOM_SHARED_ART } from "../../game/rooms-art";
 
 const shadow = { textShadow: "0 2px 8px rgba(0,0,0,.95)" } as const;
 
@@ -38,23 +37,8 @@ export default function BuggyCockpitRoom({
 }) {
   const rec = state.vehicleMachines?.buggy ?? null;
   const hullPct = rec ? Math.round(((rec.hull01 ?? 1) as number) * 100) : null;
-  /** The skin this stage stands on — a "race-family" source means
-   *  the race's cradle skin stands in as a holding skin for the
-   *  owed cockpit painting, named on a plate (the Shipyard
-   *  pattern). */
-  const skin = roomSkinResolution("buggy-cockpit", raceId);
-  const skinRace = (raceId ?? WORLD_CONFIG_PUBLIC.raceLock ?? "").trim().toLowerCase();
-  const skinRaceName = skinRace ? skinRace.charAt(0).toUpperCase() + skinRace.slice(1) : "";
   return (
     <OperationsRoomShell room="buggy-cockpit" raceId={raceId} title="Buggy Cockpit" sub="The Doom Buggy's seat" onLeave={onLeave}>
-      {/* HOLDING SKIN PLATE — stands only where the race's cradle
-          skin stands in for the owed cockpit painting. */}
-      {skin.source === "race-family" ? (
-        <p className="pointer-events-none absolute left-1/2 top-[1.5%] z-10 w-[88%] -translate-x-1/2 text-center text-[11px] font-semibold text-white/70"
-          data-testid="buggy-cockpit-holding-skin" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-          Holding skin — the {skinRaceName} cradle stands in for the cockpit until her own cockpit painting is drawn.
-        </p>
-      ) : null}
       {/* the wheel standing at its painted seat — GET IN is worked
           into it: tap the wheel, walk to her ground */}
       <button

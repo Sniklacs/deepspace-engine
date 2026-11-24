@@ -55,9 +55,7 @@ import {
 import { TROOP_TYPES, label, rosterByType, type TroopType } from "../../game/war/troops";
 import { packInventory, turretPackStateOf } from "../../game/turret-packs";
 import { assignedEscortId, escortCandidates } from "../../game/escort";
-import { ROOM_SHARED_ART, roomSkinResolution } from "../../game/rooms-art";
-import { WORLD_CONFIG_PUBLIC } from "../../game/world-config";
-import TroopFigure from "../TroopFigure";
+import { ROOM_SHARED_ART, ROOM_TROOP_CUTS } from "../../game/rooms-art";
 import { savedBuggyFor, savedShipFor } from "../../game/vehicle-persistence";
 import { BUGGY_TANK } from "../../game/vehicle-power";
 import { requestBoarding } from "../../game/board-request";
@@ -170,28 +168,9 @@ export default function BeachheadRoom({
     setLoaded({ ...ZERO });
   };
 
-  /** The skin this stage stands on — a "race-family" source means
-   *  the race's cradle skin stands in as a holding ground for the
-   *  owed beachhead ground painting, named on a plate (the
-   *  Shipyard pattern). */
-  const skin = roomSkinResolution("beachhead", raceId);
-  const skinRace = (raceId ?? WORLD_CONFIG_PUBLIC.raceLock ?? "").trim().toLowerCase();
-  const skinRaceName = skinRace ? skinRace.charAt(0).toUpperCase() + skinRace.slice(1) : "";
-
   return (
     <OperationsRoomShell room="beachhead" raceId={raceId} title="Beachhead"
       sub="Enki's post — landing and embarkation" onLeave={onLeave}>
-      {/* HOLDING SKIN PLATE — stands only where the race's cradle
-          skin stands in for the owed ground painting. It sits at
-          13%, below the room's own front-status lines — at the
-          shell's 1.5% it collided with them on glass (drive frame
-          08, Nov 24 2026). */}
-      {skin.source === "race-family" ? (
-        <p className="pointer-events-none absolute left-1/2 top-[13%] z-10 w-[88%] -translate-x-1/2 text-center text-[11px] font-semibold text-white/70"
-          data-testid="beachhead-holding-skin" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-          Holding skin — the {skinRaceName} cradle stands in for the beachhead ground until her own ground painting is drawn.
-        </p>
-      ) : null}
       {!bh ? (
         <div className="absolute inset-x-[6%] top-[32%] text-center" data-testid="beachhead-room-empty">
           <p className="text-base text-white/90" style={{ textShadow: "0 2px 10px rgba(0,0,0,.95)" }}>No beachhead stands yet.</p>
@@ -269,7 +248,7 @@ export default function BeachheadRoom({
                     </span>
                   </button>
                   {b.garrison && counts[topKind] > 0 ? (
-                    <TroopFigure kind={topKind} raceId={raceId}
+                    <img src={ROOM_TROOP_CUTS[topKind]} alt="" aria-hidden="true" draggable={false}
                       className="pointer-events-none absolute -top-7 right-[-14px] w-6" style={{ filter: "drop-shadow(0 3px 4px rgba(0,0,0,.6))" }} />
                   ) : null}
                 </div>
@@ -282,8 +261,8 @@ export default function BeachheadRoom({
               const pos = columnPositionAt(col, dest, now);
               const topKind = col.parts.reduce<TroopType>((best, p) => (p.count > (col.parts.find((q) => q.type === best)?.count ?? 0) ? p.type : best), col.parts[0]?.type ?? "warden");
               return (
-                <TroopFigure key={col.id} kind={topKind} raceId={raceId}
-                  testId={`column-${col.id}`}
+                <img key={col.id} src={ROOM_TROOP_CUTS[topKind]} alt="" aria-hidden="true" draggable={false}
+                  data-testid={`column-${col.id}`}
                   className="pointer-events-none absolute w-7 -translate-x-1/2 -translate-y-1/2 opacity-95"
                   style={{ left: `${4 + pos.x * 92}%`, top: `${14 + pos.y * 58}%`, filter: "drop-shadow(0 3px 5px rgba(0,0,0,.65))" }} />
               );
@@ -326,7 +305,7 @@ export default function BeachheadRoom({
                       }
                       setDragKind(null);
                     }}>
-                    <TroopFigure kind={t} raceId={raceId} className="block w-full" style={{ filter: "drop-shadow(0 3px 5px rgba(0,0,0,.6))", opacity: atHome[t] > 0 ? 1 : 0.35 }} />
+                    <img src={ROOM_TROOP_CUTS[t]} alt="" aria-hidden="true" draggable={false} className="block w-full" style={{ filter: "drop-shadow(0 3px 5px rgba(0,0,0,.6))", opacity: atHome[t] > 0 ? 1 : 0.35 }} />
                   </div>
                   <button type="button" data-testid={`stage-${t}`} disabled={atHome[t] - staged[t] - loaded[t] <= 0}
                     onClick={() => setStaged((s) => ({ ...s, [t]: s[t] + 1 }))}

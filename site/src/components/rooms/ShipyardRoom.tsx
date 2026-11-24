@@ -28,23 +28,7 @@
 //     the hull herself (the standing inspection gesture — drag
 //     turns her, past edge-on her far side carries around).
 //   · YARD PLATE under the glass reads the real cradle/queue state.
-//   · OHYA stands at the gantry's foot — the yard is his post
-//     (staffing board, Nov 23 2026). Tap him: his line is carved
-//     on the glass and spoken through the game's voice engine
-//     (voiceEngine.cue, speaker "ohya") — never raw speechSynthesis.
 //   · Doors: Forge (left arch), Command Center (right arch).
-//
-// THE BLACK, ROOT-CAUSED (Shipyard un-black, Nov 24 2026): the
-// room's skin seam (game/rooms-art.ts) held NO fallback family for
-// the shipyard, so on every non-Draconian world the stage resolved
-// a null backdrop and OperationsRoomShell painted nothing — the
-// room stood on the shell's bare #070910 while its furniture
-// (board, dials, wheel) is drawn to ride on the Lab painting, and
-// on Grays/Nephilim hulls shipArtUrl is null too. Black, nothing
-// to be seen — Hans's Nov 23 walk, on Nephilim. The seam now
-// resolves the race's OWN cradle skin as a holding skin, and this
-// room NAMES it on a plate wherever it stands in. The Draconian
-// Lab painting was never broken (it stands on disk, 818,534 B).
 //
 // NAMED GAPS (checkpoint, not faked):
 //   · The Lab's live three.js assembling-hull cradle (procedural
@@ -53,17 +37,8 @@
 //   · There is NO cancel/refund verb for a ship build anywhere in
 //     the game — a queued build runs to doneAt; no cancel lever is
 //     faked on the console.
-//   · There is NO ship REPAIR verb anywhere in the game (no
-//     repairShipFn; JumpShip carries no damage field) — the old
-//     sub promised ships are "healed under the gantry"; the sub
-//     now promises only what the yard can do: ships are born here.
-//   · Ohya has no direction of his own in the voice cast table
-//     yet (voice-direction.ts) — the engine lends him the
-//     narrator's direction until casting gives him his own.
 //   · Tender art is owed for every race (shipArtUrl returns null) —
 //     a Tender on the cradle reads by name and specs, no invented art.
-//   · Grays and Nephilim hull sets do not exist (shipArtUrl null) —
-//     ART OWED; the cradle reads the honest owed plate, no stand-ins.
 //   · The Lab's bench fits (beam turret / armor skirts / cargo pods
 //     as abstract toggles) have no game verb as toggles; the bench
 //     carries the game's real fitting path instead — locker pieces.
@@ -89,12 +64,6 @@ import { ensureSalvage, salvageItemLine } from "../../game/salvage";
 import { itemDisplayName } from "../../game/production";
 import { shipLoadoutRead } from "../../game/ship-loadout-read";
 import type { VehicleFitChange, VehicleId, FitContext } from "../../game/vehicle-loadouts";
-import { roomSkinResolution } from "../../game/rooms-art";
-import { voiceEngine } from "../../game/voice/voice-engine";
-
-/** Ohya's standing cut — the game's own hero body art (the same
- *  cut family the ground nameplates carry), at his yard post. */
-const OHYA_CUT = "/art/heroes/bodies/hero-ohya-front.webp";
 
 type Act = (fn: () => Promise<GameResult>, label: string) => void;
 
@@ -142,11 +111,6 @@ export default function ShipyardRoom({
 
   const [cls, setCls] = useState<ShipClass>("scout");
   const [hint, setHint] = useState<string | null>(null);
-  const [ohyaSaid, setOhyaSaid] = useState(false);
-  /** The skin this stage actually stands on — a "race-family"
-   *  source means the holding skin stands in for the owed yard
-   *  painting, and the room names it on a plate (never silently). */
-  const skin = roomSkinResolution("shipyard", raceId);
   const cost = SHIP_COST[cls];
   const blocker = shipCostBlocker(state, cls);
   const duration = shipBuildDurationMs(cls, 0, level);
@@ -177,16 +141,6 @@ export default function ShipyardRoom({
     ? `On the cradle: ${shipName(head.raceId, head.shipClass)} — ${headPct}% · ready in ${fmtClock(head.doneAt - now)} · ${queue.length} in the book`
     : `Cradle empty — ${shipName(race, cls)} stands ready to lay down · ${fleetCount} ships in the fleet`;
 
-  /** Ohya's word — read off the real cradle: the build on the
-   *  frame when one stands, the wheel's hull when none does. */
-  const ohyaLine = head
-    ? `The ${shipName(head.raceId, head.shipClass)} stands on her frame — ${headPct}% along, ready in ${fmtClock(head.doneAt - now)}. A hull is not hurried, Commander. She is finished.`
-    : `The cradle stands empty, Commander. The ${shipName(race, cls)} waits on the wheel — pull the lever and I will lay her down myself.`;
-  const speakOhya = () => {
-    setOhyaSaid(true);
-    voiceEngine.cue({ id: `shipyard-ohya-${cls}-${queue.length}-${ohyaLine.length}`, line: ohyaLine, speaker: { id: "ohya" } });
-  };
-
   const dials: { key: string; label: string; need: number; have: number }[] = [
     { key: "supplies", label: "SUPPLIES", need: cost.supplies, have: Math.floor(state.resources.supplies) },
     { key: "mat", label: "RACE MAT", need: cost.raceMaterial, have: Math.floor(state.resources.mats[race as keyof typeof state.resources.mats] ?? 0) },
@@ -194,17 +148,7 @@ export default function ShipyardRoom({
   ];
 
   return (
-    <OperationsRoomShell room="shipyard" raceId={raceId} title="Shipyard" sub="Ships are born under the gantry" onLeave={onLeave}>
-      {/* HOLDING SKIN PLATE — stands only where the race's cradle
-          skin stands in for the owed yard painting; the true Lab
-          painting needs no plate. */}
-      {skin.source === "race-family" ? (
-        <p className="absolute left-1/2 top-[1.5%] w-[88%] -translate-x-1/2 text-center text-[11px] font-semibold text-white/70"
-          data-testid="shipyard-holding-skin" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-          Holding skin — the {race.charAt(0).toUpperCase() + race.slice(1)} cradle stands in for the yard until her own shipyard painting is drawn.
-        </p>
-      ) : null}
-
+    <OperationsRoomShell room="shipyard" raceId={raceId} title="Shipyard" sub="Ships are born and healed under the gantry" onLeave={onLeave}>
       {/* THE WINDOW — the hull herself on the cradle, touch-spin */}
       <CradleHull art={art} name={shipName(race, cls)} cls={cls} />
 
@@ -213,24 +157,6 @@ export default function ShipyardRoom({
         data-testid="shipyard-plate" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
         {plateLine}
       </p>
-
-      {/* OHYA — master of the yard, standing at the gantry's foot.
-          Tap him: his line is carved on the glass and spoken
-          through the voice engine (speaker "ohya"). */}
-      <button type="button" data-testid="shipyard-ohya" onClick={speakOhya}
-        aria-label="Ohya — master of the yard. Tap to hear him."
-        className="absolute bottom-[23%] right-[3%] w-[13%] max-w-24 touch-manipulation bg-transparent">
-        <img src={OHYA_CUT} alt="" aria-hidden="true" draggable={false}
-          className="block w-full" style={{ filter: "drop-shadow(0 5px 7px rgba(0,0,0,.65))" }} />
-        <span className="block text-center text-[10px] font-bold uppercase tracking-widest text-white/85"
-          style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>Ohya</span>
-      </button>
-      {ohyaSaid ? (
-        <p className="absolute bottom-[39%] left-[3%] w-[60%] text-left text-[13px] text-sky-100/90"
-          data-testid="shipyard-ohya-line" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-          {ohyaLine}
-        </p>
-      ) : null}
 
       {/* side doors — the painted arches (Lab: edges, top 37%) */}
       <button type="button" data-testid="shipyard-door-forge" onClick={() => onNavigate("room-forge")}
