@@ -64,7 +64,6 @@ import type { Tab } from "../../game/nav-slots";
 import { generateAtlas, type AtlasNode } from "../../game/map";
 import { islandPos } from "../../game/circuit-island-map";
 import { getZone, zoneFlavor, ZONES } from "../../game/zones";
-import { warplateOffering } from "../../game/forge";
 import {
   colonyNodeId, coveredNodeIds, coveredNodeName, satelliteIntelForStage,
   satelliteStage, satelliteTechFor, type SatelliteStage,
@@ -96,8 +95,6 @@ import SectionSheet from "../SectionSheet";
 import SiteYieldLine from "../SiteYieldLine";
 import SiteStabilityRead from "../SiteStabilityRead";
 import RiskModal from "../RiskModal";
-import { useCommitFlow, CommitShortageModal, type CommitFlowHandlers } from "../commit-supplies";
-import type { CraftKind } from "../../game/engine";
 import { PlayerRecordSheet } from "../PlayerRecordSheet";
 import { padReasonLine, PAD_BENCH_REASONS } from "../SiteLaunchPad";
 
@@ -170,7 +167,6 @@ export default function OperationsRoom({
   onNavigate,
   onEnterBattle,
   onLaunchExpedition,
-  onCraft,
   onFormRaid,
   onLaunchRaid,
   onRallySite,
@@ -196,10 +192,6 @@ export default function OperationsRoom({
   onEnterBattle: (battleId: string) => void;
   /** launchFn — the Circuit launch pad's own verb */
   onLaunchExpedition: (zoneId: string, scientists: number) => void;
-  /** The launch face's shortage pop-up BUILD step — the host's craft
-   *  verb (craftFn through act()). Unwired = the pop-up offers the
-   *  bench door instead of building in place. */
-  onCraft?: (kind: CraftKind, count: number) => Promise<unknown> | unknown;
   onFormRaid: () => void;
   onLaunchRaid: (raidId: string) => void;
   onRallySite: (input: { name: string; zoneId: string; heart: boolean }) => void;
@@ -308,11 +300,6 @@ export default function OperationsRoom({
 
   // The launch pad's own read, for the selected site's ground.
   const elig = selPadZone ? engineHelpers.eligibility(state, selPadZone) : null;
-  // WARPLATE SIGN (owner walk, Nov 25 2026): the offering line names the
-  // ground's per-day yields but structurally could not name its per-run
-  // warplate drop — the numbers read from the same FORGE_CONFIG rows the
-  // drop itself rolls from, so the sign cannot drift from the table.
-  const selWarplate = selPadZone ? warplateOffering(selPadZone) : null;
 
   const youLine =
     board.you.kind === "crossing"
@@ -376,28 +363,6 @@ export default function OperationsRoom({
     setLaunchMode(null);
     setLaunchNote(null);
   };
-
-  // COMMIT SUPPLIES IN THE BOX (owner, Nov 25 2026): LAUNCH THE TEAM is
-  // never a dead disabled stone — a short press opens the shortage
-  // pop-up (build supplies and then commit, the per-login toggle
-  // beside the action) and the build proceeds through commitLaunch
-  // itself once the way is paid. The flow's zone is the face's own
-  // selected site; the fallback only stands while no site is named,
-  // when the face renders no button at all.
-  const commitHandlers: CommitFlowHandlers = {
-    onLaunch: (zoneId, s) => onLaunchExpedition(zoneId, s),
-    onCraft,
-    onBuySupplies: onOpenStore,
-    onPrepare: (zone, s) => onPrepareSite(zone, s),
-    onNote: (m) => setLaunchNote(m),
-  };
-  const commitFlow = useCommitFlow({
-    state,
-    zone: selPadZone ?? ZONES[0],
-    scientists: sci,
-    handlers: commitHandlers,
-    proceed: commitLaunch,
-  });
 
   const vesperAwake = atlas.nodes.filter((n) => covered.has(n.id) && satelliteStage(state, n.id) > 0).length;
   const vesperTotal = covered.size;
@@ -764,23 +729,13 @@ export default function OperationsRoom({
                     <button
                       type="button"
                       data-testid="ops-launch-fire"
-                      disabled={commitFlow.building}
-                      onClick={commitFlow.press}
+                      disabled={!elig.ok}
+                      onClick={commitLaunch}
                       className="touch-manipulation px-5 py-2 text-sm font-bold tracking-widest disabled:opacity-40"
                       style={{ borderRadius: "50% 50% 46% 54% / 60% 60% 40% 40%", background: "radial-gradient(ellipse at 50% 30%, rgba(255,138,60,.5), rgba(46,20,4,.95) 75%)", color: "#ffe3b8", boxShadow: "0 0 16px rgba(255,138,60,.45)" }}
                     >
-                      {commitFlow.building ? "BUILDING…" : "LAUNCH THE TEAM"}
+                      LAUNCH THE TEAM
                     </button>
-                    {commitFlow.modalOpen && selPadZone && (
-                      <CommitShortageModal
-                        state={state}
-                        zone={selPadZone}
-                        scientists={sci}
-                        handlers={commitHandlers}
-                        onClose={() => commitFlow.setModalOpen(false)}
-                        onBuild={commitFlow.buildFromModal}
-                      />
-                    )}
                     {launchNote && <p className={`text-center text-[11px] ${CARVE_DIM}`}>{launchNote}</p>}
                   </>
                 )}
@@ -984,7 +939,6 @@ export default function OperationsRoom({
                         🧠 chipsets ≈{sel.profile.chipsetsPerDay.toFixed(2)}
                         {sel.profile.plasmaPerDay ? <> · ⚡ plasma {sel.profile.plasmaPerDay[0]}–{sel.profile.plasmaPerDay[1]}</> : null}
                         {" "}· {sel.profile.mat ? "📦 war-captured territory mat" : "📦 no mat"}
-                        {selWarplate ? <> · ⚔️ warplate {selWarplate.chancePct}% per run ({selWarplate.min}–{selWarplate.max})</> : null}
                       </p>
                     )}
                   </div>

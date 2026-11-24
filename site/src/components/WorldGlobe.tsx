@@ -18,7 +18,6 @@
 // smoothed pinch/wheel zoom).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GameState, Zone } from "../game/types";
-import type { CraftKind } from "../game/engine";
 import type { KnownColony } from "../game/worldmap";
 import type { IncomingRaidAlert } from "../game/raid-protocol";
 import {
@@ -1629,7 +1628,6 @@ export default function WorldGlobe({
   onRallyRaid,
   onExploreSite,
   onLaunchExpedition,
-  onCraftSite,
   onPrepareSite,
   onOpenCircuitSite,
   fill,
@@ -1664,9 +1662,6 @@ export default function WorldGlobe({
    *  to the hangar. Unwired = the pad doesn't render (the Explore door
    *  above it keeps its linking-pass behavior). */
   onLaunchExpedition?: (zoneId: string, scientists: number) => void;
-  /** The shortage pop-up's BUILD step on the site sheet's pad — the
-   *  page's craft verb. Unwired = the pop-up offers the bench door. */
-  onCraftSite?: (kind: CraftKind, count: number) => Promise<unknown> | unknown;
   /** PREPARE WALKS (owner 2026-10-24): the pad's Prepare door — the host
    *  walks the player to the Exploration Workshop bench for this site.
    *  Unwired = the pad falls back to naming the shortfall in place. */
@@ -4497,7 +4492,6 @@ export default function WorldGlobe({
             onExploreSite={onExploreSite}
             globeState={state}
             onLaunchExpedition={onLaunchExpedition}
-            onCraftSite={onCraftSite}
             onPrepareSite={onPrepareSite}
             onOpenCircuitSite={onOpenCircuitSite}
           />
@@ -4565,7 +4559,6 @@ function DetailSheet({
   onExploreSite,
   globeState,
   onLaunchExpedition,
-  onCraftSite,
   onPrepareSite,
   onOpenCircuitSite,
 }: {
@@ -4577,8 +4570,6 @@ function DetailSheet({
    *  launch path, so a site sheet can explore in place. */
   globeState?: GameState;
   onLaunchExpedition?: (zoneId: string, scientists: number) => void;
-  /** The shortage pop-up's BUILD step: passed through to the pad. */
-  onCraftSite?: (kind: CraftKind, count: number) => Promise<unknown> | unknown;
   /** PREPARE WALKS (owner 2026-10-24): passed through to the pad. */
   onPrepareSite?: (zoneId: string, scientists: number) => void;
   /** CIRCUIT SIGNPOST (owner 2026-10-24): passed through to the pad. */
@@ -4680,7 +4671,7 @@ function DetailSheet({
               <SiteStabilityRead state={globeState} zoneId={marker.ref.zone.id} />
             </div>
           ) : (
-            <SiteLaunchPad state={globeState} zone={marker.ref.zone} onLaunch={onLaunchExpedition} onCraft={onCraftSite} onOpenCircuit={onOpenCircuitSite} onPrepare={onPrepareSite ? (zone, sci) => onPrepareSite(zone.id, sci) : undefined} />
+            <SiteLaunchPad state={globeState} zone={marker.ref.zone} onLaunch={onLaunchExpedition} onOpenCircuit={onOpenCircuitSite} onPrepare={onPrepareSite ? (zone, sci) => onPrepareSite(zone.id, sci) : undefined} />
           )
         )}
         {hint && (

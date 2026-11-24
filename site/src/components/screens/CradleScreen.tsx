@@ -116,7 +116,6 @@ export default function CradleScreen({
   onGoLabView,
   onGoWorkshop,
   onCommitSupplies,
-  onCraftExpedition,
 }: {
   state: GameState;
   now: number;
@@ -167,9 +166,6 @@ export default function CradleScreen({
    *  verb — PlayPage owns it (launchFn through act()). Absent → the
    *  boxes carry no commit block. */
   onCommitSupplies?: (zoneId: string, scientists: number) => void;
-  /** The commit flow's BUILD step for the overview's landed boxes —
-   *  PlayPage's craft verb (craftFn through act()). */
-  onCraftExpedition?: (kind: CraftKind, count: number) => Promise<unknown> | unknown;
 }) {
   const t = useT();
   const race = getRace(state.race!);
@@ -381,7 +377,6 @@ export default function CradleScreen({
             onNavigate={onNavigate}
             onOpenTradingPost={() => onNavigate("market")}
             onCommitSupplies={onCommitSupplies}
-            onCraftExpedition={onCraftExpedition}
           />
 
           {/* ---- B2 · the Cradle overview (owner 2026-10-01: the name plate +

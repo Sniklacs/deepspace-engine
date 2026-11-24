@@ -20,7 +20,7 @@
 // Cradle page to the panel that does. Nothing is managed here; this
 // is the readout the owner commands FROM. Short lines, one fact per
 // line, plain numbers — read at a glance.
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { ExpeditionLanding, GameState } from "../game/types";
 import {
   commandOverview,
@@ -31,8 +31,7 @@ import {
 import { engineHelpers } from "../game/client-utils";
 import { isRetiredId, zoneDefFor } from "../game/living-sites";
 import { expeditionAttrition } from "../game/expedition-attrition";
-import CommitSuppliesButton from "./commit-supplies";
-import type { CraftKind } from "../game/engine";
+import { padReasonLine } from "./SiteLaunchPad";
 import { raceFamilies } from "../game/armory";
 import { shipName, type ShipClass } from "../game/shipyard";
 import { RACES } from "../game/races";
@@ -100,26 +99,23 @@ function yieldLines(t: T, l: ExpeditionLanding): string[] {
  *  verb (launchFn, handed down as onCommitSupplies): the pad's one
  *  price (expeditionBill via the eligibility mirror) and the pad's
  *  one refusal wording, so this box can never quote or refuse
- *  differently from the hangar. Since Nov 25 2026 the button is the
- *  shared CommitSuppliesButton: a short press opens the shortage
- *  pop-up (the ledger spelled there, build-then-commit beside the
- *  per-login toggle) instead of a static block on the face; spent
- *  or unmapped ground still says so on the face. Landings written
- *  before the stamp (no zoneId/scientists) carry no block at all —
- *  the record no longer remembers where the team went. */
+ *  differently from the hangar. Blocks stand on the box's face,
+ *  never as a silent fail: short supplies spell the ledger
+ *  (NEED / HAVE / SHORT), a full field reads the slots line, spent
+ *  or unmapped ground says so. Landings written before the stamp
+ *  (no zoneId/scientists) carry no block at all — the record no
+ *  longer remembers where the team went. */
 function LandedCommit({
   state,
   landing,
   onCommitSupplies,
-  onCraftExpedition,
 }: {
   state: GameState;
   landing: ExpeditionLanding;
   onCommitSupplies: (zoneId: string, scientists: number) => void;
-  /** The shared commit flow's BUILD step — the page's craft verb. */
-  onCraftExpedition?: (kind: CraftKind, count: number) => Promise<unknown> | unknown;
 }) {
   const t = useT();
+  const [busy, setBusy] = useState(false);
   const lockRef = useRef(0);
   if (!landing.zoneId || !landing.scientists) return null;
   const zoneId = landing.zoneId;
@@ -143,31 +139,44 @@ function LandedCommit({
     );
   }
   const elig = engineHelpers.eligibility(state, zone);
-  // Click Law: a hammering hand cannot stack a second commit — the
-  // same 1.2s lock the launch pad keeps, over the page act() busy
-  // guard, now wrapped around the shared flow's launch verb.
-  const launchLocked = (z: string, s: number) => {
+  if (!elig.ok) {
+    if (elig.reason === "supplies") {
+      return (
+        <div className="mt-1.5 text-[12px] font-medium text-amber-200" data-testid={`co-commit-block-${landing.id}`}>
+          <p>{t("cmdov.needSupplies", "NEED {n} SUPPLIES", { n: elig.need.toLocaleString() })}</p>
+          <p>{t("cmdov.haveSupplies", "HAVE {n}", { n: elig.have.toLocaleString() })}</p>
+          <p>{t("cmdov.shortSupplies", "SHORT {n}", { n: (elig.need - elig.have).toLocaleString() })}</p>
+        </div>
+      );
+    }
+    return elig.reason ? (
+      <p className={blockLine} data-testid={`co-commit-block-${landing.id}`}>
+        {padReasonLine(t, elig.reason, elig.need, elig.have, elig.activeCount, elig.maxSlots)}
+      </p>
+    ) : null;
+  }
+  const press = () => {
+    // Click Law: the press registers (the button disables on the
+    // spot) and a hammering hand cannot stack a second commit —
+    // the same 1.2s lock the launch pad keeps, over the page act()
+    // busy guard.
     const nowMs = Date.now();
-    if (nowMs - lockRef.current < 1200) return;
+    if (busy || nowMs - lockRef.current < 1200) return;
     lockRef.current = nowMs;
-    onCommitSupplies(z, s);
+    setBusy(true);
+    onCommitSupplies(zoneId, scientists);
+    window.setTimeout(() => setBusy(false), 1500);
   };
-  // COMMIT SUPPLIES IN EVERY BOX (owner, Nov 25 2026): the landed box
-  // carries the SAME button and the SAME flow as every other site box
-  // (One-Design) — eligible → the run fields again (deep ground
-  // detours through the RiskModal inside the button); short → the
-  // shortage pop-up with its ledger and build-then-commit, replacing
-  // the old static NEED/HAVE/SHORT block that could only stare.
   return (
-    <CommitSuppliesButton
-      state={state}
-      zone={zone}
-      scientists={scientists}
-      handlers={{ onLaunch: launchLocked, onCraft: onCraftExpedition }}
-      label={t("cmdov.commitSupplies", "COMMIT {n} SUPPLIES", { n: elig.bill.totalSupplies.toLocaleString() })}
-      testId={`co-commit-${landing.id}`}
+    <button
+      type="button"
+      disabled={busy}
+      onClick={press}
+      data-testid={`co-commit-${landing.id}`}
       className="mt-1.5 min-h-[44px] rounded-lg bg-ember px-3 py-2 text-[13px] font-semibold text-black transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
-    />
+    >
+      {t("cmdov.commitSupplies", "COMMIT {n} SUPPLIES", { n: elig.bill.totalSupplies.toLocaleString() })}
+    </button>
   );
 }
 
@@ -177,7 +186,6 @@ export default function CommandOverview({
   onNavigate,
   onOpenTradingPost,
   onCommitSupplies,
-  onCraftExpedition,
 }: {
   state: GameState;
   now: number;
@@ -187,9 +195,6 @@ export default function CommandOverview({
    *  landed box's Commit Supplies press fields that run again.
    *  Unwired = the boxes carry no commit block. */
   onCommitSupplies?: (zoneId: string, scientists: number) => void;
-  /** The shared commit flow's BUILD step (craftFn through act()) —
-   *  a landed box's shortage pop-up builds at the bench in place. */
-  onCraftExpedition?: (kind: CraftKind, count: number) => Promise<unknown> | unknown;
 }) {
   const t = useT();
   const d = useMemo(() => commandOverview(state, now), [state, now]);
@@ -362,7 +367,7 @@ export default function CommandOverview({
                       : t("cmdov.attritionNone", "Attrition — none · the whole team came home")}
                   </p>
                   {onCommitSupplies && (
-                    <LandedCommit state={state} landing={l} onCommitSupplies={onCommitSupplies} onCraftExpedition={onCraftExpedition} />
+                    <LandedCommit state={state} landing={l} onCommitSupplies={onCommitSupplies} />
                   )}
                 </div>
               );

@@ -9,26 +9,54 @@
 // page's launchFn) and deep zones detour through the same RiskModal.
 import { useRef, useState } from "react";
 import type { GameState, Zone } from "../game/types";
-import { benchShortItems, engineHelpers, expeditionReasonLine, EXPEDITION_BENCH_REASONS, type ExpeditionRefusal } from "../game/client-utils";
-import type { CraftKind } from "../game/engine";
+import { benchShortItems, engineHelpers, type ExpeditionRefusal } from "../game/client-utils";
 import { sound } from "../game/sound";
 import { useT } from "./i18n/I18n";
 import RiskModal from "./RiskModal";
-import { CommitShortageModal, useCommitFlow } from "./commit-supplies";
 import SiteYieldLine from "./SiteYieldLine";
 import SiteStabilityRead from "./SiteStabilityRead";
 import CircuitDetailsButton from "./CircuitDetailsButton";
 
+/** The refusals whose remedy is the Workshop bench: the missing thing is
+ *  bench-made (Tier-0 kits, convoy fuel / battery / mechanics), so the
+ *  pad's Go button walks to the bench. Raw supplies are NOT bench-made —
+ *  their remedy is the store (or income), a different door. */
+const BENCH_REASONS: ReadonlySet<ExpeditionRefusal> = new Set(["stepOut", "fuel", "battery", "mechanics"]);
+
+function reasonLine(
+  t: ReturnType<typeof useT>,
+  reason: ExpeditionRefusal,
+  need: number,
+  have: number,
+  active: number,
+  max: number,
+): string {
+  switch (reason) {
+    case "noRace":
+      return t("pad.reason.noRace", "Choose a race first — no colony, no expeditions.");
+    case "slots":
+      return t("pad.reason.slots", "All field teams are out ({active}/{max} exploring). Deploy Logistics AI for more slots.", { active, max });
+    case "supplies":
+      return t("pad.reason.supplies", "Not enough supplies — this run needs {need} 📦, you hold {have} 📦.", { need: need.toLocaleString(), have: have.toLocaleString() });
+    case "embers":
+      return t("pad.reason.embers", "The ordnance this rung needs costs {need} 🧯 Embers — you hold {have} 🧯.", { need, have });
+    case "energy":
+      return t("pad.reason.energy", "Not enough energy — this run draws {need} ⚡ and the pool holds {have}. It refills daily.", { need, have });
+    case "stepOut":
+      return t("pad.reason.stepOut", "The Cradle hasn't stepped out yet — forge a Medical kit, a Mechanics kit and an Armor kit in the Workshop before any team leaves.");
+    case "fuel":
+      return t("pad.reason.fuel", "The convoy can't carry that run far enough with what's in the depot — pack more vehicle fuel ({have}/{need} ⛽).", { have, need });
+    case "battery":
+      return t("pad.reason.battery", "The engines won't run silent out there with what's charged — pack more battery packs ({have}/{need} 🔋).", { have, need });
+    case "mechanics":
+      return t("pad.reason.mechanics", "The machinery out there outranks your mechanics — forge Skilled Mechanics first ({have}/{need} 👷).", { have, need });
+  }
+}
+
 // OPERATIONS FOLD (Nov 23 2026): the Operations Room's launch face reads
 // the SAME refusal wording the pad speaks — one wording, two surfaces.
-// The wording itself lives in game/client-utils (expeditionReasonLine)
-// so the site-box shortage pop-up speaks it too (Nov 25 2026); these
-// aliases keep the standing importers (OperationsRoom, CommandOverview)
-// and this pad's own call sites untouched.
-export const padReasonLine = expeditionReasonLine;
-export const PAD_BENCH_REASONS = EXPEDITION_BENCH_REASONS;
-const BENCH_REASONS: ReadonlySet<ExpeditionRefusal> = EXPEDITION_BENCH_REASONS;
-const reasonLine = expeditionReasonLine;
+export const padReasonLine = reasonLine;
+export const PAD_BENCH_REASONS = BENCH_REASONS;
 
 export default function SiteLaunchPad({
   state,
@@ -37,17 +65,12 @@ export default function SiteLaunchPad({
   onOpenCircuit,
   onPrepare,
   onBuySupplies,
-  onCraft,
 }: {
   state: GameState;
   zone: Zone;
   /** The EXISTING launch path (the page's launchFn through act()) —
    *  the pad adds no second way to spend supplies. */
   onLaunch: (zoneId: string, scientists: number) => void;
-  /** The host's craft verb (craftFn through act()) — the shortage
-   *  pop-up's BUILD step (Nov 25 2026). Unwired = the pop-up offers
-   *  the bench door instead of building in place. */
-  onCraft?: (kind: CraftKind, count: number) => Promise<unknown> | unknown;
   /** CIRCUIT SIGNPOST (owner 2026-10-24): the pad states the yields; the
    *  site's full description lives on the Circuit Map. Provided by every
    *  surface EXCEPT the Circuit Map's own node sheet (which must not point
@@ -82,7 +105,10 @@ export default function SiteLaunchPad({
     const nowMs = Date.now();
     if (nowMs - lockRef.current < 1200) return;
     lockRef.current = nowMs;
-    if (!elig.ok) return;
+    if (!elig.ok) {
+      sound.error();
+      return;
+    }
     if (elig.needsRiskConfirm) {
       sound.click();
       setRiskOpen(true);
@@ -92,14 +118,6 @@ export default function SiteLaunchPad({
     setNote(t("pad.launched", "Team dispatched to {zone} — watch the run from Exploration.", { zone: zone.name }));
     onLaunch(zone.id, sci);
   };
-
-  // COMMIT SUPPLIES IN THE BOX (owner, Nov 25 2026): a press while
-  // short no longer dies on a disabled button — it opens the shortage
-  // pop-up (build-then-commit + the per-login don't-remind toggle),
-  // or, once silenced for the login, builds-then-commits directly.
-  // Eligibility green → commit() above runs exactly as before.
-  const commitHandlers = { onLaunch, onCraft, onBuySupplies, onPrepare, onNote: (m: string) => setNote(m) };
-  const flow = useCommitFlow({ state, zone, scientists: sci, handlers: commitHandlers, proceed: commit });
 
   return (
     <div className="mt-3 rounded-xl border border-white/10 bg-black/40 p-3" data-testid="site-launch-pad">
@@ -238,29 +256,17 @@ export default function SiteLaunchPad({
         </div>
         <button
           type="button"
-          onClick={flow.press}
-          disabled={flow.building}
+          onClick={commit}
+          disabled={!elig.ok}
           className="ms-auto min-h-[44px] rounded-lg bg-ember px-4 py-2 text-sm font-semibold text-black hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          {flow.building
-            ? t("commit.buildingShort", "Building…")
-            : t("play.exp.commitPrice", "Commit Supplies — {total} 📦", { total: bill.totalSupplies.toLocaleString() })}
+          {t("play.exp.commitPrice", "Commit Supplies — {total} 📦", { total: bill.totalSupplies.toLocaleString() })}
         </button>
       </div>
       {note && (
         <p role="status" className="mt-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-[12px] text-gray-300">
           {note}
         </p>
-      )}
-      {flow.modalOpen && (
-        <CommitShortageModal
-          state={state}
-          zone={zone}
-          scientists={sci}
-          handlers={commitHandlers}
-          onClose={() => flow.setModalOpen(false)}
-          onBuild={flow.buildFromModal}
-        />
       )}
 
       {/* Deep zones detour through the SAME pre-launch risk pop-up the

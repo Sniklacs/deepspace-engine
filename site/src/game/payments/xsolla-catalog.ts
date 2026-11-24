@@ -17,11 +17,12 @@
 // a row may be catalogued (the webhook recognises and can grant it) without
 // being offered in the storefront. The six time tokens lived in that state
 // until their shop surface landed (2026-10-15, owner ruling: tokens GO ON
-// SALE — players compressing the 12-week season is intended); thirteen of
+// SALE — players compressing the 12-week season is intended); fourteen of
 // the seventeen rows are enabled today — the two bundle draft rows (pencil
-// prices), the Long-Haul Cart (held 2026-11-22: its vehicle is unbuilt)
-// and the Quartermaster's Reserve (added 2026-11-22, not yet registered
-// in the Publisher catalog) are the exceptions, at `enabled: false`.
+// prices) and the Long-Haul Cart (held 2026-11-22: its vehicle is unbuilt)
+// are the exceptions, at `enabled: false`. The Quartermaster's Reserve
+// joined the sellable rows on 2026-11-24, the day its item was registered
+// in the Publisher catalog (owner's strike, that day).
 //
 // This module is PURE (no node imports) — the client uses it to list what is
 // sellable, and the unit tests import it directly.
@@ -37,17 +38,18 @@ export interface XsollaCatalogRow {
   enabled: boolean;
 }
 
-/** The Xsolla catalogue the game RECOGNISES — seventeen rows; thirteen
- *  sellable today, four recognised-but-not-offered (two bundle drafts,
- *  the held Long-Haul Cart, the unregistered Quartermaster's Reserve).
+/** The Xsolla catalogue the game RECOGNISES — seventeen rows; fourteen
+ *  sellable today, three recognised-but-not-offered (two bundle drafts,
+ *  the held Long-Haul Cart).
  *
  *  EIGHT PACKS: Votive-small $4.99 · votive-steady $9.99 · votive-grand
  *           $19.99 · votive-circuit $39.99 · scavengers-kit $4.99 ·
  *           expeditionary-kit $9.99 · long-haul-cart $12.99 (HELD) ·
- *           quartermasters-reserve $19.99 (HELD — not yet registered)
- *  SEVEN TIME TOKENS (owner law 2026-11-13 — HALF A PENNY PER MINUTE,
- *  FLAT): 30m $0.15 · 1h $0.30 · 2h $0.60 · 8h $2.40 ·
- *           12h $3.60 · 24h $7.20 · 48h $14.40
+ *           quartermasters-reserve $19.99 (registered + on sale 2026-11-24)
+ *  SEVEN TIME TOKENS (unit value: owner law 2026-11-13 — HALF A PENNY
+ *  PER MINUTE, FLAT; the shelf: owner law 2026-11-24 — THE $2.99
+ *  MINIMUM BUY): 30m ×20 $2.99 · 1h ×10 $2.99 · 2h ×5 $2.99 ·
+ *           8h ×2 $2.99 · 12h ×1 $3.60 · 24h ×1 $7.20 · 48h ×1 $14.40
  *
  *  THE 2-HOUR TOKEN went ON SALE with the flat law (2026-11-13): priced at
  *  the flat rate like every other rung, its row is `enabled: true`.
@@ -75,12 +77,12 @@ export const XSOLLA_CATALOG: XsollaCatalogRow[] = [
   // unpriced vehicle — recognised (a paid order can still be named) but
   // never offered until the vehicle exists and is priced.
   { skuId: "long-haul-cart", amountUsd: 12.99, enabled: false },
-  // The Quartermaster's Reserve (2026-11-22): catalogued code-side so
-  // the tripwire pins its amount, but NOT registered in Xsolla's
-  // Publisher catalog yet — dashboard amounts are set on the owner's
-  // login. Enabled:false until that registration exists.
-  { skuId: "quartermasters-reserve", amountUsd: 19.99, enabled: false },
-  // ---- The six TIME TOKENS (monetization.ts TIME_TOKEN_PACKS) ----
+  // The Quartermaster's Reserve (2026-11-22): REGISTERED in Xsolla's
+  // Publisher catalog on 2026-11-24 (SKU quartermasters-reserve, $19.99,
+  // status Available, verified on its edit page) and flipped on sale the
+  // same day on the owner's strike. The tripwire pins its amount.
+  { skuId: "quartermasters-reserve", amountUsd: 19.99, enabled: true },
+  // ---- The seven TIME TOKENS (monetization.ts TIME_TOKEN_PACKS) ----
   //
   // A token row is HERE for two reasons: RECOGNITION (a paid token order must
   // map back to `time-token-8h` so the webhook can grant it) and SALE. The
@@ -88,10 +90,16 @@ export const XSOLLA_CATALOG: XsollaCatalogRow[] = [
   // (2026-10-15, owner ruling — tokens on sale); `enabled: true` is now the
   // honest state of the build, and the storefront's Time Tokens section is
   // their player-facing domain.
-  { skuId: "time-token-30m", amountUsd: 0.15, enabled: true },
-  { skuId: "time-token-1h", amountUsd: 0.30, enabled: true },
-  { skuId: "time-token-2h", amountUsd: 0.60, enabled: true },
-  { skuId: "time-token-8h", amountUsd: 2.40, enabled: true },
+  //
+  // AMOUNTS are PACK prices since the $2.99 MINIMUM BUY (owner law
+  // 2026-11-24): the four small sizes sell as packs (×20/×10/×5/×2) at
+  // $2.99; the three big sizes sell singly at their unit price. The
+  // dashboard amounts must match these, pack for pack — the coordinator
+  // pairs this flip with the dashboard update at pour time.
+  { skuId: "time-token-30m", amountUsd: 2.99, enabled: true },
+  { skuId: "time-token-1h", amountUsd: 2.99, enabled: true },
+  { skuId: "time-token-2h", amountUsd: 2.99, enabled: true },
+  { skuId: "time-token-8h", amountUsd: 2.99, enabled: true },
   { skuId: "time-token-12h", amountUsd: 3.60, enabled: true },
   { skuId: "time-token-24h", amountUsd: 7.20, enabled: true },
   { skuId: "time-token-48h", amountUsd: 14.40, enabled: true },
@@ -157,8 +165,9 @@ export function isSellable(skuId: string): boolean {
 }
 
 /** Every SKU the storefront may offer — the buy control's allow-list. The
- *  thirteen enabled rows today, tokens included (enabled 2026-10-15; the
- *  2h row joined them 2026-11-13); the held and draft rows are NOT in
+ *  fourteen enabled rows today, tokens included (enabled 2026-10-15; the
+ *  2h row joined them 2026-11-13; the Quartermaster's Reserve joined
+ *  2026-11-24 on its registration); the held and draft rows are NOT in
  *  this list until their holds lift. */
 export function sellableSkus(): string[] {
   return XSOLLA_CATALOG.filter((r) => r.enabled).map((r) => r.skuId);

@@ -9,7 +9,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { TacticalBattleView } from "./TacticalBattleView";
 import type { GameState, Zone } from "../game/types";
-import type { CraftKind } from "../game/engine";
 import {
   abandonmentIn,
   colonyKey,
@@ -2007,7 +2006,6 @@ export default function WorldMapView({
   onOpenLab,
   onExploreSite,
   onLaunchSite,
-  onCraftSite,
   onPrepareSite,
   onOpenCircuitSite,
   externalFocus,
@@ -2115,8 +2113,6 @@ export default function WorldMapView({
   /** SITE LAUNCH PAD (owner 2026-10-16): commit a launch from the globe's
    *  site sheet itself, through the same launchFn the hangar uses. */
   onLaunchSite?: (zoneId: string, scientists: number) => void;
-  /** The globe pad's shortage pop-up BUILD step — the page's craft verb. */
-  onCraftSite?: (kind: CraftKind, count: number) => Promise<unknown> | unknown;
   /** PREPARE WALKS (owner 2026-10-24): the globe pad's Prepare door —
    *  walks to the Exploration Workshop bench for the site. */
   onPrepareSite?: (zoneId: string, scientists: number) => void;
@@ -2478,7 +2474,6 @@ export default function WorldMapView({
         onEnterBeachhead={onEnterBeachhead}
         onExploreSite={onExploreSite}
         onLaunchExpedition={onLaunchSite}
-        onCraftSite={onCraftSite}
         onPrepareSite={onPrepareSite}
         onOpenCircuitSite={onOpenCircuitSite}
         onRaidColony={(colony, key) => {

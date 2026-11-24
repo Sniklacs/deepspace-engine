@@ -319,48 +319,6 @@ export function expeditionEligibility(state: GameState, zone: Zone): ExpeditionE
   return { ...base, ok: true };
 }
 
-/** The refusals whose remedy is the Workshop bench: the missing thing
- *  is bench-made (Tier-0 kits, convoy fuel / battery / mechanics).
- *  Raw supplies are NOT bench-made — their remedy is the store (or
- *  income), a different door. */
-export const EXPEDITION_BENCH_REASONS: ReadonlySet<ExpeditionRefusal> = new Set(["stepOut", "fuel", "battery", "mechanics"]);
-
-/** THE REFUSAL, IN PLAIN WORDS — one wording for every surface that
- *  states why a run cannot go (the launch pad, the Operations Room's
- *  launch face, the site-box shortage pop-up). Moved here from
- *  SiteLaunchPad (Nov 25 2026) so the pop-up speaks the pad's exact
- *  words instead of growing a second dialect; SiteLaunchPad re-exports
- *  it as padReasonLine for its standing importers. */
-export function expeditionReasonLine(
-  t: T,
-  reason: ExpeditionRefusal,
-  need: number,
-  have: number,
-  active: number,
-  max: number,
-): string {
-  switch (reason) {
-    case "noRace":
-      return t("pad.reason.noRace", "Choose a race first — no colony, no expeditions.");
-    case "slots":
-      return t("pad.reason.slots", "All field teams are out ({active}/{max} exploring). Deploy Logistics AI for more slots.", { active, max });
-    case "supplies":
-      return t("pad.reason.supplies", "Not enough supplies — this run needs {need} 📦, you hold {have} 📦.", { need: need.toLocaleString(), have: have.toLocaleString() });
-    case "embers":
-      return t("pad.reason.embers", "The ordnance this rung needs costs {need} 🧯 Embers — you hold {have} 🧯.", { need, have });
-    case "energy":
-      return t("pad.reason.energy", "Not enough energy — this run draws {need} ⚡ and the pool holds {have}. It refills daily.", { need, have });
-    case "stepOut":
-      return t("pad.reason.stepOut", "The Cradle hasn't stepped out yet — forge a Medical kit, a Mechanics kit and an Armor kit in the Workshop before any team leaves.");
-    case "fuel":
-      return t("pad.reason.fuel", "The convoy can't carry that run far enough with what's in the depot — pack more vehicle fuel ({have}/{need} ⛽).", { have, need });
-    case "battery":
-      return t("pad.reason.battery", "The engines won't run silent out there with what's charged — pack more battery packs ({have}/{need} 🔋).", { have, need });
-    case "mechanics":
-      return t("pad.reason.mechanics", "The machinery out there outranks your mechanics — forge Skilled Mechanics first ({have}/{need} 👷).", { have, need });
-  }
-}
-
 /** One bench-made shortfall for a planned run: the Workshop craft kind
  *  and how many more the colony needs. */
 export interface BenchShort {
@@ -400,26 +358,6 @@ export function expeditionBenchShorts(state: GameState, zone: Zone, scientists: 
   push("battery", r.battery, convoy.battery);
   push("skmech", r.skmech, convoy.skmech);
   return out;
-}
-
-/** THE BLOCKING BENCH CRAFTS — the bench-made items whose absence is
- *  the CURRENT first refusal (the build half of BUILD-AND-COMMIT):
- *  step-out kits for the stepOut gate, convoy stores for the fuel /
- *  battery / mechanics gates. Radiation gear (hazmat/shots/alloy)
- *  never gates a launch — an under-geared run is allowed and pays in
- *  radiation — so it is never force-built here. Supplies, Embers,
- *  energy and field slots are not bench-made: no crafts. */
-export function expeditionBlockingBenchCrafts(state: GameState, zone: Zone, scientists: number): BenchShort[] {
-  const elig = expeditionEligibility(state, zone);
-  if (elig.ok || !elig.reason) return [];
-  const kinds: CraftKind[] =
-    elig.reason === "stepOut" ? ["medkit", "mechkit", "armorkit"]
-    : elig.reason === "fuel" ? ["gas"]
-    : elig.reason === "battery" ? ["battery"]
-    : elig.reason === "mechanics" ? ["skmech"]
-    : [];
-  if (kinds.length === 0) return [];
-  return expeditionBenchShorts(state, zone, scientists).filter((s) => kinds.includes(s.kind));
 }
 
 /** A bench craft kind's player-facing label (the gear/kit names every
@@ -573,12 +511,6 @@ export const engineHelpers = {
    *  See `expeditionBenchShorts`. */
   benchShorts(state: GameState, zone: Zone, scientists: number) {
     return expeditionBenchShorts(state, zone, scientists);
-  },
-  /** THE BLOCKING BENCH CRAFTS: the bench items behind the current
-   *  first refusal — what BUILD-AND-COMMIT builds. See
-   *  `expeditionBlockingBenchCrafts`. */
-  blockingBenchCrafts(state: GameState, zone: Zone, scientists: number) {
-    return expeditionBlockingBenchCrafts(state, zone, scientists);
   },
   /** RE-TIME: the energy pool, charges held vs capacity per day. */
   energy(state: GameState) {

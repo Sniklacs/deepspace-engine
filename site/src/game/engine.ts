@@ -1,6 +1,6 @@
 import type { DomainId, ExpeditionLanding, GameState, Leader, RaceId, ResearchJob, StudyJob, Zone } from "./types";
 import { getRace } from "./races";
-import { getZone, MAX_DOMAIN_LEVEL, RUNG_TIMER_MS, rungOfZone, rungTimerMs, runTimerMs, legacyZoneBaseMs, ZONES } from "./zones";
+import { getZone, MAX_DOMAIN_LEVEL, RUNG_TIMER_MS, rungOfZone, rungTimerMs, runTimerMs, legacyZoneBaseMs } from "./zones";
 import {
   TECH_TREE,
   getTech,
@@ -818,31 +818,6 @@ export function requiredGear(zone: Zone, scientists: number): { hazmat: number; 
   const shots = Math.max(0, shotsPerScientist(zone.radiationLevel)) * scientists;
   const alloys = Math.max(0, alloysPerZone(zone.radiationLevel));
   return { hazmat, shots, alloys };
-}
-
-/** The hangar gate for one deep site: suits that must sit IN STORES
- *  for the site to stand open (the picker's own rule — one scientist's
- *  suit set, Math.max(1, hazmatPerScientist)). */
-export function deepSiteSuitNeed(zone: Zone): number {
-  return Math.max(1, hazmatPerScientist(zone.radiationLevel));
-}
-
-/** RE-LOCK NOTICE (owner walk, Nov 25 2026): hazmat leaves stores two
- *  ways — a run's gear burn and loading suits into a vehicle rack —
- *  and both used to re-hangar deep sites SILENTLY: the Observatory
- *  stood locked again with no word of why. Any drop that crosses a
- *  deep site from open to shut is now spoken in the colony log in the
- *  same breath as the event that caused it. */
-export function noteDeepRelocks(state: GameState, hazmatBefore: number, cause: string): void {
-  const after = Math.floor(state.resources.hazmat);
-  if (after >= hazmatBefore) return;
-  for (const z of ZONES) {
-    if (!isDeepZone(z.radiationLevel)) continue;
-    const need = deepSiteSuitNeed(z);
-    if (hazmatBefore >= need && after < need) {
-      log(state, `☢️ ${z.name} is hangared again — ${cause} left ${after} hazmat suit${after === 1 ? "" : "s"} in stores (needs ${need}). Forge more at the Workshop, or unload suits from a vehicle rack.`);
-    }
-  }
 }
 
 /** 0-1 how much of the required radiation load the colony's gear covers. */
@@ -4253,7 +4228,6 @@ export function launchExpedition(state: GameState, zoneId: string, assignedScien
   // full ungeared loss no matter what the pop-up promised.
   const radLoss = lossPct(state, zone, sci);
   const prot = protectionIndex(state, zone, sci);
-  const hazmatBeforeBurn = state.resources.hazmat;
   state.resources.supplies -= entry;
   state.resources.embers -= ordEmbers;
   state.energy = energyHeld - energyDraw;
@@ -4275,8 +4249,6 @@ export function launchExpedition(state: GameState, zoneId: string, assignedScien
   state.resources.gas -= gNeed;
   state.resources.battery -= bNeed;
   state.resources.skmech -= sNeed;
-  // The burn may have re-hangared a deep site — say so in this breath.
-  noteDeepRelocks(state, hazmatBeforeBurn, "this run's gear burn");
   const id = eco?.expeditionId ?? "exp-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
   // LIVING SITES: every check has passed and the run is being recorded —
   // this launch spends its site's shared capacity (the verdict was

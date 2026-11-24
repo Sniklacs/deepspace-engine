@@ -1,19 +1,24 @@
 // Tests for the store expansion's money side (owner order 2026-10-27):
 // the 2-HOUR time token and the two TIME-TOKEN BUNDLES — as amended by
-// the owner's FLAT LAW of 2026-11-13 (half a penny per minute, flat).
+// the owner's FLAT LAW of 2026-11-13 (half a penny per minute, flat) and
+// the MINIMUM-BUY LAW of 2026-11-24 (no token purchase under $2.99).
 //
 // The locked rules, asserted:
-//   1. The shelf carries seven sellable sizes; every size — the 2h row
-//      included — is priced at exactly $0.005 × its minutes (the flat
-//      law REPLACES the old falling-$/hour ladder), the 2h row is ON
-//      SALE at $0.60, and assertCatalogFair passes over the whole
-//      catalogue, bundles included.
+//   1. The shelf carries seven sellable sizes. The UNIT value of every
+//      token is exactly $0.005 × its minutes (the flat law REPLACES the
+//      old falling-$/hour ladder); over it, the minimum-buy law sets the
+//      shelf: sizes under $2.99 a token sell as packs of
+//      ceil($2.99 ÷ unit) at $2.99 (30m ×20 · 1h ×10 · 2h ×5 · 8h ×2),
+//      sizes at or over it sell singly at unit price — and
+//      assertCatalogFair passes over the whole catalogue, bundles
+//      included.
 //   2. The two bundle Xsolla SKUs are RECOGNISED (the webhook can name
 //      them) but NOT SELLABLE — draft rows, enabled: false, until the
-//      owner grades their prices. The sellable list is thirteen
+//      owner grades their prices. The sellable list is fourteen
 //      (store pass 2026-11-22: the Long-Haul Cart is HELD — its
-//      vehicle is unbuilt — and the Quartermaster's Reserve row is
-//      catalogued but not yet registered, both enabled: false).
+//      vehicle is unbuilt, enabled: false; the Quartermaster's Reserve
+//      was registered in the Publisher catalog and flipped on sale
+//      2026-11-24).
 //   5. THE XSOLLA TRIPWIRE COVERS EVERY ROW (store pass 2026-11-22,
 //      rulings §14): every catalogued SKU's amount equals the game's
 //      own price for it — Votive packs and head-start packs included,
@@ -41,6 +46,7 @@ import {
   timeTokenPack,
   timeTokenPriceUsd,
   timeTokenSaleRefusal,
+  timeTokenUnitUsd,
 } from "./monetization";
 import { grantsSeparateVotives } from "./store-offers";
 import { XSOLLA_CATALOG, isSellable, sellableSkus, skuForXsollaSku } from "./payments/xsolla-catalog";
@@ -54,18 +60,42 @@ function freshState(): GameState {
 }
 
 describe("the 2-hour token", () => {
-  test("the row exists at the flat-law price, and the whole ladder is flat", () => {
+  test("the row sells as a pack of five at $2.99, and the whole ladder obeys both price laws", () => {
     const row = timeTokenPack("2h");
     expect(row?.id).toBe("time-token-2h");
-    expect(row?.priceUsd).toBe(0.60);
-    expect(timeTokenPriceUsd("2h")).toBe(0.60);
-    // THE FLAT LAW (owner 2026-11-13): half a penny per minute, every
-    // sellable size, no exceptions — this pins the rate the old
-    // falling-$/hour assertions used to police from the other side.
+    expect(row?.count).toBe(5);
+    expect(row?.priceUsd).toBe(2.99);
+    expect(timeTokenPriceUsd("2h")).toBe(2.99);
+    // THE FLAT LAW (owner 2026-11-13): half a penny per minute is the
+    // UNIT value of every token — it never moved.
+    // THE MINIMUM-BUY LAW (owner 2026-11-24): under $2.99 a token, the
+    // size sells as the smallest pack reaching $2.99, at $2.99; at or
+    // over it, singly at unit price.
     for (const p of TIME_TOKEN_PACKS) {
-      const minutes = timeTokenMs(p.sizeId) / 60_000;
-      expect(p.priceUsd).toBeCloseTo(0.005 * minutes, 9);
+      const unit = timeTokenUnitUsd(p.sizeId);
+      expect(unit).toBeCloseTo(0.005 * (timeTokenMs(p.sizeId) / 60_000), 9);
+      if (unit >= 2.99) {
+        expect(p.count).toBe(1);
+        expect(p.priceUsd).toBeCloseTo(unit, 9);
+      } else {
+        expect(p.count).toBe(Math.ceil(2.99 / unit - 1e-9));
+        expect(p.priceUsd).toBe(2.99);
+        // The pack reaches the minimum, and one token fewer would not.
+        expect(p.count * unit >= 2.99).toBe(true);
+        expect((p.count - 1) * unit < 2.99).toBe(true);
+      }
     }
+    // The ladder, spelled out (Hans's strike, 2026-11-24).
+    const ladder = Object.fromEntries(TIME_TOKEN_PACKS.map((p) => [p.sizeId, [p.count, p.priceUsd]]));
+    expect(ladder).toEqual({
+      "30m": [20, 2.99],
+      "1h": [10, 2.99],
+      "2h": [5, 2.99],
+      "8h": [2, 2.99],
+      "12h": [1, 3.60],
+      "24h": [1, 7.20],
+      "48h": [1, 14.40],
+    });
     expect(TIME_TOKEN_PACKS.length).toBe(7);
     expect(timeTokenSaleRefusal("2h")).toBeNull();
     // …and the 2h row is ON SALE (its Xsolla row is enabled).
@@ -81,21 +111,22 @@ describe("the 2-hour token", () => {
 });
 
 describe("the draft Xsolla rows", () => {
-  test("seventeen rows: thirteen sellable, four recognised-but-not-offered", () => {
+  test("seventeen rows: fourteen sellable, three recognised-but-not-offered", () => {
     expect(XSOLLA_CATALOG.length).toBe(17);
-    expect(sellableSkus().length).toBe(13);
+    expect(sellableSkus().length).toBe(14);
     for (const sku of ["time-token-bundle-field-set", "time-token-bundle-campaign-vault"]) {
       expect(skuForXsollaSku(sku)).toBe(sku);
       expect(isSellable(sku)).toBe(false);
     }
     // Store pass 2026-11-22: the Long-Haul Cart is HELD (its vehicle
-    // is unbuilt and unpriced) and the Quartermaster's Reserve is
-    // catalogued but not yet registered — both recognised, neither
-    // offered.
-    for (const sku of ["long-haul-cart", "quartermasters-reserve"]) {
-      expect(skuForXsollaSku(sku)).toBe(sku);
-      expect(isSellable(sku)).toBe(false);
-    }
+    // is unbuilt and unpriced) — recognised, not offered.
+    expect(skuForXsollaSku("long-haul-cart")).toBe("long-haul-cart");
+    expect(isSellable("long-haul-cart")).toBe(false);
+    // The Quartermaster's Reserve was registered in the Publisher
+    // catalog on 2026-11-24 ($19.99, status Available) and flipped on
+    // sale the same day — recognised AND offered now.
+    expect(skuForXsollaSku("quartermasters-reserve")).toBe("quartermasters-reserve");
+    expect(isSellable("quartermasters-reserve")).toBe(true);
     // The standing sellable rows are untouched, and the 2h token
     // joined them when the flat law put it on sale.
     expect(isSellable("time-token-24h")).toBe(true);
@@ -189,16 +220,49 @@ describe("time-token bundles", () => {
     expect(heldTimeTokens(s, "48h")).toBe(1);
   });
 
-  test("a verified 2h purchase lands through the same purchase door", () => {
+  test("a verified 2h purchase lands the pack — five tokens — through the same purchase door", () => {
     const s = freshState();
     const r = applyExternalPurchase(s, { purchaseId: "tx-2h-1", skuId: "time-token-2h" }, NOW);
     expect(r.ok).toBe(true);
-    expect(heldTimeTokens(s, "2h")).toBe(1);
+    expect(heldTimeTokens(s, "2h")).toBe(5);
+    const replay = applyExternalPurchase(s, { purchaseId: "tx-2h-1", skuId: "time-token-2h" }, NOW);
+    expect(replay.ok).toBe(true);
+    expect(replay.idempotent).toBe(true);
+    expect(heldTimeTokens(s, "2h")).toBe(5);
   });
 
   test("the whole catalogue, bundles included, passes the fairness guard", () => {
     let threw = false;
     try { assertCatalogFair(); } catch { threw = true; }
     expect(threw).toBe(false);
+  });
+});
+
+describe("time-token packs — the $2.99 minimum buy (2026-11-24)", () => {
+  test("a verified 30m purchase lands twenty tokens, once", () => {
+    const s = freshState();
+    const r = applyExternalPurchase(s, { purchaseId: "tx-30m-pack", skuId: "time-token-30m" }, NOW);
+    expect(r.ok).toBe(true);
+    expect(heldTimeTokens(s, "30m")).toBe(20);
+    const replay = applyExternalPurchase(s, { purchaseId: "tx-30m-pack", skuId: "time-token-30m" }, NOW);
+    expect(replay.ok).toBe(true);
+    expect(replay.idempotent).toBe(true);
+    expect(heldTimeTokens(s, "30m")).toBe(20);
+  });
+
+  test("every pack SKU grants exactly its pack count", () => {
+    for (const p of TIME_TOKEN_PACKS) {
+      const s = freshState();
+      const r = applyExternalPurchase(s, { purchaseId: `tx-pack-${p.sizeId}`, skuId: p.id }, NOW);
+      expect(r.ok).toBe(true);
+      expect(heldTimeTokens(s, p.sizeId)).toBe(p.count);
+    }
+  });
+
+  test("a verified 12h purchase still lands a single token", () => {
+    const s = freshState();
+    const r = applyExternalPurchase(s, { purchaseId: "tx-12h-1", skuId: "time-token-12h" }, NOW);
+    expect(r.ok).toBe(true);
+    expect(heldTimeTokens(s, "12h")).toBe(1);
   });
 });
