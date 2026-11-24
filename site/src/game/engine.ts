@@ -300,7 +300,6 @@ import {
   seizeSubColony as seizeSubColonyPure,
 } from "./subcolonies";
 import { markRead, markAllRead, deleteMail, sendMail, setMailSaved } from "./mailbox";
-import { expeditionAttritionSentence, expeditionReportBody } from "./expedition-attrition";
 import {
   RAID_MAX_MEMBERS,
   RAID_TRAVEL_OUT_MS,
@@ -3603,49 +3602,17 @@ export function recordExpeditionLanding(state: GameState, landing: ExpeditionLan
   const list = state.expeditionLandings ?? (state.expeditionLandings = []);
   list.push(landing);
   while (list.length > EXPEDITION_LANDINGS_CAP) list.shift();
-  // THE REPORT HE RECEIVES (owner, Nov 24 2026): a finished run's
-  // report stands in the mail like a battle's does — composed from
-  // THIS record alone (expeditionReportBody), so the mail, the
-  // Chronicle notice and the Command Overview's entry can never
-  // tell two stories about one run; the attrition line in it is the
-  // one reckoning (expedition-attrition.ts). Filed here, at the
-  // single writer every resolution path passes through, so a
-  // landed team is reported exactly once however it came home.
-  // The record stands even if the mail cannot be written — the
-  // landing is the truth, the mail is its courier.
-  try {
-    sendMail(state, {
-      from: "system",
-      subject: `🚚 Expedition report — ${landing.label}`,
-      body: expeditionReportBody(landing),
-      category: "expedition",
-      sentAt: landing.landedAt,
-      goTo: { tab: "colony", label: "Open the Command Overview" },
-    });
-  } catch (err) {
-    console.error(`[expedition] landing ${landing.id} recorded; its report mail failed to file:`, (err as Error)?.message || err);
-  }
 }
 
 /** A lost-ground homecoming's landing: the team came home, the
  *  ground paid nothing — every yield line reads zero. */
-export function lostGroundLanding(
-  e: { id: string; label: string; zoneId?: string; assignedScientists?: number },
-  zoneName: string,
-  now: number,
-): ExpeditionLanding {
+export function lostGroundLanding(e: { id: string; label: string }, zoneName: string, now: number): ExpeditionLanding {
   return {
     id: e.id,
     label: e.label,
     zoneName,
     landedAt: now,
     outcome: "lost-ground",
-    // The run's shape stamps even on the hard homecoming (Commit
-    // Supplies, Nov 24 2026): the overview's attrition line reads
-    // the force sent from here, and its button can still price the
-    // ground if the ground stands on a current map.
-    zoneId: e.zoneId,
-    scientists: e.assignedScientists,
     embers: 0,
     suppliesScrap: 0,
     chipset: false,
@@ -4092,12 +4059,6 @@ export function resolveExpedition(state: GameState, e: (typeof state.expeditions
   if (sectionDef && sectionDef.silentNames.length > 0) {
     msg += ` 🔇 ${sectionDef.silentNames.join(", ")} stood silent on the section — no feed in the stores when the Chorus came. An unfed gun is a silent gun.`;
   }
-  // THE ATTRITION RECKONING (owner, Nov 24 2026): the notice itself
-  // carries what the run cost and the percentage — the same
-  // sentence the report mail and the overview's entry speak, from
-  // the same stamped numbers (expedition-attrition.ts), so the
-  // three can never disagree.
-  msg += ` ${expeditionAttritionSentence({ sciLost, scientists: sci })}`;
   log(state, msg);
 
   // THE LANDING RECORD (Command Overview, Nov 23 2026): the same
@@ -4124,13 +4085,6 @@ export function resolveExpedition(state: GameState, e: (typeof state.expeditions
     hazmat: salvageHazmat,
     shots: salvageShots,
     sciLost,
-    // The run's shape, stamped before its own record is consumed
-    // below (Commit Supplies, Nov 24 2026): where it went and the
-    // force sent — the landing record is the only place they
-    // survive, and the overview's button + attrition line read
-    // them from here.
-    zoneId: e.zoneId,
-    scientists: e.assignedScientists,
   });
 
   state.expeditions = state.expeditions.filter((x) => x.id !== e.id);

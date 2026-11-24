@@ -114,21 +114,6 @@ export interface ExpeditionLanding {
   shots: number;
   /** Scientists the run cost the colony. */
   sciLost: number;
-  /** The run's destination id, stamped at resolution (Commit
-   *  Supplies, Nov 24 2026): resolveExpedition consumes the run's own
-   *  record, so the landing is the only place the run's shape
-   *  survives — the Command Overview's Commit Supplies button reads
-   *  the target from here. Absent on landings written before the
-   *  stamp existed: those boxes carry no button (the record no
-   *  longer remembers where the team went). */
-  zoneId?: string;
-  /** The force sent — scientists committed to the run, stamped at
-   *  resolution beside sciLost: the attrition percentage's
-   *  denominator (a read off this record, never a recompute), and
-   *  the team size a Commit Supplies press fields again. Absent on
-   *  pre-stamp landings (their attrition line shows the count
-   *  without the percentage). */
-  scientists?: number;
 }
 
 export interface StudyJob {

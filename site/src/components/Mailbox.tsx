@@ -37,7 +37,6 @@ const CATEGORY_META: Record<MailCategory, { icon: IconName; tone: string }> = {
   update: { icon: "spark", tone: "text-acc" },
   supply: { icon: "crate", tone: "text-amber-300" },
   battle: { icon: "sword", tone: "text-hazard-soft" },
-  expedition: { icon: "march", tone: "text-acc" },
 };
 
 function fmtWhen(sentAt: number, now: number): string {
