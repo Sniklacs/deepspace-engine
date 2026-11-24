@@ -20,7 +20,7 @@
 // Cradle page to the panel that does. Nothing is managed here; this
 // is the readout the owner commands FROM. Short lines, one fact per
 // line, plain numbers — read at a glance.
-import { useMemo, useRef } from "react";
+import { useMemo } from "react";
 import type { ExpeditionLanding, GameState } from "../game/types";
 import {
   commandOverview,
@@ -29,10 +29,6 @@ import {
   type CoWorkRow,
 } from "../game/command-overview";
 import { engineHelpers } from "../game/client-utils";
-import { isRetiredId, zoneDefFor } from "../game/living-sites";
-import { expeditionAttrition } from "../game/expedition-attrition";
-import CommitSuppliesButton from "./commit-supplies";
-import type { CraftKind } from "../game/engine";
 import { raceFamilies } from "../game/armory";
 import { shipName, type ShipClass } from "../game/shipyard";
 import { RACES } from "../game/races";
@@ -92,104 +88,16 @@ function yieldLines(t: T, l: ExpeditionLanding): string[] {
   return lines;
 }
 
-/** The Commit Supplies block inside one landed run's box (owner,
- *  Nov 24 2026: "any one of those — I want a button inside that box
- *  that… commits supplies… so you don't have to go to Exploration").
- *  The press fields the SAME run again — the landing record's own
- *  stamped target and team size — through the page's real launch
- *  verb (launchFn, handed down as onCommitSupplies): the pad's one
- *  price (expeditionBill via the eligibility mirror) and the pad's
- *  one refusal wording, so this box can never quote or refuse
- *  differently from the hangar. Since Nov 25 2026 the button is the
- *  shared CommitSuppliesButton: a short press opens the shortage
- *  pop-up (the ledger spelled there, build-then-commit beside the
- *  per-login toggle) instead of a static block on the face; spent
- *  or unmapped ground still says so on the face. Landings written
- *  before the stamp (no zoneId/scientists) carry no block at all —
- *  the record no longer remembers where the team went. */
-function LandedCommit({
-  state,
-  landing,
-  onCommitSupplies,
-  onCraftExpedition,
-}: {
-  state: GameState;
-  landing: ExpeditionLanding;
-  onCommitSupplies: (zoneId: string, scientists: number) => void;
-  /** The shared commit flow's BUILD step — the page's craft verb. */
-  onCraftExpedition?: (kind: CraftKind, count: number) => Promise<unknown> | unknown;
-}) {
-  const t = useT();
-  const lockRef = useRef(0);
-  if (!landing.zoneId || !landing.scientists) return null;
-  const zoneId = landing.zoneId;
-  const scientists = landing.scientists;
-  const blockLine = "mt-1.5 text-[12px] leading-snug text-amber-200";
-  if (isRetiredId(state.siteEcology, zoneId)) {
-    return (
-      <p className={blockLine} data-testid={`co-commit-block-${landing.id}`}>
-        {t("cmdov.groundRetired", "{zone} is spent — that ground has retired. New ground has risen on its slot.", {
-          zone: landing.zoneName || landing.label,
-        })}
-      </p>
-    );
-  }
-  const zone = zoneDefFor(state.siteEcology, zoneId);
-  if (!zone) {
-    return (
-      <p className={blockLine} data-testid={`co-commit-block-${landing.id}`}>
-        {t("cmdov.groundGone", "That ground is on no current map — it can't be committed to again.")}
-      </p>
-    );
-  }
-  const elig = engineHelpers.eligibility(state, zone);
-  // Click Law: a hammering hand cannot stack a second commit — the
-  // same 1.2s lock the launch pad keeps, over the page act() busy
-  // guard, now wrapped around the shared flow's launch verb.
-  const launchLocked = (z: string, s: number) => {
-    const nowMs = Date.now();
-    if (nowMs - lockRef.current < 1200) return;
-    lockRef.current = nowMs;
-    onCommitSupplies(z, s);
-  };
-  // COMMIT SUPPLIES IN EVERY BOX (owner, Nov 25 2026): the landed box
-  // carries the SAME button and the SAME flow as every other site box
-  // (One-Design) — eligible → the run fields again (deep ground
-  // detours through the RiskModal inside the button); short → the
-  // shortage pop-up with its ledger and build-then-commit, replacing
-  // the old static NEED/HAVE/SHORT block that could only stare.
-  return (
-    <CommitSuppliesButton
-      state={state}
-      zone={zone}
-      scientists={scientists}
-      handlers={{ onLaunch: launchLocked, onCraft: onCraftExpedition }}
-      label={t("cmdov.commitSupplies", "COMMIT {n} SUPPLIES", { n: elig.bill.totalSupplies.toLocaleString() })}
-      testId={`co-commit-${landing.id}`}
-      className="mt-1.5 min-h-[44px] rounded-lg bg-ember px-3 py-2 text-[13px] font-semibold text-black transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
-    />
-  );
-}
-
 export default function CommandOverview({
   state,
   now,
   onNavigate,
   onOpenTradingPost,
-  onCommitSupplies,
-  onCraftExpedition,
 }: {
   state: GameState;
   now: number;
   onNavigate: (tab: CoTab) => void;
   onOpenTradingPost: () => void;
-  /** The page's real launch verb (launchFn through act()) — a
-   *  landed box's Commit Supplies press fields that run again.
-   *  Unwired = the boxes carry no commit block. */
-  onCommitSupplies?: (zoneId: string, scientists: number) => void;
-  /** The shared commit flow's BUILD step (craftFn through act()) —
-   *  a landed box's shortage pop-up builds at the bench in place. */
-  onCraftExpedition?: (kind: CraftKind, count: number) => Promise<unknown> | unknown;
 }) {
   const t = useT();
   const d = useMemo(() => commandOverview(state, now), [state, now]);
@@ -323,48 +231,27 @@ export default function CommandOverview({
           <div className="space-y-1.5">
             {d.landed.map((l) => {
               const yields = yieldLines(t, l);
-              const a = expeditionAttrition(l);
               return (
-                <div key={l.id} className={rowBtn} data-testid={`co-landed-${l.id}`}>
-                  <button type="button" className="block w-full text-left" onClick={() => go({ tab: "expeditions" })}>
-                    <span className={rowTitle}>
-                      {l.zoneName ? t("cmdov.outLine", "{label} — {zone}", { label: l.label, zone: l.zoneName }) : l.label}
+                <button key={l.id} type="button" className={rowBtn} data-testid={`co-landed-${l.id}`} onClick={() => go({ tab: "expeditions" })}>
+                  <span className={rowTitle}>
+                    {l.zoneName ? t("cmdov.outLine", "{label} — {zone}", { label: l.label, zone: l.zoneName }) : l.label}
+                  </span>
+                  <span className={`block ${rowMeta}`}>{t(OUTCOME_TEXT[l.outcome][0], OUTCOME_TEXT[l.outcome][1])}</span>
+                  {yields.length > 0 ? (
+                    yields.map((y, i) => (
+                      <span key={i} className="block text-[12px] text-ember">
+                        {y}
+                      </span>
+                    ))
+                  ) : l.outcome !== "lost" && l.outcome !== "lost-ground" ? (
+                    <span className={`block ${rowMeta}`}>{t("cmdov.nothingBrought", "Brought nothing home.")}</span>
+                  ) : null}
+                  {l.sciLost > 0 && (
+                    <span className="block text-[12px] text-red-300">
+                      {t("cmdov.sciLost", "{n} scientists lost", { n: l.sciLost })}
                     </span>
-                    <span className={`block ${rowMeta}`}>{t(OUTCOME_TEXT[l.outcome][0], OUTCOME_TEXT[l.outcome][1])}</span>
-                    {yields.length > 0 ? (
-                      yields.map((y, i) => (
-                        <span key={i} className="block text-[12px] text-ember">
-                          {y}
-                        </span>
-                      ))
-                    ) : l.outcome !== "lost" && l.outcome !== "lost-ground" ? (
-                      <span className={`block ${rowMeta}`}>{t("cmdov.nothingBrought", "Brought nothing home.")}</span>
-                    ) : null}
-                  </button>
-                  {/* THE ATTRITION LINE (owner, Nov 24 2026): what the
-                      run cost and the percentage, small, standing
-                      over the commit decision — the same reckoning
-                      the report mail carries, off the same stamped
-                      record (expedition-attrition.ts). Stands even
-                      when the run lost nobody: none is an answer. */}
-                  <p
-                    className={`mt-1 text-[11px] ${a.lost > 0 ? "text-red-300" : "text-text-3"}`}
-                    data-testid={`co-attrition-${l.id}`}
-                  >
-                    {a.lost > 0
-                      ? a.sent != null && a.pct != null
-                        ? t("cmdov.attritionLost", "Attrition — {lost} of {sent} scientists lost · {pct}%", {
-                            lost: a.lost,
-                            sent: a.sent,
-                            pct: a.pct,
-                          })
-                        : t("cmdov.attritionLostNoSent", "Attrition — {lost} scientists lost", { lost: a.lost })
-                      : t("cmdov.attritionNone", "Attrition — none · the whole team came home")}
-                  </p>
-                  {onCommitSupplies && (
-                    <LandedCommit state={state} landing={l} onCommitSupplies={onCommitSupplies} onCraftExpedition={onCraftExpedition} />
                   )}
-                </div>
+                </button>
               );
             })}
           </div>

@@ -3492,17 +3492,11 @@ const applyVehicleFitFn = createServerFn({ method: "POST" }).validator(
   if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
   const st = await loadActiveState(accountId);
   if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const hazmatBeforeFit = st.resources.hazmat;
   const res = applyVehicleFit(st, data.vehicle as VehicleId, data.change as VehicleFitChange, {
     atBase: data.atBase,
     moving: data.moving === true,
   });
   if (!res.ok) return { ok: false, error: res.error };
-  // RE-LOCK NOTICE: suits loaded onto a rack have left stores — if
-  // that re-hangared a deep site, the log says so in the same breath.
-  // (Any fit change can move suits — a preset apply loads racks too —
-  // so the check rides the hazmat delta, not the change's name.)
-  engine.noteDeepRelocks(st, hazmatBeforeFit, "loading suits into a vehicle rack");
   // FIRSTS (Nov 9 2026): the first fit landed on the SHIP pays.
   if (data.vehicle === "ship") noteFirst(st, "ship-fitted");
   const saved = await saveActiveState(accountId, st);

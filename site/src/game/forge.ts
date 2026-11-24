@@ -216,17 +216,6 @@ export function forgeDropChance(tier: number): number {
   return FORGE_CONFIG.dropChanceByTier[Math.max(0, Math.min(3, tier))] ?? 0;
 }
 
-/** THE WARPLATE SIGN (owner walk, Nov 25 2026): what a site's offering
- *  line may promise about warplate — read from the SAME FORGE_CONFIG
- *  rows the drop itself rolls from (engine resolveExpedition), so the
- *  sign cannot drift from the table. null = the ground holds none. */
-export function warplateOffering(zone: Pick<Zone, "radiationLevel" | "risk">): { tier: number; chancePct: number; min: number; max: number } | null {
-  const tier = forgeDepthTier(zone);
-  if (tier <= 0) return null;
-  const band = FORGE_CONFIG.dropQtyByTier[tier] ?? [0, 0];
-  return { tier, chancePct: Math.round(forgeDropChance(tier) * 100), min: band[0], max: band[1] };
-}
-
 /** Warplate a successful drop yields at a depth tier (deterministic given rand). */
 export function forgeDropAmount(tier: number, rand: () => number = Math.random): number {
   const band = FORGE_CONFIG.dropQtyByTier[Math.max(0, Math.min(3, tier))] ?? [0, 0];

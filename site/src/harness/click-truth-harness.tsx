@@ -23,7 +23,7 @@ import {
 import { sanitizeFormationPlan } from "../game/formations";
 import Ribbon from "../components/shell/Ribbon";
 import WorldGlobe from "../components/WorldGlobe";
-import type { GlobeFocusTarget } from "../components/WorldGlobe";
+import type { GlobeFocusTarget } from "../game/globe-layers";
 import { requestGlobeFocus, subscribeGlobeFocus, takeGlobeFocus } from "../game/globe-focus-store";
 import { chorusHeartGlobePosition } from "../game/globe-layers";
 import RadarRoom from "../components/rooms/RadarRoom";

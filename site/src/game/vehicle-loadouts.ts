@@ -398,26 +398,6 @@ export function fitOf(holder: VehicleFitHolder, vehicle: VehicleId): BuggyFit | 
   return vehicle === "buggy" ? fits.buggy : fits.ship;
 }
 
-/** How many of one rack resource sit loaded across BOTH vehicles'
- *  racks — suits on a rack have LEFT colony stores, and the deep-site
- *  gate reads stores only, so a lock line that cannot see the racks
- *  lies by omission (owner walk, Nov 25 2026: ten suits built, the
- *  Observatory still "locked" with no word of where they were). */
-export function rackResourceCount(holder: VehicleFitHolder, id: RackResourceId): number {
-  let n = 0;
-  for (const vehicle of ["buggy", "ship"] as VehicleId[]) {
-    for (const e of fitOf(holder, vehicle).rack) {
-      if (e.type === "resource" && e.id === id) n += e.qty;
-    }
-  }
-  return n;
-}
-
-/** Hazmat suits currently riding in vehicle racks (not in stores). */
-export function hazmatInRacks(holder: VehicleFitHolder): number {
-  return rackResourceCount(holder, "hazmat");
-}
-
 function coreOf(holder: VehicleFitHolder, vehicle: VehicleId): VehicleFitCore {
   return fitOf(holder, vehicle);
 }

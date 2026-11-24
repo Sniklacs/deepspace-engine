@@ -160,13 +160,11 @@ import { fmtDuration, formatTime } from "../game/i18n/format";
 // catalogue-identical.
 import { domainDescription } from "../game/i18n";
 import {
-  DEEP, isDeepZone, hazmatPerScientist, deepSiteSuitNeed,
+  DEEP, isDeepZone, hazmatPerScientist,
   requiredGear, convoyNeeds,
   hasStepOutGear,
 } from "../game/engine";
 import type { CraftKind } from "../game/engine";
-import { hazmatInRacks } from "../game/vehicle-loadouts";
-import CommitSuppliesButton, { useCommitFlow, CommitShortageModal, type CommitFlowHandlers } from "../components/commit-supplies";
 import WorkshopShelf from "../components/WorkshopShelf";
 import SiteYieldLine from "../components/SiteYieldLine";
 import SiteArt from "../components/SiteArt";
@@ -218,7 +216,7 @@ import PageBanner from "../components/PageBanner";
 import { Icon } from "../components/icons";
 import StarMap from "../components/StarMap";
 import { KNOWN_SERVERS, type KnownServer } from "../game/servers";
-import { buildDoorArrivalUrl, clearDoorStash, readDoorStash } from "../game/door-stash";
+import { clearDoorStash, readDoorStash } from "../game/door-stash";
 import { ForgedRack } from "../components/ForgeViews";
 import TurretPackBench from "../components/TurretPackBench";
 import ProductionBench from "../components/ProductionBench";
@@ -2022,10 +2020,7 @@ function PlayPage() {
             return;
           }
         } catch { /* fall through to navigate */ }
-        // THE CROSSING (funnel fix, Nov 25 2026): same law as the
-        // landing door — an away pick lands in the world's /play with
-        // the claim and language riding the URL, never on its landing.
-        window.location.href = buildDoorArrivalUrl(server, deviceSnapshot().lang);
+        window.location.href = server.url;
       };
       return (
         <div className="min-h-screen bg-[#070910] text-gray-200">
@@ -2287,7 +2282,7 @@ function PlayPage() {
         </StageBoundary>
       ) : tab === "room-operations" ? (
         <StageBoundary stage="room-operations" onBack={() => switchTab("camp")} backLabel="Camp">
-        <OperationsRoom state={state} now={now} raceId={state.race} token={token} onLeave={() => { const back = opsReturn?.tab ?? "camp"; if (opsReturn?.picker) setExpPickerSignal(Date.now()); setOpsReturn(null); setOpsFocusZoneId(null); switchTab(back); }} onNavigate={(t) => switchTab(t)} onEnterBattle={(battleId) => { requestBattleEntry(battleId); switchTab("battles"); }} onLaunchExpedition={(z, s) => act(() => launchFn({ data: { token: token!, zoneId: z, scientists: s } }), "launch")} onCraft={(k, n) => act(() => craftFn({ data: { token: token!, kind: k, count: n, eventId: `sitebox-${Date.now()}` } }), "success")} onFormRaid={() => act(() => createRaidFn({ data: { token: token! } }), "createRaid")} onLaunchRaid={(raidId) => act(() => launchRaidFn({ data: { token: token!, raidId } }), "launchRaid")} onRallySite={({ name, zoneId, heart }) => act(() => rallyCreateFn({ data: { token: token!, name: `Rally at ${name}`.slice(0, 60), targetKind: heart ? "chorus-site" : "defense-point", targetLabel: name, zoneId, launchAt: Date.now() + 30 * 60_000 } }), "rally")} onRespondToRaid={(r) => { void respondToIncomingRaid(r); }} onEnterSiteGround={(zone) => requestReturnToAvatar(siteGroundId(zone.id))} onEnterHomeGround={() => { const hg = homeGroundOf(state); if (hg) requestReturnToAvatar(hg.id); }} onBeginResearch={(t, l) => act(() => beginResearchFn({ data: { token: token!, techId: t, leaderId: l } }), "research")} onOpenStore={() => { setLedgerOpen(true); sound.click(); }} onPrepareSite={(zone, s) => { setOpsFocusZoneId(zone.id); goPrepareAtBench(zone.id, s); }} onGoThere={(dest) => act(() => soloFlightFn({ data: { token: token!, ...goThereFnArgs(dest) } }), "soloFlight")} focusZoneId={opsFocusZoneId} onFocusConsumed={() => setOpsFocusZoneId(null)} />
+        <OperationsRoom state={state} now={now} raceId={state.race} token={token} onLeave={() => { const back = opsReturn?.tab ?? "camp"; if (opsReturn?.picker) setExpPickerSignal(Date.now()); setOpsReturn(null); setOpsFocusZoneId(null); switchTab(back); }} onNavigate={(t) => switchTab(t)} onEnterBattle={(battleId) => { requestBattleEntry(battleId); switchTab("battles"); }} onLaunchExpedition={(z, s) => act(() => launchFn({ data: { token: token!, zoneId: z, scientists: s } }), "launch")} onFormRaid={() => act(() => createRaidFn({ data: { token: token! } }), "createRaid")} onLaunchRaid={(raidId) => act(() => launchRaidFn({ data: { token: token!, raidId } }), "launchRaid")} onRallySite={({ name, zoneId, heart }) => act(() => rallyCreateFn({ data: { token: token!, name: `Rally at ${name}`.slice(0, 60), targetKind: heart ? "chorus-site" : "defense-point", targetLabel: name, zoneId, launchAt: Date.now() + 30 * 60_000 } }), "rally")} onRespondToRaid={(r) => { void respondToIncomingRaid(r); }} onEnterSiteGround={(zone) => requestReturnToAvatar(siteGroundId(zone.id))} onEnterHomeGround={() => { const hg = homeGroundOf(state); if (hg) requestReturnToAvatar(hg.id); }} onBeginResearch={(t, l) => act(() => beginResearchFn({ data: { token: token!, techId: t, leaderId: l } }), "research")} onOpenStore={() => { setLedgerOpen(true); sound.click(); }} onPrepareSite={(zone, s) => { setOpsFocusZoneId(zone.id); goPrepareAtBench(zone.id, s); }} onGoThere={(dest) => act(() => soloFlightFn({ data: { token: token!, ...goThereFnArgs(dest) } }), "soloFlight")} focusZoneId={opsFocusZoneId} onFocusConsumed={() => setOpsFocusZoneId(null)} />
         </StageBoundary>
       ) : tab === "circuit" ? (
         <StageBoundary stage="circuit" onBack={() => switchTab("colony")} backLabel="the Cradle">
@@ -2328,7 +2323,6 @@ function PlayPage() {
           // and its alert surface rallies the defense through the SAME
           // respond flow the klaxon overlay uses.
           onLaunchExpedition={(z, s) => act(() => launchFn({ data: { token: token!, zoneId: z, scientists: s } }), "launch")}
-          onCraft={(k, n) => act(() => craftFn({ data: { token: token!, kind: k, count: n, eventId: `sitebox-${Date.now()}` } }), "success")}
           onPrepareExpedition={goPrepareAtBench}
           sheetZoneId={circuitSheetZoneId}
           onSheetZoneConsumed={() => setCircuitSheetZoneId(null)}
@@ -2480,8 +2474,6 @@ function PlayPage() {
           token={token ?? undefined}
           onAction={(fn, label) => act(fn, label)}
           onNavigate={switchTab}
-          onCommitSupplies={(z, s) => act(() => launchFn({ data: { token: token!, zoneId: z, scientists: s } }), "launch")}
-          onCraftExpedition={(k, n) => act(() => craftFn({ data: { token: token!, kind: k, count: n, eventId: `sitebox-${Date.now()}` } }), "success")}
           onGoLabView={(view) => { setLabViewRequest({ view, nonce: Date.now() }); switchTab("lab"); }}
           onGoWorkshop={(kind) => { setBenchRequest({ kind, nonce: Date.now() }); switchTab("expeditions"); }}
         />
@@ -2591,7 +2583,6 @@ function PlayPage() {
           backTarget={backTarget}
           onOpenCircuitSite={(z) => openCircuitForSite(z)}
           onLaunchSite={(z, s) => act(() => launchFn({ data: { token: token!, zoneId: z, scientists: s } }), "launch")}
-          onCraftSite={(k, n) => act(() => craftFn({ data: { token: token!, kind: k, count: n, eventId: `sitebox-${Date.now()}` } }), "success")}
           onPrepareSite={goPrepareAtBench}
           externalFocus={worldFocus}
           onRelocateColony={relocateColony}
@@ -3993,13 +3984,6 @@ function ExpeditionTab({ state, now, zoneId, arrivalZoneId, onDismissArrival, on
   const spentGround = snapshotGhosts(state.siteEcology, now);
   const accessibleDeep = deepZones.filter((z) => state.resources.hazmat >= Math.max(1, hazmatPerScientist(z.radiationLevel)));
   const accessible = [...mildZones, ...accessibleDeep];
-  // LOCKED DEEP ROWS (owner walk, Nov 25 2026): a hangared deep site used
-  // to VANISH from this picker — no row, no name, no reason — while the
-  // hangar below gated it on the same stores count. The picker now names
-  // every locked deep site as a greyed row carrying the ledger
-  // (NEED / HAVE / SHORT, plus where the missing suits are sitting).
-  const lockedDeep = deepZones.filter((z) => !accessibleDeep.includes(z));
-  const racksHazmat = hazmatInRacks(state);
   // If the destination arrived from the globe it can be a deep site this
   // colony can't reach yet — the picker must still NAME it (the room is
   // showing that site on purpose), not silently display another site.
@@ -4013,14 +3997,10 @@ function ExpeditionTab({ state, now, zoneId, arrivalZoneId, onDismissArrival, on
   // marked Spent by its stability read, but the picker's rows are the
   // living country only.
   const selRetired = !!lifeFor(state.siteEcology, selZone.id)?.retiredAt;
-  // A LOCKED deep destination is never injected as a selectable head row
-  // (owner walk, Nov 25 2026): it stands in the locked rows below with
-  // its ledger, greyed — named, never silently selectable, never gone.
-  const selLockedDeep = isDeepZone(selZone.radiationLevel) && lockedDeep.some((z) => z.id === selZone.id);
   // The skinned site picker's rows: every reachable site, with the current
   // destination first when it arrived from the globe beyond this colony's
   // reach (a deep site) — the picker must show the site being explored.
-  const pickerZones = selListed || selRetired || selLockedDeep ? accessible : [selZone, ...accessible];
+  const pickerZones = selListed || selRetired ? accessible : [selZone, ...accessible];
   // SITE ARTWORK (owner 2026-10-25): the picker's face for a site is the
   // site's own ground — the yield painted in it — never the owner race's
   // planet (every site of a race wore the same world before tonight).
@@ -4077,28 +4057,6 @@ function ExpeditionTab({ state, now, zoneId, arrivalZoneId, onDismissArrival, on
       onDismissArrival();
     }
   };
-
-  // COMMIT SUPPLIES IN EVERY BOX (owner, Nov 25 2026): one handler set
-  // behind every site box on this page — the pad, the picker rows, the
-  // zone cards, the hangar cards. The pad's press routes through the
-  // shared flow: eligible → the pad's own commit() discipline runs
-  // exactly as before; short → the shortage pop-up (build supplies and
-  // then commit) instead of the old bespoke flashes.
-  const commitHandlers: CommitFlowHandlers = {
-    onLaunch,
-    onCraft: (k, n) => onCraft(k, n, `sitebox-${Date.now()}`),
-    onBuySupplies: onOpenStore,
-    onPrepare: (zone, s) => {
-      setSel(zone.id);
-      scrollToWorkshop();
-      const shorts = engineHelpers.benchShorts(state, zone, s);
-      onFlash(shorts.length > 0
-        ? t("play.exp.prepareFlash", "Short: {items} — the bench below forges them.", { items: benchShortItems(t, shorts) })
-        : t("play.exp.workshopFlash", "The Workshop is just below — forge what's missing, then Commit."));
-    },
-    onNote: onFlash,
-  };
-  const padFlow = useCommitFlow({ state, zone: selZone, scientists: sciN, handlers: commitHandlers, proceed: commit });
 
   // THE TRIP BRIEF (owner 2026-10-24): an Explore arrival from the globe
   // heads the page with the trip itself, as a LEDGER — need vs have vs
@@ -4527,55 +4485,9 @@ function ExpeditionTab({ state, now, zoneId, arrivalZoneId, onDismissArrival, on
                         description lives on the Circuit Map. A sibling of
                         the row's select button (never nested inside it);
                         leaving from here reopens the picker on return. */}
-                    <div className="flex items-center justify-end gap-2 px-3 pb-2">
-                      <CommitSuppliesButton state={state} zone={z} scientists={sciN} handlers={commitHandlers} testId={`commit-supplies-row-${z.id}`} className="min-h-[40px] rounded-lg bg-ember px-3 py-1.5 text-xs font-semibold text-black hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40" />
+                    <div className="flex justify-end px-3 pb-2">
                       <CircuitDetailsButton zoneId={z.id} onOpen={(id) => onOpenCircuit(id, true)} />
                     </div>
-                    </div>
-                  );
-                })}
-                {/* LOCKED DEEP ROWS (owner walk, Nov 25 2026): hangared
-                    deep sites stand in the picker too — greyed, named,
-                    carrying the ledger and where the suits are. Never
-                    omitted, never silent, never selectable. */}
-                {lockedDeep.map((z) => {
-                  const need = deepSiteSuitNeed(z);
-                  const have = Math.floor(state.resources.hazmat);
-                  const short = Math.max(0, need - have);
-                  const isSel = z.id === sel;
-                  return (
-                    <div
-                      key={z.id}
-                      data-testid={`site-row-locked-${z.id}`}
-                      className={`border-b border-white/5 bg-black/60 opacity-60 last:border-b-0 ${isSel ? "bg-amber-400/5" : ""}`}
-                    >
-                      <div className="flex w-full items-center gap-3 px-3 py-2.5">
-                        <img src={zoneThumb(z)} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover grayscale" />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate font-medium text-gray-300">🔒 {z.name} ☢️</span>
-                          <span className="block text-[11px] font-medium text-amber-300/90">
-                            {t("play.zones.lockedLedger", "🧥 NEED {need} · HAVE {have} · SHORT {short}", { need, have, short })}
-                          </span>
-                          {racksHazmat > 0 && (
-                            <span className="block text-[11px] text-gray-400">
-                              {t("play.zones.lockedRacks", "{n} more in vehicle racks", { n: racksHazmat })}
-                            </span>
-                          )}
-                        </span>
-                        <span className="flex max-w-[148px] shrink-0 flex-wrap justify-end gap-1 text-[11px]">
-                          <span className="rounded bg-white/5 px-2 py-0.5 text-red-300/80">{t("play.zones.risk", "Risk {n}", { n: z.risk })}</span>
-                          <span className="rounded bg-amber-400/10 px-2 py-0.5 text-amber-300/80">{t("play.zones.radiation", "☢️ {n}", { n: z.radiationLevel })}</span>
-                        </span>
-                        {isSel && <span className="shrink-0 rounded bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-gray-200">{t("play.zones.destinationTag", "Destination")}</span>}
-                      </div>
-                      {/* COMMIT SUPPLIES IN THE LOCKED ROW (owner
-                          ruling, Nov 25 2026): the same door the
-                          hangar card carries — the shortage pop-up
-                          builds the missing suits, then commits. */}
-                      <div className="flex items-center justify-end gap-2 px-3 pb-2">
-                        <CommitSuppliesButton state={state} zone={z} scientists={sciN} handlers={commitHandlers} testId={`commit-supplies-row-locked-${z.id}`} className="min-h-[40px] rounded-lg bg-ember px-3 py-1.5 text-xs font-semibold text-black hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40" />
-                        <CircuitDetailsButton zoneId={z.id} onOpen={(id) => onOpenCircuit(id, true)} />
-                      </div>
                     </div>
                   );
                 })}
@@ -4599,20 +4511,10 @@ function ExpeditionTab({ state, now, zoneId, arrivalZoneId, onDismissArrival, on
           <Tooltip content={tipT(t, "lab", "scientists", LAB_TIPS.scientists)}><label className="text-xs text-gray-400">{t("exp.scientists")}</label></Tooltip>
           <input type="number" min={1} max={state.scientists} value={sci} placeholder="1" onChange={(e) => setSci(e.target.value)} className="w-20 rounded-lg border border-white/15 bg-black/60 px-2 py-2 text-white outline-none focus:border-amber-400" />
           <Tooltip content={tip({ what: t("play.zones.tipCommitWhat", "Commit Supplies — launch this exploration."), does: t("play.zones.tipCommitDoes", "Spends the destination's Supplies cost and sends your team out in real time. Deep zones open the pre-launch risk pop-up first. Farther sites also draw on the convoy's fuel & battery stores."), how: t("play.zones.tipCommitHow", "Requires a stepped-out Cradle (Tier 0 kits), enough Supplies, a free field slot, and enough fuel/battery for the distance. Returns Embers (and maybe a Chipset) when it completes.") })}>
-            <button onClick={padFlow.press} disabled={padFlow.building} className="ms-auto min-h-[44px] rounded-lg bg-ember px-5 py-2 font-semibold text-black hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40">
-              {padFlow.building ? t("commit.buildingShort", "Building…") : t("play.exp.commitPrice", "Commit Supplies — {total} 📦", { total: selBill.totalSupplies.toLocaleString() })}
+            <button onClick={commit} className="ms-auto min-h-[44px] rounded-lg bg-ember px-5 py-2 font-semibold text-black hover:brightness-110">
+              {t("play.exp.commitPrice", "Commit Supplies — {total} 📦", { total: selBill.totalSupplies.toLocaleString() })}
             </button>
           </Tooltip>
-          {padFlow.modalOpen && (
-            <CommitShortageModal
-              state={state}
-              zone={selZone}
-              scientists={sciN}
-              handlers={commitHandlers}
-              onClose={() => padFlow.setModalOpen(false)}
-              onBuild={padFlow.buildFromModal}
-            />
-          )}
         </div>
       </div>
 
@@ -4658,11 +4560,6 @@ function ExpeditionTab({ state, now, zoneId, arrivalZoneId, onDismissArrival, on
               </div>
               <SiteYieldLine state={state} zone={z} scientists={sciN} className="mt-2" />
               <SiteNeeds state={state} zone={z} scientists={sciN} />
-              {/* COMMIT SUPPLIES IN THE BOX (owner, Nov 25 2026): the
-                  card commits its own run — no scroll back to the pad. */}
-              <div className="mt-3">
-                <CommitSuppliesButton state={state} zone={z} scientists={sciN} handlers={commitHandlers} testId={`commit-supplies-card-${z.id}`} className="min-h-[44px] rounded-lg bg-ember px-4 py-2 text-sm font-semibold text-black hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40" />
-              </div>
               {/* CIRCUIT SIGNPOST (owner 2026-10-24): every site entry
                   carries the button — the full description lives on the
                   Circuit Map, at this site's own node. */}
@@ -4724,23 +4621,6 @@ function ExpeditionTab({ state, now, zoneId, arrivalZoneId, onDismissArrival, on
               {locked ? (
                 <>
                 <p className="mt-2 text-xs text-amber-300/90">{t("play.zones.hangaredA", "🔒 Hangared — needs ")}<b className="text-amber-200">{t("play.zones.hangaredSuits", "{n} hazmat suit(s)", { n: Math.max(1, hazmatPerScientist(z.radiationLevel)) })}</b>{t("play.zones.hangaredB", " for a suited recon team before this deep site is reachable. Forge them in the 🏭 Workshop below.")}</p>
-                {/* THE LEDGER (owner walk, Nov 25 2026): the lock line
-                    carried NEED alone — the player could not see why it
-                    was still shut. HAVE and SHORT stand beside it now,
-                    and suits sitting in a vehicle rack are named. */}
-                <p className="mt-1 text-xs font-medium text-amber-200/90">
-                  {t("play.zones.hangaredLedger", "🧥 HAVE {have} · SHORT {short}", { have: Math.floor(state.resources.hazmat), short: Math.max(0, deepSiteSuitNeed(z) - Math.floor(state.resources.hazmat)) })}
-                  {racksHazmat > 0 ? t("play.zones.hangaredRacks", " — {n} more in vehicle racks", { n: racksHazmat }) : ""}
-                </p>
-                {/* COMMIT SUPPLIES IN THE LOCKED BOX (owner ruling,
-                    Nov 25 2026): the hangared box carries the door too —
-                    its shortage pop-up is where the missing hazmat
-                    suits get built, then the run commits. The locked
-                    box shipped without it and stranded the player
-                    short one suit (Dark Matter Observatory, live). */}
-                <div className="mt-3">
-                  <CommitSuppliesButton state={state} zone={z} scientists={sciN} handlers={commitHandlers} testId={`commit-supplies-hangar-${z.id}`} className="min-h-[44px] rounded-lg bg-ember px-4 py-2 text-sm font-semibold text-black hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40" />
-                </div>
                 {/* CIRCUIT SIGNPOST (owner 2026-10-24): even a hangared
                     site can be read about — its description lives on the
                     Circuit Map. */}
@@ -4773,9 +4653,9 @@ function ExpeditionTab({ state, now, zoneId, arrivalZoneId, onDismissArrival, on
               </>
             )}
               {!locked && (
-                <div className="mt-3">
-                  <CommitSuppliesButton state={state} zone={z} scientists={sciN} handlers={commitHandlers} testId={`commit-supplies-hangar-${z.id}`} className="min-h-[44px] rounded-lg bg-ember px-4 py-2 text-sm font-semibold text-black hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40" />
-                </div>
+                <button onClick={() => { setSel(z.id); sound.tab(); setRiskZone(null); }} disabled={sel === z.id} className="mt-2 rounded border border-white/15 px-3 py-1 text-xs text-gray-300 hover:bg-white/10 disabled:opacity-40">
+                  {sel === z.id ? t("play.zones.readyCommit", "✓ Ready — Commit Supplies above") : t("play.zones.selectDeep", "Select this deep site")}
+                </button>
               )}
             </div>
           );

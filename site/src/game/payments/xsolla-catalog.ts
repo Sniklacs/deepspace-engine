@@ -17,13 +17,11 @@
 // a row may be catalogued (the webhook recognises and can grant it) without
 // being offered in the storefront. The six time tokens lived in that state
 // until their shop surface landed (2026-10-15, owner ruling: tokens GO ON
-// SALE — players compressing the 12-week season is intended); sixteen of
-// the seventeen rows are enabled today — the Long-Haul Cart (held
-// 2026-11-22: its vehicle is unbuilt) is the only exception, at
-// `enabled: false`. The Quartermaster's Reserve was registered in the
-// Publisher catalog 2026-11-24 and the two Chronometer bundles' prices
-// were struck the same day; all three rows were flipped live on the
-// owner's direct order, 2026-11-25.
+// SALE — players compressing the 12-week season is intended); thirteen of
+// the seventeen rows are enabled today — the two bundle draft rows (pencil
+// prices), the Long-Haul Cart (held 2026-11-22: its vehicle is unbuilt)
+// and the Quartermaster's Reserve (added 2026-11-22, not yet registered
+// in the Publisher catalog) are the exceptions, at `enabled: false`.
 //
 // This module is PURE (no node imports) — the client uses it to list what is
 // sellable, and the unit tests import it directly.
@@ -39,14 +37,14 @@ export interface XsollaCatalogRow {
   enabled: boolean;
 }
 
-/** The Xsolla catalogue the game RECOGNISES — seventeen rows; sixteen
- *  sellable today, one recognised-but-not-offered (the held Long-Haul
- *  Cart, its vehicle unbuilt).
+/** The Xsolla catalogue the game RECOGNISES — seventeen rows; thirteen
+ *  sellable today, four recognised-but-not-offered (two bundle drafts,
+ *  the held Long-Haul Cart, the unregistered Quartermaster's Reserve).
  *
  *  EIGHT PACKS: Votive-small $4.99 · votive-steady $9.99 · votive-grand
  *           $19.99 · votive-circuit $39.99 · scavengers-kit $4.99 ·
  *           expeditionary-kit $9.99 · long-haul-cart $12.99 (HELD) ·
- *           quartermasters-reserve $19.99
+ *           quartermasters-reserve $19.99 (HELD — not yet registered)
  *  SEVEN TIME TOKENS (owner law 2026-11-13 — HALF A PENNY PER MINUTE,
  *  FLAT): 30m $0.15 · 1h $0.30 · 2h $0.60 · 8h $2.40 ·
  *           12h $3.60 · 24h $7.20 · 48h $14.40
@@ -54,11 +52,15 @@ export interface XsollaCatalogRow {
  *  THE 2-HOUR TOKEN went ON SALE with the flat law (2026-11-13): priced at
  *  the flat rate like every other rung, its row is `enabled: true`.
  *
- *  THE TOKEN BUNDLES (owner order 2026-10-27 — the store expansion):
- *  field set $2.59 · campaign vault $21.60, re-struck at the store's
- *  ~75% bundle rate against the flat-law ladder. The owner struck the
- *  prices 2026-11-24 (Field Chronometer Set · Campaign Chronometer
- *  Vault) and ordered both rows live 2026-11-25: `enabled: true`.
+ *  TWO DRAFT ROWS remain (owner order 2026-10-27 — the store expansion):
+ *  the TOKEN BUNDLES (field set $2.59 · campaign vault $21.60, re-struck at
+ *  the store's ~75% bundle rate against the flat-law ladder). Their prices
+ *  are PENCIL — awaiting the owner's grade — so both rows stay
+ *  `enabled: false`: catalogued (the webhook recognises and can grant
+ *  them) but NEVER offered in the storefront and refused by the mint until
+ *  the owner flips them. They are also not yet registered in Xsolla's
+ *  Publisher catalog; the SKU strings below are the ones to register,
+ *  unchanged, when the prices are graded.
  */
 export const XSOLLA_CATALOG: XsollaCatalogRow[] = [
   // ---- Votive packs (Cradle Ledger, monetization.ts §2.3) ----
@@ -73,10 +75,11 @@ export const XSOLLA_CATALOG: XsollaCatalogRow[] = [
   // unpriced vehicle — recognised (a paid order can still be named) but
   // never offered until the vehicle exists and is priced.
   { skuId: "long-haul-cart", amountUsd: 12.99, enabled: false },
-  // The Quartermaster's Reserve (2026-11-22): registered in Xsolla's
-  // Publisher catalog 2026-11-24; flipped live on the owner's order
-  // 2026-11-25.
-  { skuId: "quartermasters-reserve", amountUsd: 19.99, enabled: true },
+  // The Quartermaster's Reserve (2026-11-22): catalogued code-side so
+  // the tripwire pins its amount, but NOT registered in Xsolla's
+  // Publisher catalog yet — dashboard amounts are set on the owner's
+  // login. Enabled:false until that registration exists.
+  { skuId: "quartermasters-reserve", amountUsd: 19.99, enabled: false },
   // ---- The six TIME TOKENS (monetization.ts TIME_TOKEN_PACKS) ----
   //
   // A token row is HERE for two reasons: RECOGNITION (a paid token order must
@@ -92,10 +95,10 @@ export const XSOLLA_CATALOG: XsollaCatalogRow[] = [
   { skuId: "time-token-12h", amountUsd: 3.60, enabled: true },
   { skuId: "time-token-24h", amountUsd: 7.20, enabled: true },
   { skuId: "time-token-48h", amountUsd: 14.40, enabled: true },
-  // ---- TOKEN BUNDLES (2026-10-27 store expansion; prices struck
-  // 2026-11-24, live on the owner's order 2026-11-25). ----
-  { skuId: "time-token-bundle-field-set", amountUsd: 2.59, enabled: true },
-  { skuId: "time-token-bundle-campaign-vault", amountUsd: 21.60, enabled: true },
+  // ---- DRAFT ROWS (2026-10-27 store expansion — PENCIL prices, NOT on
+  // sale; see the catalogue comment above). ----
+  { skuId: "time-token-bundle-field-set", amountUsd: 2.59, enabled: false },
+  { skuId: "time-token-bundle-campaign-vault", amountUsd: 21.60, enabled: false },
 ];
 
 /** Where Xsolla sends the player back to after Pay Station. */
@@ -154,10 +157,9 @@ export function isSellable(skuId: string): boolean {
 }
 
 /** Every SKU the storefront may offer — the buy control's allow-list. The
- *  sixteen enabled rows today, tokens included (enabled 2026-10-15; the
- *  2h row joined them 2026-11-13; the Reserve and both Chronometer
- *  bundles joined 2026-11-25); the held Long-Haul Cart is NOT in this
- *  list until its hold lifts. */
+ *  thirteen enabled rows today, tokens included (enabled 2026-10-15; the
+ *  2h row joined them 2026-11-13); the held and draft rows are NOT in
+ *  this list until their holds lift. */
 export function sellableSkus(): string[] {
   return XSOLLA_CATALOG.filter((r) => r.enabled).map((r) => r.skuId);
 }

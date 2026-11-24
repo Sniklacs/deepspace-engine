@@ -1,6 +1,6 @@
 // debrief.test.ts — THE DAILY DEBRIEF (owner 2026-10-22).
 //
-// The pins that matter: the record rolls on the game's own day
+// The pins that matter: the record rolls on the game's own UTC day
 // (beside the devotion roll), per-day window state resets on the
 // roll; the inaugural roll has watched no night (standing only, no
 // overnight delta); actions refuse a stale day and unknown messages;
@@ -29,10 +29,10 @@ import { prologueState } from "./prologue/prologue-engine";
 import type { GameState } from "./types";
 import { emptyVehicleLoadouts, rackReadiness } from "./vehicle-loadouts";
 
-const DAY1 = Date.UTC(2026, 9, 22, 12, 0, 0); // 2026-10-22 12:00 UTC — inside game day 2026-10-22 (turns 10:00 UTC)
+const DAY1 = Date.UTC(2026, 9, 22, 8, 0, 0); // 2026-10-22 08:00 UTC
 const DAY1_LATE = Date.UTC(2026, 9, 22, 20, 0, 0);
-const DAY2 = Date.UTC(2026, 9, 23, 12, 0, 0); // the next game day
-const DAY_START = Date.UTC(2026, 9, 22, 10, 0, 0); // the reset hour — game day 2026-10-22 begins here
+const DAY2 = Date.UTC(2026, 9, 23, 7, 30, 0); // the next morning
+const DAY_START = Date.UTC(2026, 9, 22, 0, 0, 0);
 
 function state(now = DAY1): GameState {
   return prologueState(now, "watchers");
@@ -74,7 +74,7 @@ function beachhead(st: GameState, bunkers: never[]) {
 }
 
 describe("the day roll", () => {
-  test("rolls on the game's day; the inaugural roll watched no night", () => {
+  test("rolls on the game's UTC day; the inaugural roll watched no night", () => {
     const st = state();
     rollDebriefDay(st, DAY1);
     const d = ensureDebrief(st);
@@ -99,7 +99,7 @@ describe("the day roll", () => {
     expect(d.baselineWatched).toBe(true);
   });
 
-  test("day start math is the reset hour of the key", () => {
+  test("day start math is the UTC midnight of the key", () => {
     expect(debriefDayStartMs("2026-10-22")).toBe(DAY_START);
   });
 });
@@ -656,8 +656,8 @@ describe("the Beachhead check-in (sixth field)", () => {
 // one step on each watched day, renders never tick.
 // ===========================================================================
 
-const DAY3 = Date.UTC(2026, 9, 24, 12, 0, 0);
-const DAY4 = Date.UTC(2026, 9, 25, 12, 0, 0);
+const DAY3 = Date.UTC(2026, 9, 24, 7, 30, 0);
+const DAY4 = Date.UTC(2026, 9, 25, 7, 30, 0);
 
 /** A buggy entered into the loadout system: a Leader appointed her
  *  keeper-driver; stocked = her mechanics pack rides the rack. */

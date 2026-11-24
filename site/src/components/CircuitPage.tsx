@@ -33,7 +33,6 @@ import { SITE_GROUND_PREFIX } from "../game/site-ground";
 import { consumeReturnRequest, returnRequestSnapshot, subscribeReturnRequests } from "../game/presence-return";
 import { boardRequestSnapshot, consumeBoardRequest, subscribeBoardRequests, type BoardMachine } from "../game/board-request";
 import { currentZoneForSlot, slotIdOf, snapshotGhosts, zoneDefFor } from "../game/living-sites";
-import { warplateOffering } from "../game/forge";
 import { sectionRuinFor } from "../game/site-sections";
 import { siteFormForZone, siteFormGlyph } from "../game/ground/site-terrain";
 import { hash01 } from "../game/ground/ground-model";
@@ -136,8 +135,6 @@ export interface CircuitPageProps {
   /** SITE LAUNCH PAD (owner 2026-10-16): node sheets commit exploration
    *  launches in place, through the same launchFn the hangar uses. */
   onLaunchExpedition?: (zoneId: string, scientists: number) => void;
-  /** The pad's shortage pop-up BUILD step — the page's craft verb. */
-  onCraft?: (kind: import("../game/engine").CraftKind, count: number) => Promise<unknown> | unknown;
   /** PREPARE WALKS (owner 2026-10-24): the pad's Prepare door — the host
    *  walks the player to the Exploration Workshop bench for this site,
    *  onto the item that is short. */
@@ -181,7 +178,6 @@ export function CircuitPage({
   now,
   onBeginResearch,
   onLaunchExpedition,
-  onCraft,
   onPrepareExpedition,
   sheetZoneId,
   onSheetZoneConsumed,
@@ -1073,7 +1069,7 @@ export function CircuitPage({
       </Sheet>
 
       {/* node Sheet — the territory's story + published ground data (no war state) */}
-      <NodeSheet node={selNode} state={state} now={now} satCovered={satCovered} onOpenLab={onOpenLab} onBeginResearch={onBeginResearch} onLaunchExpedition={onLaunchExpedition} onCraft={onCraft} onPrepareExpedition={onPrepareExpedition} onBuySupplies={onLedger} onRespondToRaid={onRespondToRaid} onEnterSite={(zone) => { setSiteGroundZone(zone); setSel(null); }} onClose={() => { setSel(null); }} />
+      <NodeSheet node={selNode} state={state} now={now} satCovered={satCovered} onOpenLab={onOpenLab} onBeginResearch={onBeginResearch} onLaunchExpedition={onLaunchExpedition} onPrepareExpedition={onPrepareExpedition} onBuySupplies={onLedger} onRespondToRaid={onRespondToRaid} onEnterSite={(zone) => { setSiteGroundZone(zone); setSel(null); }} onClose={() => { setSel(null); }} />
 
       {/* THE SITE BUILD: the site's own ground, walked in person. */}
       {siteGroundZone && (
@@ -1550,7 +1546,7 @@ function CircuitAlertStrip({ raid, nodeName, now, onRespond, onOpenNode }: {
 }
 
 /* ---------------- node Sheet (the territory's story — no war state) ---------------- */
-function NodeSheet({ node, state, now, satCovered, onOpenLab, onBeginResearch, onLaunchExpedition, onCraft, onPrepareExpedition, onBuySupplies, onRespondToRaid, onEnterSite, onClose }: {
+function NodeSheet({ node, state, now, satCovered, onOpenLab, onBeginResearch, onLaunchExpedition, onPrepareExpedition, onBuySupplies, onRespondToRaid, onEnterSite, onClose }: {
   node?: AtlasNode;
   state: GameState;
   now?: number;
@@ -1558,8 +1554,6 @@ function NodeSheet({ node, state, now, satCovered, onOpenLab, onBeginResearch, o
   onOpenLab?: () => void;
   onBeginResearch?: (techId: string, leaderId: string) => void;
   onLaunchExpedition?: (zoneId: string, scientists: number) => void;
-  /** The pad's shortage pop-up BUILD step — the page's craft verb. */
-  onCraft?: (kind: import("../game/engine").CraftKind, count: number) => Promise<unknown> | unknown;
   /** PREPARE WALKS (owner 2026-10-24): the pad's Prepare door, hosted. */
   onPrepareExpedition?: (zoneId: string, scientists: number) => void;
   /** The pad's supplies remedy — the store (the page's Ledger door). */
@@ -1585,10 +1579,6 @@ function NodeSheet({ node, state, now, satCovered, onOpenLab, onBeginResearch, o
   const padZone = node?.zoneId
     ? (state.siteEcology ? currentZoneForSlot(state.siteEcology, node.zoneId) ?? null : ZONES.find((z) => z.id === node.zoneId) ?? null)
     : null;
-  // WARPLATE SIGN (owner walk, Nov 25 2026): the yields line names the
-  // per-day ground but could not name the per-run warplate drop — the
-  // numbers read from the same FORGE_CONFIG rows the drop rolls from.
-  const padWarplate = padZone ? warplateOffering(padZone) : null;
   const sheetTitle = padZone?.name ?? node?.name ?? "";
   // A predecessor that retired inside its grace window is named here —
   // the sheet tells the slot's whole story.
@@ -1692,7 +1682,6 @@ function NodeSheet({ node, state, now, satCovered, onOpenLab, onBeginResearch, o
                     {t("circuit.yieldsChipsets", "🧠 chipsets ≈{v}", { v: node.profile.chipsetsPerDay.toFixed(2) })} ·{" "}
                     {node.profile.plasmaPerDay ? <>{t("circuit.yieldsPlasma", "⚡ plasma {min}–{max}", { min: node.profile.plasmaPerDay[0], max: node.profile.plasmaPerDay[1] })} · </> : null}
                     {node.profile.mat ? t("circuit.yieldsMat", "📦 war-captured territory mat") : t("circuit.noMat", "📦 no mat")}
-                    {padWarplate ? <> · {t("circuit.yieldsWarplate", "⚔️ warplate {pct}% per run ({min}–{max})", { pct: padWarplate.chancePct, min: padWarplate.min, max: padWarplate.max })}</> : null}
                   </p>
                 )}
               </div>
@@ -1718,7 +1707,6 @@ function NodeSheet({ node, state, now, satCovered, onOpenLab, onBeginResearch, o
                 state={state}
                 zone={padZone}
                 onLaunch={onLaunchExpedition}
-                onCraft={onCraft}
                 onPrepare={onPrepareExpedition ? (zone, sci) => onPrepareExpedition(zone.id, sci) : undefined}
                 onBuySupplies={onBuySupplies}
               />

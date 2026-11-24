@@ -21,8 +21,7 @@ export type MailCategory =
   | "alliance" // war-band activity: joins, leaves, help, rallies
   | "update" // patch notes — what shipped
   | "supply" // sub colony supply upkeep
-  | "battle" // battle reports
-  | "expedition"; // expedition reports (Nov 24 2026 — a finished run's report, attrition included)
+  | "battle"; // battle reports
 
 /** Who sent it. */
 export type MailFrom = "system" | "alliance" | "player";

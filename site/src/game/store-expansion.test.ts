@@ -83,21 +83,19 @@ describe("the 2-hour token", () => {
 describe("the draft Xsolla rows", () => {
   test("seventeen rows: thirteen sellable, four recognised-but-not-offered", () => {
     expect(XSOLLA_CATALOG.length).toBe(17);
-    expect(sellableSkus().length).toBe(16);
-    // The Chronometer bundles: prices struck by the owner 2026-11-24,
-    // flipped live on his order 2026-11-25.
+    expect(sellableSkus().length).toBe(13);
     for (const sku of ["time-token-bundle-field-set", "time-token-bundle-campaign-vault"]) {
       expect(skuForXsollaSku(sku)).toBe(sku);
-      expect(isSellable(sku)).toBe(true);
+      expect(isSellable(sku)).toBe(false);
     }
-    // Store pass 2026-11-22, updated 2026-11-25: the Long-Haul Cart
-    // stays HELD (its vehicle is unbuilt and unpriced) — recognised,
-    // not offered. The Quartermaster's Reserve was registered in the
-    // Publisher catalog 2026-11-24 and flipped live 2026-11-25.
-    expect(skuForXsollaSku("long-haul-cart")).toBe("long-haul-cart");
-    expect(isSellable("long-haul-cart")).toBe(false);
-    expect(skuForXsollaSku("quartermasters-reserve")).toBe("quartermasters-reserve");
-    expect(isSellable("quartermasters-reserve")).toBe(true);
+    // Store pass 2026-11-22: the Long-Haul Cart is HELD (its vehicle
+    // is unbuilt and unpriced) and the Quartermaster's Reserve is
+    // catalogued but not yet registered — both recognised, neither
+    // offered.
+    for (const sku of ["long-haul-cart", "quartermasters-reserve"]) {
+      expect(skuForXsollaSku(sku)).toBe(sku);
+      expect(isSellable(sku)).toBe(false);
+    }
     // The standing sellable rows are untouched, and the 2h token
     // joined them when the flat law put it on sale.
     expect(isSellable("time-token-24h")).toBe(true);

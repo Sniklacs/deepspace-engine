@@ -14,9 +14,7 @@ import { renderToString } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import CommandOverview from "./CommandOverview";
 import { newGame } from "../game/engine";
-import { expeditionBill } from "../game/client-utils";
-import { getZone } from "../game/zones";
-import type { ExpeditionLanding, GameState } from "../game/types";
+import type { GameState } from "../game/types";
 
 const NOW = 1_760_000_000_000;
 const H = 3_600_000;
@@ -31,7 +29,7 @@ function stocked(): GameState {
   return s;
 }
 
-function render(state: GameState, wired = false): string {
+function render(state: GameState): string {
   return plain(
     renderToString(
       createElement(CommandOverview, {
@@ -39,36 +37,9 @@ function render(state: GameState, wired = false): string {
         now: NOW,
         onNavigate: noop,
         onOpenTradingPost: noop,
-        ...(wired ? { onCommitSupplies: noop } : {}),
       }),
     ),
   );
-}
-
-/** A colony that can actually field a run (the landings test's
- *  stocked shape): the eligibility mirror's gates all pass. */
-function launchReady(): GameState {
-  const s = stocked();
-  s.resources.gas = 100_000;
-  s.resources.battery = 100_000;
-  s.resources.skmech = 100_000;
-  s.resources.hazmat = 1_000;
-  s.resources.shots = 1_000;
-  s.resources.alloys = 1_000;
-  s.resources.medkit = 1;
-  s.resources.mechkit = 1;
-  s.resources.armorkit = 1;
-  return s;
-}
-
-function stampedLanding(partial: Partial<ExpeditionLanding>): ExpeditionLanding {
-  return {
-    id: "l-3", label: "First Light", zoneName: "Observatories of the Still Dark",
-    landedAt: NOW - H, outcome: "clean", embers: 41, suppliesScrap: 0, chipset: false,
-    plasma: 0, warplate: 0, relicDust: 0, relic: false, relicCore: 0, codices: 0,
-    hazmat: 0, shots: 0, sciLost: 0, zoneId: "observatories", scientists: 5,
-    ...partial,
-  };
 }
 
 describe("Command Overview — wiring", () => {
@@ -143,99 +114,5 @@ describe("Command Overview — render", () => {
     expect(html.includes("Came home mauled — the take was cut hard.")).toBe(true);
     expect(html.includes("3 scientists lost")).toBe(true);
     expect(html.includes("+9 Embers")).toBe(true);
-  });
-});
-
-describe("Command Overview — Commit Supplies + attrition (Nov 24 2026)", () => {
-  test("the Cradle screen hands the board the commit verb, and play.tsx wires it to launchFn", () => {
-    const cradle = readFileSync(new URL("./screens/CradleScreen.tsx", import.meta.url), "utf8");
-    expect(cradle.includes("onCommitSupplies={onCommitSupplies}")).toBe(true);
-    const play = readFileSync(new URL("../routes/play.tsx", import.meta.url), "utf8");
-    expect(
-      play.includes('onCommitSupplies={(z, s) => act(() => launchFn({ data: { token: token!, zoneId: z, scientists: s } }), "launch")}'),
-    ).toBe(true);
-  });
-
-  test("a stamped landing: the attrition line and the COMMIT button at the engine's own price", () => {
-    const s = launchReady();
-    s.expeditionLandings = [stampedLanding({ sciLost: 2, outcome: "mauled" })];
-    const bill = expeditionBill(s, getZone("observatories")!);
-    const html = render(s, true);
-    // Attrition: count, force sent, percentage — over the decision.
-    expect(html.includes('data-testid="co-attrition-l-3"')).toBe(true);
-    expect(html.includes("Attrition — 2 of 5 scientists lost · 40%")).toBe(true);
-    // The button: the act and the word, at the bill's own total.
-    expect(html.includes('data-testid="co-commit-l-3"')).toBe(true);
-    expect(html.includes(`COMMIT ${bill.totalSupplies.toLocaleString()} SUPPLIES`)).toBe(true);
-  });
-
-  test("a clean run's attrition line still stands and says none", () => {
-    const s = launchReady();
-    s.expeditionLandings = [stampedLanding({ sciLost: 0 })];
-    const html = render(s, true);
-    expect(html.includes("Attrition — none · the whole team came home")).toBe(true);
-    expect(html.includes('data-testid="co-commit-l-3"')).toBe(true);
-  });
-
-  test("short supplies: no button — the ledger stands in its place (NEED / HAVE / SHORT)", () => {
-    const s = launchReady();
-    s.resources.supplies = 10;
-    s.expeditionLandings = [stampedLanding({})];
-    const bill = expeditionBill(s, getZone("observatories")!);
-    const html = render(s, true);
-    expect(html.includes('data-testid="co-commit-l-3"')).toBe(false);
-    expect(html.includes('data-testid="co-commit-block-l-3"')).toBe(true);
-    expect(html.includes(`NEED ${bill.totalSupplies.toLocaleString()} SUPPLIES`)).toBe(true);
-    expect(html.includes("HAVE 10")).toBe(true);
-    expect(html.includes(`SHORT ${(bill.totalSupplies - 10).toLocaleString()}`)).toBe(true);
-  });
-
-  test("the team is away: the slots refusal stands on the box, in the pad's words", () => {
-    const s = launchReady();
-    s.expeditions.push({
-      id: "e-out", zoneId: "observatories", label: "Dust Team", assignedScientists: 2,
-      suppliesCost: 0, startedAt: NOW, durationMs: 6 * H, status: "out",
-    });
-    s.expeditionLandings = [stampedLanding({})];
-    const html = render(s, true);
-    expect(html.includes('data-testid="co-commit-l-3"')).toBe(false);
-    expect(html.includes("All field teams are out")).toBe(true);
-  });
-
-  test("spent ground: the box says the ground retired — no button, no launch", () => {
-    const s = launchReady();
-    s.siteEcology = {
-      lives: {
-        observatories: {
-          zoneId: "observatories", slotId: "observatories", generation: 0,
-          capacityMax: 100, capacityLeft: 0, velocity: 0, bornAt: NOW - H, retiredAt: NOW - 60_000,
-        },
-      },
-      risen: {},
-    };
-    s.expeditionLandings = [stampedLanding({})];
-    const html = render(s, true);
-    expect(html.includes('data-testid="co-commit-l-3"')).toBe(false);
-    expect(html.includes("is spent — that ground has retired")).toBe(true);
-  });
-
-  test("a pre-stamp landing: the attrition count stands, no commit block is invented", () => {
-    const s = launchReady();
-    const legacy = stampedLanding({ sciLost: 3, outcome: "mauled" });
-    delete legacy.zoneId;
-    delete legacy.scientists;
-    s.expeditionLandings = [legacy];
-    const html = render(s, true);
-    expect(html.includes("Attrition — 3 scientists lost")).toBe(true);
-    expect(html.includes('data-testid="co-commit-l-3"')).toBe(false);
-    expect(html.includes('data-testid="co-commit-block-l-3"')).toBe(false);
-  });
-
-  test("unwired (no commit verb handed down): stamped landings carry no button", () => {
-    const s = launchReady();
-    s.expeditionLandings = [stampedLanding({})];
-    const html = render(s, false);
-    expect(html.includes('data-testid="co-commit-l-3"')).toBe(false);
-    expect(html.includes("Attrition — none · the whole team came home")).toBe(true);
   });
 });

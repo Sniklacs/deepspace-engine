@@ -6,7 +6,6 @@ import appCss from "~/styles/app.css?url";
 import { bootScript } from "~/game/i18n";
 import { IS_TEST_SURFACE, OG_IMAGE_URL, SITE_ORIGIN } from "~/game/site-origin";
 import { inspectTranslator } from "~/game/translate";
-import { consumeDoorArrival } from "~/game/door-stash";
 import { initWindowAppearance } from "~/game/windows/window-appearance";
 import { registerServiceWorker } from "~/game/pwa/register";
 import UpdateBanner from "~/components/shell/UpdateBanner";
@@ -166,12 +165,6 @@ function RootComponent() {
   }, []);
 
   useEffect(() => {
-    // THE CROSSING (funnel fix, Nov 25 2026): if this arrival rode in on
-    // a claim made on a sibling origin, land it — stash the claimed
-    // world on THIS origin and strip the one-time ?door= param (the
-    // ?lang= pin stays; it is the device store's own mechanism). Runs on
-    // every route; readDoorStash covers reads that happen earlier.
-    consumeDoorArrival();
     void registerServiceWorker();
     // The player's window chrome (Hans 2026-10-02): paint the saved
     // translucency + tint before anything else draws a window.
