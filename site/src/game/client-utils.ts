@@ -24,7 +24,6 @@ import {
   domainAtMaxLevel,
   scientistCapacity,
   isDeepZone,
-  deepSiteSuitNeed,
   requiredGear,
   convoyNeeds,
   lossPct,
@@ -401,20 +400,6 @@ export function expeditionBenchShorts(state: GameState, zone: Zone, scientists: 
   push("battery", r.battery, convoy.battery);
   push("skmech", r.skmech, convoy.skmech);
   return out;
-}
-
-/** THE DEEP-SITE SUIT GATE — how many hazmat suits a deep site's
- *  hangar lock is short: the suit set a recon team needs standing in
- *  colony stores (deepSiteSuitNeed), against what's held. Zero for
- *  mild ground and for a deep site whose set is complete. Launch
- *  eligibility never counts the suits (an under-geared run is legal
- *  and pays in radiation) — this gate is the HANGAR's, and it is the
- *  one count behind the locked boxes' ledgers and the commit flow's
- *  build-the-missing-suits door, so the two can never disagree about
- *  why the site is shut or what opens it. */
-export function expeditionDeepSuitShort(state: GameState, zone: Zone): number {
-  if (!isDeepZone(zone.radiationLevel)) return 0;
-  return Math.max(0, deepSiteSuitNeed(zone) - Math.floor(state.resources.hazmat));
 }
 
 /** THE BLOCKING BENCH CRAFTS — the bench-made items whose absence is

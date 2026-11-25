@@ -188,12 +188,8 @@ const TILT_MAX = 55;
 type ViewState = { spin: number; tilt: number; scale: number; targetScale: number };
 
 /** Snap-to-site request (owner 2026-10-04): center the globe on (lat, lon).
- *  `nonce` re-triggers the ease even for the same target (fresh tap).
- *  `layer` (Nov 24 2026): the caller may name the layer its destination
- *  lives on — the landing forces that layer standing (persisted like any
- *  toggle) so the flown-to place is actually in view, never hidden behind
- *  a layer the player had toggled off. */
-export type GlobeFocusTarget = { lat: number; lon: number; nonce: number; layer?: GlobeLayerId };
+ *  `nonce` re-triggers the ease even for the same target (fresh tap). */
+export type GlobeFocusTarget = { lat: number; lon: number; nonce: number };
 
 /** Spin/tilt that centers (lat, lon) on screen. From projectGlobe's math,
  *  spin = −lon centers the meridian; tilt = lat centers the latitude,
@@ -2034,19 +2030,6 @@ export default function WorldGlobe({
     if (!focusTarget) return;
     if (focusTarget.nonce === focusLandedNonce.current) return;
     focusLandedNonce.current = focusTarget.nonce;
-    // A caller that names its layer (the Chorus alert chip names
-    // "chorus") gets that layer standing on landing — the same force-on
-    // + persist as openHomeSheet — so the destination is in view even
-    // when the player had toggled the layer off.
-    if (focusTarget.layer) {
-      const layer = focusTarget.layer;
-      setLayersOn((prev) => {
-        if (prev[layer]) return prev;
-        const next = { ...prev, [layer]: true };
-        try { localStorage.setItem(LAYER_STORE_KEY, JSON.stringify(next)); } catch { /* private mode */ }
-        return next;
-      });
-    }
     pingRef.current = { lat: focusTarget.lat, lon: focusTarget.lon, startedAt: Date.now() };
     let best: GlobeMarker | null = null;
     let bestD = 2.5; // degrees — a marker "on" the flown-to ground

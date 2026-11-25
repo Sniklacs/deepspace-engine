@@ -38,12 +38,6 @@ import {
   assignBarracksHeroFn,
   saveFormationPlanFn,
   createFormationFn,
-  loadFormationTroopsFn,
-  unloadFormationTroopsFn,
-  deleteFormationFn,
-  setFormationLockedFn,
-  setFormationLeaderFn,
-  squadLibrarySyncFn,
   beachheadOrderFn,
   waypointsSyncFn,
   forwardBaseShipFn,
@@ -218,7 +212,7 @@ import PageBanner from "../components/PageBanner";
 import { Icon } from "../components/icons";
 import StarMap from "../components/StarMap";
 import { KNOWN_SERVERS, type KnownServer } from "../game/servers";
-import { buildDoorArrivalUrl, clearDoorStash, readDoorStash } from "../game/door-stash";
+import { clearDoorStash, readDoorStash } from "../game/door-stash";
 import { ForgedRack } from "../components/ForgeViews";
 import TurretPackBench from "../components/TurretPackBench";
 import ProductionBench from "../components/ProductionBench";
@@ -228,12 +222,8 @@ import ArrivalPage from "../components/ArrivalPage";
 import WorldMapView from "../components/WorldMapView";
 import type { GlobeFocusTarget } from "../components/WorldGlobe";
 import { requestGlobeFocus, subscribeGlobeFocus, takeGlobeFocus } from "../game/globe-focus-store";
-import { feedCallInFormations, subscribeFormationCallIn } from "../game/formation-callin-store";
-import { formationShortages, formationTroopsByType } from "../game/formations";
-import { pushCommsLine } from "../game/comms-store";
-import { label, type TroopType } from "../game/war/troops";
 import { subscribeRallyEntry, takeRallyEntry } from "../game/rally-entry";
-import { chorusHeartGlobePosition, siteTier, worldSiteGlobePosition } from "../game/globe-layers";
+import { siteTier, worldSiteGlobePosition } from "../game/globe-layers";
 import BattlesTab from "../components/BattlesTab";
 import BeachheadPage from "../components/BeachheadPage";
 import CampStage from "../components/CampStage";
@@ -1476,44 +1466,6 @@ function PlayPage() {
     [],
   );
 
-  // FORMATION CALL-IN (Hans, Nov 24 2026): play.tsx feeds the field
-  // comms' formation list from state and answers CALL requests on
-  // the comms rail with the truth. No engine verb summons a standby
-  // formation into a running battle (the named gap) — the answer
-  // says exactly where she stands and where formations enter.
-  useEffect(() => {
-    if (!state) { feedCallInFormations([]); return; }
-    const list = (state.formations?.formations ?? []).map((f) => {
-      const byType = formationTroopsByType(f);
-      const composition = (Object.entries(byType) as [TroopType, number][])
-        .filter(([, n]) => n > 0)
-        .map(([t, n]) => `${n} ${label(t)}`)
-        .join(" · ");
-      const shortages = formationShortages(f)
-        .filter((s) => s.short > 0)
-        .map((s) => `SHORT ${s.short} ${label(s.type)}`)
-        .join(" · ");
-      return {
-        id: f.id, name: f.name, heroName: f.heroName, status: f.status,
-        locked: !!f.locked, composition, shortages,
-      };
-    });
-    feedCallInFormations(list);
-  }, [state]);
-  useEffect(
-    () =>
-      subscribeFormationCallIn((f) => {
-        if (f.status !== "standby") {
-          pushCommsLine(null, `${f.name} is already out with her raid — she's in the field, not on standby.`, true);
-        } else if (!f.heroName) {
-          pushCommsLine(null, `${f.name} — no leader: she doesn't go out. Give her a leader in the Formation Room and she'll march.`, true);
-        } else {
-          pushCommsLine(null, `${f.name} stands ready under ${f.heroName}${f.composition ? ` — ${f.composition}` : ""}${f.shortages ? ` · ${f.shortages}` : ""}. No road runs a fresh formation into a standing fight: formations enter at the deploy, before the fight is joined. She marches from the Formations deck.`, true);
-        }
-      }),
-    [],
-  );
-
   // THE RALLY-BOARD DOOR (rally finish, Nov 12 2026): the JOIN card's
   // "Create a rally" door asks for the board — land on the Alliance
   // tab, where the muster board and its creation form stand.
@@ -2022,10 +1974,7 @@ function PlayPage() {
             return;
           }
         } catch { /* fall through to navigate */ }
-        // THE CROSSING (funnel fix, Nov 25 2026): same law as the
-        // landing door — an away pick lands in the world's /play with
-        // the claim and language riding the URL, never on its landing.
-        window.location.href = buildDoorArrivalUrl(server, deviceSnapshot().lang);
+        window.location.href = server.url;
       };
       return (
         <div className="min-h-screen bg-[#070910] text-gray-200">
@@ -2253,17 +2202,12 @@ function PlayPage() {
         </StageBoundary>
       ) : tab === "room-formation" ? (
         <StageBoundary stage="room-formation" onBack={() => switchTab("camp")} backLabel="Camp">
-        <FormationRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onOpenOfficer={() => { openWindow("help-guide"); sound.click(); }} onSaveFormationPlan={(formationId, plan) => act(() => saveFormationPlanFn({ data: { token: token!, formationId, plan } }), "save formation plan")} onLoadTroops={async (formationId, shipId, type, count) => { const res = await act(() => loadFormationTroopsFn({ data: { token: token!, formationId, shipId, type, count } }), "load formation troops"); return !!res?.ok; }} onUnloadTroops={async (formationId, shipId, type, count) => { const res = await act(() => unloadFormationTroopsFn({ data: { token: token!, formationId, shipId, type, count } }), "unload formation troops"); return !!res?.ok; }} onDeleteFormation={async (formationId) => { const res = await act(() => deleteFormationFn({ data: { token: token!, formationId } }), "break down formation"); return !!res?.ok; }} onSetLocked={async (formationId, locked) => { const res = await act(() => setFormationLockedFn({ data: { token: token!, formationId, locked } }), locked ? "lock formation" : "unlock formation"); return !!res?.ok; }} onSetLeader={async (formationId, heroId) => { const res = await act(() => setFormationLeaderFn({ data: { token: token!, formationId, heroId } }), heroId ? "set formation leader" : "clear formation leader"); return !!res?.ok; }} onSquadLibrary={(library) => { squadLibrarySyncFn({ data: { token: token!, library } }).catch(() => {}); }} onCreateFormation={async (name, type, heroId) => {
+        <FormationRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onOpenOfficer={() => { openWindow("help-guide"); sound.click(); }} onSaveFormationPlan={(formationId, plan) => act(() => saveFormationPlanFn({ data: { token: token!, formationId, plan } }), "save formation plan")} onOpenLoadout={() => switchTab("formations")} onCreateFormation={async (name, type, heroId) => {
           // MAKE (Formation Room re-carry, Nov 24 2026): the room's
           // CARVE NEW stone fires the real create verb; the new
           // formation is found in the returned state the same way
           // the Formations tab's muster finds it (name + leader).
           try {
-            // The created formation is found by NEW ID, never by name:
-            // the engine files a taken name under the next free number
-            // (distinctFormationName), so a name match could land on
-            // the older twin instead of the one just carved.
-            const beforeIds = new Set((state.formations?.formations ?? []).map((f) => f.id));
             const res = await createFormationFn({ data: { token: token!, name, type, heroId } });
             if (res && (res as { signedOut?: boolean }).signedOut) { localLogout(); return null; }
             if (res && (res as { state?: GameState | null }).state) {
@@ -2272,7 +2216,7 @@ function PlayPage() {
             }
             if (!res || (res as { ok?: boolean }).ok === false) return null;
             const fresh = (res as { state?: GameState }).state?.formations?.formations ?? [];
-            const created = fresh.find((f) => !beforeIds.has(f.id) && f.heroId === heroId);
+            const created = fresh.find((f) => f.name === name && f.heroId === heroId && f.status === "standby");
             return created?.id ?? null;
           } catch { return null; }
         }} />
@@ -2364,17 +2308,7 @@ function PlayPage() {
         onReports={() => { reportsSeenRef.current = reports.length; setReportsSeen(reports.length); setReportOpen(true); sound.click(); }}
         onMailbox={() => { setMailboxOpen(true); sound.click(); }}
         onOpenStores={() => { setCradleOpen(true); sound.click(); }}
-        onAlertGo={() => {
-          // TRUTH IN DOORS (Nov 24 2026): the chip says "Chorus" — its
-          // door flies to the Chorus heart on the globe, chorus layer
-          // forced standing. (It used to open the colony tab, a place
-          // with no Chorus in it at all.) The chip is the attention
-          // gauge, not a strike alert — strikes carry the klaxon
-          // overlay and its own doors.
-          const heart = chorusHeartGlobePosition();
-          requestGlobeFocus(heart.lat, heart.lon, "chorus");
-          sound.click();
-        }}
+        onAlertGo={() => switchTab("colony")}
         onBack={goBack}
         backTarget={backTarget}
         windowCtx={{
@@ -4568,12 +4502,7 @@ function ExpeditionTab({ state, now, zoneId, arrivalZoneId, onDismissArrival, on
                         </span>
                         {isSel && <span className="shrink-0 rounded bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-gray-200">{t("play.zones.destinationTag", "Destination")}</span>}
                       </div>
-                      {/* COMMIT SUPPLIES IN THE LOCKED ROW (owner
-                          ruling, Nov 25 2026): the same door the
-                          hangar card carries — the shortage pop-up
-                          builds the missing suits, then commits. */}
-                      <div className="flex items-center justify-end gap-2 px-3 pb-2">
-                        <CommitSuppliesButton state={state} zone={z} scientists={sciN} handlers={commitHandlers} testId={`commit-supplies-row-locked-${z.id}`} className="min-h-[40px] rounded-lg bg-ember px-3 py-1.5 text-xs font-semibold text-black hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40" />
+                      <div className="flex justify-end px-3 pb-2">
                         <CircuitDetailsButton zoneId={z.id} onOpen={(id) => onOpenCircuit(id, true)} />
                       </div>
                     </div>
@@ -4732,15 +4661,6 @@ function ExpeditionTab({ state, now, zoneId, arrivalZoneId, onDismissArrival, on
                   {t("play.zones.hangaredLedger", "🧥 HAVE {have} · SHORT {short}", { have: Math.floor(state.resources.hazmat), short: Math.max(0, deepSiteSuitNeed(z) - Math.floor(state.resources.hazmat)) })}
                   {racksHazmat > 0 ? t("play.zones.hangaredRacks", " — {n} more in vehicle racks", { n: racksHazmat }) : ""}
                 </p>
-                {/* COMMIT SUPPLIES IN THE LOCKED BOX (owner ruling,
-                    Nov 25 2026): the hangared box carries the door too —
-                    its shortage pop-up is where the missing hazmat
-                    suits get built, then the run commits. The locked
-                    box shipped without it and stranded the player
-                    short one suit (Dark Matter Observatory, live). */}
-                <div className="mt-3">
-                  <CommitSuppliesButton state={state} zone={z} scientists={sciN} handlers={commitHandlers} testId={`commit-supplies-hangar-${z.id}`} className="min-h-[44px] rounded-lg bg-ember px-4 py-2 text-sm font-semibold text-black hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40" />
-                </div>
                 {/* CIRCUIT SIGNPOST (owner 2026-10-24): even a hangared
                     site can be read about — its description lives on the
                     Circuit Map. */}

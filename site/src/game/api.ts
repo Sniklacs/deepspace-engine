@@ -128,7 +128,6 @@ import {
   sanitizeWaypointBook,
   sanitizeWaypointState,
 } from "./waypoints";
-import { sanitizeSquadLibrary } from "./squad-library";
 import { HOME_GROUND_ID } from "./home-ground";
 import { ensureVehicleMachines, storeVehicleMachines } from "./vehicle-persistence";
 import {
@@ -3657,40 +3656,6 @@ const waypointsSyncFn = createServerFn({ method: "POST" }).validator(
   return { ok: true, state: publicState(st) };
 });
 
-// THE SQUAD LIBRARY (Hans, Nov 24 2026; game/squad-library.ts): the
-// player's saved squads, posted whole by the Formation Room whenever
-// the library changes — a record, not an action, exactly the
-// waypoint book's posture. squad-library.ts sanitizes every write,
-// so what lands in the save is always a library the law allows; the
-// handler only routes and persists. An empty library clears it.
-const squadLibrarySyncFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    library: z.array(z.object({
-      id: z.string(),
-      name: z.string(),
-      type: z.string(),
-      count: z.number(),
-      role: z.string(),
-      category: z.string().optional(),
-      duties: z.array(z.string()),
-      customLists: z.array(z.object({ name: z.string(), actions: z.array(z.string()) })),
-      savedAt: z.number(),
-    })).max(32),
-  })
-).handler(async ({ data }): Promise<GameResult> => {
-  const accountId = await accountForToken(data.token);
-  if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const st = await loadActiveState(accountId);
-  if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const clean = sanitizeSquadLibrary(data.library);
-  if (clean.length === 0) delete st.squadLibrary;
-  else st.squadLibrary = clean;
-  const saved = await saveActiveState(accountId, st);
-  if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
-  return { ok: true, state: publicState(st) };
-});
-
 // SHARED COMMS POOL (owner, Nov 12 2026 — game/war/command-pool.ts):
 // the community command floor's server side. A share is WORDS ONLY —
 // a phrase and the real order template it stands for; no audio or
@@ -5869,36 +5834,6 @@ const deleteFormationFn = createServerFn({ method: "POST" }).validator(
   const st = await loadActiveState(accountId);
   if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
   const res = engine.deleteFormation(st, data.formationId, Date.now());
-  if (res.ok && res.state) {
-    const saved = await saveActiveState(accountId, res.state);
-    if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
-  }
-  return { ok: res.ok, error: res.error, state: res.state ? publicState(res.state) : undefined };
-});
-
-const setFormationLockedFn = createServerFn({ method: "POST" }).validator(
-  z.object({ token: z.string(), formationId: z.string(), locked: z.boolean() })
-).handler(async ({ data }): Promise<GameResult> => {
-  const accountId = await accountForToken(data.token);
-  if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const st = await loadActiveState(accountId);
-  if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const res = engine.setFormationLocked(st, data.formationId, data.locked, Date.now());
-  if (res.ok && res.state) {
-    const saved = await saveActiveState(accountId, res.state);
-    if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
-  }
-  return { ok: res.ok, error: res.error, state: res.state ? publicState(res.state) : undefined };
-});
-
-const setFormationLeaderFn = createServerFn({ method: "POST" }).validator(
-  z.object({ token: z.string(), formationId: z.string(), heroId: z.string() })
-).handler(async ({ data }): Promise<GameResult> => {
-  const accountId = await accountForToken(data.token);
-  if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const st = await loadActiveState(accountId);
-  if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const res = engine.setFormationLeader(st, data.formationId, data.heroId, Date.now());
   if (res.ok && res.state) {
     const saved = await saveActiveState(accountId, res.state);
     if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
@@ -9229,8 +9164,6 @@ export {
   stageFormationSuppliesFn,
   unstageFormationSuppliesFn,
   deleteFormationFn,
-  setFormationLockedFn,
-  setFormationLeaderFn,
   deployFormationFn,
   saveFormationPlanFn,
   joinRaidFn,
@@ -9267,7 +9200,6 @@ export {
   vehicleMachinesSyncFn,
   presenceStandFn,
   waypointsSyncFn,
-  squadLibrarySyncFn,
   shareCommandPhraseFn,
   retractCommandPhraseFn,
   unshareCommandPoolFn,

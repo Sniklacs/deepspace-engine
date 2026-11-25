@@ -216,7 +216,6 @@ import { ensureArena, expireArenaChallenges, resolveArenaBattles } from "./war/a
 import { ensureDuels, expireDuels, resolveDuelBattles } from "./war/duels";
 import {
   advanceTroopHome,
-  availableWeight,
   backfillTiers,
   emptyTroopHome,
   addCohort,
@@ -333,11 +332,8 @@ import { alignedRefusal } from "./diplomacy";
 import {
   assignFormationShip as assignFormationShipPure,
   createFormation as createFormationPure,
-  distinctFormationName,
   emptyFormationsState,
   formationDeployBlocker,
-  formationLockRefusal,
-  formationShortages,
   formationTroopsByType,
   sanitizeFormationPlan,
   type FormationPlan,
@@ -6193,21 +6189,6 @@ export function ensureFormations(state: GameState): { formations: Formation[]; s
   if (!s.formations || !Array.isArray(s.formations.formations)) {
     s.formations = emptyFormationsState();
   }
-  // NAME HEAL (Hans, Nov 24 2026 — the call-in confusion): a formation
-  // never stands nameless, and no two stand alike. The create verb has
-  // always refused a blank name, but scarred/legacy records can carry
-  // one, and duplicate names were always allowed — in a call-in list
-  // the twins read as one formation stacked on itself. Heal at the
-  // ensure, the scar family's pattern: blank → "Formation <seq>";
-  // a name already standing → the next free number, in filed order.
-  // Idempotent: once every name stands distinct, this changes nothing.
-  const seen = new Set<string>();
-  for (const f of s.formations.formations) {
-    const clean = (f.name ?? "").trim();
-    const base = clean || `Formation ${f.seq ?? 0}`;
-    f.name = seen.has(base) ? distinctFormationName([...seen].map((name) => ({ name })), base) : base;
-    seen.add(f.name);
-  }
   return s.formations;
 }
 
@@ -6589,11 +6570,7 @@ function heroLeadingFormation(state: GameState, heroId: string, exceptId?: strin
   );
 }
 
-/** Create a formation. A formation is a DESIGN (Hans's correction,
- *  Nov 24 2026): NO leader and NO troops are required to create and
- *  save one — she stands saved, short, and says what she's short on.
- *  The leader gate stands at the field door (formationDeployBlocker
- *  via deployFormationAsRaid), never here. heroId "" = leaderless. */
+/** Create a formation. The hero leader is REQUIRED — no hero, no formation. */
 export function createFormation(
   state: GameState,
   name: string,
@@ -6602,66 +6579,23 @@ export function createFormation(
   now = Date.now(),
 ): { ok: boolean; error?: string; state: GameState; formationId?: string } {
   advance(state, now);
-  let heroName = "";
-  if (heroId) {
-    const roster = formationLeaderRoster(state);
-    const hero = roster.find((h) => h.id === heroId);
-    if (!hero) {
-      return fail("That hero isn't on your roster — pick a leader from your own heroes, or none for now.");
-    }
-    const busy = heroLeadingFormation(state, heroId);
-    if (busy) {
-      return fail(`${hero.name} already leads "${busy.name}" — one hero, one formation.`);
-    }
-    heroName = hero.name;
-  }
-  const fs = ensureFormations(state);
-  const res = createFormationPure(name, type, heroId, heroName, fs.seq, now);
-  if (!res.ok || !res.formation) return fail(res.error ?? "Could not create the formation.");
-  fs.seq += 1;
-  // Never a silent twin: a name already standing takes the next
-  // free number (distinctFormationName — the waypoint discipline).
-  res.formation.name = distinctFormationName(fs.formations, res.formation.name);
-  fs.formations.push(res.formation);
-  log(state, heroName
-    ? `🛡️ Formation "${res.formation.name}" mustered under ${heroName}. Reserve ships and load troops — it's on standby.`
-    : `🛡️ Formation "${res.formation.name}" mustered — no leader yet. She saves as designed; she doesn't go out until a leader stands over her.`);
-  accrueBarracksTrainingXp(state, "formation", 1); // making formations seasons the Barracks hero
-  return { ok: true, state, formationId: res.formation.id };
-}
-
-/** Set (or clear) a standby formation's leader. The leader is part
- *  of the design: the lock guards it like every other change, one
- *  hero leads one standby formation, and clearing ("" heroId) is
- *  the pick's undo. The field door reads the result. */
-export function setFormationLeader(
-  state: GameState,
-  formationId: string,
-  heroId: string,
-  now = Date.now(),
-): { ok: boolean; error?: string; state: GameState } {
-  advance(state, now);
-  const fs = ensureFormations(state);
-  const f = fs.formations.find((x) => x.id === formationId);
-  if (!f) return fail("That formation is gone.");
-  if (f.status !== "standby") return fail("That formation already deployed — her leader rides with her.");
-  const lockRefusal = formationLockRefusal(f);
-  if (lockRefusal) return fail(lockRefusal);
-  if (!heroId) {
-    f.heroId = "";
-    f.heroName = "";
-    log(state, `🎖 "${f.name}" stands leaderless for now — she saves as designed, and doesn't go out.`);
-    return { ok: true, state };
-  }
   const roster = formationLeaderRoster(state);
   const hero = roster.find((h) => h.id === heroId);
-  if (!hero) return fail("That hero isn't on your roster.");
-  const busy = heroLeadingFormation(state, heroId, f.id);
-  if (busy) return fail(`${hero.name} already leads "${busy.name}" — one hero, one formation.`);
-  f.heroId = hero.id;
-  f.heroName = hero.name;
-  log(state, `🎖 ${hero.name} takes the lead of "${f.name}" — the field door stands open to her now.`);
-  return { ok: true, state };
+  if (!hero) {
+    return fail("Pick a hero to lead the formation — a formation doesn't march without one.");
+  }
+  const busy = heroLeadingFormation(state, heroId);
+  if (busy) {
+    return fail(`${hero.name} already leads "${busy.name}" — one hero, one formation.`);
+  }
+  const fs = ensureFormations(state);
+  const res = createFormationPure(name, type, heroId, hero.name, fs.seq, now);
+  if (!res.ok || !res.formation) return fail(res.error ?? "Could not create the formation.");
+  fs.seq += 1;
+  fs.formations.push(res.formation);
+  log(state, `🛡️ Formation "${res.formation.name}" mustered under ${hero.name}. Reserve ships and load troops — it's on standby.`);
+  accrueBarracksTrainingXp(state, "formation", 1); // making formations seasons the Barracks hero
+  return { ok: true, state, formationId: res.formation.id };
 }
 
 /** Find a jump ship by id across personal + alliance fleets. */
@@ -6693,8 +6627,6 @@ export function assignFormationShip(
   advance(state, now);
   const f = findFormation(state, formationId);
   if (!f) return fail("Formation not found.");
-  const lockRefusal = formationLockRefusal(f);
-  if (lockRefusal) return fail(lockRefusal);
   const ship = findFleetShip(state, shipId);
   if (!ship) return fail("Ship not found in your fleet.");
   if (ship.status !== "ready") {
@@ -6722,8 +6654,6 @@ export function removeFormationShip(
   ensureTroops(state, now);
   const f = findFormation(state, formationId);
   if (!f) return fail("Formation not found.");
-  const lockRefusal = formationLockRefusal(f);
-  if (lockRefusal) return fail(lockRefusal);
   const res = removeFormationShipPure(f, shipId);
   if (!res.ok || !res.removed) return fail(res.error ?? "Could not release the ship.");
   // Troops on the ship return to the home roster.
@@ -6750,20 +6680,11 @@ export function loadFormationTroops(
   ensureTroops(state, now);
   const f = findFormation(state, formationId);
   if (!f) return fail("Formation not found.");
-  const lockRefusal = formationLockRefusal(f);
-  if (lockRefusal) return fail(lockRefusal);
   const n = Math.trunc(count);
   if (!(n > 0)) return fail("Load at least one troop.");
   const roster = state.troops!.home.roster;
   const have = roster.cohorts.filter((c) => c.type === type).reduce((a, c) => a + c.count, 0);
   if (have < n) return fail(`You only have ${have} ${type} mustered at home.`);
-  // THE BATTLE LEDGER (Amendment, Nov 24 2026): bodies whose weight a
-  // standing battle has committed are out in the field — the garrison
-  // draw (drawForce) already refuses to double-spend them, and this
-  // verb now reads the same ledger (availableWeight), one truth.
-  if (n * supplyWeight(type) > availableWeight(roster)) {
-    return fail("Some of those troops are committed to a battle — they can't be double-spent.");
-  }
   const res = loadFormationShipTroopsPure(f, shipId, type, n);
   if (!res.ok) return fail(res.error ?? "Could not load troops.");
   removeTroopsNewestFirst(roster, n, type);
@@ -6784,8 +6705,6 @@ export function unloadFormationTroops(
   ensureTroops(state, now);
   const f = findFormation(state, formationId);
   if (!f) return fail("Formation not found.");
-  const lockRefusal = formationLockRefusal(f);
-  if (lockRefusal) return fail(lockRefusal);
   const res = unloadFormationShipTroopsPure(f, shipId, type, count);
   if (!res.ok) return fail(res.error ?? "Could not unload troops.");
   const roster = state.troops!.home.roster;
@@ -6804,8 +6723,6 @@ export function stageFormationSupplies(
   advance(state, now);
   const f = findFormation(state, formationId);
   if (!f) return fail("Formation not found.");
-  const lockRefusal = formationLockRefusal(f);
-  if (lockRefusal) return fail(lockRefusal);
   if (f.status !== "standby") return fail("That formation already deployed — no changes.");
   const n = Math.trunc(amount);
   if (!(n > 0)) return fail("Stage at least 1 supply.");
@@ -6826,8 +6743,6 @@ export function unstageFormationSupplies(
   advance(state, now);
   const f = findFormation(state, formationId);
   if (!f) return fail("Formation not found.");
-  const lockRefusal = formationLockRefusal(f);
-  if (lockRefusal) return fail(lockRefusal);
   if (f.status !== "standby") return fail("That formation already deployed — no changes.");
   const n = Math.trunc(amount);
   if (!(n > 0)) return fail("Return at least 1 supply.");
@@ -6851,8 +6766,6 @@ export function deleteFormation(
   const i = fs.formations.findIndex((x) => x.id === formationId);
   if (i < 0) return fail("Formation not found.");
   const f = fs.formations[i];
-  const lockRefusal = formationLockRefusal(f);
-  if (lockRefusal) return fail(lockRefusal);
   if (f.status !== "standby") return fail("That formation already deployed — it's with its raid.");
   // Return everything.
   const roster = state.troops!.home.roster;
@@ -6866,29 +6779,6 @@ export function deleteFormation(
   if (f.supplies > 0) state.resources.supplies += f.supplies;
   fs.formations.splice(i, 1);
   log(state, `🛡️ Formation "${f.name}" disbanded. Ships ready, troops and supplies home.`);
-  return { ok: true, state };
-}
-
-/** Lock or unlock a formation (Hans, Nov 24 2026): the lock stands on
- *  the record and every verb above reads it through
- *  formationLockRefusal. Toggling is the one change a locked formation
- *  allows — unlocking is the undo, standing in the same room. Standby
- *  only: a deployed formation is with its raid, and it could never
- *  have marched locked (the deploy reads the lock too). */
-export function setFormationLocked(
-  state: GameState,
-  formationId: string,
-  locked: boolean,
-  now = Date.now(),
-): { ok: boolean; error?: string; state: GameState } {
-  advance(state, now);
-  const f = findFormation(state, formationId);
-  if (!f) return fail("Formation not found.");
-  if (f.status !== "standby") return fail("That formation already deployed — it's with its raid.");
-  f.locked = locked ? true : undefined;
-  log(state, locked
-    ? `🔒 Formation "${f.name}" locked down — she stands exactly as filed until unlocked.`
-    : `🔓 Formation "${f.name}" unlocked — she can be changed again.`);
   return { ok: true, state };
 }
 
@@ -6907,8 +6797,6 @@ export function saveFormationPlan(
   advance(state, now);
   const f = findFormation(state, formationId);
   if (!f) return fail("Formation not found.");
-  const lockRefusal = formationLockRefusal(f);
-  if (lockRefusal) return fail(lockRefusal);
   if (f.status !== "standby") return fail("That formation already deployed — its plan went with its raid.");
   f.plan = sanitizeFormationPlan(plan, now);
   log(state, `🗺️ Formation "${f.name}" plan saved — ${f.plan.groups.length} group${f.plan.groups.length === 1 ? "" : "s"} laid out on the field.`);
@@ -6928,20 +6816,8 @@ export function deployFormationAsRaid(
   advance(state, now);
   const f = findFormation(state, formationId);
   if (!f) return fail("Formation not found.");
-  const lockRefusal = formationLockRefusal(f);
-  if (lockRefusal) return fail(lockRefusal);
   const blocker = formationDeployBlocker(f);
-  if (blocker) {
-    // At the leader refusal the shortages are reported too (Hans,
-    // Nov 24 2026): the call names everything she lacks, once.
-    if (!f.heroId) {
-      const short = formationShortages(f).filter((s) => s.short > 0);
-      if (short.length) {
-        return fail(`${blocker} She's also short: ${short.map((s) => `${s.short} ${s.type} (needs ${s.need}, has ${s.have})`).join(" · ")}.`);
-      }
-    }
-    return fail(blocker);
-  }
+  if (blocker) return fail(blocker);
   const wm = ensureWorldMap(state, now);
   const raid = createRaidParty(myColonyId(state), state.playerName, wm.seq);
   wm.seq += 1;
@@ -6966,10 +6842,7 @@ export function deployFormationAsRaid(
   f.supplies = 0;
   f.status = "deployed";
   wm.raids.push(raid);
-  const shortOut = formationShortages(f).filter((s) => s.short > 0);
-  log(state, shortOut.length
-    ? `⚔️ "${f.name}" DEPLOYED as ${raid.id} under ${f.heroName} — SHORT: ${shortOut.map((s) => `${s.short} ${s.type} (needs ${s.need}, has ${s.have})`).join(" · ")}. She goes out with what she has, by your call. Pick a target on the world map, then launch.`
-    : `⚔️ "${f.name}" DEPLOYED as ${raid.id} under ${f.heroName} — pick a target on the world map, then launch.`);
+  log(state, `⚔️ "${f.name}" DEPLOYED as ${raid.id} under ${f.heroName} — pick a target on the world map, then launch.`);
   return { ok: true, state, raidId: raid.id };
 }
 

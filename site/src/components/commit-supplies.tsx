@@ -30,22 +30,10 @@
 //     (game/commit-reminder.ts): a short press then builds-then-
 //     commits directly, and if the run still cannot go, the refusal
 //     line is spoken — never silent either way.
-//   · THE DEEP-SITE SUIT GATE (owner ruling, Nov 25 2026): a deep
-//     site whose suit set isn't in stores stands HANGARED — the
-//     hangar's lock. Launch eligibility never counts the suits (an
-//     under-geared run is legal and pays in radiation), so without
-//     this gate a commit press on a locked box would sail past the
-//     lock — and a locked box without the button at all stranded
-//     the player short one suit with no door (the Dark Matter
-//     Observatory, live on production). The flow treats the missing
-//     suits as a buildable shortage like any other: the pop-up
-//     ledgers them, BUILD forges them at the bench (hazmat is a
-//     bench craft), and once the set stands in stores the site is
-//     reachable and the run commits through the normal discipline.
 import { useEffect, useRef, useState } from "react";
 import type { GameState, Zone } from "../game/types";
-import { CRAFT, CRAFT_RESOURCE_KEY, deepSiteSuitNeed, isDeepZone, type CraftKind } from "../game/engine";
-import { benchShortLabel, engineHelpers, expeditionReasonLine, expeditionDeepSuitShort as deepSuitShort, type BenchShort } from "../game/client-utils";
+import { CRAFT, CRAFT_RESOURCE_KEY, type CraftKind } from "../game/engine";
+import { benchShortLabel, engineHelpers, expeditionReasonLine } from "../game/client-utils";
 import { commitReminderSuppressed, suppressCommitReminder } from "../game/commit-reminder";
 import { sound } from "../game/sound";
 import { useT } from "./i18n/I18n";
@@ -95,41 +83,6 @@ export function useCommitFlow({ state, zone, scientists, handlers, proceed }: {
   stepRef.current = (s: GameState) => {
     const flow = flowRef.current;
     if (!flow) return;
-    // THE SUIT GATE FIRST: while the deep site's suit set is short,
-    // the bench forges hazmat — the site isn't reachable until the
-    // set stands in stores, whatever eligibility says. A stall
-    // (supplies dry mid-forge, no bench wired) stops and speaks.
-    const suits = deepSuitShort(s, zone);
-    if (suits > 0) {
-      const craft = handlersRef.current.onCraft;
-      const stopSuits = () => {
-        flowRef.current = null;
-        setBuilding(false);
-        if (!craft) {
-          speak(t("commit.suitsBench", "🧥 Short {short} hazmat suit(s) for this deep site — forge them at the Workshop bench, then Commit.", { short: suits }));
-        } else {
-          speak(t("commit.suitsBlocked", "🧥 Short {short} hazmat suit(s) for this deep site — forging them costs {cost} 📦 and you hold {held} 📦.", {
-            short: suits,
-            cost: (CRAFT.hazmat.supplies * suits).toLocaleString(),
-            held: Math.floor(s.resources.supplies).toLocaleString(),
-          }));
-        }
-      };
-      if (!craft || flow.rounds >= 8) {
-        stopSuits();
-        return;
-      }
-      const key = `hazmat:${suits}:${Math.floor(s.resources.supplies)}:${Math.floor(s.resources.hazmat)}`;
-      if (key === flow.lastKey) {
-        stopSuits();
-        return;
-      }
-      flow.lastKey = key;
-      flow.rounds += 1;
-      setNote(t("commit.building", "Forging {item} at the bench…", { item: `${benchShortLabel(t, "hazmat")} ×${suits}` }));
-      void Promise.resolve(craft("hazmat", suits)).catch(() => {});
-      return;
-    }
     const e = engineHelpers.eligibility(s, zone);
     if (e.ok) {
       flowRef.current = null;
@@ -180,10 +133,7 @@ export function useCommitFlow({ state, zone, scientists, handlers, proceed }: {
   const press = () => {
     if (building) return;
     const e = engineHelpers.eligibility(state, zone);
-    // Eligible AND the deep suit gate clear → the host proceeds. A
-    // short suit set is a shortage like any other: the pop-up (or,
-    // silenced, the direct build) is the door that forges them.
-    if (e.ok && deepSuitShort(state, zone) === 0) {
+    if (e.ok) {
       proceedRef.current();
       return;
     }
@@ -225,20 +175,14 @@ export function CommitShortageModal({ state, zone, scientists, handlers, onClose
   const elig = engineHelpers.eligibility(state, zone);
   const bill = elig.bill;
   const crafts = engineHelpers.blockingBenchCrafts(state, zone, scientists);
-  // The deep suit gate stands in the same ledger: the missing suits
-  // are bench-made, so they join the build list (first — the site
-  // isn't reachable until its set stands in stores).
-  const suitShort = deepSuitShort(state, zone);
-  const suitNeed = isDeepZone(zone.radiationLevel) ? deepSiteSuitNeed(zone) : 0;
-  const buildCrafts: BenchShort[] = suitShort > 0 ? [{ kind: "hazmat", short: suitShort }, ...crafts] : crafts;
-  const canBuild = !!handlers.onCraft && buildCrafts.length > 0;
-  const buildCost = buildCrafts.reduce((sum, c) => sum + CRAFT[c.kind].supplies * c.short, 0);
+  const canBuild = !!handlers.onCraft && crafts.length > 0;
+  const buildCost = crafts.reduce((sum, c) => sum + CRAFT[c.kind].supplies * c.short, 0);
   const suppliesShort = Math.max(0, bill.totalSupplies - bill.heldSupplies);
   const hardReason = elig.reason && elig.reason !== "supplies" && !canBuild ? elig.reason : null;
 
   const primary = canBuild
     ? { label: t("commit.buildThenCommit", "BUILD SUPPLIES AND THEN COMMIT"), run: () => onBuild(dontRemind) }
-    : buildCrafts.length > 0 && handlers.onPrepare
+    : crafts.length > 0 && handlers.onPrepare
       ? { label: t("pad.toBench", "Go to the bench →"), run: () => { if (dontRemind) suppressCommitReminder(state); onClose(); sound.click(); handlers.onPrepare!(zone, scientists); } }
       : elig.reason === "supplies" && handlers.onBuySupplies
         ? { label: t("pad.buySupplies", "Buy supplies →"), run: () => { if (dontRemind) suppressCommitReminder(state); onClose(); sound.click(); handlers.onBuySupplies!(); } }
@@ -261,19 +205,11 @@ export function CommitShortageModal({ state, zone, scientists, handlers, onClose
               <span className="font-semibold text-red-300">{t("commit.short", "SHORT")} {suppliesShort.toLocaleString()}</span>
             </p>
           )}
-          {suitShort > 0 && (
-            <p className="text-gray-200">
-              🧥 {t("play.gear.hazmatLabel", "Hazmat suits")} —{" "}
-              <b>{t("commit.need", "NEED")} {suitNeed}</b> ·{" "}
-              {t("commit.have", "HAVE")} {Math.floor(state.resources.hazmat)} ·{" "}
-              <span className="font-semibold text-red-300">{t("commit.short", "SHORT")} {suitShort}</span>
-            </p>
-          )}
-          {buildCrafts.length > 0 && (
+          {crafts.length > 0 && (
             <>
               <p className="text-gray-300">{t("commit.benchCanBuild", "The Workshop bench can build what's missing:")}</p>
               <ul className="space-y-1 ps-1">
-                {buildCrafts.map((c) => (
+                {crafts.map((c) => (
                   <li key={c.kind} className="flex items-baseline justify-between gap-3 text-gray-200">
                     <span>{CRAFT[c.kind].icon} {benchShortLabel(t, c.kind)} ×{c.short}</span>
                     <span className="text-gray-400">{(CRAFT[c.kind].supplies * c.short).toLocaleString()} 📦</span>
@@ -290,7 +226,7 @@ export function CommitShortageModal({ state, zone, scientists, handlers, onClose
               {expeditionReasonLine(t, hardReason, elig.need, elig.have, elig.activeCount, elig.maxSlots)}
             </p>
           )}
-          {elig.reason === "supplies" && buildCrafts.length === 0 && (
+          {elig.reason === "supplies" && crafts.length === 0 && (
             <p className="text-[12px] text-gray-400">
               {t("commit.suppliesNotBuilt", "Supplies are earned and bought, not bench-built — the bench has nothing to forge for this one.")}
             </p>
@@ -322,7 +258,7 @@ export function CommitShortageModal({ state, zone, scientists, handlers, onClose
           )}
           <button
             type="button"
-            onClick={() => { if (dontRemind) suppressCommitReminder(state); onClose(); sound.click(); }}
+            onClick={() => { onClose(); sound.click(); }}
             className="min-h-[44px] rounded-lg border border-white/15 px-4 py-2 text-sm text-gray-200 hover:bg-white/5"
           >
             {t("commit.notNow", "Not now")}

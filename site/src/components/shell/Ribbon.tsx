@@ -77,10 +77,7 @@ export default function Ribbon({
   onMailbox: () => void;
   /** the pills' touch path: the Cradle sheet's Stores section (§1.5/§5.5.9) */
   onOpenStores: () => void;
-  /** the alert chip's door — tap-to-fly to the Chorus heart on the globe,
-   *  chorus layer forced standing (play.tsx). The chip is the attention
-   *  gauge; it never promised anything but the Chorus, so the Chorus is
-   *  where it lands. */
+  /** the alert chip's door — the home screen, where the status strip lives */
   onAlertGo: () => void;
 }) {
   const t = useT();

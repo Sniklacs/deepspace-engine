@@ -40,34 +40,9 @@
 //   MAKE — a formation can be MADE here: name it on the dashboard,
 //     pick its leader and its kind (raid / exploration / response)
 //     on the stones, CARVE NEW fires the real createFormationFn
-//     through play.tsx. Loading her ships happens HERE (Nov 24
-//     2026): the rail and Enki's bench fire the deck's own verbs —
-//     loadFormationTroopsFn / unloadFormationTroopsFn, wired through
-//     play.tsx exactly like the save/create verbs — the same verbs,
-//     not a fork. The Formations tab's deck stands as the per-ship
-//     stepper for partial counts. A formation with no ship reserved
-//     hears the truth on the officer's line; reserving a ship
-//     (assignFormationShipFn) still stands on the Formations tab —
-//     a named gap, not a hidden one. (Hans, in the room: "this is
-//     the formation's room — this is where I want to add my troops
-//     to a formation." The refusal door that sent him to a "loading
-//     deck" is gone.)
-//   THE FREE POOL (Hans, Nov 24 2026): the rail and the bench offer
-//     exactly the FREE troops — the home roster is that ledger (every
-//     formation load, raid load, and field draw takes its bodies out
-//     of it; relief returns them), narrowed only by the battle ledger
-//     (availableWeight), which the engine verb reads too. A kind
-//     with nobody free reads WHERE its men are — other formations,
-//     the field — from the same records, never as a bare "none".
-//   THE LIFECYCLE + THE LOCK (Hans, Nov 24 2026): break down
-//     (BREAK HER DOWN on Enki's bench — the disband: ships ready,
-//     troops and supplies home), rebuild (CARVE NEW), and modify
-//     (load / stand down / arrange / record) all live in this room.
-//     LOCK HER AS FILED stands on the dashboard: the lock lives on
-//     the formation record and every engine verb reads it — while
-//     locked, her stands can't be flicked, her troops can't be
-//     pulled, she can't be broken down or deployed; the unlock
-//     stands in the same place. His dream squad stays as left.
+//     through play.tsx. Loading her ships stays on the loading
+//     surfaces (Formations tab — the formation-load fix's ground);
+//     this room says so and doors there, it does not fork loading.
 //   DASHBOARD — function lives at control scale in the frame, never
 //     as text strips over the field: Azazel-3 at the controller post
 //     (tap him for his line; the SPEAKER speaks it through the game's
@@ -113,21 +88,13 @@ import {
   defaultPlanForFormation, doctrineEnterAtS, groupSoakRead,
 } from "../../game/formation-plan";
 import {
-  DUTY_ACTIONS, SQUAD_CATEGORIES, autoSquadName, FORMATION_TYPES, PLAN_ROLES, formationShipTroopCount, formationShortages, formationTroopCapacity, formationTroopCount, formationTroopsByType,
-  type DutyActionId, type Formation, type FormationPlan, type FormationPlanGroup, type FormationType, type SquadCategoryId,
+  FORMATION_TYPES, PLAN_ROLES, formationTroopCapacity, formationTroopCount, formationTroopsByType,
+  type Formation, type FormationPlan, type FormationPlanGroup, type FormationType,
 } from "../../game/formations";
 import {
-  duplicateSavedSquad, removeSavedSquad, saveSquadToLibrary,
-  type SavedSquad,
-} from "../../game/squad-library";
-import { SHIP_TROOP_CAP } from "../../game/raids";
-import { allianceOf } from "../../game/war/alliances";
-import { ensureShipyard } from "../../game/shipyard";
-import {
-  TROOP_JOBS, TROOP_RANGE_M, availableWeight, cohortCount, cohortType, isTroopType, label, rosterByType, supplyWeight,
+  TROOP_JOBS, TROOP_RANGE_M, cohortCount, cohortType, isTroopType, label, rosterByType, supplyWeight,
   type TroopType,
 } from "../../game/war/troops";
-import { forceCounts } from "../../game/war/beachheads";
 import { squadDisplayName, squadOf, type StandingSquad } from "../../game/war/squads";
 import type { ManeuverVector } from "../../game/war/war-types";
 import { radarTowerHeld } from "../../game/ground/ground-radar";
@@ -399,7 +366,7 @@ interface FlyState {
 }
 
 export default function FormationRoom({
-  state, raceId, onLeave, onSaveFormationPlan, onOpenOfficer, onCreateFormation, onLoadTroops, onUnloadTroops, onDeleteFormation, onSetLocked, onSetLeader, onSquadLibrary,
+  state, raceId, onLeave, onSaveFormationPlan, onOpenOfficer, onCreateFormation, onOpenLoadout,
 }: {
   state: GameState;
   raceId?: string | null;
@@ -409,29 +376,9 @@ export default function FormationRoom({
   /** MAKE: fires createFormationFn in play.tsx; resolves the new
    *  formation's id (null when the server refused). */
   onCreateFormation?: (name: string, type: FormationType, heroId: string) => Promise<string | null>;
-  /** LOAD: fires loadFormationTroopsFn in play.tsx — the deck's own
-   *  per-ship verb; resolves true when the server took the load. */
-  onLoadTroops?: (formationId: string, shipId: string, type: TroopType, count: number) => Promise<boolean>;
-  /** STAND DOWN: fires unloadFormationTroopsFn — loading's undo,
-   *  standing in the same room (the Undo Rule, Hans Nov 24 2026). */
-  onUnloadTroops?: (formationId: string, shipId: string, type: TroopType, count: number) => Promise<boolean>;
-  /** BREAK DOWN: fires deleteFormationFn — the disband: ships go
-   *  ready, troops and supplies go home, the record is struck. */
-  onDeleteFormation?: (formationId: string) => Promise<boolean>;
-  /** LOCK / UNLOCK: fires setFormationLockedFn — the lock stands on
-   *  the record; every verb in the game reads it (engine seam). */
-  onSetLocked?: (formationId: string, locked: boolean) => Promise<boolean>;
-  /** SET LEADER: fires setFormationLeaderFn — the leader is part of
-   *  the design (Hans, Nov 24 2026): set or cleared ("") here; the
-   *  field door reads the record. */
-  onSetLeader?: (formationId: string, heroId: string) => Promise<boolean>;
-  /** THE SQUAD LIBRARY (Hans, Nov 24 2026): the player's saved
-   *  squads ride state.squadLibrary; every change posts the whole
-   *  library back through play.tsx's squadLibrarySyncFn — the
-   *  waypoint book's posture, one sync, no fork. */
-  onSquadLibrary?: (library: SavedSquad[]) => void;
+  /** The door to the loading surfaces (Formations tab). */
+  onOpenLoadout?: () => void;
 }) {
-  const squadLibrary = useMemo(() => state.squadLibrary ?? [], [state.squadLibrary]);
   const formations = useMemo(() => state.formations?.formations ?? [], [state.formations]);
   const [formationId, setFormationId] = useState<string | null>(null);
   const formation: Formation | null =
@@ -465,53 +412,10 @@ export default function FormationRoom({
     for (const t of RAIL_ORDER) out[t] = Math.max(0, (loadedByType[t] ?? 0) - (arrangedByType[t] ?? 0));
     return out;
   }, [loadedByType, arrangedByType]);
-  // THE FREE POOL (Hans, Nov 24 2026): the room offers exactly the
-  // troops who are FREE — and the home roster is already that ledger:
-  // loading into ANY formation, loading a raid party, and every field
-  // draw (garrison, conversion crew, marching column — drawForce) all
-  // take their bodies OUT of these cohorts, and relief puts them back.
-  // What still narrows the pool is the battle ledger: weight a standing
-  // battle has committed (availableWeight) — loadKind reads it, and
-  // the engine verb now refuses to double-spend it. One source: the
-  // roster itself. No second ledger stands in this room.
-  const freeByType = useMemo(
+  const homeByType = useMemo(
     () => rosterByType(state.troops?.home.roster ?? { cohorts: [], committedWeight: 0, seq: 0 }),
     [state.troops],
   );
-  // THE SPOKEN-FOR READ: when a kind has nobody free, the room says
-  // WHERE its men are — read from the same records that hold them:
-  // the other formations' ships, and the field (my garrisons, my
-  // conversion crews, my columns on the road, my raid parties out).
-  const spokenForByType = useMemo(() => {
-    const inFormations = { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 } as Record<TroopType, number>;
-    const inField = { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 } as Record<TroopType, number>;
-    for (const f of formations) {
-      if (formation && f.id === formation.id) continue;
-      const bt = formationTroopsByType(f);
-      for (const t of RAIL_ORDER) inFormations[t] += bt[t] ?? 0;
-    }
-    const me = state.gameId ?? "";
-    for (const bh of state.beachheads ?? []) {
-      for (const b of bh.bunkers ?? []) {
-        if (b.garrison?.owner.colonyId === me) { const c = forceCounts(b.garrison); for (const t of RAIL_ORDER) inField[t] += c[t] ?? 0; }
-        const conv = b.conversion;
-        if (conv && conv.crew.owner.colonyId === me) { const c = forceCounts(conv.crew); for (const t of RAIL_ORDER) inField[t] += c[t] ?? 0; }
-        if (conv && conv.defenderForce && conv.defenderForce.owner.colonyId === me) { const c = forceCounts(conv.defenderForce); for (const t of RAIL_ORDER) inField[t] += c[t] ?? 0; }
-      }
-      for (const col of bh.columns ?? []) {
-        if (col.owner?.colonyId !== me) continue;
-        for (const p of col.parts ?? []) if (isTroopType(p.type)) inField[p.type] += p.count ?? 0;
-      }
-    }
-    for (const raid of state.worldMap?.raids ?? []) {
-      const mine = (raid.troops as Record<string, Partial<Record<TroopType, number>>> | undefined)?.[me];
-      if (mine) for (const t of RAIL_ORDER) inField[t] += mine[t] ?? 0;
-    }
-    return { inFormations, inField };
-  }, [formations, formation, state.beachheads, state.worldMap, state.gameId]);
-  /** THE LOCK, read off the record (engine verbs enforce it too). */
-  const locked = !!formation?.locked;
-  const lockLine = formation ? `"${formation.name}" is locked — unlock her to change her.` : "";
   const lifeByType = useMemo(() => {
     const out = {} as Record<TroopType, number | null>;
     if (formation) for (const t of RAIL_ORDER) out[t] = kindLifePct(state, formation, t);
@@ -528,20 +432,11 @@ export default function FormationRoom({
   }, [groups]);
   const squadFor = (g: FormationPlanGroup): StandingSquad | null => (book ? squadOf(book, g.role) : null);
   const figureName = (g: FormationPlanGroup): string =>
-    g.name ?? (book && busIds.get(g.role) === g.id ? squadDisplayName(squadOf(book, g.role)) : label(g.type));
+    book && busIds.get(g.role) === g.id ? squadDisplayName(squadOf(book, g.role)) : label(g.type);
 
   const [held, setHeld] = useState<HeldState | null>(null);
   const [commsId, setCommsId] = useState<string | null>(null);
   const [popId, setPopId] = useState<string | null>(null);
-  // The squad-building flow's working state (steps 3 + 5): the name
-  // being carved, and the custom list being built (name + picks).
-  const [squadNameText, setSquadNameText] = useState("");
-  const [listNameText, setListNameText] = useState("");
-  const [listPicks, setListPicks] = useState<DutyActionId[]>([]);
-  // The library's duplicate-with-rename working state.
-  const [dupFor, setDupFor] = useState<string | null>(null);
-  const [dupText, setDupText] = useState("");
-  useEffect(() => { setSquadNameText(""); setListNameText(""); setListPicks([]); }, [commsId]);
   const [dragPos, setDragPos] = useState<{ id: string; x: number; y: number } | null>(null);
   const [settlingId, setSettlingId] = useState<string | null>(null);
   const [flies, setFlies] = useState<FlyState[]>([]);
@@ -590,11 +485,7 @@ export default function FormationRoom({
     [formations],
   );
   const freeLeaders = leaders.filter((l) => !busyHeroIds.has(l.id));
-  // The leader cycle carries a NO LEADER stop (Hans's correction,
-  // Nov 24 2026): a design may muster leaderless — the cycle starts
-  // there when no leader is picked, and a tap walks the free leaders.
-  const heroStops: ({ id: string; name: string } | null)[] = [null, ...freeLeaders];
-  const chosenHero = heroStops[heroIdx % heroStops.length] ?? null;
+  const chosenHero = freeLeaders.length ? freeLeaders[heroIdx % freeLeaders.length] : null;
   const chosenType = FORMATION_TYPES[typeIdx % FORMATION_TYPES.length];
 
   const commsGroup = groups.find((g) => g.id === commsId) ?? null;
@@ -662,7 +553,6 @@ export default function FormationRoom({
    *  ship's run are the room presenting the change it was ordered. */
   const deliver = (next: FormationPlanGroup[], note: string) => {
     if (!formation) return;
-    if (locked) { say(lockLine); return; }
     setGroups(next);
     setCommsId(null);
     setPopId(null);
@@ -724,138 +614,8 @@ export default function FormationRoom({
     }
   };
 
-  // --- loading, in the room (Nov 24 2026) -------------------------------
-  // The verbs are the deck's own: play.tsx wires onLoadTroops /
-  // onUnloadTroops to loadFormationTroopsFn / unloadFormationTroopsFn —
-  // the same server verbs the Formations tab fires, per ship, per kind.
-  // This room forks nothing; it stops sending the commander away.
-  const shipNames = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const s of state.worldMap?.shipyard?.ships ?? []) map.set(s.id, s.name);
-    const alliance = allianceOf(state, state.gameId ?? "");
-    if (alliance) for (const s of ensureShipyard(alliance).ships ?? []) if (!map.has(s.id)) map.set(s.id, s.name);
-    return map;
-  }, [state.worldMap, state.gameId, state.alliances]);
-  const [loadingKind, setLoadingKind] = useState<TroopType | null>(null);
-  const [breakArmed, setBreakArmed] = useState(false);
-  useEffect(() => { setBreakArmed(false); }, [formation?.id]);
-
-  /** BREAK DOWN — the disband, in the room (deleteFormationFn through
-   *  play.tsx): ships go ready, troops and supplies go home, the
-   *  carving is struck. Two taps: the first arms it and says what it
-   *  does; the second does it. A locked formation refuses here first
-   *  (and at the engine besides). */
-  const breakDown = async (): Promise<void> => {
-    if (!formation || !onDeleteFormation) return;
-    if (locked) { say(lockLine); return; }
-    if (!breakArmed) {
-      setBreakArmed(true);
-      say(`Break ${formation.name} down? Her troops and supplies go home, her ships go ready, and the carving is struck. Tap BREAK HER DOWN again to do it.`);
-      return;
-    }
-    setBreakArmed(false);
-    const name = formation.name;
-    const ok = await onDeleteFormation(formation.id);
-    if (ok) {
-      setDraft(null);
-      setHeld(null);
-      say(`${name} broken down — troops and supplies home, ships ready.`);
-    }
-  };
-
-  /** LOCK / UNLOCK — the toggle stands on the dashboard; the lock
-   *  itself stands on the record, and every verb in the game reads
-   *  it. Unlocking is the undo, in the same place (the Undo Rule). */
-  const toggleLock = async (): Promise<void> => {
-    if (!formation || !onSetLocked) return;
-    const was = locked;
-    const ok = await onSetLocked(formation.id, !was);
-    if (ok) say(was
-      ? `${formation.name} unlocked — she can be changed again.`
-      : `${formation.name} locked — she stands exactly as filed until you unlock her.`);
-  };
-
-  /** Put one kind standing at home aboard: fill the formation's ships
-   *  in order, up to free capacity, one deck call per ship. */
-  const loadKind = async (type: TroopType): Promise<void> => {
-    if (!formation || loadingKind) return;
-    if (locked) { say(lockLine); return; }
-    if (!onLoadTroops) { say("Loading is not wired on this surface."); return; }
-    if (formation.status !== "standby") { say(`${formation.name} has deployed — her load is fixed.`); return; }
-    if (formation.ships.length === 0) {
-      say(`${formation.name} has no ship reserved yet — her troops have no deck to board. Reserve a ship for her on the Formations tab, then load her here.`);
-      return;
-    }
-    let home = freeByType[type] ?? 0;
-    if (home <= 0) return;
-    // The battle ledger caps the load: bodies whose weight a standing
-    // battle committed are out in the field, not free (the engine verb
-    // refuses the same double-spend — this read just says it first).
-    const roster = state.troops?.home.roster;
-    const budget = roster ? Math.floor(availableWeight(roster) / Math.max(1, supplyWeight(type))) : home;
-    let cap = Math.min(home, budget);
-    const seatsTotal = formation.ships.reduce((s, sh) => s + Math.max(0, (SHIP_TROOP_CAP[sh.class] ?? 0) - formationShipTroopCount(sh)), 0);
-    setLoadingKind(type);
-    let aboard = 0;
-    try {
-      for (const ship of formation.ships) {
-        if (cap <= 0) break;
-        const free = (SHIP_TROOP_CAP[ship.class] ?? 0) - formationShipTroopCount(ship);
-        if (free <= 0) continue;
-        const n = Math.min(cap, free);
-        if (!(await onLoadTroops(formation.id, ship.shipId, type, n))) break;
-        aboard += n;
-        cap -= n;
-        home -= n;
-      }
-    } finally {
-      setLoadingKind(null);
-    }
-    if (aboard > 0) {
-      if (home <= 0) say(`${aboard} ${label(type)} aboard ${formation.name} — flick them into their stands.`);
-      else if (aboard >= seatsTotal) say(`${aboard} ${label(type)} aboard ${formation.name} — her ships are full, and ${home} still stand at home. Flick them into their stands.`);
-      else say(`${aboard} ${label(type)} aboard ${formation.name} — the rest are committed to a battle; they can't be loaded until it settles.`);
-    } else if (budget <= 0) {
-      say(`No ${label(type)} could be put aboard — their weight is committed to a battle right now.`);
-    } else {
-      say(`No ${label(type)} could be put aboard — her ships have no free seats.`);
-    }
-  };
-
-  /** STAND DOWN — loading's undo, in the same room: the kind's bodies
-   *  that stand in no plan group go back home, ship by ship. Bodies
-   *  standing IN the plan stay aboard until they are lifted off the
-   *  field — the filed arrangement is never silently unmanned. */
-  const unloadKind = async (type: TroopType): Promise<void> => {
-    if (!formation || loadingKind) return;
-    if (locked) { say(lockLine); return; }
-    if (!onUnloadTroops) { say("Standing down is not wired on this surface."); return; }
-    if (formation.status !== "standby") { say(`${formation.name} has deployed — her load is fixed.`); return; }
-    let target = (loadedByType[type] ?? 0) - (arrangedByType[type] ?? 0);
-    if (target <= 0) {
-      say(`Every ${label(type)} aboard stands in the plan — lift them off the field before they can stand down.`);
-      return;
-    }
-    setLoadingKind(type);
-    let ashore = 0;
-    try {
-      for (const ship of formation.ships) {
-        if (target <= 0) break;
-        const n = Math.min(ship.troops[type] ?? 0, target);
-        if (n <= 0) continue;
-        if (!(await onUnloadTroops(formation.id, ship.shipId, type, n))) break;
-        ashore += n;
-        target -= n;
-      }
-    } finally {
-      setLoadingKind(null);
-    }
-    if (ashore > 0) say(`${ashore} ${label(type)} stood down — back home from ${formation.name}.`);
-  };
-
   const onRailTap = (type: TroopType) => {
     if (!formation) return;
-    if (locked) { say(lockLine); return; }
     if (held && ((held.kind === "new" && held.type === type) || (held.kind === "group" && held.group.type === type))) {
       cancelHeld();
       return;
@@ -873,21 +633,9 @@ export default function FormationRoom({
       return;
     }
     if ((loadedByType[type] ?? 0) === 0) {
-      // A kind standing at home loads HERE — the rail tap is the load
-      // (the deck's own verbs, ships filled in order). A second tap,
-      // once they are aboard, takes them in hand as always.
-      if ((freeByType[type] ?? 0) > 0) {
-        void loadKind(type);
-      } else {
-        // Nobody free — the line names where the kind's men ARE, read
-        // from the records that hold them. Never a bare "none".
-        const sf = spokenForByType.inFormations[type] ?? 0;
-        const fd = spokenForByType.inField[type] ?? 0;
-        if (sf > 0 && fd > 0) say(`${label(type)} — every one is spoken for: ${sf} in other formations, ${fd} out in the field.`);
-        else if (sf > 0) say(`${label(type)} — all ${sf} stand in other formations. A man can't march in two.`);
-        else if (fd > 0) say(`${label(type)} — all ${fd} are out in the field. They load when they're home.`);
-        else say(`${label(type)} — none standing. Muster them in the Barracks first.`);
-      }
+      say((homeByType[type] ?? 0) > 0
+        ? `${label(type)} — ${homeByType[type]} stand at home, none loaded in ${formation.name}. The loading deck puts them aboard.`
+        : `${label(type)} — none standing. Muster them in the Barracks first.`);
     }
   };
 
@@ -902,7 +650,6 @@ export default function FormationRoom({
   };
   const onFieldDown = (e: RPointerEvent<HTMLDivElement>) => {
     if (delivering) return;
-    if (locked) { say(lockLine); return; }
     const target = e.target as HTMLElement;
     if (target.closest("button, input, textarea, [data-comms-plate]")) return;
     const figEl = target.closest("[data-group-id]") as HTMLElement | null;
@@ -1054,132 +801,24 @@ export default function FormationRoom({
     deliver(groups.map((g) => ({ ...g, x: toPlan(targets.get(g.id)!.x), y: toPlan(targets.get(g.id)!.y) })),
       `${shape.name} — the ship is bringing them in.`);
   };
-  // --- the squad-building flow (Hans, Nov 24 2026, his order) --------
-  // DESIGN (the flick work) → CATEGORY → NAME → DUTIES → CUSTOM LISTS.
-  // Every step edits the DRAFT and files through the one RECORD stone
-  // — one filing path; the lock guards it at the record (engine) and
-  // at the field (a locked formation opens no comms plate at all).
-  const setCategory = (g: FormationPlanGroup, category: SquadCategoryId | null) => {
-    setGroups(groups.map((x) => x.id === g.id
-      ? { ...x, category: category ?? undefined }
-      : category && x.category === category ? { ...x, category: undefined } : x));
-    say(category
-      ? `${figureName(g)} stands in the ${SQUAD_CATEGORIES[category].name.toUpperCase()} category now — her defaults stand with her. Record it to carve it in.`
-      : `${figureName(g)}'s category is cleared — she fights as laid. Record it to carve it in.`);
-  };
-  const applySquadName = (g: FormationPlanGroup) => {
-    const typed = squadNameText.trim().slice(0, 32);
-    const name = typed || autoSquadName(groups, label(g.type), g.id);
-    setGroups(groups.map((x) => (x.id === g.id ? { ...x, name } : x)));
-    setSquadNameText("");
-    say(typed
-      ? `She's ${name} now. Record it to carve it in.`
-      : `No name carved — she files as ${name}, so she never stands nameless. Record it to carve it in.`);
-  };
-  const toggleDuty = (g: FormationPlanGroup, action: DutyActionId) => {
-    const has = (g.duties ?? []).includes(action);
-    const duties = has ? (g.duties ?? []).filter((a) => a !== action) : [...(g.duties ?? []), action];
-    setGroups(groups.map((x) => (x.id === g.id ? { ...x, duties: duties.length ? duties : undefined } : x)));
-    say(has
-      ? `${DUTY_ACTIONS.find((a) => a.id === action)?.label ?? action} struck from ${figureName(g)}'s duties. Record it to carve it in.`
-      : `${DUTY_ACTIONS.find((a) => a.id === action)?.label ?? action} stands in ${figureName(g)}'s duties now. Record it to carve it in.`);
-  };
-  const carveCustomList = (g: FormationPlanGroup) => {
-    const name = listNameText.trim().slice(0, 24);
-    if (!name) { say("Name the list first — a list you can't call by name is a list you'll never find."); return; }
-    if (!listPicks.length) { say("Pick at least one action for the list — an empty list orders nothing."); return; }
-    const lists = [...(g.customLists ?? []), { name, actions: listPicks }];
-    setGroups(groups.map((x) => (x.id === g.id ? { ...x, customLists: lists } : x)));
-    setListNameText("");
-    setListPicks([]);
-    say(`"${name}" is carved for ${figureName(g)} — ${listPicks.length} ${listPicks.length === 1 ? "action" : "actions"} in it. Record it to file it.`);
-  };
-  const strikeCustomList = (g: FormationPlanGroup, idx: number) => {
-    const lists = (g.customLists ?? []).filter((_, i) => i !== idx);
-    setGroups(groups.map((x) => (x.id === g.id ? { ...x, customLists: lists.length ? lists : undefined } : x)));
-    say("The list is struck. Record it to file the change.");
-  };
-  // --- the squad library (Hans, Nov 24 2026) ---------------------------
-  // Saving a squad OUT of a formation is a copy, not a change — it
-  // stands even while the formation is LOCKED (the copy is a new,
-  // unlocked thing in the player's keeping; the locked original is
-  // untouched). Placing and striking ride the same one sync.
-  const saveSquadToLib = (g: FormationPlanGroup) => {
-    if (!onSquadLibrary) return;
-    const squad: SavedSquad = {
-      id: `squad-${Date.now().toString(36)}`,
-      name: g.name ?? autoSquadName(groups, label(g.type), g.id),
-      type: g.type,
-      count: g.count,
-      role: g.role,
-      ...(g.category ? { category: g.category } : {}),
-      duties: [...(g.duties ?? [])],
-      customLists: (g.customLists ?? []).map((l) => ({ ...l, actions: [...l.actions] })),
-      savedAt: Date.now(),
-    };
-    onSquadLibrary(saveSquadToLibrary(squadLibrary, squad));
-    say(`${squad.name} is saved in your keeping — she stands in the library below, ready to place in any formation.`);
-  };
-  const placeSavedSquad = (s: SavedSquad) => {
-    if (!formation) return;
-    if (locked) { say(lockLine); return; }
-    const aboardByType: Partial<Record<string, number>> = formationTroopsByType(formation);
-    const aboard = aboardByType[s.type] ?? 0;
-    const placed = groups.filter((g) => g.type === s.type).reduce((n, g) => n + g.count, 0);
-    if (aboard - placed < s.count) {
-      void loadKind(s.type);
-      say(`${s.name}'s men aren't all aboard yet — loading ${label(s.type)}s first. Place her again when they stand ready.`);
-      return;
-    }
-    // A free stand: scan the field's stand grid for an open spot.
-    let spot: { x: number; y: number } | null = null;
-    outer: for (let row = 0; row < 5; row++) {
-      for (let col = 0; col < 5; col++) {
-        const x = 0.3 + col * 0.28;
-        const y = 0.3 + row * 0.28;
-        if (!groups.some((g) => Math.abs(g.x - x) < 0.14 && Math.abs(g.y - y) < 0.14)) { spot = { x, y }; break outer; }
-      }
-    }
-    if (!spot) { say("The field is full — lift a squad off before placing another."); return; }
-    const taken = new Set(groups.map((g) => g.name).filter(Boolean));
-    let name = s.name;
-    if (taken.has(name)) { let n = 2; while (taken.has(`${s.name} ${n}`)) n += 1; name = `${s.name} ${n}`; }
-    const g: FormationPlanGroup = {
-      id: `g-place-${Date.now().toString(36)}`,
-      type: s.type, count: s.count, x: spot.x, y: spot.y, role: s.role, enterAtS: 0,
-      ...(s.category ? { category: s.category } : {}),
-      name,
-      ...(s.duties.length ? { duties: [...s.duties] } : {}),
-      ...(s.customLists.length ? { customLists: s.customLists.map((l) => ({ ...l, actions: [...l.actions] })) } : {}),
-    };
-    setGroups([...groups, g]);
-    say(`${name} takes her stand — category, duties and lists rode in with her. Record it to carve it in.`);
-  };
-
   const record = () => {
     if (!formation) return;
-    if (locked) { say(lockLine); return; }
     onSaveFormationPlan(formation.id, { groups, updatedAt: Date.now() });
     setDraft(null);
     setFwNote(`${formation.name} — carved in. It rides into battle with you.`);
     say(`${formation.name} carved in — the arrangement stands as you left it.`);
   };
   const makeNew = () => {
-    if (!onCreateFormation) return;
+    if (!onCreateFormation || !chosenHero) return;
     const name = nameText.trim().slice(0, 48);
     if (!name) { setFwNote("Name the formation first — the name goes on the carving."); return; }
-    // A formation is a DESIGN (Hans's correction, Nov 24 2026): she
-    // musters with the picked leader or with NONE — leaderless saves
-    // fine; she just doesn't go out until a leader stands over her.
-    void onCreateFormation(name, chosenType, chosenHero?.id ?? "").then((id) => {
+    void onCreateFormation(name, chosenType, chosenHero.id).then((id) => {
       if (id) {
         setFormationId(id);
         setDraft(null);
         setHeld(null);
         setNameText("");
-        setFwNote(chosenHero
-          ? `${name} — made, under ${chosenHero.name}. Load her ships, then arrange her here.`
-          : `${name} — made, no leader yet. She saves as designed; give her a leader before she goes out.`);
+        setFwNote(`${name} — made, under ${chosenHero.name}. Load her ships, then arrange her here.`);
         say(`${name} made. She stands empty until her ships are loaded.`);
       } else {
         setFwNote("The carving didn't take — the server refused it. The name and leader stand as you set them.");
@@ -1310,11 +949,6 @@ export default function FormationRoom({
                 <span className="block text-center text-[11px] font-bold leading-tight text-white/95" style={{ textShadow: "0 1px 6px rgba(0,0,0,.95)" }}>
                   {figureName(g)}
                 </span>
-                {g.category ? (
-                  <span className="block text-center font-mono text-[9px] font-bold tracking-[.18em] text-[#ffe9a3]" style={{ textShadow: "0 1px 6px rgba(0,0,0,.95)" }} data-testid={`figure-category-${g.id}`}>
-                    {SQUAD_CATEGORIES[g.category].name.toUpperCase()}
-                  </span>
-                ) : null}
                 {life !== null && life !== undefined ? (
                   <span className="mx-auto mt-[2px] block h-[5px] w-[72%] overflow-hidden rounded-full bg-black/60">
                     <span className="block h-full rounded-full" style={{ width: `${life}%`, background: "linear-gradient(90deg,#22c94e,#39e75f)", boxShadow: "0 0 6px rgba(57,231,95,.8)" }} />
@@ -1395,7 +1029,7 @@ export default function FormationRoom({
           {/* COMMS PLATE — rises when a squad is tapped */}
           {commsGroup ? (
             <div data-comms-plate data-testid="formation-comms"
-              className="absolute inset-x-2 bottom-2 z-40 max-h-[78%] overflow-y-auto px-3 py-2.5"
+              className="absolute inset-x-2 bottom-2 z-40 px-3 py-2.5"
               style={{
                 background: "linear-gradient(180deg,#2e313c,#1e2027)",
                 clipPath: "polygon(2% 6%, 6% 0, 94% 1%, 98% 5%, 100% 88%, 95% 100%, 4% 98%, 0 92%)",
@@ -1445,103 +1079,7 @@ export default function FormationRoom({
               </div>
               <p className="mt-1.5 text-[12.5px] italic text-[#f1ead0]">
                 Standing order: {ROLE_WORDS[commsGroup.role]} · enters T+{commsGroup.enterAtS} · {cellCode(toPct(commsGroup.x), toPct(commsGroup.y))}
-                {commsGroup.category ? ` · Category: ${SQUAD_CATEGORIES[commsGroup.category].name} — ${SQUAD_CATEGORIES[commsGroup.category].defaults.map((d) => d.label.toLowerCase()).join(" · ")}` : ""}
-                {(commsGroup.duties ?? []).length ? ` · Duties: ${commsGroup.duties!.map((a) => DUTY_ACTIONS.find((x) => x.id === a)?.label ?? a).join(" · ")}` : ""}
-                {(commsGroup.customLists ?? []).length ? ` · Lists: ${commsGroup.customLists!.map((l) => l.name).join(" · ")}` : ""}
               </p>
-              {/* THE SQUAD-BUILDING FLOW (Hans, Nov 24 2026, his order):
-                  step 1 DESIGN stands above (the stands + role stones);
-                  steps 2–5 stand here in order, each capability visible
-                  at its step. Nothing is gated — a veteran walks past a
-                  step; the RECORD stone files whatever stands. */}
-              <div className="mt-2 border-t border-white/10 pt-2" data-testid="comms-flow">
-                <p className="font-mono text-[10px] tracking-[.14em] text-[#ffb27d]">STEP 2 · CATEGORY — the category brings its duties with it</p>
-                <div className="mt-1 flex flex-wrap gap-1.5">
-                  <button type="button" data-testid="flow-category-reserve" aria-pressed={commsGroup.category === "reserve"}
-                    onClick={() => setCategory(commsGroup, commsGroup.category === "reserve" ? null : "reserve")}
-                    className="min-h-[38px] touch-manipulation px-2.5 text-[12px] font-bold uppercase tracking-wide"
-                    style={{ clipPath: "polygon(4% 0, 96% 6%, 100% 88%, 94% 100%, 5% 96%, 0 14%)", background: commsGroup.category === "reserve" ? "linear-gradient(180deg,#8a5a24,#6e4517)" : "linear-gradient(180deg,#3a3e4a,#26282f)", color: commsGroup.category === "reserve" ? "#ffe9a3" : "#efe6bd", boxShadow: "0 3px 0 rgba(0,0,0,.4)" }}>
-                    {commsGroup.category === "reserve" ? "✓ Reserve — tap to clear" : "Reserve"}
-                  </button>
-                  <span className="self-center text-[11.5px] text-[#c9c6ac]" data-testid="flow-category-defaults">
-                    {commsGroup.category
-                      ? `Her defaults: ${SQUAD_CATEGORIES[commsGroup.category].defaults.map((d) => d.label).join(" · ")}`
-                      : "No category — she fights as laid, nothing more."}
-                  </span>
-                </div>
-                <p className="mt-2.5 font-mono text-[10px] tracking-[.14em] text-[#ffb27d]">STEP 3 · NAME — she never stands nameless</p>
-                <div className="mt-1 flex gap-1.5">
-                  <input type="text" value={squadNameText} onChange={(e) => setSquadNameText(e.target.value)} maxLength={32}
-                    placeholder={commsGroup.name ?? autoSquadName(groups, label(commsGroup.type), commsGroup.id)} aria-label="Name for this squad"
-                    data-testid="flow-name-input"
-                    className="min-h-[38px] min-w-0 flex-1 rounded bg-black/45 px-2 font-mono text-[12.5px] text-[#fff6d8] placeholder:text-white/35 focus:outline-none"
-                    style={{ border: "1.5px solid #4a3a1c" }} />
-                  <button type="button" data-testid="flow-name-apply" onClick={() => applySquadName(commsGroup)}
-                    className="min-h-[38px] flex-none touch-manipulation px-3 text-[12px] font-bold uppercase tracking-wide text-[#fffbe8]"
-                    style={{ clipPath: "polygon(4% 0, 96% 6%, 100% 88%, 94% 100%, 5% 96%, 0 14%)", background: "linear-gradient(180deg,#a35a18,#7a3c10)", boxShadow: "0 3px 0 rgba(0,0,0,.4)" }}>
-                    Name her
-                  </button>
-                </div>
-                <p className="mt-2.5 font-mono text-[10px] tracking-[.14em] text-[#ffb27d]">STEP 4 · DUTIES — pick what else she answers for</p>
-                <div className="mt-1 flex flex-wrap gap-1.5">
-                  {DUTY_ACTIONS.map((a) => {
-                    const on = (commsGroup.duties ?? []).includes(a.id);
-                    return (
-                      <button key={a.id} type="button" data-testid={`flow-duty-${a.id}`} aria-pressed={on}
-                        onClick={() => toggleDuty(commsGroup, a.id)}
-                        className="min-h-[34px] touch-manipulation px-2 text-[11.5px] font-bold uppercase tracking-wide"
-                        style={{ clipPath: "polygon(4% 0, 96% 6%, 100% 88%, 94% 100%, 5% 96%, 0 14%)", background: on ? "linear-gradient(180deg,#8a5a24,#6e4517)" : "linear-gradient(180deg,#3a3e4a,#26282f)", color: on ? "#ffe9a3" : "#efe6bd", boxShadow: "0 3px 0 rgba(0,0,0,.4)" }}>
-                        {on ? `✓ ${a.label}` : a.label}
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="mt-2.5 font-mono text-[10px] tracking-[.14em] text-[#ffb27d]">STEP 5 · YOUR OWN LISTS — name a list, pick its actions, carve it</p>
-                {(commsGroup.customLists ?? []).map((l, i) => (
-                  <div key={`${l.name}-${i}`} className="mt-1 flex items-center gap-2" data-testid={`flow-list-${i}`}>
-                    <span className="min-w-0 flex-1 truncate text-[12px] text-[#e6dec0]">
-                      “{l.name}” — {l.actions.map((a) => DUTY_ACTIONS.find((x) => x.id === a)?.label ?? a).join(" · ")}
-                    </span>
-                    <button type="button" data-testid={`flow-list-strike-${i}`} onClick={() => strikeCustomList(commsGroup, i)}
-                      className="min-h-[30px] flex-none touch-manipulation px-2 text-[11px] font-bold uppercase tracking-wide text-[#ffb27d]"
-                      style={{ background: "linear-gradient(180deg,#3a3e4a,#26282f)", clipPath: "polygon(4% 0, 96% 6%, 100% 88%, 94% 100%, 5% 96%, 0 14%)" }}>
-                      Strike
-                    </button>
-                  </div>
-                ))}
-                <div className="mt-1 flex gap-1.5">
-                  <input type="text" value={listNameText} onChange={(e) => setListNameText(e.target.value)} maxLength={24}
-                    placeholder="List name — e.g. Gate drill" aria-label="Name for a custom list"
-                    data-testid="flow-list-name"
-                    className="min-h-[38px] min-w-0 flex-1 rounded bg-black/45 px-2 font-mono text-[12.5px] text-[#fff6d8] placeholder:text-white/35 focus:outline-none"
-                    style={{ border: "1.5px solid #4a3a1c" }} />
-                  <button type="button" data-testid="flow-list-carve" onClick={() => carveCustomList(commsGroup)}
-                    className="min-h-[38px] flex-none touch-manipulation px-3 text-[12px] font-bold uppercase tracking-wide text-[#fffbe8]"
-                    style={{ clipPath: "polygon(4% 0, 96% 6%, 100% 88%, 94% 100%, 5% 96%, 0 14%)", background: "linear-gradient(180deg,#a35a18,#7a3c10)", boxShadow: "0 3px 0 rgba(0,0,0,.4)" }}>
-                    Carve list
-                  </button>
-                </div>
-                <div className="mt-1 flex flex-wrap gap-1.5">
-                  {DUTY_ACTIONS.map((a) => {
-                    const on = listPicks.includes(a.id);
-                    return (
-                      <button key={a.id} type="button" data-testid={`flow-list-pick-${a.id}`} aria-pressed={on}
-                        onClick={() => setListPicks(on ? listPicks.filter((x) => x !== a.id) : [...listPicks, a.id])}
-                        className="min-h-[30px] touch-manipulation px-2 text-[11px] font-bold uppercase tracking-wide"
-                        style={{ clipPath: "polygon(4% 0, 96% 6%, 100% 88%, 94% 100%, 5% 96%, 0 14%)", background: on ? "linear-gradient(180deg,#8a5a24,#6e4517)" : "linear-gradient(180deg,#3a3e4a,#26282f)", color: on ? "#ffe9a3" : "#efe6bd" }}>
-                        {on ? `✓ ${a.label}` : a.label}
-                      </button>
-                    );
-                  })}
-                </div>
-                {onSquadLibrary && (
-                  <button type="button" data-testid="flow-save-squad" onClick={() => saveSquadToLib(commsGroup)}
-                    className="mt-2.5 min-h-[38px] w-full touch-manipulation px-3 text-[12px] font-bold uppercase tracking-wide text-[#efe6bd]"
-                    style={{ clipPath: "polygon(4% 0, 96% 6%, 100% 88%, 94% 100%, 5% 96%, 0 14%)", background: "linear-gradient(180deg,#3a3e4a,#26282f)", boxShadow: "0 3px 0 rgba(0,0,0,.4)" }}>
-                    Save this squad to my keeping
-                  </button>
-                )}
-              </div>
               <div className="mt-2 flex gap-1.5">
                 <button type="button" data-testid="comms-lift" onClick={() => liftGroup(commsGroup)}
                   className="min-h-[42px] flex-1 touch-manipulation px-2 text-[13.5px] font-bold uppercase tracking-wide text-[#fffbe8]"
@@ -1580,27 +1118,20 @@ export default function FormationRoom({
                 {formation.name} stands empty — her ships carry no troops yet.
               </p>
               <p className="mt-1 text-sm text-white/70" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-                {RAIL_ORDER.some((t) => (freeByType[t] ?? 0) > 0)
-                  ? "Tap a kind on the rail and the ones standing at home come aboard right here — then flick them into their stands."
-                  : "Muster troops in the Barracks, and they can be put aboard right here from the rail."}
+                Loading is the loading deck's work. Put her troops aboard, then come back and flick them into their stands.
               </p>
+              {onOpenLoadout ? (
+                <button type="button" data-testid="formation-loadout-door" onClick={onOpenLoadout}
+                  className="mt-2 touch-manipulation bg-transparent text-sm font-semibold text-amber-200 underline decoration-dotted underline-offset-4"
+                  style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
+                  To the loading deck →
+                </button>
+              ) : null}
             </div>
           ) : groups.length === 0 ? (
             <div className="absolute inset-x-[6%] top-[30%] z-[6] text-center" data-testid="formation-field-allrail">
               <p className="text-base text-white/90" style={{ textShadow: "0 2px 10px rgba(0,0,0,.95)" }}>
                 Every kind stands on the rail — flick them out onto their ground.
-              </p>
-            </div>
-          ) : null}
-
-          {/* THE LOCK, read on the field itself */}
-          {locked && formation ? (
-            <div className="absolute inset-x-[6%] top-[15%] z-[6] text-center" data-testid="formation-locked-banner">
-              <p className="text-sm font-bold text-amber-100" style={{ textShadow: "0 2px 10px rgba(0,0,0,.95)" }}>
-                🔒 {formation.name} is locked — she stands exactly as filed.
-              </p>
-              <p className="mt-0.5 text-xs text-white/70" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-                Unlock her on the dashboard below to change her.
               </p>
             </div>
           ) : null}
@@ -1666,40 +1197,29 @@ export default function FormationRoom({
                 placeholder="Name — e.g. Iron Wedge" aria-label="Name for a new formation"
                 className="min-h-[38px] min-w-0 flex-1 rounded bg-black/45 px-2 font-mono text-[12.5px] text-[#fff6d8] placeholder:text-white/35 focus:outline-none"
                 style={{ border: "1.5px solid #4a3a1c" }} />
-              <button type="button" data-testid="formation-record" disabled={!formation || !dirty || locked} onClick={record}
+              <button type="button" data-testid="formation-record" disabled={!formation || !dirty} onClick={record}
                 className="min-h-[38px] flex-none touch-manipulation px-3 text-[13.5px] font-bold uppercase tracking-wider text-[#fffbe8] disabled:opacity-40"
                 style={{ background: "linear-gradient(180deg,#a35a18,#7a3c10)", border: "2px solid #14150f", borderRadius: 5, boxShadow: "0 3px 0 rgba(0,0,0,.4)" }}>
                 {dirty ? "Record" : "As filed"}
               </button>
             </div>
             <div className="mt-1.5 flex gap-1.5">
-              <button type="button" data-testid="formation-hero-stone" disabled={freeLeaders.length === 0 && heroIdx % heroStops.length === 0}
+              <button type="button" data-testid="formation-hero-stone" disabled={freeLeaders.length === 0}
                 onClick={() => setHeroIdx((i) => i + 1)}
                 className="min-h-[34px] min-w-0 flex-1 touch-manipulation truncate px-2 text-left text-[12px] font-bold uppercase tracking-wide text-[#efe6bd] disabled:opacity-40"
                 style={{ background: "linear-gradient(180deg,#3a3e4a,#26282f)", clipPath: "polygon(4% 0, 96% 6%, 100% 88%, 94% 100%, 5% 96%, 0 14%)" }}>
-                {chosenHero ? `Led by ${chosenHero.name}` : "No leader — she waits"}
+                Led by {chosenHero ? chosenHero.name : "— none free"}
               </button>
               <button type="button" data-testid="formation-type-stone" onClick={() => setTypeIdx((i) => i + 1)}
                 className="min-h-[34px] flex-none touch-manipulation px-2 text-[12px] font-bold uppercase tracking-wide text-[#efe6bd]"
                 style={{ background: "linear-gradient(180deg,#3a3e4a,#26282f)", clipPath: "polygon(4% 0, 96% 6%, 100% 88%, 94% 100%, 5% 96%, 0 14%)" }}>
                 {chosenType}
               </button>
-              <button type="button" data-testid="formation-make" disabled={!onCreateFormation || !nameText.trim()}
+              <button type="button" data-testid="formation-make" disabled={!onCreateFormation || !chosenHero || !nameText.trim()}
                 onClick={makeNew}
                 className="min-h-[34px] flex-none touch-manipulation px-3 text-[12.5px] font-bold uppercase tracking-wider text-[#fffbe8] disabled:opacity-40"
                 style={{ background: "linear-gradient(180deg,#a35a18,#7a3c10)", clipPath: "polygon(4% 0, 96% 6%, 100% 88%, 94% 100%, 5% 96%, 0 14%)", boxShadow: "0 3px 0 rgba(0,0,0,.4)" }}>
                 Carve new
-              </button>
-            </div>
-            {/* THE LOCK STONE — lock her as filed, or unlock her, here.
-                The lock stands on the record; every verb in the game
-                reads it. A dream squad locked here stays as left. */}
-            <div className="mt-1.5 flex gap-1.5">
-              <button type="button" data-testid="formation-lock" disabled={!formation || !onSetLocked}
-                onClick={() => void toggleLock()}
-                className="min-h-[34px] flex-1 touch-manipulation px-2 text-[12px] font-bold uppercase tracking-wide text-[#efe6bd] disabled:opacity-40"
-                style={{ background: locked ? "linear-gradient(180deg,#6b5518,#4a3a10)" : "linear-gradient(180deg,#3a3e4a,#26282f)", clipPath: "polygon(4% 0, 96% 6%, 100% 88%, 94% 100%, 5% 96%, 0 14%)" }}>
-                {!formation ? "🔓 Lock" : locked ? `🔒 ${formation.name} is locked — tap to unlock` : "🔓 Lock her as filed"}
               </button>
             </div>
             <div className="mt-1.5 flex items-baseline justify-between gap-2">
@@ -1758,7 +1278,7 @@ export default function FormationRoom({
                 const sub = isHeld ? "IN HAND"
                   : ready > 0 ? `READY ${ready}`
                   : loaded > 0 ? "ON FIELD"
-                  : (freeByType[type] ?? 0) > 0 ? `AT HOME ${freeByType[type]}`
+                  : (homeByType[type] ?? 0) > 0 ? `AT HOME ${homeByType[type]}`
                   : "NONE STANDING";
                 return (
                   <button key={type} type="button" data-testid={`rail-kind-${type}`} onClick={() => onRailTap(type)}
@@ -1810,151 +1330,13 @@ export default function FormationRoom({
               <span className="text-[13px] font-bold tracking-[.2em] text-[#d8cf9f]">LOGISTICS</span>
               <span className="text-[15px] font-bold tracking-[.1em] text-[#ffe9a3]">ENKI</span>
             </div>
-            {/* THE TREE (Hans, Nov 24 2026): the saved work stands as
-                a tree in the room's skin — the formation is the root
-                (the file), her squads branch from her, and each squad
-                branches into its duties and lists. Every node is the
-                door to its depth: a squad node opens its comms plate
-                (the flow), a leaf opens the same plate at that squad.
-                Branches are carved rails, never folder cards. */}
-            <div className="mt-1" data-testid="formation-tree">
-              <div className="flex flex-wrap items-baseline gap-x-2 py-[3px]" data-testid="tree-root">
-                <span className="text-[13px] font-bold text-[#fff6d8]">🌳 {formation.name}</span>
-                <span className="font-mono text-[11.5px] text-[#c9c6ac]">
-                  {formation.heroId ? `under ${formation.heroName}` : "NO LEADER — she doesn't go out"}
-                  {locked ? " · 🔒 locked" : ""}
-                </span>
-              </div>
-              {/* THE LEADER PICK at the root: free leaders stand as
-                  stones; a hero leading another formation reads
-                  spoken for, with the true reason (the engine's own
-                  truth: one hero, one standby formation). */}
-              {!locked && formation.status === "standby" && onSetLeader ? (
-                <div className="ml-3 flex flex-wrap gap-1.5 border-l border-[#e9e2c8]/25 py-1 pl-3" data-testid="tree-leader-pick">
-                  {leaders.map((l) => {
-                    const leadsOther = busyHeroIds.has(l.id) && formation.heroId !== l.id;
-                    return leadsOther ? (
-                      <span key={l.id} className="rounded-full border border-white/10 px-2.5 py-1 font-mono text-[10.5px] text-[#8f8b74]" data-testid={`tree-leader-busy-${l.id}`}>
-                        {l.name} — leads {formations.find((f) => f.heroId === l.id && f.status === "standby")?.name ?? "another formation"}
-                      </span>
-                    ) : (
-                      <button key={l.id} type="button" data-testid={`tree-leader-${l.id}`} disabled={formation.heroId === l.id}
-                        onClick={() => void onSetLeader(formation.id, l.id).then((ok) => { if (ok) say(`${l.name} leads ${formation.name} now — the field door stands open to her.`); })}
-                        className="rounded-full border border-amber-200/40 bg-amber-400/10 px-2.5 py-1 font-mono text-[10.5px] font-bold text-amber-100 disabled:opacity-60">
-                        {formation.heroId === l.id ? `✓ ${l.name} leads her` : `Give her to ${l.name}`}
-                      </button>
-                    );
-                  })}
-                  {formation.heroId ? (
-                    <button type="button" data-testid="tree-leader-clear"
-                      onClick={() => void onSetLeader(formation.id, "").then((ok) => { if (ok) say(`${formation.name} stands leaderless — she saves, and doesn't go out.`); })}
-                      className="rounded-full border border-white/25 bg-black/40 px-2.5 py-1 font-mono text-[10.5px] font-bold text-white/85">
-                      No leader
-                    </button>
-                  ) : null}
-                </div>
-              ) : null}
-              {/* THE FILL LEDGER at the root: NEED / HAVE / SHORT per
-                  kind the design calls for — computed from the plan
-                  and the ships, never refused for being short. */}
-              {(() => {
-                const short = formationShortages(formation).filter((s) => s.short > 0);
-                return short.length ? (
-                  <p className="ml-3 border-l border-[#e9e2c8]/25 py-0.5 pl-3 font-mono text-[11.5px] text-amber-200" data-testid="tree-shortages">
-                    {short.map((s) => `SHORT ${s.short} ${label(s.type)} — NEED ${s.need} · HAVE ${s.have}`).join("  ·  ")}
-                  </p>
-                ) : null;
-              })()}
+            <div className="mt-1 grid gap-0">
               {groups.map((g) => (
-                <div key={g.id} className="ml-3 border-l border-[#e9e2c8]/25 pl-3">
-                  <div className="flex items-center gap-1.5 py-[3px]">
-                    <span className="font-mono text-[11px] text-[#ffb27d]">├─</span>
-                    <button type="button" data-testid={`tree-squad-${g.id}`}
-                      onClick={() => { if (locked) { say(lockLine); } else { setCommsId(g.id); } }}
-                      className="min-w-0 flex-1 touch-manipulation truncate py-0.5 text-left font-mono text-[12px]">
-                      <span className="font-semibold text-[#fff6d8]">{figureName(g)}</span>
-                      <span className="text-[#c9c6ac]"> — {g.count} {label(g.type)} · embark {cellCode(toPct(g.x), toPct(g.y))} · T+{g.enterAtS}{g.category ? ` · ${SQUAD_CATEGORIES[g.category].name.toUpperCase()}` : ""}</span>
-                    </button>
-                    {onSquadLibrary ? (
-                      <button type="button" data-testid={`tree-squad-keep-${g.id}`} onClick={() => saveSquadToLib(g)}
-                        className="flex-none touch-manipulation rounded-full border border-white/25 bg-black/40 px-2 py-0.5 font-mono text-[10px] font-bold text-white/85">
-                        KEEP
-                      </button>
-                    ) : null}
-                  </div>
-                  <div className="ml-4 border-l border-dashed border-[#e9e2c8]/20 pl-3">
-                    {(g.category ? SQUAD_CATEGORIES[g.category].defaults : []).map((d) => (
-                      <button key={d.id} type="button" data-testid={`tree-leaf-default-${d.id}`}
-                        onClick={() => { if (locked) { say(lockLine); } else { setCommsId(g.id); } }}
-                        className="block w-full touch-manipulation py-[1px] text-left font-mono text-[11px] text-[#c9c6ac]">
-                        <span className="text-[#ffb27d]">├─</span> duty · {d.label} <span className="text-[#8f8b74]">(the {SQUAD_CATEGORIES[g.category!].name}’s own)</span>
-                      </button>
-                    ))}
-                    {(g.duties ?? []).map((a) => (
-                      <button key={a} type="button" data-testid={`tree-leaf-duty-${a}`}
-                        onClick={() => { if (locked) { say(lockLine); } else { setCommsId(g.id); } }}
-                        className="block w-full touch-manipulation py-[1px] text-left font-mono text-[11px] text-[#c9c6ac]">
-                        <span className="text-[#ffb27d]">├─</span> duty · {DUTY_ACTIONS.find((x) => x.id === a)?.label ?? a}
-                      </button>
-                    ))}
-                    {(g.customLists ?? []).map((l) => (
-                      <button key={l.name} type="button" data-testid={`tree-leaf-list-${l.name}`}
-                        onClick={() => { if (locked) { say(lockLine); } else { setCommsId(g.id); } }}
-                        className="block w-full touch-manipulation py-[1px] text-left font-mono text-[11px] text-[#c9c6ac]">
-                        <span className="text-[#ffb27d]">└─</span> list · “{l.name}” — {l.actions.map((a) => DUTY_ACTIONS.find((x) => x.id === a)?.label ?? a).join(" · ")}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-            {/* THE LOAD LEDGER — loading stands on Enki's bench now:
-                seats free per ship, a LOAD stone per kind standing at
-                home, a STAND DOWN stone per kind aboard that stands
-                in no plan group (the Undo Rule pairing). Stones, not
-                squares — the bench's own carved controls. */}
-            <div className="mt-1.5 border-t border-dashed border-[#e9e2c8]/20 pt-1.5" data-testid="bench-load-ledger">
-              {formation.ships.length === 0 ? (
-                <p className="font-mono text-[12px] text-[#c9c6ac]">
-                  No ship reserved — her troops have no deck to board. Reserving a ship still stands on the Formations tab.
-                </p>
-              ) : (
-                <p className="font-mono text-[12px] text-[#c9c6ac]">
-                  {formation.ships.map((s) => `${shipNames.get(s.shipId) ?? s.class} · ${(SHIP_TROOP_CAP[s.class] ?? 0) - formationShipTroopCount(s)} seats free`).join("  ·  ")}
-                </p>
-              )}
-              {/* the spoken-for rows: a kind with nobody free reads
-                  WHERE its men are — never as if the player has none */}
-              {RAIL_ORDER.filter((t) => (freeByType[t] ?? 0) === 0 && ((spokenForByType.inFormations[t] ?? 0) + (spokenForByType.inField[t] ?? 0)) > 0).map((t) => (
-                <p key={`sf-${t}`} className="mt-0.5 font-mono text-[12px] text-[#c9c6ac]" data-testid={`bench-spokenfor-${t}`}>
-                  {label(t)} — none free: {[
-                    (spokenForByType.inFormations[t] ?? 0) > 0 ? `${spokenForByType.inFormations[t]} in other formations` : null,
-                    (spokenForByType.inField[t] ?? 0) > 0 ? `${spokenForByType.inField[t]} out in the field` : null,
-                  ].filter(Boolean).join(" · ")}
+                <p key={g.id} className="flex justify-between gap-2 border-b border-dashed border-[#e9e2c8]/20 py-[3px] font-mono text-[12px]">
+                  <span className="font-semibold text-[#fff6d8]">{g.count} {label(g.type)}</span>
+                  <span className="text-right text-[#c9c6ac]">embark {cellCode(toPct(g.x), toPct(g.y))} · T+{g.enterAtS}</span>
                 </p>
               ))}
-              {locked ? (
-                <p className="mt-1.5 text-[12.5px] text-[#f1ead0]" data-testid="bench-locked-read">
-                  🔒 {formation.name} is locked — no loads, no stand-downs, no break-down until she's unlocked on the dashboard.
-                </p>
-              ) : (
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {RAIL_ORDER.filter((t) => (freeByType[t] ?? 0) > 0).map((t) => (
-                    <button key={`load-${t}`} type="button" data-testid={`bench-load-${t}`} disabled={loadingKind !== null}
-                      onClick={() => void loadKind(t)}
-                      className="rounded-full border border-amber-200/50 bg-amber-400/15 px-3 py-1 text-[11.5px] font-bold text-amber-100 disabled:opacity-50">
-                      {loadingKind === t ? "LOADING…" : `LOAD ${freeByType[t]} ${label(t)}`}
-                    </button>
-                  ))}
-                  {RAIL_ORDER.filter((t) => (loadedByType[t] ?? 0) > (arrangedByType[t] ?? 0)).map((t) => (
-                    <button key={`standdown-${t}`} type="button" data-testid={`bench-standdown-${t}`} disabled={loadingKind !== null}
-                      onClick={() => void unloadKind(t)}
-                      className="rounded-full border border-white/30 bg-black/40 px-3 py-1 text-[11.5px] font-bold text-white/85 disabled:opacity-50">
-                      STAND DOWN {label(t)}
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
             <p className="mt-1.5 text-[13.5px] font-bold tracking-wide text-[#ffe9a3]">
               EMBARKATION — {arrangedBodies} of {loadedBodies} bodies arranged · supply weight {groups.reduce((s, g) => s + supplyWeight(g.type) * g.count, 0)}
@@ -1963,78 +1345,6 @@ export default function FormationRoom({
             <p className="mt-0.5 text-[12.5px] text-[#f1ead0]">
               Paint: no paint verb stands in the game for field squads — Enki's squirter stays capped until the battle carries a target call. Named, not faked.
             </p>
-            {/* BREAK DOWN — the lifecycle's end, on the bench: the
-                disband (ships ready, troops and supplies home). Two
-                taps, armed in the open. Locked refuses, here and at
-                the engine. Rebuild = CARVE NEW on the dashboard. */}
-            <div className="mt-1.5 border-t border-dashed border-[#e9e2c8]/20 pt-1.5">
-              {locked ? (
-                <p className="text-[12.5px] text-[#f1ead0]">🔒 Locked formations are never broken down — unlock {formation.name} first.</p>
-              ) : (
-                <button type="button" data-testid="bench-break-down" disabled={!onDeleteFormation}
-                  onClick={() => void breakDown()}
-                  className="rounded-full border border-rose-200/50 bg-rose-500/15 px-3 py-1 text-[11.5px] font-bold text-rose-100 disabled:opacity-50">
-                  {breakArmed ? `Break ${formation.name} down — tap again to do it` : "Break her down"}
-                </button>
-              )}
-            </div>
-            {/* THE SQUAD LIBRARY (Hans, Nov 24 2026): squads saved in
-                the player's keeping — placed into this formation,
-                duplicated under a new name (the rename rides the
-                duplication), struck. Saved work stays done. */}
-            {onSquadLibrary ? (
-              <div className="mt-1.5 border-t border-dashed border-[#e9e2c8]/20 pt-1.5" data-testid="squad-library">
-                <p className="font-mono text-[10px] tracking-[.14em] text-[#ffb27d]">MY KEEPING — SAVED SQUADS</p>
-                {squadLibrary.length === 0 ? (
-                  <p className="mt-0.5 font-mono text-[12px] text-[#c9c6ac]">No squad saved yet — build one on the field, open her comms, and save her to your keeping.</p>
-                ) : squadLibrary.map((s) => (
-                  <div key={s.id} className="mt-1 border-l border-[#e9e2c8]/25 pl-3" data-testid={`library-squad-${s.id}`}>
-                    <p className="font-mono text-[12px]">
-                      <span className="font-semibold text-[#fff6d8]">{s.name}</span>
-                      <span className="text-[#c9c6ac]"> — {s.count} {label(s.type)}{s.category ? ` · ${SQUAD_CATEGORIES[s.category].name.toUpperCase()}` : ""}</span>
-                    </p>
-                    {(s.duties.length > 0 || s.customLists.length > 0) ? (
-                      <p className="font-mono text-[11px] text-[#8f8b74]">
-                        {[
-                          ...s.duties.map((a) => `duty · ${DUTY_ACTIONS.find((x) => x.id === a)?.label ?? a}`),
-                          ...s.customLists.map((l) => `list · “${l.name}”`),
-                        ].join("  ·  ")}
-                      </p>
-                    ) : null}
-                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 pb-1">
-                      <button type="button" data-testid={`library-place-${s.id}`} onClick={() => placeSavedSquad(s)}
-                        className="rounded-full border border-amber-200/50 bg-amber-400/15 px-2.5 py-1 font-mono text-[10.5px] font-bold text-amber-100">
-                        PLACE HER HERE
-                      </button>
-                      {dupFor === s.id ? (
-                        <>
-                          <input type="text" value={dupText} onChange={(e) => setDupText(e.target.value)} maxLength={32}
-                            placeholder={`${s.name} copy`} aria-label="Name for the duplicate"
-                            data-testid={`library-dup-name-${s.id}`}
-                            className="min-h-[30px] min-w-0 flex-1 rounded bg-black/45 px-2 font-mono text-[11.5px] text-[#fff6d8] placeholder:text-white/35 focus:outline-none"
-                            style={{ border: "1.5px solid #4a3a1c" }} />
-                          <button type="button" data-testid={`library-dup-go-${s.id}`}
-                            onClick={() => { onSquadLibrary(duplicateSavedSquad(squadLibrary, s.id, dupText, `squad-${Date.now().toString(36)}`, Date.now())); setDupFor(null); setDupText(""); say(`A copy of ${s.name} stands in your keeping under its new name — the original is untouched.`); }}
-                            className="rounded-full border border-amber-200/50 bg-amber-400/15 px-2.5 py-1 font-mono text-[10.5px] font-bold text-amber-100">
-                            DUPLICATE
-                          </button>
-                        </>
-                      ) : (
-                        <button type="button" data-testid={`library-dup-${s.id}`} onClick={() => { setDupFor(s.id); setDupText(""); }}
-                          className="rounded-full border border-white/30 bg-black/40 px-2.5 py-1 font-mono text-[10.5px] font-bold text-white/85">
-                          DUPLICATE…
-                        </button>
-                      )}
-                      <button type="button" data-testid={`library-strike-${s.id}`}
-                        onClick={() => { onSquadLibrary(removeSavedSquad(squadLibrary, s.id)); say(`${s.name} is struck from your keeping.`); }}
-                        className="rounded-full border border-rose-200/40 bg-rose-500/10 px-2.5 py-1 font-mono text-[10.5px] font-bold text-rose-100">
-                        STRIKE
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : null}
           </div>
         ) : null}
       </div>
@@ -2090,15 +1400,6 @@ function BulgePop({ group, groups }: { group: FormationPlanGroup; groups: Format
         })}
       </svg>
       <span className="block font-mono text-[8.5px] tracking-[.14em] text-[#9fc4e8]">HIS BULGE</span>
-      {(group.category || (group.duties ?? []).length || (group.customLists ?? []).length) ? (
-        <p className="mt-0.5 max-w-[104px] text-[10px] leading-tight text-[#ffe9a3]" data-testid="pop-duty-read">
-          {[
-            group.category ? `${SQUAD_CATEGORIES[group.category].name} — ${SQUAD_CATEGORIES[group.category].defaults.map((d) => d.label.toLowerCase()).join(" · ")}` : null,
-            ...(group.duties ?? []).map((a) => DUTY_ACTIONS.find((x) => x.id === a)?.label ?? a),
-            ...(group.customLists ?? []).map((l) => `“${l.name}”`),
-          ].filter(Boolean).join(" · ")}
-        </p>
-      ) : null}
       <p className="mt-0.5 max-w-[104px] text-[10px] leading-tight text-[#dceeff]">
         stands ~{read.survivalPct}% · buys ~{read.secondsBought}s
       </p>

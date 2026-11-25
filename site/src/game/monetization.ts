@@ -389,9 +389,9 @@ export const HEAD_START_PACKS: HeadStartPackDef[] = [
     // point. NO war materials (rulings §6) and NO fitted piece in v1
     // (fitting pricing is its own pencil). Contents at the pegged shelf
     // prices total 4,108 V against the $19.99 tag (3,998 V) — full
-    // value, asserted in store-expansion.test.ts. Its Xsolla row was
-    // enabled:false until the SKU was registered on the owner's login
-    // (done 2026-11-24); flipped live on the owner's order 2026-11-25.
+    // value, asserted in store-expansion.test.ts. Its Xsolla row is
+    // enabled:false until the SKU is registered on the owner's login;
+    // this row is code-side only until then.
     id: "quartermasters-reserve",
     name: "The Quartermaster's Reserve",
     priceUsd: 19.99,

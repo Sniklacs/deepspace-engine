@@ -36,7 +36,6 @@ import { useVoiceMic } from "../use-voice-mic";
 import { VoiceCommsSection } from "../windows/VoiceCommsSection";
 import { battleSfx } from "../../game/war/battle-sfx";
 import { closeCommsChannel, openCommsChannel, pushCommsLine } from "../../game/comms-store";
-import { callInFormations, requestFormationCallIn } from "../../game/formation-callin-store";
 import { openWindow } from "../../game/windows/window-store";
 import { useCommsChannel, useSpokenCommsAnswers } from "../comms-host";
 import { RouterQuestionChips } from "../RouterQuestionChips";
@@ -58,11 +57,6 @@ export function VoiceConsole({ onCommand, practice }: Props) {
   const lang = useLang();
   const ui = useSyncExternalStore(subscribeSceneUI, sceneUISnapshot, sceneUIServerSnapshot);
   const [text, setText] = useState("");
-  // PULL UP FORMATIONS (Hans, Nov 24 2026): the field call-in list —
-  // fed by play.tsx through the call-in store; a CALL goes back the
-  // same door and play.tsx answers on the comms rail with the truth.
-  const [formationsOpen, setFormationsOpen] = useState(false);
-  const callInList = callInFormations();
 
   // Push-to-talk: the shared lane (components/use-voice-mic.ts) — the
   // press asks for the mic when the browser hasn't granted it yet, and
@@ -148,53 +142,7 @@ export function VoiceConsole({ onCommand, practice }: Props) {
           >
             📜 {t("cmd.short", "Commands")}
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              battleSfx.blip();
-              setFormationsOpen((o) => !o);
-            }}
-            data-testid="callin-open"
-            aria-expanded={formationsOpen}
-            aria-label="Pull up formations"
-            className={`flex min-h-[44px] flex-none items-center gap-1.5 rounded-lg border px-3 text-[12px] font-bold active:scale-[0.97] ${
-              formationsOpen ? "border-amber-300/60 bg-amber-950/70 text-amber-100" : "border-white/20 bg-black/50 text-zinc-200"
-            }`}
-          >
-            🛡 Formations
-          </button>
         </div>
-        {formationsOpen && (
-          <div data-testid="callin-list" className="mb-1.5 rounded-lg border border-amber-200/20 bg-black/50 px-2 py-1.5">
-            {callInList.length === 0 ? (
-              <p className="text-[12px] text-zinc-300">No formations stand in your keeping — build one in the Formation Room and she'll stand here.</p>
-            ) : (
-              callInList.map((f) => (
-                <div key={f.id} className="flex items-center gap-2 border-b border-white/5 py-1.5 last:border-0" data-testid={`callin-row-${f.id}`}>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13px] font-bold text-amber-100">
-                      {f.name}{f.locked ? " 🔒" : ""} <span className="font-normal text-zinc-400">· {f.heroName ? `under ${f.heroName}` : "NO LEADER — she doesn't go out"}</span>
-                    </p>
-                    <p className="truncate text-[11.5px] text-zinc-400">
-                      {f.composition || "nothing aboard"}{f.shortages ? ` · ${f.shortages}` : ""}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    data-testid={`callin-call-${f.id}`}
-                    onClick={() => {
-                      battleSfx.blip();
-                      requestFormationCallIn(f);
-                    }}
-                    className="min-h-[40px] flex-none rounded-lg border border-amber-300/40 bg-amber-950/70 px-3 text-[12px] font-bold text-amber-100 active:scale-[0.97]"
-                  >
-                    CALL
-                  </button>
-                </div>
-              ))
-            )}
-          </div>
-        )}
         <form
           onSubmit={(e) => {
             e.preventDefault();

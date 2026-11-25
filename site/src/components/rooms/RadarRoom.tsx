@@ -30,12 +30,6 @@
 //     ground's door — the hero walks the ground there. JUMP THERE
 //     has NO true verb in the game: the room wires designate → set
 //     course and names the instant jump on the rim, never fakes it.
-//     CLEAR — THE UNDO RULE (Hans, Nov 24 2026): a mark planted in
-//     this room is cleared in this room, on the selected mark's
-//     stone, through the same removeWaypoint verb the ground's nav
-//     panel uses and the same onWaypoints sync. (Before this, the
-//     room planted marks it could never clear — Hans planted "WP-1"
-//     and had no way to be rid of it here.)
 //   SEMIRA — stands at the table (shared cut); her line reads the
 //     real watch state; the speaker stone plays it through the
 //     game's voice engine (voiceEngine cue, speaker "semira").
@@ -48,7 +42,7 @@ import { bunkerDefenses, type Beachhead, type Bunker, type TurretKind } from "..
 import { RADAR_EYE_M, RADAR_TOWER_KIND, radarTowerHeld } from "../../game/ground/ground-radar";
 import { FIELD_D, FIELD_W } from "../../game/ground/ground-model";
 import {
-  WORLD_WAYPOINT_SPAN, addWaypoint, removeWaypoint, setActiveWaypoint, waypointBookFor,
+  WORLD_WAYPOINT_SPAN, addWaypoint, setActiveWaypoint, waypointBookFor,
   type WaypointBook,
 } from "../../game/waypoints";
 import { HOME_GROUND_ID } from "../../game/home-ground";
@@ -137,19 +131,10 @@ export default function RadarRoom({
     // WATCH: plant the waypoint at the tapped ground (the real book).
     const at = { x: ((p.x - 50) / 50) * (WORLD_WAYPOINT_SPAN.x / 2), z: ((p.y - 50) / 50) * (WORLD_WAYPOINT_SPAN.z / 2) };
     const res = addWaypoint(homeBook, at, undefined, WORLD_WAYPOINT_SPAN);
-    if (!res.ok) { setNote("The book is full — twelve marks stand. Tap a mark and clear it here to make room."); return; }
+    if (!res.ok) { setNote("The book is full — twelve marks stand. Clear one on the ground's nav panel first."); return; }
     onWaypoints(HOME_GROUND_ID, res.book);
     setSelected(`wp:${res.added.id}`);
     setNote(`${res.added.name} set on the home ground. GO seats the course — the hero walks it on the ground.`);
-  };
-
-  /** THE UNDO RULE: clear a planted mark, here where it was planted —
-   *  the nav panel's own removeWaypoint verb, the room's own sync. */
-  const clearMark = (id: string) => {
-    const w = homeBook.list.find((x) => x.id === id);
-    onWaypoints(HOME_GROUND_ID, removeWaypoint(homeBook, id, WORLD_WAYPOINT_SPAN));
-    setSelected(null);
-    setNote(w ? `${w.name} cleared from the home ground.` : "Mark cleared from the home ground.");
   };
 
   /** Designate → set course: the verb that exists, for posts and marks alike. */
@@ -308,26 +293,6 @@ export default function RadarRoom({
             onClick={() => setCourseToPost(p)}>
             SET COURSE — {p.bh.name} {p.tower ? "· tower post" : "· held bunker"}
           </button>
-        );
-      })() : null}
-
-      {/* the selected mark's stone — its name, its course state, and
-          its undo: CLEAR THE MARK, standing where the mark was made */}
-      {selected?.startsWith("wp:") ? (() => {
-        const w = homeBook.list.find((x) => `wp:${x.id}` === selected);
-        if (!w) return null;
-        return (
-          <div className="absolute bottom-[24%] left-1/2 flex -translate-x-1/2 items-center gap-2">
-            <span data-testid="radar-mark-name"
-              className="rounded-full border border-white/30 bg-black/55 px-4 py-2 text-xs font-semibold text-white/90">
-              {w.name}{homeBook.activeId === w.id ? " · course set" : ""}
-            </span>
-            <button type="button" data-testid="radar-clear-mark"
-              className="rounded-full border border-amber-200/60 bg-amber-400/20 px-4 py-2 text-xs font-bold text-amber-100"
-              onClick={() => clearMark(w.id)}>
-              CLEAR THE MARK
-            </button>
-          </div>
         );
       })() : null}
 

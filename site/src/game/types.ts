@@ -521,13 +521,6 @@ export interface GameState {
    *  publicState — the player's own marks, the presence precedent.
    *  Optional: absent = no marks set anywhere yet. */
   waypoints?: import("./waypoints").WaypointState;
-  /** SQUAD LIBRARY (Hans, Nov 24 2026; game/squad-library.ts): the
-   *  player's own saved squads — built in the Formation Room, kept,
-   *  duplicated, placed into formations. Written by ONE sanitizing
-   *  server verb (api.ts squadLibrarySyncFn), the waypoints posture.
-   *  Ships whole in publicState — the player's own keeping. Optional:
-   *  absent = no squad saved yet. */
-  squadLibrary?: import("./squad-library").SavedSquad[];
   /** STAGING POSTS (owner, Nov 14 2026; game/staging-post.ts): the
    *  player's own light footholds — a supply cache + waypoint +
    *  arrival anchor planted where he stands on any ground, foreign

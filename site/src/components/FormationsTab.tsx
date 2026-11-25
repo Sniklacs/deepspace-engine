@@ -2,10 +2,9 @@
 // to make pages"). A formation is a pre-built battle group ready to roll:
 // raid loadouts, exploration loadouts, response teams.
 //
-// A formation holds: a NAME, a TYPE, a HERO LEADER (part of the design —
-// Hans's correction, Nov 24 2026: a formation saves leaderless and short;
-// the leader gate stands at the field door, never at creation), reserved
-// jump SHIPS each loaded with TROOPS (capacity-respecting), staged SUPPLIES.
+// A formation holds: a NAME, a TYPE, a HERO LEADER (required — a formation
+// doesn't march without one), reserved jump SHIPS each loaded with TROOPS
+// (capacity-respecting), and staged SUPPLIES.
 //
 // Deploy consumes the formation into a raid party: the raid is created
 // pre-loaded, and the player picks a target on the World map and launches.
@@ -25,7 +24,6 @@ import {
   loadFormationTroopsFn,
   removeFormationShipFn,
   renameSquadFn,
-  setFormationLeaderFn,
   stageFormationSuppliesFn,
   unloadFormationTroopsFn,
   unstageFormationSuppliesFn,
@@ -39,12 +37,8 @@ import {
   formationTroopCount,
   formationDeployBlocker,
   formationReverb,
-  formationShortages,
   formationSiteReadiness,
 } from "../game/formations";
-import FormationSendBriefing from "./FormationSendBriefing";
-import { briefingAcked } from "../game/briefing-acks";
-import { label as troopLabel } from "../game/war/troops";
 import { SHIP_TROOP_CAP } from "../game/raids";
 import { type ShipClass } from "../game/worldmap";
 import {
@@ -165,26 +159,6 @@ export default function FormationsTab({ state, busy, token, onAction, onGoToWorl
     kind: "list",
   });
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
-  // THE SEND BRIEFING (Hans, Nov 24 2026): every deploy door routes
-  // through requestDeploy — leaderless is refused plainly (no choice
-  // offered; the door to assign a leader opens), a led formation
-  // stands the briefing (shortages + fill + SEND/STAND DOWN), and a
-  // briefing acknowledged for this login goes straight through.
-  const [briefing, setBriefing] = useState<Formation | null>(null);
-  const [deployNotice, setDeployNotice] = useState<string | null>(null);
-  const fireDeploy = (f: Formation) => {
-    void doAction(() => deployFormationFn({ data: { token: token!, formationId: f.id } }), "deployFormation");
-  };
-  const requestDeploy = (f: Formation) => {
-    if (!f.heroId) {
-      setDeployNotice(`"${f.name}" — no leader: she doesn't go out. Give her a leader in her page below.`);
-      setView({ kind: "detail", formationId: f.id });
-      return;
-    }
-    setDeployNotice(null);
-    if (briefingAcked("formation-send")) { fireDeploy(f); return; }
-    setBriefing(f);
-  };
   // THE FORMATION BUILDER (owner 2026-10-19): "Open Formation" — the
   // formation laid out on a top-down field, in troop skin, with the
   // AUTO drive preview. One overlay, opened from the card or the detail.
@@ -362,23 +336,14 @@ export default function FormationsTab({ state, busy, token, onAction, onGoToWorl
           reverbOf={(f) => formationReverbTotal(state, f)}
           onNew={() => setView({ kind: "create" })}
           onOpen={(id) => setView({ kind: "detail", formationId: id })}
-          onDeploy={(f) => requestDeploy(f)}
+          onDeploy={(f) =>
+            doAction(
+              () => deployFormationFn({ data: { token: token!, formationId: f.id } }),
+              "deployFormation",
+            )
+          }
           onGoToWorld={onGoToWorld}
           onOpenFormation={(f) => setBuilderId(f.id)}
-        />
-      )}
-
-      {deployNotice && (
-        <p data-testid="deploy-notice" className="mb-3 rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-sm text-amber-200">
-          ⚠ {deployNotice}
-        </p>
-      )}
-
-      {briefing && (
-        <FormationSendBriefing
-          formation={briefing}
-          onSend={() => { fireDeploy(briefing); setBriefing(null); onGoToWorld?.(); }}
-          onStandDown={() => setBriefing(null)}
         />
       )}
 
@@ -408,7 +373,6 @@ export default function FormationsTab({ state, busy, token, onAction, onGoToWorl
           setConfirmDelete={setConfirmDelete}
           onAction={doAction}
           onGoToWorld={onGoToWorld}
-          onDeploy={(f) => requestDeploy(f)}
           onDeleted={() => {
             setConfirmDelete(null);
             setView({ kind: "list" });
@@ -561,23 +525,13 @@ function FormationCard({
             )}
           </div>
           <p className="mt-1 text-xs text-text-2">
-            {f.heroId
-              ? t("formations.ledBy", "Led by {name}").replace("{name}", f.heroName || heroName)
-              : t("formations.noLeaderShort", "No leader — she doesn't go out")}
+            {t("formations.ledBy", "Led by {name}").replace("{name}", f.heroName || heroName)}
             {" · "}
             {t("formations.shipsCount", "{n} ship{s}").replace("{n}", String(f.ships.length)).replace("{s}", f.ships.length === 1 ? "" : "s")}
             {" · "}
             {t("formations.troopsCount", "{n} troops").replace("{n}", String(troops))}
             {f.supplies > 0 && ` · 📦 ${f.supplies.toLocaleString()}`}
           </p>
-          {(() => {
-            const short = formationShortages(f).filter((s) => s.short > 0);
-            return short.length ? (
-              <p className="mt-1 font-mono text-[11px] text-amber-200" data-testid="list-shortages">
-                {short.map((s) => `SHORT ${s.short} ${troopLabel(s.type)}`).join(" · ")}
-              </p>
-            ) : null;
-          })()}
           {/* REVERB (owner 2026-10-04): the loadout's force-power rating — same
               scale as a Chorus site's recommended reverb. */}
           <p className="mt-1.5 text-xs">
@@ -653,10 +607,7 @@ function CreateFormation({
   const [heroId, setHeroId] = useState("");
 
   const heroBusy = (id: string) => formations.find((f) => f.heroId === id && f.status === "standby");
-  // HANS'S CORRECTION (Nov 24 2026): a formation is a design — she
-  // musters with NO leader and NO troops and saves as designed. The
-  // leader gate stands at the field door, never at muster.
-  const canMuster = name.trim().length > 0 && (!heroId || !heroBusy(heroId));
+  const canMuster = name.trim().length > 0 && heroId !== "" && !heroBusy(heroId);
 
   const muster = () => {
     if (!canMuster) return;
@@ -716,14 +667,14 @@ function CreateFormation({
 
         <div>
           <span className="mb-1 block text-sm font-medium">
-            {t("formations.leader", "Hero leader")}
+            {t("formations.leader", "Hero leader")} <span className="text-red-400">*</span>
           </span>
           <p className="mb-2 text-xs text-amber-200/90">
-            ⚔ {t("formations.leaderDesign", "The leader is part of her design — pick one now or later. Without one she saves as designed, but she doesn't go out into the field.")}
+            ⚔ {t("formations.leaderRequired", "A formation needs a hero to lead it — no hero, no formation. Pick a leader to muster.")}
           </p>
           {leaders.length === 0 ? (
             <p className="text-sm text-text-2">
-              {t("formations.noHeroesYet", "No heroes or leaders yet — she'll muster leaderless; give her a leader when the story gives you one.")}
+              {t("formations.noHeroes", "No heroes or leaders yet — the story hasn't given you anyone to command.")}
             </p>
           ) : (
             <div className="grid gap-2 sm:grid-cols-2">
@@ -772,7 +723,7 @@ function CreateFormation({
         </div>
 
         {!heroId && leaders.length > 0 && (
-          <p className="text-xs text-text-2">{t("formations.musterLeaderless", "No leader picked — she'll muster leaderless and wait for one.")}</p>
+          <p className="text-xs text-text-2">{t("formations.pickLeader", "Pick a leader")} ↑</p>
         )}
 
         <div>
@@ -781,6 +732,7 @@ function CreateFormation({
             className="btn-primary"
             disabled={busy || !canMuster}
             onClick={muster}
+            title={!heroId ? t("formations.blocker.noHero", "Assign a hero leader first — a formation doesn't march without one.") : undefined}
           >
             {t("formations.muster", "Muster Formation")}
           </button>
@@ -788,7 +740,9 @@ function CreateFormation({
             <p className="mt-2 text-xs text-amber-300/90">
               {!name.trim()
                 ? t("formations.name", "Formation name") + " — give it a name."
-                : heroBusy(heroId)
+                : !heroId
+                  ? t("formations.blocker.noHero", "Assign a hero leader first — a formation doesn't march without one.")
+                  : heroBusy(heroId)
                     ? t("formations.leaderBusy", "{name} already leads \"{formation}\" — one hero, one formation.")
                         .replace("{name}", leaders.find((l) => l.id === heroId)?.name ?? "")
                         .replace("{formation}", heroBusy(heroId)!.name)
@@ -818,7 +772,7 @@ function FormationDetail({
   confirmDelete,
   setConfirmDelete,
   onAction,
-  onDeploy,
+  onGoToWorld,
   onDeleted,
   onOpenFormation,
 }: {
@@ -835,7 +789,6 @@ function FormationDetail({
   setConfirmDelete: (id: string | null) => void;
   onAction: (fn: () => Promise<unknown>, label: string) => Promise<void>;
   onGoToWorld?: () => void;
-  onDeploy: (f: Formation) => void;
   onDeleted: () => void;
   onOpenFormation: () => void;
 }) {
@@ -872,46 +825,7 @@ function FormationDetail({
           </span>
         )}
       </div>
-      {f.heroId ? (
-        <p className="text-sm text-text-2">{t("formations.ledBy", "Led by {name}").replace("{name}", heroName)}</p>
-      ) : (
-        <p className="text-sm font-semibold text-amber-300" data-testid="detail-no-leader">
-          {t("formations.noLeader", "No leader — she doesn't go out. Give her a leader and the field door opens.")}
-        </p>
-      )}
-      {/* THE LEADER PICK (Hans, Nov 24 2026): a design element, set or
-          cleared here — the engine holds the truth (one hero, one
-          formation; the lock refuses while locked). */}
-      {!isDeployed && (
-        <div className="flex flex-wrap items-center gap-2" data-testid="detail-leader-pick">
-          <span className="text-xs font-semibold uppercase tracking-wide text-text-2">{t("formations.leader", "Leader")}</span>
-          {leaders.map((l) => (
-            <button key={l.id} type="button" disabled={busy || f.heroId === l.id}
-              data-testid={`detail-leader-${l.id}`}
-              className={`rounded-full border px-3 py-1.5 text-xs ${f.heroId === l.id ? "border-amber-400 bg-amber-500/15 text-amber-200" : "border-white/15 bg-white/[0.03] hover:border-white/30"}`}
-              onClick={() => void onAction(() => setFormationLeaderFn({ data: { token, formationId: f.id, heroId: l.id } }), "setFormationLeader")}>
-              {l.name}{f.heroId === l.id ? " — leads her" : ""}
-            </button>
-          ))}
-          {f.heroId && (
-            <button type="button" disabled={busy} data-testid="detail-leader-clear"
-              className="rounded-full border border-white/15 px-3 py-1.5 text-xs text-text-2 hover:border-white/30"
-              onClick={() => void onAction(() => setFormationLeaderFn({ data: { token, formationId: f.id, heroId: "" } }), "setFormationLeader")}>
-              {t("formations.clearLeader", "No leader")}
-            </button>
-          )}
-        </div>
-      )}
-      {/* THE FILL LEDGER (Hans, Nov 24 2026): a short formation says
-          what it's short on, wherever she's shown. */}
-      {(() => {
-        const short = formationShortages(f).filter((s) => s.short > 0);
-        return short.length ? (
-          <p className="font-mono text-xs text-amber-200" data-testid="detail-shortages">
-            {short.map((s) => `SHORT ${s.short} ${troopLabel(s.type)} — NEED ${s.need} · HAVE ${s.have}`).join("  ·  ")}
-          </p>
-        ) : null;
-      })()}
+      <p className="text-sm text-text-2">{t("formations.ledBy", "Led by {name}").replace("{name}", heroName)}</p>
 
       {/* REVERB (owner 2026-10-04): the running force-power total — troops,
           ships, and the hero's equipped gear, on the same scale as a Chorus
@@ -1124,8 +1038,10 @@ function FormationDetail({
               type="button"
               className="btn-primary"
               disabled={busy}
-              data-testid="detail-deploy"
-              onClick={() => onDeploy(f)}
+              onClick={() => {
+                onAction(() => deployFormationFn({ data: { token, formationId: f.id } }), "deployFormation");
+                onGoToWorld?.();
+              }}
               title={blocker ?? undefined}
             >
               {t("formations.deploy", "Deploy as Raid")}

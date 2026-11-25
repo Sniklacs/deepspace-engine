@@ -11,8 +11,6 @@ import { musicSilenceClaimed, onMusicSilenceChange } from "~/game/music-silence"
 import { commsDuckFactor, subscribeCommsDuck } from "~/game/audio/comms-duck";
 import type { KnownServer } from "~/game/servers";
 import { resolveDoorTarget } from "~/game/portal-doors";
-import { buildDoorArrivalUrl } from "~/game/door-stash";
-import { deviceSnapshot } from "~/game/i18n";
 import { IS_PORTAL_BUILD } from "~/game/site-origin";
 import { introServedThisSession, markIntroServed } from "~/game/intro-served";
 
@@ -415,12 +413,7 @@ export default function IntroSequence() {
         void navigate({ to: "/play" });
         return;
       }
-      // THE CROSSING (funnel fix, Nov 25 2026): an away door does not
-      // land on the world's front step — that re-ran the whole funnel
-      // (enter, intro, pick, claim again) and lost the gate-picked
-      // language, because stash and language are per-origin. The claim
-      // goes straight to the world's /play carrying both (door-stash.ts).
-      window.location.href = buildDoorArrivalUrl(server, deviceSnapshot().lang);
+      window.location.href = door.url;
     },
     [navigate]
   );

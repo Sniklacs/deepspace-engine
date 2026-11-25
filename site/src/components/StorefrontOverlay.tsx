@@ -560,10 +560,9 @@ function TurretPackCard({
 
 /** A TIME-TOKEN BUNDLE card (store expansion, owner 2026-10-27) — several
  *  tokens, one Xsolla purchase, priced below the parts. Same shape and
- *  gates as TokenCard. The bundle rows were DRAFT until the owner struck
- *  the prices (2026-11-24) and ordered them live (2026-11-25); if a row
- *  is ever held again (`enabled: false`) the card falls back to the
- *  honest "Not for sale yet" button. */
+ *  gates as TokenCard: while the bundle's Xsolla row is a DRAFT
+ *  (`enabled: false`, pencil price awaiting the owner's grade) the card
+ *  stands on the shelf with the honest "Not for sale yet" button. */
 function TokenBundleCard({
   bundle,
   storeOpen,
@@ -1873,67 +1872,10 @@ export function StorefrontOverlay({
           </div>
         )}
 
-        {/* ---- Time Tokens — THE VERY TOP OF THE PAGE (owner ruling
-            2026-11-25: the tokens stand first, and anything that
-            involves money stands at the top of the store). Real money,
-            Xsolla Pay Station; tokens on sale since 2026-10-15. Pure
-            time, held in the player's stores and spent on running
-            timers from the Cradle. ---- */}
-        <div className="pt-5">
-          <SectionHeading>{t("store.tokensHeading", "Time Tokens")}</SectionHeading>
-          <p className="mt-1 text-xs text-text-2">
-            {t(
-              "store.tokensSub",
-              "Pure time, held in your stores. Spend a token on any running timer — research, a build, a voyage — and its hours come off the wait.",
-            )}
-          </p>
-          <div className="mt-2 space-y-2">
-            {TIME_TOKEN_PACKS.map((p) => (
-              <TokenCard
-                key={p.id}
-                pack={p}
-                held={state.timeTokens?.[p.sizeId] ?? 0}
-                storeOpen={enabled}
-                signedIn={signedIn}
-                onBuy={buy}
-                buying={buyingSku === p.id}
-              />
-            ))}
-          </div>
-        </div>
-
-        {/* ---- Token Bundles (store expansion, owner 2026-10-27):
-            several tokens, one purchase, below the parts. Prices struck
-            by the owner 2026-11-24 (Field Chronometer Set $2.59 ·
-            Campaign Chronometer Vault $21.60) and the rows flipped live
-            2026-11-25 — the cards sell. ---- */}
-        <div className="pt-5">
-          <SectionHeading>{t("store.tokenBundle.heading", "Token Bundles")}</SectionHeading>
-          <p className="mt-1 text-xs text-text-2">
-            {t(
-              "store.tokenBundle.sub",
-              "Several time tokens in one purchase, priced below the parts bought separately. Every token lands in your stores, spendable on any running timer.",
-            )}
-          </p>
-          <div className="mt-2 space-y-2">
-            {TIME_TOKEN_BUNDLES.map((b) => (
-              <TokenBundleCard
-                key={b.id}
-                bundle={b}
-                storeOpen={enabled}
-                signedIn={signedIn}
-                onBuy={buy}
-                buying={buyingSku === b.id}
-              />
-            ))}
-          </div>
-        </div>
-
-        {/* ---- VOTIVES FOR SALE — in the money zone at the top of the
-            ledger, directly under the token shelves (owner law
-            2026-11-13 put the packs at the top; the owner's ruling
-            2026-11-25 moved the tokens above them — money first, tokens
-            first of all). The packs render above every spend shelf.
+        {/* ---- VOTIVES FOR SALE — THE VERY TOP OF THE LEDGER (owner law
+            2026-11-13, re-called live 2026-11-14: "Votives for sale at
+            the top"). The packs render above every other section in the
+            ledger — above the Featured Special, above every spend shelf.
             Prices and amounts are the flat law: $1 = 200, no bonuses. ---- */}
         <div className="pt-5">
           <SectionHeading>{t("store.votivesHeading", "Votives")}</SectionHeading>
@@ -1946,22 +1888,6 @@ export function StorefrontOverlay({
           <div className="mt-2 space-y-2">
             {VOTIVE_PACKS.map((p) => (
               <VotiveCard key={p.id} pack={p} storeOpen={enabled} signedIn={signedIn} onBuy={buy} buying={buyingSku === p.id} />
-            ))}
-          </div>
-        </div>
-
-        {/* ---- Head-Start Packs ---- */}
-        <div className="pt-5">
-          <SectionHeading>{t("store.headingsPacks", "Head-Start Packs")}</SectionHeading>
-          <p className="mt-1 text-xs text-text-2">
-            {t(
-              "store.packsSub",
-              "Supplies, fuel, gear and Votives to open a colony. Each pack lists everything it carries.",
-            )}
-          </p>
-          <div className="mt-2 space-y-2">
-            {HEAD_START_PACKS.map((p) => (
-              <PackCard key={p.id} pack={p} storeOpen={enabled} signedIn={signedIn} onBuy={buy} buying={buyingSku === p.id} />
             ))}
           </div>
         </div>
@@ -2219,6 +2145,75 @@ export function StorefrontOverlay({
             <p className="text-[11px] text-text-3">
               {t("store.fieldKit.separate", "The kit's parts bought separately: {n} Votives", { n: formatNumber(lang, fieldKitSeparateVotives()) })}
             </p>
+          </div>
+        </div>
+
+        {/* ---- Head-Start Packs ---- */}
+        <div className="pt-5">
+          <SectionHeading>{t("store.headingsPacks", "Head-Start Packs")}</SectionHeading>
+          <p className="mt-1 text-xs text-text-2">
+            {t(
+              "store.packsSub",
+              "Supplies, fuel, gear and Votives to open a colony. Each pack lists everything it carries.",
+            )}
+          </p>
+          <div className="mt-2 space-y-2">
+            {HEAD_START_PACKS.map((p) => (
+              <PackCard key={p.id} pack={p} storeOpen={enabled} signedIn={signedIn} onBuy={buy} buying={buyingSku === p.id} />
+            ))}
+          </div>
+        </div>
+
+        {/* ---- Time Tokens (real money, Xsolla Pay Station; owner ruling
+            2026-10-15 — tokens on sale). Pure time, held in the player's
+            stores and spent on running timers from the Cradle. ---- */}
+        <div className="pt-5">
+          <SectionHeading>{t("store.tokensHeading", "Time Tokens")}</SectionHeading>
+          <p className="mt-1 text-xs text-text-2">
+            {t(
+              "store.tokensSub",
+              "Pure time, held in your stores. Spend a token on any running timer — research, a build, a voyage — and its hours come off the wait.",
+            )}
+          </p>
+          <div className="mt-2 space-y-2">
+            {TIME_TOKEN_PACKS.map((p) => (
+              <TokenCard
+                key={p.id}
+                pack={p}
+                held={state.timeTokens?.[p.sizeId] ?? 0}
+                storeOpen={enabled}
+                signedIn={signedIn}
+                onBuy={buy}
+                buying={buyingSku === p.id}
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* ---- Token Bundles (store expansion, owner 2026-10-27):
+            several tokens, one purchase, below the parts. The rows are
+            DRAFT in the Xsolla catalog (pencil prices) — the cards stand
+            on the shelf and read "Not for sale yet" until the owner
+            grades the prices and the rows are flipped on. ---- */}
+        <div className="pt-5">
+          <SectionHeading>{t("store.tokenBundle.heading", "Token Bundles")}</SectionHeading>
+          <p className="mt-1 text-xs text-text-2">
+            {t(
+              "store.tokenBundle.sub",
+              "Several time tokens in one purchase, priced below the parts bought separately. Every token lands in your stores, spendable on any running timer.",
+            )}
+          </p>
+          <div className="mt-2 space-y-2">
+            {TIME_TOKEN_BUNDLES.map((b) => (
+              <TokenBundleCard
+                key={b.id}
+                bundle={b}
+                storeOpen={enabled}
+                signedIn={signedIn}
+                onBuy={buy}
+                buying={buyingSku === b.id}
+              />
+            ))}
           </div>
         </div>
 
