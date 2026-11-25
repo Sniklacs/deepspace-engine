@@ -62,7 +62,7 @@
 //     game; the six real fields stand instead (named in checkpoint).
 //     The Bulge sub-door → Mail (its ruled home). Doors in the walls
 //     = camp doors. Leave = the cave mouth (the shell's door).
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as RPointerEvent } from "react";
 import OperationsRoomShell from "../OperationsRoomShell";
 import type { GameState } from "../../game/types";
@@ -87,9 +87,6 @@ import type { FormationPlan, FormationPlanGroup } from "../../game/formations";
 import { radarTowerHeld } from "../../game/ground/ground-radar";
 import { BARRACKS_SKINS, BARRACKS_TROOP_CUTS, roomHasLabPainting, roomSkinResolution, troopPortraitUrl } from "../../game/rooms-art";
 import TroopFigure from "../TroopFigure";
-/** The true 3D hologram — lazy, so three.js loads only when a cave
- *  actually stands a real model (today: the Nephilim Warden). */
-const CaveHologram3D = lazy(() => import("../CaveHologram3D"));
 import { WORLD_CONFIG_PUBLIC } from "../../game/world-config";
 
 /** Cave order — the Lab band's order. */
@@ -264,10 +261,6 @@ function Cave({ state, now, onMuster, onToQuarters }: {
   // his front is carried around like the other four (said on the
   // wall below, in the portrait set's own words).
   const portrait = troopPortraitUrl(kind, race);
-  // THE FIRST TRUE MODEL (Nov 25 2026): the painted Nephilim Warden
-  // stands in his cave as a real 3D hologram — the one-model proof the
-  // band builds on. Every other figure keeps the flat road below.
-  const isHolo3D = race === "nephilim" && kind === "warden";
   const hasBack = portrait === null && kind === "warden";
   const showBack = hasBack && facing > 120 && facing < 240;
   const squash = Math.abs(Math.cos((facing * Math.PI) / 180));
@@ -407,37 +400,21 @@ function Cave({ state, now, onMuster, onToQuarters }: {
           <span aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 rounded-full"
             style={{ boxShadow: "inset 0 0 34px rgba(255,179,92,.4), 0 0 26px rgba(255,179,92,.30)" }} />
         )}
-        {isHolo3D ? (
-          <Suspense fallback={null}>
-            <CaveHologram3D
-              modelUrl="/art/troops/nephilim-warden-holo.glb"
-              facing={facing}
-              fallbackSrc={portrait ?? ""}
-              alt={`${label(kind)} hologram — drag him to turn him, drag up or down to climb the ladder`}
-              className="block w-full"
-              style={{
-                transform: `scale(${DISTANCES[distIdx].scale * (0.9 + (stage / RANK_MAX) * 0.18)})`,
-                transformOrigin: "bottom center",
-                filter: "drop-shadow(0 0 18px rgba(96,180,255,.45)) drop-shadow(0 8px 10px rgba(0,0,0,.6))",
-              }} />
-          </Suspense>
-        ) : (
-          <TroopFigure kind={kind} raceId={race} draconianSrc={CUT_OF[kind]}
-            srcOverride={showBack ? BARRACKS_TROOP_CUTS.wardenBack : undefined}
-            alt={`${label(kind)} hologram — drag him to turn him, drag up or down to climb the ladder`}
-            className="block w-full"
-            style={{
-              transform: `scale(${DISTANCES[distIdx].scale * (0.9 + (stage / RANK_MAX) * 0.18)}) scaleX(${0.25 + 0.75 * squash})`,
-              transformOrigin: "bottom center",
-              filter: "drop-shadow(0 0 18px rgba(96,180,255,.45)) drop-shadow(0 8px 10px rgba(0,0,0,.6))",
-            }} />
-        )}
+        <TroopFigure kind={kind} raceId={race} draconianSrc={CUT_OF[kind]}
+          srcOverride={showBack ? BARRACKS_TROOP_CUTS.wardenBack : undefined}
+          alt={`${label(kind)} hologram — drag him to turn him, drag up or down to climb the ladder`}
+          className="block w-full"
+          style={{
+            transform: `scale(${DISTANCES[distIdx].scale * (0.9 + (stage / RANK_MAX) * 0.18)}) scaleX(${0.25 + 0.75 * squash})`,
+            transformOrigin: "bottom center",
+            filter: "drop-shadow(0 0 18px rgba(96,180,255,.45)) drop-shadow(0 8px 10px rgba(0,0,0,.6))",
+          }} />
         <p className="mt-1 text-center text-[11px] font-bold text-amber-100/85" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
           {rankName(stage)} · level {stage + 1} of {RANK_LEVEL_COUNT}
         </p>
         <p className="text-center text-[11px] text-sky-200/70" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
           drag him sideways to turn him · up or down to climb the ladder
-          {isHolo3D ? " — a true model stands here now: turn him all the way around, he has a real back" : hasBack ? "" : portrait !== null
+          {hasBack ? "" : portrait !== null
             ? " — no back was drawn for his race's portrait set; his front is carried around (named on the wall)"
             : " — no back cut was ever drawn for this kind; his front is carried around (named on the wall)"}
         </p>
