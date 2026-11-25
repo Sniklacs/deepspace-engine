@@ -218,7 +218,7 @@ import PageBanner from "../components/PageBanner";
 import { Icon } from "../components/icons";
 import StarMap from "../components/StarMap";
 import { KNOWN_SERVERS, type KnownServer } from "../game/servers";
-import { buildDoorArrivalUrl, clearDoorStash, readDoorStash } from "../game/door-stash";
+import { clearDoorStash, readDoorStash } from "../game/door-stash";
 import { ForgedRack } from "../components/ForgeViews";
 import TurretPackBench from "../components/TurretPackBench";
 import ProductionBench from "../components/ProductionBench";
@@ -2022,10 +2022,7 @@ function PlayPage() {
             return;
           }
         } catch { /* fall through to navigate */ }
-        // THE CROSSING (funnel fix, Nov 25 2026): same law as the
-        // landing door — an away pick lands in the world's /play with
-        // the claim and language riding the URL, never on its landing.
-        window.location.href = buildDoorArrivalUrl(server, deviceSnapshot().lang);
+        window.location.href = server.url;
       };
       return (
         <div className="min-h-screen bg-[#070910] text-gray-200">
