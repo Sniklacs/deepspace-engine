@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">The Unbound</string>
+    <string name="title_activity_main">The Unbound</string>
+    <string name="package_name">com.theunboundgame.app</string>
+    <string name="custom_url_scheme">com.theunboundgame.app</string>
+</resources>

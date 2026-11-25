@@ -17,11 +17,9 @@
 // a row may be catalogued (the webhook recognises and can grant it) without
 // being offered in the storefront. The six time tokens lived in that state
 // until their shop surface landed (2026-10-15, owner ruling: tokens GO ON
-// SALE — players compressing the 12-week season is intended); thirteen of
-// the seventeen rows are enabled today — the two bundle draft rows (pencil
-// prices), the Long-Haul Cart (held 2026-11-22: its vehicle is unbuilt)
-// and the Quartermaster's Reserve (added 2026-11-22, not yet registered
-// in the Publisher catalog) are the exceptions, at `enabled: false`.
+// SALE — players compressing the 12-week season is intended); fourteen of
+// the sixteen rows are enabled today — the two bundle draft rows below are
+// the exception, held at `enabled: false` on pencil prices.
 //
 // This module is PURE (no node imports) — the client uses it to list what is
 // sellable, and the unit tests import it directly.
@@ -37,14 +35,12 @@ export interface XsollaCatalogRow {
   enabled: boolean;
 }
 
-/** The Xsolla catalogue the game RECOGNISES — seventeen rows; thirteen
- *  sellable today, four recognised-but-not-offered (two bundle drafts,
- *  the held Long-Haul Cart, the unregistered Quartermaster's Reserve).
+/** The Xsolla catalogue the game RECOGNISES — sixteen rows; fourteen sellable
+ *  today, two draft rows recognised-but-not-offered.
  *
- *  EIGHT PACKS: Votive-small $4.99 · votive-steady $9.99 · votive-grand
+ *  SEVEN PACKS: Votive-small $4.99 · votive-steady $9.99 · votive-grand
  *           $19.99 · votive-circuit $39.99 · scavengers-kit $4.99 ·
- *           expeditionary-kit $9.99 · long-haul-cart $12.99 (HELD) ·
- *           quartermasters-reserve $19.99 (HELD — not yet registered)
+ *           expeditionary-kit $9.99 · long-haul-cart $12.99
  *  SEVEN TIME TOKENS (owner law 2026-11-13 — HALF A PENNY PER MINUTE,
  *  FLAT): 30m $0.15 · 1h $0.30 · 2h $0.60 · 8h $2.40 ·
  *           12h $3.60 · 24h $7.20 · 48h $14.40
@@ -71,15 +67,7 @@ export const XSOLLA_CATALOG: XsollaCatalogRow[] = [
   // ---- Head-start packs (monetization.ts §3) ----
   { skuId: "scavengers-kit", amountUsd: 4.99, enabled: true },
   { skuId: "expeditionary-kit", amountUsd: 9.99, enabled: true },
-  // HELD (store pass 2026-11-22): 69% of the Cart's tag is an unbuilt,
-  // unpriced vehicle — recognised (a paid order can still be named) but
-  // never offered until the vehicle exists and is priced.
-  { skuId: "long-haul-cart", amountUsd: 12.99, enabled: false },
-  // The Quartermaster's Reserve (2026-11-22): catalogued code-side so
-  // the tripwire pins its amount, but NOT registered in Xsolla's
-  // Publisher catalog yet — dashboard amounts are set on the owner's
-  // login. Enabled:false until that registration exists.
-  { skuId: "quartermasters-reserve", amountUsd: 19.99, enabled: false },
+  { skuId: "long-haul-cart", amountUsd: 12.99, enabled: true },
   // ---- The six TIME TOKENS (monetization.ts TIME_TOKEN_PACKS) ----
   //
   // A token row is HERE for two reasons: RECOGNITION (a paid token order must
@@ -157,9 +145,9 @@ export function isSellable(skuId: string): boolean {
 }
 
 /** Every SKU the storefront may offer — the buy control's allow-list. The
- *  thirteen enabled rows today, tokens included (enabled 2026-10-15; the
- *  2h row joined them 2026-11-13); the held and draft rows are NOT in
- *  this list until their holds lift. */
+ *  fourteen enabled rows today, tokens included (enabled 2026-10-15; the
+ *  2h row joined them 2026-11-13); the two bundle draft rows are NOT in
+ *  this list until the owner grades their prices. */
 export function sellableSkus(): string[] {
   return XSOLLA_CATALOG.filter((r) => r.enabled).map((r) => r.skuId);
 }

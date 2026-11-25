@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <title>The Unbound</title>
+    <style>
+      :root {
+        --bg: #070910;
+        --panel: #101623;
+        --line: #26314a;
+        --text: #e8ecf4;
+        --dim: #9aa7bd;
+        --ember: #ff9e3d;
+      }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { background: var(--bg); color: var(--text); }
+      body {
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: max(28px, env(safe-area-inset-top)) 20px 24px;
+      }
+      .mark { width: 92px; height: 92px; margin-top: 12px; }
+      h1 {
+        margin-top: 14px;
+        font-size: 30px;
+        letter-spacing: 4px;
+        font-weight: 800;
+        text-align: center;
+      }
+      .sub {
+        margin-top: 8px;
+        color: var(--dim);
+        font-size: 15px;
+        text-align: center;
+        line-height: 1.45;
+      }
+      #update {
+        display: none;
+        margin-top: 18px;
+        width: 100%;
+        max-width: 430px;
+        background: #2a1f0d;
+        border: 1px solid var(--ember);
+        border-radius: 12px;
+        padding: 12px 14px;
+        font-size: 15px;
+        text-align: center;
+      }
+      #update a { color: var(--ember); font-weight: 700; }
+      .doors { width: 100%; max-width: 430px; margin-top: 22px; display: flex; flex-direction: column; gap: 12px; }
+      button.world {
+        width: 100%;
+        text-align: left;
+        background: var(--panel);
+        color: var(--text);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 16px 18px;
+        cursor: pointer;
+      }
+      button.world:active { border-color: var(--ember); }
+      button.world .name { display: block; font-size: 19px; font-weight: 700; }
+      button.world .race { display: block; margin-top: 3px; font-size: 14px; color: var(--dim); }
+      button.world.continue {
+        background: #2a1f0d;
+        border-color: var(--ember);
+      }
+      button.world.continue .race { color: var(--ember); }
+      .foot {
+        margin-top: auto;
+        padding-top: 26px;
+        color: var(--dim);
+        font-size: 13px;
+        text-align: center;
+        line-height: 1.5;
+      }
+    </style>
+  </head>
+  <body>
+    <img class="mark" src="icon.png" alt="The Unbound mark" />
+    <h1>THE UNBOUND</h1>
+    <p class="sub">Pick your world.<br />Your colony is where you left it.</p>
+
+    <div id="update">
+      A newer app is ready.
+      <a href="https://theunboundgame.com/download">Get the update</a>
+    </div>
+
+    <div class="doors" id="doors"></div>
+
+    <p class="foot">
+      App version <span id="ver">1.0.0</span><br />
+      Needs internet — your colony lives on the server.
+    </p>
+
+    <script>
+      // All six worlds, mirroring src/game/servers.ts in the game repo —
+      // the whole game, nothing held back (owner redirect, Nov 22 2026:
+      // the downloadable carries everything). TEST rides along too,
+      // labelled TEST in plain sight, never blurred with the live worlds.
+      var WORLDS = [
+        { id: "watchers-beta",    name: "The Shattered Academies", race: "Watchers",   url: "https://theunboundgame.com" },
+        { id: "draconians-world", name: "The Ashen Wastes",        race: "Draconians", url: "https://the-unbound-draconians.vercel.app", note: "Draconians · TEST world" },
+        { id: "grays-world",       name: "The Gray Enclaves",       race: "Grays",      url: "https://grays.theunboundgame.com" },
+        { id: "nephilim-world",    name: "The Highlands",           race: "Nephilim",   url: "https://nephilim.theunboundgame.com" },
+        { id: "anunnaki-world",    name: "The Gilded Courts",       race: "Annunaki",   url: "https://annunaki.theunboundgame.com" },
+        { id: "ashtar-world",      name: "The Accord",              race: "Ashtar",     url: "https://ashtar.theunboundgame.com" }
+      ];
+      var APP_VERSION_CODE = 1; // keep in step with android versionCode
+      var LAST_KEY = "unbound-last-world";
+
+      function go(world) {
+        try { localStorage.setItem(LAST_KEY, world.id); } catch (e) {}
+        window.location.href = world.url;
+      }
+
+      var doors = document.getElementById("doors");
+      var lastId = null;
+      try { lastId = localStorage.getItem(LAST_KEY); } catch (e) {}
+
+      WORLDS.forEach(function (w) {
+        var b = document.createElement("button");
+        b.className = "world" + (w.id === lastId ? " continue" : "");
+        var label = w.id === lastId ? "Continue — " + w.name : w.name;
+        b.innerHTML =
+          '<span class="name"></span><span class="race"></span>';
+        b.querySelector(".name").textContent = label;
+        b.querySelector(".race").textContent = w.note || ("The " + w.race + " world");
+        b.addEventListener("click", function () { go(w); });
+        doors.appendChild(b);
+      });
+
+      // Fullscreen: hide the status bar while the app is open (native shell
+      // setting; it persists while the player is inside a world).
+      document.addEventListener("deviceready", function () {
+        try {
+          var sb = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.StatusBar;
+          if (sb && sb.hide) sb.hide();
+        } catch (e) {}
+      }, false);
+
+      // Update check: one quiet fetch; a newer versionCode on the server
+      // shows the line above. Any failure stays silent.
+      fetch("https://theunboundgame.com/app-version.json", { cache: "no-store" })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (v) {
+          if (v && typeof v.versionCode === "number" && v.versionCode > APP_VERSION_CODE) {
+            document.getElementById("update").style.display = "block";
+          }
+        })
+        .catch(function () {});
+    </script>
+  </body>
+</html>

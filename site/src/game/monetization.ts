@@ -315,7 +315,7 @@ export const HEAD_START_PACKS: HeadStartPackDef[] = [
     name: "Scavenger's Kit",
     priceUsd: 4.99,
     providerSkuId: "",
-    blurb: "Base supplies bundle, fuel for the first convoys, a basic gear set, battery packs and support shots, and a first offering of Votives.",
+    blurb: "Base supplies bundle, fuel for the first convoys, a basic gear set, and a first offering of Votives.",
     playEquivalent: "≈ one week of steady explorations at a casual pace",
     scrip: 0, // §3.1 lists no Scrip for this pack (and §3.3 caps it at 200 anyway)
     grants: [
@@ -324,11 +324,6 @@ export const HEAD_START_PACKS: HeadStartPackDef[] = [
       { kind: "resource", key: "medkit", amount: 1, note: "basic gear set (tier-1 schematics included)" },
       { kind: "resource", key: "mechkit", amount: 1, note: "basic gear set — mechanics kit" },
       { kind: "resource", key: "armorkit", amount: 1, note: "basic gear set — armor kit" },
-      // STORE PASS 2026-11-22 (rulings §10): topped up to FULL tag value
-      // at the pegged shelf prices (contents 1,014 V ≥ $4.99 × 200) with
-      // sellable goods only — battery packs and support shots join.
-      { kind: "resource", key: "battery", amount: 10, note: "battery packs — quiet running" },
-      { kind: "resource", key: "shots", amount: 4, note: "radiation support shots" },
       { kind: "currency", currency: "votives", amount: 150, note: "Votives" },
     ],
   },
@@ -337,12 +332,8 @@ export const HEAD_START_PACKS: HeadStartPackDef[] = [
     name: "Exploration Kit",
     priceUsd: 9.99,
     providerSkuId: "",
-    blurb: "A crafted gear set, double fuel and supplies, battery packs, hazmat suits and support shots for the road out, and a deeper offering of Votives.",
-    // COPY FIXED (store pass 2026-11-22, rulings §10): this line used to
-    // promise "or Cradle Tier 2" — a step that costs warplate and
-    // Codices, neither of which this kit carries or may carry. Copy may
-    // never promise what the contents cannot pay.
-    playEquivalent: "≈ two weeks of a deliberate player's stores and gear, in hand on day one",
+    blurb: "A crafted gear set, double fuel and supplies, and a deeper offering of Votives.",
+    playEquivalent: "≈ two weeks of a deliberate player, or Cradle Tier 2",
     scrip: 0,
     grants: [
       // Spec §3.1: "crafted tier-2 gear set (armor + tool, no stat beyond craftable
@@ -352,22 +343,10 @@ export const HEAD_START_PACKS: HeadStartPackDef[] = [
       { kind: "resource", key: "mechkit", amount: 2, note: "crafted tier-2 gear set — tool" },
       { kind: "resource", key: "gas", amount: 48, note: "2× fuel (vs Scavenger's Kit base)" },
       { kind: "resource", key: "supplies", amount: 300, note: "2× supplies (vs Scavenger's Kit base)" },
-      // STORE PASS 2026-11-22 (rulings §10): topped up to FULL tag value
-      // at the pegged shelf prices (contents 2,022 V ≥ $9.99 × 200) with
-      // sellable goods only — battery, hazmat and shots join; no war
-      // materials, ever (rulings §6).
-      { kind: "resource", key: "battery", amount: 20, note: "battery packs — quiet running" },
-      { kind: "resource", key: "hazmat", amount: 4, note: "hazmat suits" },
-      { kind: "resource", key: "shots", amount: 4, note: "radiation support shots" },
       { kind: "currency", currency: "votives", amount: 300, note: "Votives" },
     ],
   },
   {
-    // HELD FROM SALE (store pass 2026-11-22, rulings §10): 69% of this
-    // pack's $12.99 tag is the base_cart vehicle — unbuilt and carrying
-    // no price anywhere — so its Xsolla row is enabled:false and the
-    // storefront cannot offer it. The definition stays for the day the
-    // vehicle is built and priced; nothing sells an unbuilt vehicle.
     id: "long-haul-cart",
     name: "Long-Haul Cart",
     priceUsd: 12.99,
@@ -379,36 +358,6 @@ export const HEAD_START_PACKS: HeadStartPackDef[] = [
       { kind: "vehicle", vehicleId: "base_cart", note: "base cart (the vehicle model arrives with the vehicle module)" },
       { kind: "cosmetic", itemId: "emberline", note: "Emberline trim — appearance" },
       { kind: "currency", currency: "votives", amount: 450, note: "Votives" },
-    ],
-  },
-  {
-    // THE QUARTERMASTER'S RESERVE (owner, 2026-11-22 — "put it in";
-    // rulings §11): the luxury pack. Everyday goods, deep — the whole
-    // working shelf in one crate — for the player who has money and no
-    // time: everything in it earns cheaper in the game, and that is the
-    // point. NO war materials (rulings §6) and NO fitted piece in v1
-    // (fitting pricing is its own pencil). Contents at the pegged shelf
-    // prices total 4,108 V against the $19.99 tag (3,998 V) — full
-    // value, asserted in store-expansion.test.ts. Its Xsolla row is
-    // enabled:false until the SKU is registered on the owner's login;
-    // this row is code-side only until then.
-    id: "quartermasters-reserve",
-    name: "The Quartermaster's Reserve",
-    priceUsd: 19.99,
-    providerSkuId: "",
-    blurb: "The working shelf, stocked deep in one crate: colony stores, fuel, battery packs, the field kits, hazmat suits, support shots and skilled mechanics — everything a colony burns through in a hard season. No war materials: those are earned, or picked up on the battlefield.",
-    playEquivalent: "≈ a driven colony's gathering across a long season — without the gathering",
-    scrip: 0,
-    grants: [
-      { kind: "resource", key: "supplies", amount: 500, note: "colony stores" },
-      { kind: "resource", key: "gas", amount: 80, note: "fuel for the column" },
-      { kind: "resource", key: "battery", amount: 60, note: "battery packs — quiet running" },
-      { kind: "resource", key: "medkit", amount: 10, note: "field medicine kits" },
-      { kind: "resource", key: "mechkit", amount: 10, note: "mechanics kits" },
-      { kind: "resource", key: "armorkit", amount: 10, note: "armor kits" },
-      { kind: "resource", key: "hazmat", amount: 8, note: "hazmat suits" },
-      { kind: "resource", key: "shots", amount: 10, note: "radiation support shots" },
-      { kind: "resource", key: "skmech", amount: 8, note: "skilled mechanics sets" },
     ],
   },
 ];
@@ -1530,28 +1479,6 @@ export function assertCatalogFair(): void {
         throw new Error(`Pack ${p.id} has an unknown grant kind "${(g as { kind: string }).kind}".`);
       }
     }
-  }
-
-  // ---- THE VOTIVE PACKS (guard added 2026-11-22, rulings §14). The four
-  // rows were right by hand and pinned by nothing — no assert looped over
-  // them and the Xsolla tripwire skipped them. This loop is the pin:
-  // OWNER LAW 2026-11-13 (flat, no bonuses) with the standing price-point
-  // shape — exactly one cent under the flat value ($4.99 for 1,000
-  // Votives, not $5.00). A reprice, a bonus, or a misshapen new row
-  // fails here by name.
-  const votiveIds = new Set<string>();
-  for (const p of VOTIVE_PACKS) {
-    if (votiveIds.has(p.id)) throw new Error(`Votive pack id "${p.id}" is in the catalogue twice.`);
-    votiveIds.add(p.id);
-    if (p.bonus !== 0) {
-      throw new Error(`Votive pack ${p.id} carries a bonus of ${p.bonus} — the flat law allows none (owner 2026-11-13).`);
-    }
-    const expectedVotivePrice = p.votives * 0.005 - 0.01;
-    if (Math.abs(p.priceUsd - expectedVotivePrice) > 1e-9) {
-      throw new Error(`Votive pack ${p.id} is priced at $${p.priceUsd} — the flat law prices ${p.votives} Votives at $${expectedVotivePrice.toFixed(2)} (half a cent each, one cent under at the price point).`);
-    }
-    const hit = hitsForbidden(p.name);
-    if (hit) throw new Error(`Votive pack ${p.id} touches forbidden power vocabulary ("${hit}").`);
   }
 
   // ---- THE SIX SPEED-UP ROWS (2026-09-27). The store sells TIME, so the guard

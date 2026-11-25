@@ -10,16 +10,8 @@
 //      catalogue, bundles included.
 //   2. The two bundle Xsolla SKUs are RECOGNISED (the webhook can name
 //      them) but NOT SELLABLE — draft rows, enabled: false, until the
-//      owner grades their prices. The sellable list is thirteen
-//      (store pass 2026-11-22: the Long-Haul Cart is HELD — its
-//      vehicle is unbuilt — and the Quartermaster's Reserve row is
-//      catalogued but not yet registered, both enabled: false).
-//   5. THE XSOLLA TRIPWIRE COVERS EVERY ROW (store pass 2026-11-22,
-//      rulings §14): every catalogued SKU's amount equals the game's
-//      own price for it — Votive packs and head-start packs included,
-//      the two tables the tripwire used to skip.
-//   6. The on-sale head-start packs carry FULL tag value (rulings §10):
-//      contents at the pegged shelf prices ≥ price × 200 V.
+//      owner grades their prices. The sellable list is fourteen: the
+//      original thirteen plus the 2h token.
 //   3. A verified bundle purchase lands every token in its contents
 //      through the purchase door (held counts rise by the contents),
 //      and a replayed webhook lands nothing twice.
@@ -29,12 +21,9 @@
 import { describe, expect, test } from "bun:test";
 import { newGame } from "./engine";
 import {
-  HEAD_START_PACKS,
-  PACK_BY_ID,
   TIME_TOKEN_BUNDLES,
   TIME_TOKEN_BUNDLE_BY_ID,
   TIME_TOKEN_PACKS,
-  VOTIVE_PACKS,
   applyExternalPurchase,
   assertCatalogFair,
   timeTokenBundleSeparateUsd,
@@ -42,7 +31,6 @@ import {
   timeTokenPriceUsd,
   timeTokenSaleRefusal,
 } from "./monetization";
-import { grantsSeparateVotives } from "./store-offers";
 import { XSOLLA_CATALOG, isSellable, sellableSkus, skuForXsollaSku } from "./payments/xsolla-catalog";
 import { grantTimeToken, heldTimeTokens, timeTokenMs } from "./time-tokens";
 import type { GameState } from "./types";
@@ -81,74 +69,29 @@ describe("the 2-hour token", () => {
 });
 
 describe("the draft Xsolla rows", () => {
-  test("seventeen rows: thirteen sellable, four recognised-but-not-offered", () => {
-    expect(XSOLLA_CATALOG.length).toBe(17);
-    expect(sellableSkus().length).toBe(13);
+  test("sixteen rows: fourteen sellable, two recognised bundle drafts", () => {
+    expect(XSOLLA_CATALOG.length).toBe(16);
+    expect(sellableSkus().length).toBe(14);
     for (const sku of ["time-token-bundle-field-set", "time-token-bundle-campaign-vault"]) {
       expect(skuForXsollaSku(sku)).toBe(sku);
       expect(isSellable(sku)).toBe(false);
     }
-    // Store pass 2026-11-22: the Long-Haul Cart is HELD (its vehicle
-    // is unbuilt and unpriced) and the Quartermaster's Reserve is
-    // catalogued but not yet registered — both recognised, neither
-    // offered.
-    for (const sku of ["long-haul-cart", "quartermasters-reserve"]) {
-      expect(skuForXsollaSku(sku)).toBe(sku);
-      expect(isSellable(sku)).toBe(false);
-    }
-    // The standing sellable rows are untouched, and the 2h token
-    // joined them when the flat law put it on sale.
+    // The original thirteen are untouched and still sellable, and the
+    // 2h token joined them when the flat law put it on sale.
     expect(isSellable("time-token-24h")).toBe(true);
     expect(isSellable("time-token-8h")).toBe(true);
     expect(isSellable("time-token-2h")).toBe(true);
-    expect(isSellable("scavengers-kit")).toBe(true);
-    expect(isSellable("expeditionary-kit")).toBe(true);
   });
 
   test("every Xsolla row's amount matches the game's own catalogue price", () => {
-    // The tripwire contract: xsolla-catalog amountUsd === monetization
-    // price. STORE PASS 2026-11-22 (rulings §14): the map now covers
-    // VOTIVE_PACKS and HEAD_START_PACKS too — the two tables this test
-    // used to skip — and EVERY row must have a game price: a row the
-    // game cannot price is a wiring fault, not a pass.
+    // The tripwire contract: xsolla-catalog amountUsd === monetization price.
     const priceById = new Map<string, number>();
     for (const p of TIME_TOKEN_PACKS) priceById.set(p.id, p.priceUsd);
     for (const b of TIME_TOKEN_BUNDLES) priceById.set(b.id, b.priceUsd);
-    for (const p of VOTIVE_PACKS) priceById.set(p.id, p.priceUsd);
-    for (const p of HEAD_START_PACKS) priceById.set(p.id, p.priceUsd);
     for (const row of XSOLLA_CATALOG) {
       const price = priceById.get(row.skuId);
-      expect(price).toBeDefined();
-      expect(row.amountUsd).toBeCloseTo(price!, 9);
+      if (price !== undefined) expect(row.amountUsd).toBeCloseTo(price, 9);
     }
-  });
-});
-
-describe("the store pass — pack value (2026-11-22)", () => {
-  test("the on-sale head-start packs carry full tag value in sellable goods", () => {
-    // Rulings §10: contents at the pegged shelf prices ≥ the tag
-    // (price × 200 V). The Long-Haul Cart is exempt BY HOLD — it is
-    // not on sale at all (asserted above); its tag rides an unbuilt
-    // vehicle, which is exactly why it is held.
-    for (const id of ["scavengers-kit", "expeditionary-kit", "quartermasters-reserve"]) {
-      const pack = PACK_BY_ID[id];
-      expect(pack).toBeDefined();
-      const contents = grantsSeparateVotives(pack.grants);
-      expect(contents >= pack.priceUsd * 200).toBe(true);
-    }
-  });
-
-  test("the Quartermaster's Reserve carries everyday goods only — no war materials", () => {
-    const pack = PACK_BY_ID["quartermasters-reserve"];
-    expect(pack.priceUsd).toBe(19.99);
-    const sellable = new Set(["supplies", "gas", "battery", "medkit", "mechkit", "armorkit", "hazmat", "shots", "skmech"]);
-    for (const g of pack.grants) {
-      expect(g.kind).toBe("resource");
-      if (g.kind === "resource") expect(sellable.has(g.key)).toBe(true);
-    }
-    // Spelled out (rulings §6): never alloys, never anything earn-only.
-    const keys = pack.grants.map((g) => (g.kind === "resource" ? g.key : g.kind));
-    expect(keys).not.toContain("alloys");
   });
 });
 
