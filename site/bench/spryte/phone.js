@@ -4668,8 +4668,9 @@ async function makeSpryteRenderer(canvas, bg, store, art) {
 var MEASURE_S = 30;
 var WARMUP_S = 2.5;
 var CAP_STEPS = [100, 200, 300, 400, 600];
-var PC_STEPS = [100, 200, 300, 400, 600, 800, 1000];
+var PC_STEPS = [100, 200, 300, 400, 500, 600, 800, 1000];
 var CAP_MEASURE_S = 10;
+var PC_MEASURE_S = 12;
 var CAP_FPS = 30;
 var $ = (id) => document.getElementById(id);
 var canvas = $("cv");
@@ -4825,7 +4826,7 @@ async function main() {
     });
     $("againBtn").addEventListener("click", () => location.reload());
   }
-  async function runStaircase(stepList, mode, benchName) {
+  async function runStaircase(stepList, mode, benchName, measureS, stopBelowCap) {
     startPanel.classList.add("hidden");
     chip.classList.remove("hidden");
     await keepAwake();
@@ -4837,7 +4838,7 @@ async function main() {
       if (!rend)
         rend = await makeSpryteRenderer(canvas, bakeBackground(f), store, art);
       await rollTo(f, 75, `${target}`);
-      const res = await measure(rend, f, snapshot(f), store, `${target}`, CAP_MEASURE_S);
+      const res = await measure(rend, f, snapshot(f), store, `${target}`, measureS);
       steps.push({
         entities: target,
         drawnMedian: res.entitiesMedian,
@@ -4847,6 +4848,8 @@ async function main() {
         frameCpuMedianMs: res.frameCpuMedianMs,
         frameCpuP95Ms: res.frameCpuP95Ms
       });
+      if (stopBelowCap && res.deliveredFps < CAP_FPS)
+        break;
     }
     const held = steps.filter((s) => s.deliveredFps >= CAP_FPS);
     const cap = held.length ? held[held.length - 1].entities : null;
@@ -4862,10 +4865,10 @@ async function main() {
       steps
     };
     const lines = steps.map((s) => `${s.entities} units → ${s.deliveredFps} fps`).join("<br>");
-    showResults(cap !== null ? `CAP ≈ ${cap}` : `CAP ≈ under ${stepList[0]}`, `${lines}<br>Renderer: ${renderer.backend} · ${CAP_MEASURE_S}s per step, frames ÷ real time`, full);
+    showResults(cap !== null ? `CAP ≈ ${cap}` : `CAP ≈ under ${stepList[0]}`, `${lines}<br>Renderer: ${renderer.backend} · ${measureS}s per step, frames ÷ real time`, full);
   }
-  capBtn.addEventListener("click", () => runStaircase(CAP_STEPS, "cap-test", "spryte-phone"));
-  pcBtn.addEventListener("click", () => runStaircase(PC_STEPS, "pc-ladder", "spryte-pc"));
+  capBtn.addEventListener("click", () => runStaircase(CAP_STEPS, "cap-test", "spryte-phone", CAP_MEASURE_S, false));
+  pcBtn.addEventListener("click", () => runStaircase(PC_STEPS, "pc", "spryte-pc", PC_MEASURE_S, true));
 }
 main().catch((e) => {
   loadNote.textContent = `Error: ${e instanceof Error ? e.message : String(e)}`;
