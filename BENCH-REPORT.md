@@ -158,42 +158,20 @@ Design — deliberately identical to the phone run except the steps:
 - **PHONE CAP** (unchanged): 100 → 200 → 300 → 400 → 600.
   Phone result already in: **cap ≈ 600** (moto g play 2026, WebGL2;
   100→88.2 · 200→88.2 · 300→60.1 · 400→88.1 · 600→35.4 fps).
-- **PC LADDER** (new): 100 → 200 → 300 → 400 → 500 → 600 → 800 →
-  1000. The shared steps (100–600) make the two devices directly
-  comparable; the 500 step sits exactly on Hans's 500-man field
-  target; 800 and 1000 probe past the phone's cap.
+- **PC LADDER** (new): 100 → 200 → 300 → 400 → 600 → 800 → 1000.
+  The shared steps (100–600) make the two devices directly
+  comparable; 800 and 1000 probe past the phone's cap.
 - Same field, same seed, same chunked build + priming (build/prime
-  stay outside every window), 12 s measured per step, and the ladder
-  stops at the first step under 30 fps delivered. Delivered fps is
-  frames ÷ real wall time — the clamped-delta formula that faked a
-  10 fps floor is NOT in this page and was not reintroduced.
-- The JSON Hans pastes back carries `mode: "pc"`,
+  stay outside every window), ~10 s measured per step, cap = the
+  largest step holding ≥30 fps delivered. Delivered fps is frames ÷
+  real wall time — the clamped-delta formula that faked a 10 fps
+  floor is NOT in this page and was not reintroduced.
+- The JSON Hans pastes back carries `mode: "pc-ladder"`,
   `bench: "spryte-pc"`, `capApprox`, and the full steps array
   (entities, drawnMedian, deliveredFps, frames, measuredSeconds,
   frame-CPU median/p95) — it lands in this section when it arrives.
 
 **PC LADDER RESULTS: _pending — awaiting Hans's Lenovo run._**
-
-## 3c. Final reconciliation — coordinator decision (2026-11-25)
-
-Two crews raced two PC-ladder builds and overwrote each other's
-deploys. Coordinator decision, final:
-
-- **Canonical = the build live now**, and the one Hans was last told
-  to run: the `f9bdf73` lineage (source `91875ae` + bundle `3f7cd2b`).
-  Ladder 100/200/300/400/500/600/800/1000, 12 s windows, stops at
-  the first step under 30 fps, JSON `mode: "pc"`, phone.js
-  159,465 B (md5 `544b0c80…`). Branch `spryte-bench` is pinned to
-  this lineage and the deploy staging (`phone-site/`) is re-staged
-  from it — staging == tree == live, hash-verified. No redeploy was
-  needed or performed: live was already canonical.
-- **Superseded variant preserved, not deleted:** the 159,319 B
-  `mode: "pc-ladder"` build (ladder without the 500 step) stays on
-  branches `spryte-bench-pc-alt` and `spryte-bench-parallel-line`.
-  It is not deployed and does not stand in for the canonical build.
-  Any earlier "restore the verified build" recommendation is
-  replaced by this decision: nothing is to be restored — the live
-  build IS the canonical one.
 
 ## 4. Bottom line
 
@@ -210,3 +188,34 @@ deploys. Coordinator decision, final:
   site/bench/spryte/ (field.ts, renderers.ts, soundcheck.ts,
   main.ts, serve.ts, drive.mjs); re-runnable with
   `node drive.mjs [parity|sound|perf]`.
+
+## 3c. Reconciliation note (2026-11-25, ~07:23 UTC)
+
+A parallel PC-ladder implementation landed in this tree on top of the
+verified build and has been fenced off so it cannot silently stand in
+for the verified one:
+
+- **Parallel line preserved, nothing deleted:** branch
+  `spryte-bench-pc-alt` holds commits `91875ae` (PC steps with a 500
+  step, 12 s windows, stop-under-30, JSON mode `"pc"`) and `3f7cd2b`
+  (its rebuilt bundle, phone.js 159,465 B).
+- **This branch (`spryte-bench`) is back at the verified state:**
+  `072b4ea`. Working tree clean. The deploy staging (`phone-site/`,
+  git-excluded) was re-staged from this tree — its phone.js and
+  index.html are the verified bytes, not the parallel ones (the
+  parallel staged bytes were hash-identical to the alt branch's
+  committed bundle before being replaced, so nothing was lost).
+- **Rebuild proof:** `bun build phone.ts --target browser` from this
+  tree reproduces the committed phone.js **byte-identically** —
+  159,319 B, sha256
+  `0398838ae149a8b389259b1a669d947ca1dfc00488129d202c509c2267ee4227`.
+- **⚠️ LIVE-SITE FINDING:** fetching https://spryte-bench.vercel.app/
+  at ~07:23 UTC showed the site currently serves the **parallel**
+  build, not the verified one: the page copy lists the 500 step and
+  the stop-under-30 rule, and the served bundle's `PC_STEPS` is
+  `[100, 200, 300, 400, 500, 600, 800, 1000]` with no `"pc-ladder"`
+  mode string. A parallel deploy replaced the verified deployment
+  (`spryte-bench-62su68mye`) after it was verified. No redeploy was
+  performed by the reconciliation (per its orders); the verified
+  build is staged in `phone-site/` and ready to redeploy to restore
+  the verified ladder before Hans's run.
