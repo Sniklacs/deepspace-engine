@@ -1,0 +1,138 @@
+{
+  "mode": "perf",
+  "cpuThrottleRate": 4,
+  "configs": [
+    {
+      "renderer": "current",
+      "backend": "canvas2d",
+      "density": "battle",
+      "round": 1,
+      "frameCpuMedianMs": 3.699999999953434,
+      "frameCpuP95Ms": 62.199999999953434,
+      "sustainedFps": 9.999999999999995,
+      "framesMeasured": 36,
+      "entitiesMedian": 84
+    },
+    {
+      "renderer": "spryte",
+      "backend": "webgl2",
+      "density": "battle",
+      "round": 1,
+      "frameCpuMedianMs": 4.399999999906868,
+      "frameCpuP95Ms": 66.5999999998603,
+      "sustainedFps": 15.25216239539228,
+      "framesMeasured": 152,
+      "entitiesMedian": 79
+    },
+    {
+      "renderer": "current",
+      "backend": "canvas2d",
+      "density": "swarm",
+      "round": 1,
+      "frameCpuMedianMs": 40.39999999990687,
+      "frameCpuP95Ms": 45.5,
+      "sustainedFps": 10,
+      "framesMeasured": 5,
+      "entitiesMedian": 1671
+    },
+    {
+      "renderer": "spryte",
+      "backend": "webgl2",
+      "density": "swarm",
+      "round": 1,
+      "frameCpuMedianMs": 53.60000000009313,
+      "frameCpuP95Ms": 67.8000000002794,
+      "sustainedFps": 10,
+      "framesMeasured": 7,
+      "entitiesMedian": 1671
+    },
+    {
+      "renderer": "current",
+      "backend": "canvas2d",
+      "density": "battle",
+      "round": 2,
+      "frameCpuMedianMs": 2,
+      "frameCpuP95Ms": 65.8000000002794,
+      "sustainedFps": 9.999999999999995,
+      "framesMeasured": 38,
+      "entitiesMedian": 84
+    },
+    {
+      "renderer": "spryte",
+      "backend": "webgl2",
+      "density": "battle",
+      "round": 2,
+      "frameCpuMedianMs": 4.2999999998137355,
+      "frameCpuP95Ms": 64.10000000009313,
+      "sustainedFps": 15.89540821395224,
+      "framesMeasured": 160,
+      "entitiesMedian": 77
+    },
+    {
+      "renderer": "current",
+      "backend": "canvas2d",
+      "density": "swarm",
+      "round": 2,
+      "frameCpuMedianMs": 29.399999999906868,
+      "frameCpuP95Ms": 44.299999999813735,
+      "sustainedFps": 10,
+      "framesMeasured": 5,
+      "entitiesMedian": 1671
+    },
+    {
+      "renderer": "spryte",
+      "backend": "webgl2",
+      "density": "swarm",
+      "round": 2,
+      "frameCpuMedianMs": 53.5,
+      "frameCpuP95Ms": 96.60000000009313,
+      "sustainedFps": 10,
+      "framesMeasured": 7,
+      "entitiesMedian": 1671
+    },
+    {
+      "renderer": "current",
+      "backend": "canvas2d",
+      "density": "battle",
+      "round": 3,
+      "frameCpuMedianMs": 1.2000000001862645,
+      "frameCpuP95Ms": 56.89999999990687,
+      "sustainedFps": 10.091092565319348,
+      "framesMeasured": 37,
+      "entitiesMedian": 84
+    },
+    {
+      "renderer": "spryte",
+      "backend": "webgl2",
+      "density": "battle",
+      "round": 3,
+      "frameCpuMedianMs": 4.300000000279397,
+      "frameCpuP95Ms": 66.39999999990687,
+      "sustainedFps": 15.497715080468879,
+      "framesMeasured": 156,
+      "entitiesMedian": 77
+    },
+    {
+      "renderer": "current",
+      "backend": "canvas2d",
+      "density": "swarm",
+      "round": 3,
+      "frameCpuMedianMs": 29.799999999813735,
+      "frameCpuP95Ms": 68,
+      "sustainedFps": 10,
+      "framesMeasured": 5,
+      "entitiesMedian": 1671
+    },
+    {
+      "renderer": "spryte",
+      "backend": "webgl2",
+      "density": "swarm",
+      "round": 3,
+      "frameCpuMedianMs": 52.89999999990687,
+      "frameCpuP95Ms": 58.299999999813735,
+      "sustainedFps": 10,
+      "framesMeasured": 7,
+      "entitiesMedian": 1671
+    }
+  ]
+}

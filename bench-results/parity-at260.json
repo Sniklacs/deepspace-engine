@@ -1,0 +1,14 @@
+{
+  "mode": "parity",
+  "atS": 260,
+  "entities": 29,
+  "entitiesWithDomes": 4,
+  "tracers": 0,
+  "scorches": 55,
+  "spryteBackend": "webgl2",
+  "pixelsTotal": 1154880,
+  "pixelsDifferingGt8": 28388,
+  "pctDiffering": 2.4580908839013578,
+  "meanChannelDelta": 0.587051179920569,
+  "maxChannelDelta": 183
+}

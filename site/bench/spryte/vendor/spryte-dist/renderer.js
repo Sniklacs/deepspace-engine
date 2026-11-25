@@ -1,0 +1,66 @@
+import { Draw } from "./draw.js";
+import { linearContexts } from "./linear.js";
+import { WebGL2Backend } from "./webgl2.js";
+/**
+ * A `Draw` for a canvas: WebGL2 when available, otherwise the Canvas 2D fallback, loaded on demand so WebGL2
+ * browsers (nearly all) never download it. Frames before the fallback finishes loading draw nothing.
+ *
+ * The canvas's backing size is yours to set; call `draw.resize(canvas.width, canvas.height)` after changing it.
+ * Each frame: `draw.begin(clear, logicalWidth, logicalHeight, backingPixelsPerUnit)`, draw, `draw.end()`.
+ * Call `draw.dispose()` when you're done with the canvas.
+ */
+export function createRenderer(canvas, options = {}) {
+    const choice = options.backend ?? "auto";
+    if (choice !== "2d") {
+        // alpha:false lets the compositor skip blending. No desynchronized: the low-latency path flickers on
+        // Windows laptops with two GPUs (seen in shipped games), and the latency it saves is a frame at most.
+        // preserveDrawingBuffer:false is fastest; captures render and read in the same task.
+        const gl = canvas.getContext("webgl2", {
+            alpha: options.transparent ?? false,
+            antialias: false,
+            premultipliedAlpha: true,
+            powerPreference: "high-performance",
+        });
+        if (gl && options.blendSpace === "linear")
+            linearContexts.add(gl);
+        if (gl)
+            return new Draw(new WebGL2Backend(gl, options.mipmaps), options.smooth ?? true);
+        if (choice === "webgl2")
+            throw new Error('spryte: WebGL2 is unavailable in this browser (use backend: "auto" to fall back to Canvas 2D)');
+    }
+    const ctx = canvas.getContext("2d", { alpha: options.transparent ?? false });
+    if (!ctx)
+        throw new Error("spryte: no WebGL2 or Canvas 2D context available (is the canvas already using another context type?)");
+    const draw = new Draw(pending(ctx), options.smooth ?? true);
+    draw.ready = import("./canvas2d.js").then((m) => draw.setBackend(new m.Canvas2DBackend(ctx)), (cause) => {
+        throw new Error("spryte: the Canvas 2D fallback failed to load", { cause });
+    });
+    return draw;
+}
+/**
+ * Stands in while the Canvas 2D fallback loads (a few milliseconds, on browsers without WebGL2): draws nothing,
+ * but `raw` is already the real context.
+ */
+function pending(ctx) {
+    const noop = () => { };
+    return {
+        kind: "2d",
+        raw: { kind: "2d", ctx },
+        begin: noop,
+        quad: noop,
+        path: noop,
+        mesh: noop,
+        quads: noop,
+        copies: noop,
+        setBlend: noop,
+        setClip: noop,
+        end: noop,
+        resize: noop,
+        invalidate: noop,
+        setTarget: noop,
+        setShader: noop,
+        disposeTarget: noop,
+        dispose: noop,
+    };
+}
+//# sourceMappingURL=renderer.js.map

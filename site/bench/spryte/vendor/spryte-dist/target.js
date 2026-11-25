@@ -1,0 +1,22 @@
+/**
+ * An offscreen image you draw into with `draw.into(target, fn)` and then draw like any image:
+ * post-processing, cached static layers, minimaps, trails. Size is in pixels.
+ *
+ * On WebGL2 the contents live on the GPU and are lost if the context is lost: redraw them when
+ * `draw.contextLost` turns false again, or redraw every frame.
+ */
+export class RenderTarget {
+    width;
+    height;
+    format;
+    constructor(width, height, 
+    /** The storage this target really has, after any fallback. */
+    format = "rgba8") {
+        this.width = width;
+        this.height = height;
+        this.format = format;
+        if (!(Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0))
+            throw new Error(`spryte: render target size must be positive whole pixels, got ${width}×${height}`);
+    }
+}
+//# sourceMappingURL=target.js.map

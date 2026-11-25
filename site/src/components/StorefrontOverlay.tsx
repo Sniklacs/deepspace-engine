@@ -412,10 +412,10 @@ function VotiveCard({
 /** The token shelf's per-size line — what the token IS, in the player's
  *  language (catalogue key family `store.token.<id>.blurb`). */
 const TOKEN_BLURBS: Record<string, string> = {
-  "time-token-30m": "Twenty tokens — thirty minutes off a running timer, each.",
-  "time-token-1h": "Ten tokens — one hour off a running timer, each.",
-  "time-token-2h": "Five tokens — two hours off a running timer, each.",
-  "time-token-8h": "Two tokens — eight hours off a running timer, each. A working day, gone.",
+  "time-token-30m": "Thirty minutes off a single running timer.",
+  "time-token-1h": "One hour off a single running timer.",
+  "time-token-2h": "Two hours off a single running timer.",
+  "time-token-8h": "Eight hours off a single running timer — a working day, gone.",
   "time-token-12h": "Twelve hours off a single running timer.",
   "time-token-24h": "A full day off a single running timer.",
   "time-token-48h": "Two full days off a single running timer.",
@@ -579,7 +579,7 @@ function TokenBundleCard({
   const t = useT();
   const buyable = storeOpen && signedIn && isSellable(bundle.id);
   const contents = Object.entries(bundle.contents)
-    .map(([sizeId, count]) => `${count ?? 0}× ${TIME_TOKEN_PACKS.find((p) => p.sizeId === sizeId)?.tokenName ?? sizeId}`)
+    .map(([sizeId, count]) => `${count ?? 0}× ${TIME_TOKEN_PACKS.find((p) => p.sizeId === sizeId)?.name ?? sizeId}`)
     .join(" · ");
   const separate = timeTokenBundleSeparateUsd(bundle);
   return (

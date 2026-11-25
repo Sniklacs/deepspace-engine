@@ -1,0 +1,546 @@
+{
+  "pass": true,
+  "failures": [],
+  "files": [
+    {
+      "file": "boom-big-near.m4a",
+      "where": "battle-sfx SFX_FILES",
+      "ok": true,
+      "durationS": 4.04
+    },
+    {
+      "file": "boom-big-near-b.m4a",
+      "where": "battle-sfx SFX_FILES",
+      "ok": true,
+      "durationS": 3.921995464852608
+    },
+    {
+      "file": "boom-big-far.m4a",
+      "where": "battle-sfx SFX_FILES",
+      "ok": true,
+      "durationS": 4.524807256235827
+    },
+    {
+      "file": "boom-small-near.m4a",
+      "where": "battle-sfx SFX_FILES",
+      "ok": true,
+      "durationS": 2.4239909297052153
+    },
+    {
+      "file": "boom-small-far.m4a",
+      "where": "battle-sfx SFX_FILES",
+      "ok": true,
+      "durationS": 2.6660090702947845
+    },
+    {
+      "file": "voice-turret-near.m4a",
+      "where": "battle-sfx VOICE_FILES",
+      "ok": true,
+      "durationS": 1.6
+    },
+    {
+      "file": "voice-turret-far.m4a",
+      "where": "battle-sfx VOICE_FILES",
+      "ok": true,
+      "durationS": 1.6
+    },
+    {
+      "file": "voice-bulwark-near.m4a",
+      "where": "battle-sfx VOICE_FILES",
+      "ok": true,
+      "durationS": 1.1
+    },
+    {
+      "file": "voice-bulwark-far.m4a",
+      "where": "battle-sfx VOICE_FILES",
+      "ok": true,
+      "durationS": 1.1
+    },
+    {
+      "file": "voice-reaver-near.m4a",
+      "where": "battle-sfx VOICE_FILES",
+      "ok": true,
+      "durationS": 0.9
+    },
+    {
+      "file": "voice-reaver-far.m4a",
+      "where": "battle-sfx VOICE_FILES",
+      "ok": true,
+      "durationS": 0.9
+    },
+    {
+      "file": "voice-longeye-near.m4a",
+      "where": "battle-sfx VOICE_FILES",
+      "ok": true,
+      "durationS": 3.0690022675736963
+    },
+    {
+      "file": "voice-longeye-far.m4a",
+      "where": "battle-sfx VOICE_FILES",
+      "ok": true,
+      "durationS": 3.0690022675736963
+    },
+    {
+      "file": "voice-bank-close.m4a",
+      "where": "battle-sfx VOICE_FILES",
+      "ok": true,
+      "durationS": 4.2
+    },
+    {
+      "file": "voice-bank-mid.m4a",
+      "where": "battle-sfx VOICE_FILES",
+      "ok": true,
+      "durationS": 4.2
+    },
+    {
+      "file": "voice-bank-far.m4a",
+      "where": "battle-sfx VOICE_FILES",
+      "ok": true,
+      "durationS": 4.2
+    },
+    {
+      "file": "voice-trebuchet-near.m4a",
+      "where": "battle-sfx VOICE_FILES",
+      "ok": true,
+      "durationS": 4.4
+    },
+    {
+      "file": "voice-trebuchet-far.m4a",
+      "where": "battle-sfx VOICE_FILES",
+      "ok": true,
+      "durationS": 4.4
+    },
+    {
+      "file": "voice-streak-close.m4a",
+      "where": "battle-sfx VOICE_FILES",
+      "ok": true,
+      "durationS": 3.2
+    },
+    {
+      "file": "voice-streak-far.m4a",
+      "where": "battle-sfx VOICE_FILES",
+      "ok": true,
+      "durationS": 3.2
+    },
+    {
+      "file": "voice-streak-pool-b.m4a",
+      "where": "battle-sfx VOICE_FILES",
+      "ok": true,
+      "durationS": 3.2
+    },
+    {
+      "file": "voice-streak-pool-c.m4a",
+      "where": "battle-sfx VOICE_FILES",
+      "ok": true,
+      "durationS": 3.2
+    },
+    {
+      "file": "voice-streak-pool-d.m4a",
+      "where": "battle-sfx VOICE_FILES",
+      "ok": true,
+      "durationS": 3.2
+    },
+    {
+      "file": "voice-plasma-near.m4a",
+      "where": "battle-sfx VOICE_FILES",
+      "ok": true,
+      "durationS": 3.15
+    },
+    {
+      "file": "voice-plasma-far.m4a",
+      "where": "battle-sfx VOICE_FILES",
+      "ok": true,
+      "durationS": 3.15
+    },
+    {
+      "file": "voice-emp-loop.m4a",
+      "where": "battle-sfx VOICE_FILES",
+      "ok": true,
+      "durationS": 2.2599546485260773
+    },
+    {
+      "file": "voice-gravitron-loop.m4a",
+      "where": "battle-sfx VOICE_FILES",
+      "ok": true,
+      "durationS": 10
+    },
+    {
+      "file": "voice-boots-loop.m4a",
+      "where": "battle-sfx VOICE_FILES",
+      "ok": true,
+      "durationS": 4.1
+    },
+    {
+      "file": "engine-annunaki-full.m4a",
+      "where": "engines (reachable: ALL_ENGINE_FILES)",
+      "ok": true,
+      "durationS": 6
+    },
+    {
+      "file": "engine-annunaki-idle.m4a",
+      "where": "engines (reachable: ALL_ENGINE_FILES)",
+      "ok": true,
+      "durationS": 6
+    },
+    {
+      "file": "engine-annunaki-ship-full.m4a",
+      "where": "engines (on disk, not reachable)",
+      "ok": true,
+      "durationS": 4.5
+    },
+    {
+      "file": "engine-annunaki-ship-idle.m4a",
+      "where": "engines (on disk, not reachable)",
+      "ok": true,
+      "durationS": 4
+    },
+    {
+      "file": "engine-annunaki.mp3",
+      "where": "engines (on disk, not reachable)",
+      "ok": true,
+      "durationS": 97.18040816326531
+    },
+    {
+      "file": "engine-ashtar-full.m4a",
+      "where": "engines (reachable: ALL_ENGINE_FILES)",
+      "ok": true,
+      "durationS": 6
+    },
+    {
+      "file": "engine-ashtar-idle.m4a",
+      "where": "engines (reachable: ALL_ENGINE_FILES)",
+      "ok": true,
+      "durationS": 6
+    },
+    {
+      "file": "engine-ashtar-ship-full.m4a",
+      "where": "engines (on disk, not reachable)",
+      "ok": true,
+      "durationS": 6
+    },
+    {
+      "file": "engine-ashtar-ship-idle.m4a",
+      "where": "engines (on disk, not reachable)",
+      "ok": true,
+      "durationS": 5
+    },
+    {
+      "file": "engine-ashtar.mp3",
+      "where": "engines (on disk, not reachable)",
+      "ok": true,
+      "durationS": 180.20061224489797
+    },
+    {
+      "file": "engine-draconians-full.m4a",
+      "where": "engines (reachable: ALL_ENGINE_FILES)",
+      "ok": true,
+      "durationS": 6
+    },
+    {
+      "file": "engine-draconians-idle.m4a",
+      "where": "engines (reachable: ALL_ENGINE_FILES)",
+      "ok": true,
+      "durationS": 3.6
+    },
+    {
+      "file": "engine-draconians-ship-full.m4a",
+      "where": "engines (on disk, not reachable)",
+      "ok": true,
+      "durationS": 3
+    },
+    {
+      "file": "engine-draconians-ship-idle.m4a",
+      "where": "engines (on disk, not reachable)",
+      "ok": true,
+      "durationS": 3
+    },
+    {
+      "file": "engine-draconians.mp3",
+      "where": "engines (on disk, not reachable)",
+      "ok": true,
+      "durationS": 108.45358276643991
+    },
+    {
+      "file": "engine-electric-full.m4a",
+      "where": "engines (reachable: ALL_ENGINE_FILES)",
+      "ok": true,
+      "durationS": 6
+    },
+    {
+      "file": "engine-electric-idle.m4a",
+      "where": "engines (reachable: ALL_ENGINE_FILES)",
+      "ok": true,
+      "durationS": 6
+    },
+    {
+      "file": "engine-electric.mp3",
+      "where": "engines (on disk, not reachable)",
+      "ok": true,
+      "durationS": 83.98997732426304
+    },
+    {
+      "file": "engine-grays-full.m4a",
+      "where": "engines (reachable: ALL_ENGINE_FILES)",
+      "ok": true,
+      "durationS": 6
+    },
+    {
+      "file": "engine-grays-idle.m4a",
+      "where": "engines (reachable: ALL_ENGINE_FILES)",
+      "ok": true,
+      "durationS": 6
+    },
+    {
+      "file": "engine-grays-ship-full.m4a",
+      "where": "engines (on disk, not reachable)",
+      "ok": true,
+      "durationS": 3
+    },
+    {
+      "file": "engine-grays-ship-idle.m4a",
+      "where": "engines (on disk, not reachable)",
+      "ok": true,
+      "durationS": 2
+    },
+    {
+      "file": "engine-grays.mp3",
+      "where": "engines (on disk, not reachable)",
+      "ok": true,
+      "durationS": 28.894625850340137
+    },
+    {
+      "file": "engine-nephilim-full.m4a",
+      "where": "engines (reachable: ALL_ENGINE_FILES)",
+      "ok": true,
+      "durationS": 6
+    },
+    {
+      "file": "engine-nephilim-idle.m4a",
+      "where": "engines (reachable: ALL_ENGINE_FILES)",
+      "ok": true,
+      "durationS": 6
+    },
+    {
+      "file": "engine-nephilim-ship-full.m4a",
+      "where": "engines (on disk, not reachable)",
+      "ok": true,
+      "durationS": 5
+    },
+    {
+      "file": "engine-nephilim-ship-idle.m4a",
+      "where": "engines (on disk, not reachable)",
+      "ok": true,
+      "durationS": 4.5
+    },
+    {
+      "file": "engine-nephilim.mp3",
+      "where": "engines (on disk, not reachable)",
+      "ok": true,
+      "durationS": 30.399795918367346
+    },
+    {
+      "file": "engine-ship-electric-full.m4a",
+      "where": "engines (on disk, not reachable)",
+      "ok": true,
+      "durationS": 6
+    },
+    {
+      "file": "engine-ship-electric-idle.m4a",
+      "where": "engines (on disk, not reachable)",
+      "ok": true,
+      "durationS": 6
+    },
+    {
+      "file": "engine-watchers-full.m4a",
+      "where": "engines (reachable: ALL_ENGINE_FILES)",
+      "ok": true,
+      "durationS": 5.499977324263039
+    },
+    {
+      "file": "engine-watchers-idle.m4a",
+      "where": "engines (reachable: ALL_ENGINE_FILES)",
+      "ok": true,
+      "durationS": 4.999977324263039
+    },
+    {
+      "file": "engine-watchers-ship-full.m4a",
+      "where": "engines (on disk, not reachable)",
+      "ok": true,
+      "durationS": 2
+    },
+    {
+      "file": "engine-watchers-ship-idle.m4a",
+      "where": "engines (on disk, not reachable)",
+      "ok": true,
+      "durationS": 3.5
+    },
+    {
+      "file": "engine-watchers.mp3",
+      "where": "engines (on disk, not reachable)",
+      "ok": true,
+      "durationS": 22.953492063492064
+    }
+  ],
+  "events": [
+    {
+      "event": "attach + file decode preload",
+      "ok": true,
+      "detail": "28/28 produced files decoded by the game's own loader"
+    },
+    {
+      "event": "explosion() → baked boom files at blastGain",
+      "ok": true,
+      "detail": "5 explosions: near/far takes, big-near alternates boom-big-near.m4a/boom-big-near-b.m4a, gains match blastGain×(1.35 big)"
+    },
+    {
+      "event": "shot('turret') near+far",
+      "ok": true,
+      "detail": "voice-turret-near.m4a → voice-turret-far.m4a, gains 0.430 > 0.054"
+    },
+    {
+      "event": "shot('bulwark') near+far",
+      "ok": true,
+      "detail": "voice-bulwark-near.m4a → voice-bulwark-far.m4a, gains 0.382 > 0.048"
+    },
+    {
+      "event": "shot('reaver') near+far",
+      "ok": true,
+      "detail": "voice-reaver-near.m4a → voice-reaver-far.m4a, gains 0.347 > 0.043"
+    },
+    {
+      "event": "shot('longeye') near+far",
+      "ok": true,
+      "detail": "voice-longeye-near.m4a → voice-longeye-far.m4a, gains 0.500 > 0.062"
+    },
+    {
+      "event": "shot('plasma') near+far",
+      "ok": true,
+      "detail": "voice-plasma-near.m4a → voice-plasma-far.m4a, gains 0.638 > 0.147"
+    },
+    {
+      "event": "shot('trebuchet') near+far",
+      "ok": true,
+      "detail": "voice-trebuchet-near.m4a → voice-trebuchet-far.m4a, gains 0.555 > 0.069"
+    },
+    {
+      "event": "shot('bank') near+far",
+      "ok": true,
+      "detail": "voice-bank-close.m4a → voice-bank-far.m4a, gains 0.555 > 0.069"
+    },
+    {
+      "event": "plasma presence floor at d=1.2",
+      "ok": true,
+      "detail": "gain 0.1472 vs floor 0.1472 (PLASMA_FLOOR 0.16 × tuning)"
+    },
+    {
+      "event": "streakStart/stop → whistle takes",
+      "ok": true,
+      "detail": "close voice-streak-close.m4a, overlap pool voice-streak-pool-b.m4a, far voice-streak-far.m4a"
+    },
+    {
+      "event": "setEmitter emp/gravitron + setBoots loops",
+      "ok": true,
+      "detail": "all three loops started on their files at their ruled gains (spatial log)"
+    },
+    {
+      "event": "phase('touchdown') stinger",
+      "ok": true,
+      "detail": "3 node starts (osc 1, noise 2)"
+    },
+    {
+      "event": "phase('contact') stinger",
+      "ok": true,
+      "detail": "3 node starts (osc 3, noise 0)"
+    },
+    {
+      "event": "phase('weapons-free') stinger",
+      "ok": true,
+      "detail": "5 node starts (osc 2, noise 3)"
+    },
+    {
+      "event": "tracer('crack')",
+      "ok": true,
+      "detail": "2 node starts (osc 1, noise 1)"
+    },
+    {
+      "event": "tracer('snipe')",
+      "ok": true,
+      "detail": "4 node starts (osc 2, noise 2)"
+    },
+    {
+      "event": "tracer('turret')",
+      "ok": true,
+      "detail": "2 node starts (osc 1, noise 1)"
+    },
+    {
+      "event": "impact(metal)",
+      "ok": true,
+      "detail": "8 node starts (osc 5, noise 3)"
+    },
+    {
+      "event": "impact(soft)",
+      "ok": true,
+      "detail": "4 node starts (osc 2, noise 2)"
+    },
+    {
+      "event": "dropship()",
+      "ok": true,
+      "detail": "1 node starts (osc 1, noise 0)"
+    },
+    {
+      "event": "flankCrash()",
+      "ok": true,
+      "detail": "1 node starts (osc 0, noise 1)"
+    },
+    {
+      "event": "orderAccepted()",
+      "ok": true,
+      "detail": "2 node starts (osc 2, noise 0)"
+    },
+    {
+      "event": "orderRejected()",
+      "ok": true,
+      "detail": "2 node starts (osc 2, noise 0)"
+    },
+    {
+      "event": "ping()",
+      "ok": true,
+      "detail": "2 node starts (osc 2, noise 0)"
+    },
+    {
+      "event": "blip()",
+      "ok": true,
+      "detail": "1 node starts (osc 1, noise 0)"
+    },
+    {
+      "event": "uiClick() → sound.click()",
+      "ok": true,
+      "detail": "1 node starts (osc 1, noise 0)"
+    },
+    {
+      "event": "victor(true)",
+      "ok": true,
+      "detail": "5 node starts (osc 5, noise 0)"
+    },
+    {
+      "event": "victor(false)",
+      "ok": true,
+      "detail": "1 node starts (osc 1, noise 0)"
+    },
+    {
+      "event": "no playback-rate bending on any file",
+      "ok": true,
+      "detail": "20 file plays, all rate 1 (or unset)"
+    }
+  ],
+  "motors": {
+    "pairsChecked": 7,
+    "commandsChecked": 128,
+    "ok": true,
+    "detail": "128 commands across every race × source × machine × state × earshot: gain === pair.gain × earshot × 0.5 exactly; all 7 pairs reachable, all 14 files produced; designed silences silent"
+  },
+  "gaps": [
+    "Seeker tone, hard-lock tone, overheat alarm: NO cast recording exists — these cues are visual-only in the game today (recon finding, carried from the checkpoint). Inventory entries, not bench failures.",
+    "voice-step-a.m4a / voice-step-b.m4a sit in public/audio/sfx but belong to step-voice.ts (footsteps), not the battle-sfx map — outside this bench's battle inventory."
+  ]
+}

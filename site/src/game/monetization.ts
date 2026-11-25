@@ -389,9 +389,9 @@ export const HEAD_START_PACKS: HeadStartPackDef[] = [
     // point. NO war materials (rulings §6) and NO fitted piece in v1
     // (fitting pricing is its own pencil). Contents at the pegged shelf
     // prices total 4,108 V against the $19.99 tag (3,998 V) — full
-    // value, asserted in store-expansion.test.ts. Its Xsolla SKU was
-    // registered in the Publisher catalog on 2026-11-24 ($19.99, status
-    // Available) and its catalog row flipped enabled the same day.
+    // value, asserted in store-expansion.test.ts. Its Xsolla row is
+    // enabled:false until the SKU is registered on the owner's login;
+    // this row is code-side only until then.
     id: "quartermasters-reserve",
     name: "The Quartermaster's Reserve",
     priceUsd: 19.99,
@@ -424,8 +424,8 @@ export const PACK_BY_ID = Object.fromEntries(HEAD_START_PACKS.map((p) => [p.id, 
 // or the 5 minutes speed UPS — we will let the player gain those through functions
 // like daily rewards like in the devotion thing."
 //
-// WHAT THESE SEVEN ROWS ARE. One per SELLABLE size, shaped exactly like VOTIVE_PACKS
-// and HEAD_START_PACKS above: an id, a name, a token count, a price and a product id. The
+// WHAT THESE SIX ROWS ARE. One per SELLABLE size, shaped exactly like VOTIVE_PACKS
+// and HEAD_START_PACKS above: an id, a name, a price and a product id. The
 // durations and the earned/sellable split live in time-tokens.ts (`TIME_TOKEN_SIZES`,
 // `SELLABLE_TIME_TOKEN_SIZES`); what a token does to a timer — one timer, at most
 // 3.5×, floored at MIN_TIMER_FRACTION, and nothing else — lives there too. A pack
@@ -451,48 +451,28 @@ export const PACK_BY_ID = Object.fromEntries(HEAD_START_PACKS.map((p) => [p.id, 
 export interface TimeTokenPackDef {
   id: string; // catalogue id: "time-token-<sizeId>"
   sizeId: SellableTimeTokenSizeId; // the SIZE this row sells
-  name: string; // English PACK label ("20 × Half-Hour Tokens"); the store UI shows it as-is
-  tokenName: string; // English label for ONE token of this size ("Half-Hour Token")
-  count: number; // TOKENS ONE PURCHASE GRANTS (owner law 2026-11-24 — the $2.99 minimum buy)
-  priceUsd: number; // PACK price: $2.99 under the minimum-buy law, else the unit price (asserted below)
+  name: string; // English label; the store UI keys it when the rows land
+  priceUsd: number; // owner law 2026-11-13: HALF A PENNY PER MINUTE, FLAT (asserted below)
   providerSkuId: string; // THE Xsolla SKU, read from payments/xsolla-catalog.ts
 }
 /** The empty product id, named once so a refusal can point at it. A row may still
  *  carry it — that is how "we have no Xsolla SKU for this size" is stated — and
  *  the sale referee refuses such a row by name. */
 export const TIME_TOKEN_PRODUCT_ID_UNSET = "";
-/** OWNER LAW 2026-11-13 — the UNIT value of time: half a penny per minute,
- *  flat. This rate never moved; what changed on 2026-11-24 is the SHELF —
- *  see TIME_TOKEN_MIN_PURCHASE_USD below. */
-export const TIME_TOKEN_UNIT_USD_PER_MINUTE = 0.005;
-/** OWNER LAW 2026-11-24 — THE $2.99 MINIMUM BUY. No token purchase rings
- *  under $2.99: a size whose unit price is below the minimum sells as a
- *  PACK of ceil($2.99 ÷ unit) tokens at $2.99; a size at or above the
- *  minimum sells singly at its unit price. The tokens themselves are
- *  unchanged — one token still compresses ONE timer; a pack just lands
- *  several of them in the player's stores. */
-export const TIME_TOKEN_MIN_PURCHASE_USD = 2.99;
-/** The unit price of ONE token of a size, at the flat Nov 13 rate. */
-export function timeTokenUnitUsd(sizeId: string): number {
-  return TIME_TOKEN_UNIT_USD_PER_MINUTE * (timeTokenMs(sizeId) / 60_000);
-}
 export const TIME_TOKEN_PACKS: TimeTokenPackDef[] = [
-  // OWNER LAW 2026-11-13 — TIME COSTS HALF A PENNY PER MINUTE, FLAT. That
-  // is the UNIT value of every token below, and it still is; the old
-  // falling-$/hour ladder ($2.99 → $24.99) stays struck.
-  // OWNER LAW 2026-11-24 — THE $2.99 MINIMUM BUY, laid over the flat rate:
-  // sizes under $2.99 a token sell as packs of ceil($2.99 ÷ unit) at $2.99
-  // (30m ×20 · 1h ×10 · 2h ×5 · 8h ×2); sizes at or over it sell singly at
-  // unit price (12h $3.60 · 24h $7.20 · 48h $14.40). assertCatalogFair
-  // pins both laws together so no rung can drift off either. The 2h row
-  // (owner order 2026-10-27, the rung the shelf was missing) is on sale.
-  { id: "time-token-30m", sizeId: "30m", name: "20 × Half-Hour Tokens", tokenName: "Half-Hour Token", count: 20, priceUsd: 2.99, providerSkuId: xsollaSkuFor("time-token-30m") },
-  { id: "time-token-1h", sizeId: "1h", name: "10 × One-Hour Tokens", tokenName: "One-Hour Token", count: 10, priceUsd: 2.99, providerSkuId: xsollaSkuFor("time-token-1h") },
-  { id: "time-token-2h", sizeId: "2h", name: "5 × Two-Hour Tokens", tokenName: "Two-Hour Token", count: 5, priceUsd: 2.99, providerSkuId: xsollaSkuFor("time-token-2h") },
-  { id: "time-token-8h", sizeId: "8h", name: "2 × Eight-Hour Tokens", tokenName: "Eight-Hour Token", count: 2, priceUsd: 2.99, providerSkuId: xsollaSkuFor("time-token-8h") },
-  { id: "time-token-12h", sizeId: "12h", name: "Twelve-Hour Token", tokenName: "Twelve-Hour Token", count: 1, priceUsd: 3.60, providerSkuId: xsollaSkuFor("time-token-12h") },
-  { id: "time-token-24h", sizeId: "24h", name: "Day Token", tokenName: "Day Token", count: 1, priceUsd: 7.20, providerSkuId: xsollaSkuFor("time-token-24h") },
-  { id: "time-token-48h", sizeId: "48h", name: "Two-Day Token", tokenName: "Two-Day Token", count: 1, priceUsd: 14.40, providerSkuId: xsollaSkuFor("time-token-48h") },
+  // OWNER LAW 2026-11-13 — TIME COSTS HALF A PENNY PER MINUTE, FLAT. Every
+  // sellable size is priced at exactly $0.005 × its minutes; the old
+  // falling-$/hour ladder ($2.99 → $24.99) is struck, and assertCatalogFair
+  // pins the flat rate so no rung can drift off it. The 2h row (owner order
+  // 2026-10-27, the rung the shelf was missing) goes ON SALE at $0.60 with
+  // this law — its Xsolla row is enabled in the same pass.
+  { id: "time-token-30m", sizeId: "30m", name: "Half-Hour Token", priceUsd: 0.15, providerSkuId: xsollaSkuFor("time-token-30m") },
+  { id: "time-token-1h", sizeId: "1h", name: "One-Hour Token", priceUsd: 0.30, providerSkuId: xsollaSkuFor("time-token-1h") },
+  { id: "time-token-2h", sizeId: "2h", name: "Two-Hour Token", priceUsd: 0.60, providerSkuId: xsollaSkuFor("time-token-2h") },
+  { id: "time-token-8h", sizeId: "8h", name: "Eight-Hour Token", priceUsd: 2.40, providerSkuId: xsollaSkuFor("time-token-8h") },
+  { id: "time-token-12h", sizeId: "12h", name: "Twelve-Hour Token", priceUsd: 3.60, providerSkuId: xsollaSkuFor("time-token-12h") },
+  { id: "time-token-24h", sizeId: "24h", name: "Day Token", priceUsd: 7.20, providerSkuId: xsollaSkuFor("time-token-24h") },
+  { id: "time-token-48h", sizeId: "48h", name: "Two-Day Token", priceUsd: 14.40, providerSkuId: xsollaSkuFor("time-token-48h") },
 ];
 export const TIME_TOKEN_PACK_BY_ID = Object.fromEntries(TIME_TOKEN_PACKS.map((p) => [p.id, p])) as Record<string, TimeTokenPackDef>;
 /** The catalogue id of a size's row — one formula, so a lookup cannot miss. */
@@ -504,9 +484,7 @@ export function timeTokenPackId(sizeId: string): string {
 export function timeTokenPack(sizeId: string): TimeTokenPackDef | undefined {
   return TIME_TOKEN_PACK_BY_ID[timeTokenPackId(sizeId)];
 }
-/** The owner's PACK price for a size in USD — what one purchase of that
- *  size costs — or 0 when nothing sells it. (One TOKEN's value is
- *  `timeTokenUnitUsd`.) */
+/** The owner's price for a size in USD, or 0 when nothing sells it. */
 export function timeTokenPriceUsd(sizeId: string): number {
   return timeTokenPack(sizeId)?.priceUsd ?? 0;
 }
@@ -591,8 +569,8 @@ export const TIME_TOKEN_BUNDLES: TimeTokenBundleDef[] = [
     id: "time-token-bundle-field-set",
     name: "Field Chronometer Set",
     // 30m + 1h + 2h + 8h = 11½ hours of token time.
-    // Separate at UNIT value (flat law 2026-11-13): $0.15 + $0.30 + $0.60
-    // + $2.40 = $3.45 → $2.59 = 75.1%.
+    // Separate (flat-law ladder, 2026-11-13): $0.15 + $0.30 + $0.60 + $2.40
+    // = $3.45 → $2.59 = 75.1%.
     contents: { "30m": 1, "1h": 1, "2h": 1, "8h": 1 },
     priceUsd: 2.59,
     providerSkuId: xsollaSkuFor("time-token-bundle-field-set"),
@@ -601,8 +579,8 @@ export const TIME_TOKEN_BUNDLES: TimeTokenBundleDef[] = [
     id: "time-token-bundle-campaign-vault",
     name: "Campaign Chronometer Vault",
     // 24h ×2 + 48h = 96 hours of token time.
-    // Separate at UNIT value (flat law 2026-11-13): $7.20 ×2 + $14.40
-    // = $28.80 → $21.60 = 75.0%.
+    // Separate (flat-law ladder, 2026-11-13): $7.20 ×2 + $14.40 = $28.80
+    // → $21.60 = 75.0%.
     contents: { "24h": 2, "48h": 1 },
     priceUsd: 21.60,
     providerSkuId: xsollaSkuFor("time-token-bundle-campaign-vault"),
@@ -612,15 +590,11 @@ export const TIME_TOKEN_BUNDLES: TimeTokenBundleDef[] = [
 export const TIME_TOKEN_BUNDLE_BY_ID = Object.fromEntries(TIME_TOKEN_BUNDLES.map((b) => [b.id, b])) as Record<string, TimeTokenBundleDef>;
 
 /** The buy-separately total of a bundle's contents, in USD — the
- *  discount's denominator. Contents are valued at the UNIT price of one
- *  token (the flat Nov 13 rate, `timeTokenUnitUsd`), never retyped and
- *  never the pack shelf price: since the Nov 24 minimum-buy law a pack's
- *  price buys several tokens, so valuing contents by the pack price
- *  would count the minimum buy once per token. */
+ *  discount's denominator, read from TIME_TOKEN_PACKS, never retyped. */
 export function timeTokenBundleSeparateUsd(bundle: TimeTokenBundleDef): number {
   let total = 0;
   for (const [sizeId, count] of Object.entries(bundle.contents)) {
-    total += timeTokenUnitUsd(sizeId) * (count ?? 0);
+    total += (timeTokenPack(sizeId)?.priceUsd ?? 0) * (count ?? 0);
   }
   return total;
 }
@@ -1294,39 +1268,27 @@ export function applyExternalPurchase(
   }
   // 2b) TIME TOKEN — THE PURCHASED TOKEN'S ENTITLEMENT DOOR (2026-09-27, the
   //     slice the sell half said would land "with the Xsolla catalog rows and the
-  //     switch flip"). A verified purchase of `time-token-<size>` grants the
-  //     pack's COUNT of held tokens of that size (owner law 2026-11-24: the
-  //     $2.99 minimum buy made the small sizes packs — 20/10/5/2 tokens; the
-  //     big three still grant one), through time-tokens.ts's own ledger door,
-  //     and NOWHERE ELSE: the earned door still refuses a sold size outright,
-  //     so this is the only way a sellable token can enter a colony.
+  //     switch flip"). A verified purchase of `time-token-<size>` grants ONE
+  //     held token of that size, through time-tokens.ts's own ledger door, and
+  //     NOWHERE ELSE: the earned door still refuses a sold size outright, so
+  //     this is the only way a sellable token can enter a colony.
   //
   //     IDEMPOTENT TWICE OVER, because a webhook is re-delivered by design:
   //       1. `purch:<session id>` at the top of this function, and
   //       2. the same id again as the time-token ledger's eventId
   //          (`grantSoldTimeToken`, which uses the ledger's own eventId-once rule).
-  //     A pack grants one token per ledger entry, each under its own derived
-  //     eventId (`<eventId>:<size>:<n>`, the bundle pattern of §2c), so a
-  //     replay — or a retry after a mid-pack failure — lands nothing twice.
   //     The grant is RECORDED IN TWO PLACES: the colony's `timeTokenLedger`
-  //     (kind "earn", sizeId, amount 1 per token, reason naming the Xsolla
-  //     transaction — the append-only record of where a token came from) and
+  //     (kind "earn", sizeId, amount 1, reason naming the Xsolla transaction — the
+  //     append-only record of where a token came from) and
   //     `entitlements.consumed` (the purchase-id registry every SKU shares).
   //     A GRANTED TOKEN IS NOT A STRONGER TOKEN: it lands in the same held
   //     counts, is spent through the same `applyTimeToken`, and is bounded by
   //     the same MIN_TIMER_FRACTION floor as the Devotion's earned ones.
   const tokenPack = TIME_TOKEN_PACK_BY_ID[purchase.skuId];
   if (tokenPack) {
-    if (tokenPack.count <= 1) {
-      const r = grantSoldTimeToken(state, tokenPack.sizeId, eventId, `Purchased ${tokenPack.name} (Xsolla transaction ${purchase.purchaseId})`, now);
-      if (!r.ok) return { ok: false, error: r.error, state };
-      if (r.idempotent) return { ok: true, idempotent: true, state };
-    } else {
-      for (let i = 0; i < tokenPack.count; i++) {
-        const r = grantSoldTimeToken(state, tokenPack.sizeId, `${eventId}:${tokenPack.sizeId}:${i}`, `Purchased ${tokenPack.name} (Xsolla transaction ${purchase.purchaseId})`, now);
-        if (!r.ok) return { ok: false, error: r.error, state };
-      }
-    }
+    const r = grantSoldTimeToken(state, tokenPack.sizeId, eventId, `Purchased ${tokenPack.name} (Xsolla transaction ${purchase.purchaseId})`, now);
+    if (!r.ok) return { ok: false, error: r.error, state };
+    if (r.idempotent) return { ok: true, idempotent: true, state };
     if (!consumedHas(state, eventId)) state.entitlements.consumed.push(eventId);
     return { ok: true, state };
   }
@@ -1622,9 +1584,7 @@ export function assertCatalogFair(): void {
   // ---- THE SIX SPEED-UP ROWS (2026-09-27). The store sells TIME, so the guard
   // around it is STRUCTURAL, and this is where a catalogue that crossed a line
   // fails the build: exactly one row per sellable size, never a row for an earned
-  // size, a pack count and price struck by the two price laws (the flat
-  // half-penny-a-minute unit rate, 2026-11-13; the $2.99 minimum buy,
-  // 2026-11-24), a
+  // size, a real price struck at the flat half-penny-a-minute rate, a
   // product id that is either unset or non-blank, and NO grant payload of any kind
   // (a speed-up grants time and nothing else — no resource, no strength, no scored
   // currency, no season tier). The war-hardware tripwire above is UNTOUCHED by all
@@ -1645,11 +1605,6 @@ export function assertCatalogFair(): void {
     }
     const hit = hitsForbidden(p.name);
     if (hit) throw new Error(`Time-token row ${p.id} touches forbidden power vocabulary ("${hit}").`);
-    const tokenHit = hitsForbidden(p.tokenName);
-    if (tokenHit) throw new Error(`Time-token row ${p.id} touches forbidden power vocabulary ("${tokenHit}").`);
-    if (!Number.isInteger(p.count) || p.count < 1) {
-      throw new Error(`Time-token row ${p.id} grants a bad token count (${p.count}) — a purchase grants a whole number of tokens, at least one.`);
-    }
     if (!(p.priceUsd > 0)) {
       throw new Error(`Time-token row ${p.id} must carry a real price (> 0) — a speed-up is sold, not given away.`);
     }
@@ -1677,27 +1632,17 @@ export function assertCatalogFair(): void {
       throw new Error(`The earned size "${id}" has a price — 1m and 5m are never sold (owner, 2026-09-27).`);
     }
   }
-  // HALF A PENNY PER MINUTE, FLAT (owner law 2026-11-13) — the UNIT value
-  // of a token; it stands unchanged. THE $2.99 MINIMUM BUY (owner law
-  // 2026-11-24) governs the SHELF over it: a size whose unit price is
-  // under $2.99 sells as a pack of ceil($2.99 ÷ unit) tokens at $2.99 —
-  // the SMALLEST count that reaches the minimum — and a size at or over
-  // the minimum sells singly at its unit price. A row off either law
-  // fails the build, by name. (This supersedes the Nov 13 shelf pin,
-  // which priced every row at exactly its unit price; the Nov 13 unit
-  // rate itself is untouched, and the falling-$/hour rule it replaced
-  // stays struck.)
+  // HALF A PENNY PER MINUTE, FLAT (owner law 2026-11-13): every sellable
+  // size costs exactly $0.005 × its minutes — no rung cheaper or dearer per
+  // minute than any other. This REPLACES the old falling-$/hour rule (the
+  // owner's earlier "monotonic in value per hour", struck by the flat law):
+  // a size priced off the flat rate fails the build, by name.
+  const FLAT_USD_PER_MINUTE = 0.005;
   for (const p of TIME_TOKEN_PACKS) {
-    const unit = timeTokenUnitUsd(p.sizeId);
-    const expectedCount = unit >= TIME_TOKEN_MIN_PURCHASE_USD
-      ? 1
-      : Math.ceil(TIME_TOKEN_MIN_PURCHASE_USD / unit - 1e-9);
-    const expectedPrice = unit >= TIME_TOKEN_MIN_PURCHASE_USD ? unit : TIME_TOKEN_MIN_PURCHASE_USD;
-    if (p.count !== expectedCount) {
-      throw new Error(`Time-token row ${p.id} grants ${p.count} token(s) — off the minimum-buy law: at $${unit.toFixed(2)} a token, the $2.99 minimum buy is a pack of ${expectedCount} (owner law 2026-11-24).`);
-    }
-    if (Math.abs(p.priceUsd - expectedPrice) > 1e-9) {
-      throw new Error(`Time-token row ${p.id} is priced at $${p.priceUsd} — off the minimum-buy law: this pack's price is $${expectedPrice.toFixed(2)} (owner laws 2026-11-13 + 2026-11-24).`);
+    const minutes = timeTokenMs(p.sizeId) / 60_000;
+    const expected = FLAT_USD_PER_MINUTE * minutes;
+    if (Math.abs(p.priceUsd - expected) > 1e-9) {
+      throw new Error(`Time-token row ${p.id} is priced at $${p.priceUsd} — off the flat law: ${minutes} minutes at half a penny a minute is $${expected.toFixed(2)} (owner law 2026-11-13).`);
     }
   }
   // And no head-start pack may smuggle a timer in through the pack path.

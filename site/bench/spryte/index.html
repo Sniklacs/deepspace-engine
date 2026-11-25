@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Spryte bench</title>
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 12px monospace; }
+  .stage { position: relative; width: 360px; height: 802px; }
+  canvas { position: absolute; left: 0; top: 0; width: 360px; height: 802px; }
+  #cv-spryte { left: 364px; }
+  .stage { width: 728px; }
+  #status { padding: 6px; }
+</style>
+</head>
+<body>
+<div id="status">boot</div>
+<div class="stage">
+  <canvas id="cv-current" width="720" height="1604"></canvas>
+  <canvas id="cv-spryte" width="720" height="1604"></canvas>
+</div>
+<script type="module" src="./bench.js"></script>
+</body>
+</html>
