@@ -313,15 +313,3 @@ Files to write under site/bench/spryte/:
 Bench files live under site/bench/ — check tsconfig include scope before
 assuming the guard covers them; baseline stays 78 either way, verify
 three ways if a typecheck is run at all.
-
-## STAND-DOWN / TREE PINNED TO LIVE — Nov 25 2026, ~02:24 EST
-Two PC LADDER builds raced and both deployed to project `spryte-bench`.
-Ground truth = what the alias serves NOW (re-fetched at stand-down):
-live phone.js 159,465 B md5 544b0c80d5582b50a7771ff2f75410d5, live
-index.html md5 bc4a8db579cb1c5f404e8e80e6ba537e — the 91875ae source +
-3f7cd2b bundle build (PC steps 100-200-300-400-500-600-800-1000, 12 s
-windows, stop under 30 fps, mode:"pc"). Branch spryte-bench was reset
-to that lineage; the rival 159,319 B variant (072b4ea) is preserved on
-side branch `pc-ladder-variant-159319-not-live`, NOT in the tree.
-Working tree + staging (phone-site/.vercel/output/static) both hash-
-match live byte for byte. No further deploys. Crew standing down.
