@@ -4010,6 +4010,10 @@ export function resolveExpedition(state: GameState, e: (typeof state.expeditions
     gotCodex = Math.max(1, Math.round(1 + zone.risk / 45));
     // The deep scientific sites hide the most complete records.
     if (zone.radiationLevel >= DEEP) gotCodex += 1;
+    // CODEX REBALANCE (owner strike 2026-11-25): the clean-return payout
+    // DOUBLES — 2 codices at the starter site, up to 8 at the deepest.
+    // site-yields.ts states the same doubled number on the site card.
+    gotCodex *= 2;
     state.codices += gotCodex;
     state.totalCodicesEarned += gotCodex;
     const speakers = state.leaders.filter((l) => l.status === "active");

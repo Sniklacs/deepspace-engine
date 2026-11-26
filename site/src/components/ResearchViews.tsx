@@ -1395,17 +1395,17 @@ export function ScoutProbeCard({ state, now, freeLeaders, onBeginResearch, onBui
       <div className="rounded-lg border border-white/10 bg-black/30 p-2.5">
         <div className="flex items-center justify-between">
           <span className="text-sm font-semibold text-white">🔭 {t("rviews.scoutProbe", "Scout Probes")}</span>
-          <span className="text-[10px] text-gray-400">10 📜</span>
+          <span className="text-[10px] text-gray-400">5 📜</span>
         </div>
         <p className="mt-1 text-[11px] leading-relaxed text-gray-400">
           {t("rviews.scoutProbeDesc", "One-time eyes on distant worlds. Research once, then build probes (500 supplies each) to scan planets for colony counts.")}
         </p>
         <div className="mt-2">
-          <CodicesLedgerLine held={state.codices} cost={10} />
+          <CodicesLedgerLine held={state.codices} cost={5} />
           <button
             onClick={() => {
               sound.click();
-              if (state.codices < 10) {
+              if (state.codices < 5) {
                 setHint("codices");
               } else if (freeLeaders.length === 0) {
                 setHint("leaders");
@@ -1420,7 +1420,7 @@ export function ScoutProbeCard({ state, now, freeLeaders, onBeginResearch, onBui
           </button>
           {hint === "codices" && (
             <p className="mt-1 text-[10px] text-amber-200">
-              {t("rviews.needCodices", "Needs 10 📜 Codices. You have {n} — earn more through clean recoveries and deeds.", { n: state.codices })}
+              {t("rviews.needCodices", "Needs 5 📜 Codices. You have {n} — earn more through clean recoveries and deeds.", { n: state.codices })}
             </p>
           )}
           {hint === "leaders" && (

@@ -2614,7 +2614,7 @@ export const en: Catalogue = {
   "store.medpacks.heading": "Medpacks",
   "store.medpacks.sub": "Field care, carried: one medpack stands one wounded troop whole again, in the field, with no bed and no stay. The Workshop crafts them from supplies; the store sells them for Votives.",
   "store.fieldKit.separate": "The kit's parts bought separately: {n} Votives",
-  "store.fieldKit.heldNote": "Held from sale — the Field Surgeon Kit returns at the owner's word.",
+  "store.fieldKit.heldNote": "Held from sale while the turret pack inside it is repriced — the kit returns when the packs do.",
   "store.tokenBundle.heading": "Token Bundles",
   "store.tokenBundle.sub": "Several time tokens in one purchase, priced below the parts bought separately. Every token lands in your stores, spendable on any running timer.",
   "store.tokenBundle.separate": "Bought separately: {usd}",

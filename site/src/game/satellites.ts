@@ -154,9 +154,9 @@ export function satelliteTechId(nodeId: string, stage: 1 | 2 | 3): string {
  *  NEVER accelerable — no time-token path may touch these jobs. Stage
  *  durations (owner 2026-10-04): 3 hours / 12 hours / 24 hours. */
 const SAT_STAGE_COST: Record<1 | 2 | 3, { codices: number; durationMs: number }> = {
-  1: { codices: 4, durationMs: 3 * 3_600_000 },
-  2: { codices: 8, durationMs: 12 * 3_600_000 },
-  3: { codices: 15, durationMs: 24 * 3_600_000 },
+  1: { codices: 2, durationMs: 3 * 3_600_000 },
+  2: { codices: 4, durationMs: 12 * 3_600_000 },
+  3: { codices: 8, durationMs: 24 * 3_600_000 },
 };
 
 export function satelliteTechFor(nodeId: string, stage: 1 | 2 | 3): SatelliteTech {

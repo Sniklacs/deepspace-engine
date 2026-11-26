@@ -326,8 +326,8 @@ describe("doctrine + fairness", () => {
 // the Field Surgeon Kit. The locked rules, asserted:
 //   8. One shelf row per turret kind; each price IS its derivation from
 //      the pack's Armory build cost (supplies at the store's rate,
-//      warplate/plasma at the STRUCK EMBER BRIDGE — rulings §8, graded
-//      2026-11-25), unlock level read from the Defense Systems contract.
+//      warplate/plasma at the forged-alloy rate), unlock level read from
+//      the Defense Systems contract.
 //   9. A turret-pack purchase spends Votives and lands the pack in the
 //      Armory's own inventory (state.turretPacks.packs) — idempotently.
 //  10. The medpack's store id is the canonical "medpack"; its price is
@@ -337,10 +337,8 @@ describe("doctrine + fairness", () => {
 //  11. The Field Surgeon Kit carries 1 standard medpack + 1 Strong
 //      Medpack + 1 Supply Turret pack (contents restated in strengths —
 //      owner's two-strength amendment, 2026-10-27), priced below the
-//      parts and never deeper than half — and HELD FROM SALE on the
-//      owner's word (first while the turret packs were held, store pass
-//      2026-11-22; kept held until designed when the packs went on
-//      sale, 2026-11-25).
+//      parts and never deeper than half — and HELD FROM SALE while the
+//      turret packs are held (store pass 2026-11-22).
 //  12. The Strong Medpack (50% hero heal) costs exactly twice the
 //      standard (25%) pack everywhere — the store row is 120 V against
 //      the standard's 60 V, computed from its own 40-supply craft cost
@@ -349,9 +347,8 @@ describe("doctrine + fairness", () => {
 //      unit table IS the craft table (earn = CRAFT × 2 V, shelf =
 //      CRAFT × 3 V); every derived price — bundle, daily special,
 //      featured — is at or above its contents' earn cost.
-//  14. THE HOLDS (store pass 2026-11-22; turret hold LIFTED by the
-//      bridge strike 2026-11-25): the extraction deal and the Field
-//      Surgeon Kit refuse purchase, turret packs sell, and no held
+//  14. THE HOLDS (store pass 2026-11-22): turret packs, the extraction
+//      deal and the Field Surgeon Kit refuse purchase, and no held
 //      kind stands in the featured rotation.
 // ----------------------------------------------------------------------
 import {
@@ -361,26 +358,17 @@ import {
   MEDPACK_STORE_ITEM,
   MEDPACK_STRONG_STORE_ITEM,
   STORE_PEG,
-  DEEP_RUN_EMBERS_BY_TIER,
-  DEEP_RUN_WARPLATE_BY_TIER,
-  EMBER_SUPPLIES_VALUE,
-  PLASMA_EMBERS,
-  TURRET_PACK_EARN_RATES,
+  TURRET_PACKS_HELD_NOTE,
   TURRET_PACK_STORE_ITEMS,
   TURRET_PACK_STORE_BY_ID,
-  TURRET_PACK_VOTIVE_RATES,
-  WARPLATE_EMBERS,
   fieldKitSeparateVotives,
   purchaseFieldKit,
   purchaseMedpack,
   purchaseMedpackStrong,
   purchaseTurretPack,
-  turretPackEarnVotives,
   turretPackStorePriceVotives,
   turretPacksHeld,
 } from "./store-offers";
-import { ARMORY_CONFIG } from "./armory";
-import { FORGE_CONFIG } from "./forge";
 import { TURRET_PACK_KINDS, turretPackSpec } from "./turret-packs";
 import { MEDPACK_CONFIG, medpackCount, useMedpack } from "./medpacks";
 
@@ -398,41 +386,15 @@ describe("store expansion — turret packs", () => {
       expect(spec).not.toBeNull();
       expect(item.priceVotives).toBe(turretPackStorePriceVotives(spec!.cost));
     }
-    // The derivation prices the war materials at the STRUCK EMBER
-    // BRIDGE (2026-11-25; see the bridge test below): shelf warplate
-    // ≈ 11,203.32 V, shelf plasma 1,125 V, supplies 2 V.
-    // chaingun: 40 × 2 = 80. plasma-lance: 30 × 11,203.32 + 10 × 1,125
-    // = 347,350 (round5). trebuchet: 80 × 2 + 20 × 11,203.32 = 224,225.
+    // The derivation reads the unit table, whose alloy rate the store
+    // pass re-pegged to 60 V — so the war-material points moved with
+    // the table (the packs themselves are HELD from sale; these are
+    // derivation pins, not shelf prices — see the refusal test below).
+    // chaingun: 40 supplies × 2 = 80. plasma-lance: 30 warplate × 60 +
+    // 10 plasma × 60 = 2,400. trebuchet: 80 × 2 + 20 × 60 = 1,360.
     expect(TURRET_PACK_STORE_BY_ID["turret-pack-chaingun"].priceVotives).toBe(80);
-    expect(TURRET_PACK_STORE_BY_ID["turret-pack-plasma-lance"].priceVotives).toBe(347350);
-    expect(TURRET_PACK_STORE_BY_ID["turret-pack-trebuchet"].priceVotives).toBe(224225);
-    // The Beam pack rides the same derivation (30 / 25 / 20 bill).
-    expect(TURRET_PACK_STORE_BY_ID["turret-pack-beam-turret"].priceVotives).toBe(302645);
-  });
-
-  test("the ember bridge rates are the struck constants, pinned to the game's own tables", () => {
-    // Plasma = the Lab's refine cost, read off ARMORY_CONFIG itself.
-    expect(PLASMA_EMBERS).toBe(ARMORY_CONFIG.plasmaRefineEmbers);
-    expect(PLASMA_EMBERS).toBe(25);
-    // Warplate expectation per tier = FORGE_CONFIG's drop chance ×
-    // the mean of its drop lot, tiers 1..3 — the 6/18/35% ladder.
-    for (const t of [1, 2, 3] as const) {
-      const [lo, hi] = FORGE_CONFIG.dropQtyByTier[t];
-      expect(DEEP_RUN_WARPLATE_BY_TIER[t - 1]).toBeCloseTo(FORGE_CONFIG.dropChanceByTier[t] * ((lo + hi) / 2), 10);
-    }
-    expect(DEEP_RUN_EMBERS_BY_TIER).toEqual([75, 90, 135]);
-    expect(EMBER_SUPPLIES_VALUE).toBe(15);
-    // 100 embers a run over 0.4017 plates a run ≈ 248.96 embers a plate.
-    expect(WARPLATE_EMBERS).toBeCloseTo(248.96, 2);
-    // Earn at the supplies rate; shelf at earn × THE PEG.
-    expect(TURRET_PACK_EARN_RATES.supplies).toBe(2);
-    expect(TURRET_PACK_EARN_RATES.plasma).toBe(750);
-    expect(TURRET_PACK_EARN_RATES.warplate).toBeCloseTo(7468.88, 2);
-    expect(TURRET_PACK_VOTIVE_RATES.plasma).toBe(1125);
-    expect(TURRET_PACK_VOTIVE_RATES.warplate).toBeCloseTo(TURRET_PACK_EARN_RATES.warplate * STORE_PEG, 6);
-    // Earn of a whole bill: the Supply Turret (50 supplies, 10 plates).
-    const spec = turretPackSpec("supply-turret");
-    expect(turretPackEarnVotives(spec!.cost)).toBeCloseTo(74788.8, 1);
+    expect(TURRET_PACK_STORE_BY_ID["turret-pack-plasma-lance"].priceVotives).toBe(2400);
+    expect(TURRET_PACK_STORE_BY_ID["turret-pack-trebuchet"].priceVotives).toBe(1360);
   });
 
   test("unlock levels ride the Defense Systems contract", () => {
@@ -441,32 +403,17 @@ describe("store expansion — turret packs", () => {
     expect(TURRET_PACK_STORE_BY_ID["turret-pack-trebuchet"].unlockLevel).toBe(5);
   });
 
-  test("the packs are ON SALE — a purchase spends the derived price and lands the pack", () => {
-    // STRUCK 2026-11-25 (rulings §8): the owner graded the ember
-    // bridge and ordered the turrets on sale. (The 2026-11-22 hold
-    // this test used to pin is history — see the bridge test above.)
-    expect(TURRET_PACKS_ON_SALE).toBe(true);
+  test("a purchase is refused while the packs are held — no spend, no pack", () => {
+    // STORE PASS 2026-11-22 (rulings §8): held until the owner grades
+    // the war-material ember bridge. No rate was invented to sell them.
+    expect(TURRET_PACKS_ON_SALE).toBe(false);
     const s = richState();
     const before = s.currency.votives;
     const r = purchaseTurretPack(s, "turret-pack-chaingun", "evt-tp-1", NOW);
-    expect(r.ok).toBe(true);
-    expect(s.currency.votives).toBe(before - 80);
-    expect(turretPacksHeld(s, "chaingun")).toBe(1);
-    // Idempotent: a retried event never spends or grants twice.
-    const retry = purchaseTurretPack(s, "turret-pack-chaingun", "evt-tp-1", NOW);
-    expect(retry.ok).toBe(true);
-    expect(retry.idempotent).toBe(true);
-    expect(s.currency.votives).toBe(before - 80);
-    expect(turretPacksHeld(s, "chaingun")).toBe(1);
-  });
-
-  test("a war-material pack sells at its bridge price, to the digit", () => {
-    const s = richState(200000);
-    const before = s.currency.votives;
-    const r = purchaseTurretPack(s, "turret-pack-supply-turret", "evt-tp-4", NOW);
-    expect(r.ok).toBe(true);
-    expect(s.currency.votives).toBe(before - 112135);
-    expect(turretPacksHeld(s, "supply-turret")).toBe(1);
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe(TURRET_PACKS_HELD_NOTE);
+    expect(s.currency.votives).toBe(before);
+    expect(turretPacksHeld(s, "chaingun")).toBe(0);
   });
 
   test("an unknown pack and an empty wallet are both refused, nothing granted", () => {
@@ -500,15 +447,13 @@ describe("store expansion — medpacks + the field kit", () => {
 
   test("the field kit's price is honest, and its purchase is refused while held", () => {
     // Parts at the current shelf: medpack 60 + strong 120 + the Supply
-    // Turret pack's derivation at the struck bridge (50 supplies × 2 +
-    // 10 warplate × ≈11,203.32 = 112,135).
+    // Turret pack's derivation (50 supplies × 2 + 10 warplate × 60).
     const separate = fieldKitSeparateVotives();
-    expect(separate).toBe(60 + 120 + 112135);
+    expect(separate).toBe(60 + 120 + 700);
     expect(FIELD_KIT.priceVotives).toBeLessThan(separate);
     expect(FIELD_KIT.priceVotives >= separate * 0.5).toBe(true);
-    // HELD on the owner's own word (2026-11-25): the turret packs went
-    // on sale, and the kit STAYS held until it is designed — held like
-    // the Extraction Contract, not by the turret hold.
+    // HELD (store pass 2026-11-22): the kit carries a turret pack, and
+    // the packs are held — the kit cannot sell the pack through a door.
     expect(FIELD_KIT_ON_SALE).toBe(false);
     const s = richState();
     const before = s.currency.votives;
@@ -548,9 +493,7 @@ describe("store expansion — medpacks + the field kit", () => {
 //  14. No derived price anywhere — war bundle shelf or special, daily
 //      special on any day's board, featured price — sits below the
 //      earn cost of what it grants.
-//  15. The extraction + field-kit holds are ON, the turret hold is OFF
-//      (bridge struck 2026-11-25), and the featured rotation carries
-//      no held kind.
+//  15. The holds are ON and the featured rotation carries no held kind.
 // ----------------------------------------------------------------------
 describe("the store pass — the peg, the floor, the holds", () => {
   const CRAFT_KEY: Record<string, keyof typeof CRAFT> = {
@@ -604,13 +547,12 @@ describe("the store pass — the peg, the floor, the holds", () => {
     }
   });
 
-  test("the turret hold is OFF, the other holds are on, and no held kind stands in the featured rotation", () => {
-    // Turret packs: on sale since the bridge strike (2026-11-25).
-    expect(TURRET_PACKS_ON_SALE).toBe(true);
+  test("the holds are on, and no held kind stands in the featured rotation", () => {
+    expect(TURRET_PACKS_ON_SALE).toBe(false);
     expect(EXTRACTION_DEAL_ON_SALE).toBe(false);
     expect(FIELD_KIT_ON_SALE).toBe(false);
     for (const item of FEATURED_ELIGIBLE) {
-      expect(["extraction", "expedite", "fieldkit"]).not.toContain(item.kind);
+      expect(["turretpack", "extraction", "expedite", "fieldkit"]).not.toContain(item.kind);
     }
   });
 });

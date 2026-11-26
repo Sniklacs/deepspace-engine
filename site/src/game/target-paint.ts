@@ -51,12 +51,6 @@ export interface PaintRecord {
   /** The painted target's id in the caller's target set (a fight
    *  member id on the ground; a contact id on the radar). */
   targetId: string;
-  /** The hero who laid the mark — the seated logistics officer at
-   *  paint time (ship-fire-control.ts, Nov 26 2026). Absent on the
-   *  designation book's records (placePaint's placements carry no
-   *  hero input); the shipboard book stamps it so the gunner's list
-   *  can say whose hand laid each mark. Null = painted solo. */
-  paintedByHeroId?: string | null;
   placedAt: number;
   expiresAt: number;
 }

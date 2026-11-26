@@ -188,7 +188,7 @@ import { BurstFlickTracker } from "../game/ground/burst-gesture";
 import { FLAG_STRIPES, flagStripeOffset, flagStripeSrc } from "../game/ground/flag-wave";
 import { trimPalette } from "../game/cosmetic-art";
 import { renderScale } from "../game/graphics-quality";
-import { awardMechSeatXpFn, beltLivesSyncFn, beltUnloadFn, jamTargetFn, jumpShipFn, machineRefuelFn, paintTargetFn, shipPaintFn, rallyMusterArriveFn, salvageReadFn, shipPositionPostFn, shipScanFn, sweepFn, workFieldFn, workWreckFn, wormholePassFn, wormholePocketSyncFn, wormholeReadFn } from "../game/api";
+import { awardMechSeatXpFn, beltLivesSyncFn, beltUnloadFn, jamTargetFn, jumpShipFn, machineRefuelFn, paintTargetFn, rallyMusterArriveFn, salvageReadFn, shipPositionPostFn, shipScanFn, sweepFn, workFieldFn, workWreckFn, wormholePassFn, wormholePocketSyncFn, wormholeReadFn } from "../game/api";
 import { GROUND_SALVAGE_MAX_ALT_M, GROUND_SALVAGE_RANGE_M, type FieldGearRecord, type WreckRecord } from "../game/salvage";
 import { shipToolOf } from "../game/ship-tool-seam";
 import type { BeltLedgerRead } from "../game/belt-ledger";
@@ -320,17 +320,6 @@ import {
 import { resolveSpokes } from "../game/spokes";
 import { buildTargetWheelRings } from "../game/spoke-target";
 import { buildLogisticsWheelRings } from "../game/spoke-logistics";
-import {
-  gunnerPriority,
-  orderGunLock,
-  rundownOf,
-  type GunnerRow,
-  type RundownContact,
-  type RundownRow,
-} from "../game/ship-fire-control";
-import type { PaintRecord } from "../game/target-paint";
-import { ShipLogisticsRundown } from "./ShipLogisticsRundown";
-import { ShipGunnerPanel } from "./ShipGunnerPanel";
 import { SWEEP_COOLDOWN_MS, SWEEP_FIRM } from "../game/ew";
 import {
   closeSpokeWheel,
@@ -3821,24 +3810,6 @@ export default function GroundView({
   const [radarDesignation, setRadarDesignation] = useState<RadarDesignation | null>(null);
   const radarDesignationRef = useRef<RadarDesignation | null>(null);
   radarDesignationRef.current = radarDesignation;
-  // SHIP FIRE CONTROL (Nov 26 2026 — game/ship-fire-control.ts): the
-  // Logistics rundown + the Gunner panel stand in the seated ship
-  // stack. The shipboard paint book is a SERVER record
-  // (GameState.shipPaints, shipPaintFn); this mirror refreshes off
-  // each verb's returned state — the logistics wheel's own
-  // fire-and-note pattern — so it seeds empty on ground entry until
-  // the first shipPaintFn answer lands (named in the checkpoint).
-  // The tick re-reads the live refs (fight members, ship pose) while
-  // a panel stands open.
-  const [shipfcPanel, setShipfcPanel] = useState<"rundown" | "gunner" | null>(null);
-  const [shipPaintBook, setShipPaintBook] = useState<PaintRecord[]>([]);
-  const [shipfcLockId, setShipfcLockId] = useState<string | null>(null);
-  const [, setShipfcTick] = useState(0);
-  useEffect(() => {
-    if (!shipfcPanel) return;
-    const iv = setInterval(() => setShipfcTick((n) => n + 1), 750);
-    return () => clearInterval(iv);
-  }, [shipfcPanel]);
   // TARGET LOCK (owner, Nov 12 2026 — game/ground/target-lock.ts):
   // the seated vehicle's gun lock, seeded by a designation that names
   // a BODY (a presence designation can never seed it — presence is
@@ -5860,96 +5831,6 @@ export default function GroundView({
       glyph: "🧭",
       rings,
     });
-  };
-
-  // SHIP FIRE CONTROL — the rundown + gunner handlers (Nov 26 2026).
-  // The rundown's contact set is the ground fight's own member set —
-  // the same bodies the radar counts and the ship's guns bear on —
-  // read live off the refs while a panel stands open. Painting is
-  // server-judged (shipPaintFn, on the wheel paint's pattern: the
-  // answer refreshes the book mirror and speaks on the veh note
-  // line). The gunner's lock click is ship-fire-control's judged
-  // ORDER applied through the standing designation construction —
-  // the same RadarDesignation a radar tap writes (see the spoke
-  // handler above), so the frame step seeds, holds, breaks and
-  // speaks the lock exactly as it does a tap's, and the fire loop
-  // bears on the locked man first. The judged lock itself is also
-  // stood in vehLockRef at the click, so the swing begins at once.
-  const shipfcContactsOf = (): RundownContact[] => {
-    const f = fightRef.current;
-    if (!f) return [];
-    return f.members.map((m) => ({
-      id: m.id,
-      name: troopLabel(m.kind),
-      kind: m.kind,
-      standing: "hostile" as const,
-      x: m.x,
-      z: m.z,
-      dead: m.state === "dead",
-    }));
-  };
-  const shipfcShipPos = (): { x: number; z: number } | null => {
-    const s = vehRef.current.ship;
-    return s ? { x: s.x, z: s.z } : null;
-  };
-  const shipfcRundownRows: RundownRow[] = (() => {
-    const pos = shipfcPanel === "rundown" ? shipfcShipPos() : null;
-    return pos ? rundownOf(pos, shipfcContactsOf(), shipPaintBook, Date.now()) : [];
-  })();
-  const shipfcGunnerRows: GunnerRow[] = (() => {
-    const pos = shipfcPanel === "gunner" ? shipfcShipPos() : null;
-    if (!pos) return [];
-    const contacts = shipfcContactsOf();
-    return gunnerPriority(pos, shipPaintBook, (id) => contacts.find((c) => c.id === id) ?? null, Date.now());
-  })();
-  const shipfcPaint = (row: RundownRow) => {
-    if (!beltToken) { setVehNote(t("logi.hint.noToken", "No standing link to the colony — the paint cannot be laid from here.")); return; }
-    void shipPaintFn({ data: { token: beltToken, mode: "paint", target: { id: row.contact.id, x: row.contact.x, z: row.contact.z } } }).then((r) => {
-      if (r.ok) {
-        if (r.state?.shipPaints) setShipPaintBook(r.state.shipPaints);
-        setVehNote(t("shipfc.painted", "Target painted — he stands on the Gunner's priority list."));
-      } else {
-        setVehNote(r.error ?? t("shipfc.paintFailed", "The paint could not be laid."));
-      }
-    });
-  };
-  const shipfcUnpaint = (row: RundownRow) => {
-    if (!beltToken) { setVehNote(t("logi.hint.noToken", "No standing link to the colony — the paint cannot be laid from here.")); return; }
-    void shipPaintFn({ data: { token: beltToken, mode: "unpaint", target: { id: row.contact.id, x: row.contact.x, z: row.contact.z } } }).then((r) => {
-      if (r.ok) {
-        if (r.state?.shipPaints) setShipPaintBook(r.state.shipPaints);
-        setVehNote(t("shipfc.unpainted", "Paint lifted."));
-      } else {
-        setVehNote(r.error ?? t("shipfc.paintFailed", "The paint could not be laid."));
-      }
-    });
-  };
-  const shipfcLock = (row: GunnerRow) => {
-    const f = fightRef.current;
-    const pos = shipfcShipPos();
-    if (!f || !pos) return;
-    const m = f.members.find((mm) => mm.id === row.contact.id && mm.state !== "dead");
-    if (!m) { setVehNote(t("shipfc.lockGone", "That target is gone — there's nothing to swing to.")); return; }
-    const order = orderGunLock(shipPaintBook, row.contact.id, pos, { x: m.x, z: m.z }, Date.now());
-    if (!order.ok) { setVehNote(order.error); return; }
-    vehLockRef.current = order.lock;
-    const o = opticsRef.current;
-    setRadarDesignation({
-      entityKind: "contact",
-      entityId: m.id,
-      memberId: m.id,
-      presenceId: null,
-      x: m.x,
-      z: m.z,
-      weapons: o ? bearingWeapons(o, f) : [],
-    });
-    setShipfcLockId(m.id);
-    sound.click();
-  };
-  const shipfcUnlock = () => {
-    if (shipfcLockId && vehLockRef.current?.targetId === shipfcLockId) vehLockRef.current = null;
-    if (shipfcLockId && radarDesignationRef.current?.memberId === shipfcLockId) setRadarDesignation(null);
-    setShipfcLockId(null);
   };
 
   useEffect(() => {
@@ -16727,28 +16608,6 @@ export default function GroundView({
               {vehNote}
             </div>
           )}
-          {/* SHIP FIRE CONTROL (Nov 26 2026): the rundown + gunner
-              panels stand in the seat stack above the station
-              buttons — Logistics' list and the Gunner's priority,
-              fed by game/ship-fire-control.ts through the handlers
-              beside openLogisticsWheel. Ship seat only. */}
-          {vehMode === "ship" && shipfcPanel === "rundown" && (
-            <ShipLogisticsRundown
-              rows={shipfcRundownRows}
-              onPaint={shipfcPaint}
-              onUnpaint={shipfcUnpaint}
-              onClose={() => setShipfcPanel(null)}
-            />
-          )}
-          {vehMode === "ship" && shipfcPanel === "gunner" && (
-            <ShipGunnerPanel
-              rows={shipfcGunnerRows}
-              lockTargetId={shipfcLockId}
-              onLock={shipfcLock}
-              onUnlock={shipfcUnlock}
-              onClose={() => setShipfcPanel(null)}
-            />
-          )}
           <div className="flex items-end gap-1.5">
             {vehMode === "ship" && (
               <button
@@ -16758,26 +16617,6 @@ export default function GroundView({
                 className="pointer-events-auto flex min-h-[48px] items-center justify-center rounded-lg border border-cyan-200/60 bg-cyan-950/85 px-4 text-sm font-black tracking-wider text-cyan-50 shadow-xl"
               >
                 🧭 {t("logi.button", "Logistics")}
-              </button>
-            )}
-            {vehMode === "ship" && (
-              <button
-                type="button"
-                data-testid="shipfc-rundown-open"
-                onClick={() => setShipfcPanel(shipfcPanel === "rundown" ? null : "rundown")}
-                className="pointer-events-auto flex min-h-[48px] items-center justify-center rounded-lg border border-cyan-200/60 bg-cyan-950/85 px-3 text-sm font-black tracking-wider text-cyan-50 shadow-xl"
-              >
-                ◆ {t("shipfc.rundownButton", "Rundown")}
-              </button>
-            )}
-            {vehMode === "ship" && (
-              <button
-                type="button"
-                data-testid="shipfc-gunner-open"
-                onClick={() => setShipfcPanel(shipfcPanel === "gunner" ? null : "gunner")}
-                className="pointer-events-auto flex min-h-[48px] items-center justify-center rounded-lg border border-red-200/60 bg-red-950/85 px-3 text-sm font-black tracking-wider text-red-50 shadow-xl"
-              >
-                {t("shipfc.gunnerButton", "Gunner")}
               </button>
             )}
             {vehMode === "buggy" && vehHud.latched && (

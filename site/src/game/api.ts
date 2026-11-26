@@ -84,7 +84,6 @@ import { gunClassAllowed } from "./weapons";
 import { applyGunnerKillShare } from "./gunner-skills";
 import { awardLogisticsXp, logisticsBendsOf } from "./logistics-skills";
 import { placePaint } from "./target-paint";
-import { paintShipTarget, unpaintShipTarget } from "./ship-fire-control";
 import { placeJam } from "./ew";
 // DOWN ACCRUAL (small wires, Nov 9 2026; game/down-accrual.ts): the
 // ground's judges report the falls they ruled through the same
@@ -3168,7 +3167,7 @@ const purifyFn = createServerFn({ method: "POST" }).validator(
 // rolled list is current when claim resolves.
 const claimDailyRewardFn = createServerFn({ method: "POST" }).validator(
   z.object({ token: z.string() })
-).handler(async ({ data }): Promise<GameResult & { granted?: { scrip: number; devotion: number; bonus: boolean; supplies: number; timeTokens: Record<string, number> } }> => {
+).handler(async ({ data }): Promise<GameResult & { granted?: { scrip: number; devotion: number; bonus: boolean; supplies: number; codices: number; timeTokens: Record<string, number> } }> => {
   const accountId = await accountForToken(data.token);
   if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
   const st = await loadActiveState(accountId);
@@ -4101,58 +4100,6 @@ const paintTargetFn = createServerFn({ method: "POST" }).validator(
   });
   if (!res.ok) return { ok: false, error: res.error };
   if (fits.ship.logisticsId) awardLogisticsXp(st, fits.ship.logisticsId, "paintPlaced", 1);
-  const saved = await saveActiveState(accountId, st);
-  if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
-  return { ok: true, state: publicState(st) };
-});
-
-// SHIPBOARD PAINTING (ship fire control, Nov 26 2026 — owner
-// ~15:44 EST: "hit Logistics, paint these targets down, go to
-// Gunner"): the rundown's paint/unpaint verb, server-judged on the
-// paintTargetFn pattern — the painter is THIS colony, the ship's
-// position is read off her own machine record, the seated logistics
-// officer's bends stretch reach and life, and the placement judge
-// (ship-fire-control.ts, on target-paint.ts's own constants) refuses
-// an unreachable mark in words. The book is the ship's OWN
-// (GameState.shipPaints): plural marks for the gunner's priority
-// list — the designation book above keeps its one-mark turret law,
-// untouched. Same TRUST SEAM as the designation paint: the target's
-// position is client-reported in v1 and the reach judge bounds what
-// a lie can buy. A landed paint seasons the seated officer's
-// logistics line (paintPlaced) — PENCIL FLAGGED in the checkpoint:
-// the deed pays per landed shipboard paint, as the designation verb
-// pays per placement; the owner's pen settles plural paints.
-const shipPaintFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    mode: z.enum(["paint", "unpaint"]),
-    target: z.object({ id: z.string(), x: z.number(), z: z.number() }),
-  })
-).handler(async ({ data }): Promise<GameResult> => {
-  const accountId = await accountForToken(data.token);
-  if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const st = await loadActiveState(accountId);
-  if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const fits = ensureVehicleFits(st);
-  const ship = ensureVehicleMachines(st).ship;
-  if (!ship) return { ok: false, error: "Your command ship has no standing position on record — bring her to ground first." };
-  const bends = logisticsBendsOf(st, fits.ship.logisticsId);
-  st.shipPaints ??= [];
-  const painterColonyId = typeof st.gameId === "string" ? st.gameId : "";
-  if (data.mode === "unpaint") {
-    unpaintShipTarget(st.shipPaints, painterColonyId, data.target.id, Date.now());
-  } else {
-    const res = paintShipTarget(st.shipPaints, {
-      painterColonyId,
-      paintedByHeroId: fits.ship.logisticsId ?? null,
-      painterPos: { x: ship.x, z: ship.z },
-      target: data.target,
-      now: Date.now(),
-      bends,
-    });
-    if (!res.ok) return { ok: false, error: res.error };
-    if (fits.ship.logisticsId) awardLogisticsXp(st, fits.ship.logisticsId, "paintPlaced", 1);
-  }
   const saved = await saveActiveState(accountId, st);
   if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
   return { ok: true, state: publicState(st) };
@@ -9332,7 +9279,6 @@ export {
   awardPilotXpFn,
   awardMechSeatXpFn,
   paintTargetFn,
-  shipPaintFn,
   jamTargetFn,
   sweepFn,
   debriefActFn,

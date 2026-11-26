@@ -101,6 +101,15 @@ export const DAILY_CONFIG = {
   bonusSupplies: 1000,
   // The "daily max" — the schedule IS the cap: 4×250+1000 = 2,000.
   maxSuppliesPerDay: 2000,
+  // CODEX REWARD (owner strike 2026-11-25): "THE DAILIES PAY 10 CODICES A
+  // DAY." Lands on the one daily claim (claimDaily below) in the same
+  // schedule shape as Scrip and supplies — 2 per item + 2 on the completion
+  // bonus — so a cleared day pays exactly 10, and banked days pay theirs
+  // exactly once, on the Scrip grant's idempotency like the supplies do.
+  codicesPerItem: 2,
+  bonusCodices: 2,
+  // The "daily max" — the schedule IS the cap: 4×2+2 = 10.
+  maxCodicesPerDay: 10,
 } as const;
 
 /** §3.2 favor formula weights (TD6 placeholders — calibrate later, aligned to
@@ -187,7 +196,7 @@ const PURITY_ITEMS = ["clean_recovery", "cleanse_taint"];
 // ---- capability mirrors (no engine import — cycle) ----
 const DEEP_RAD = 35; // engine DEEP: zones at/above this are deep (gear-gated)
 const DEEP_SITE_RAD = 60; // engine REVELATION_DEEP: the deep scientific sites
-const MIN_RESEARCH_CODICES = 4; // research.ts cheapest project (w1/a1)
+const MIN_RESEARCH_CODICES = 2; // research.ts cheapest project (w1/a1) — halved by the 2026-11-25 codex rebalance
 
 function hasStepOut(state: GameState): boolean {
   const r = state.resources;
@@ -507,6 +516,9 @@ export interface ClaimGrant {
   /** SUPPLIES received in THIS claim (owner direction 2026-10-01): the daily
    *  login boost, read from the grant itself for the Devotion panel. */
   supplies: number;
+  /** CODICES received in THIS claim (owner strike 2026-11-25): the dailies
+   *  pay 10 codices a day — read from the grant itself, like the supplies. */
+  codices: number;
   /** TIME TOKENS received in THIS claim, keyed by size id (owner direction
    *  2026-09-27): one of each earned size per reward claim. This is what the
    *  Devotion panel lists back to the player — the figure is the count granted,
@@ -516,7 +528,7 @@ export interface ClaimGrant {
 
 export function claimDaily(state: GameState, now: number): { ok: boolean; error?: string; granted?: ClaimGrant; state: GameState } {
   ensureDaily(state);
-  const granted: ClaimGrant = { scrip: 0, devotion: 0, bonus: false, supplies: 0, timeTokens: {} };
+  const granted: ClaimGrant = { scrip: 0, devotion: 0, bonus: false, supplies: 0, codices: 0, timeTokens: {} };
   if (!state.race) return { ok: true, granted, state }; // blank colony: nothing to claim
   const d = state.daily;
   if (d.dayKey !== utcDayKey(now)) {
@@ -560,6 +572,16 @@ export function claimDaily(state: GameState, now: number): { ok: boolean; error?
         r.supplies += DAILY_CONFIG.suppliesPerItem;
         granted.supplies += DAILY_CONFIG.suppliesPerItem;
       }
+      // CODEX REWARD (owner 2026-11-25): rides the same fresh-grant gate —
+      // pays exactly when the Scrip was fresh, never twice. Earned codices
+      // count toward the lifetime total like the expedition faucet's do.
+      if (typeof state.codices === "number" && isFinite(state.codices)) {
+        state.codices += DAILY_CONFIG.codicesPerItem;
+        granted.codices += DAILY_CONFIG.codicesPerItem;
+        if (typeof state.totalCodicesEarned === "number" && isFinite(state.totalCodicesEarned)) {
+          state.totalCodicesEarned += DAILY_CONFIG.codicesPerItem;
+        }
+      }
     }
     // Guarded by its OWN eventId, so this is safe to run even when the Scrip was
     // already paid (a re-claim, a banked day, a retried request).
@@ -577,6 +599,15 @@ export function claimDaily(state: GameState, now: number): { ok: boolean; error?
       if (typeof r.supplies === "number" && isFinite(r.supplies)) {
         r.supplies += DAILY_CONFIG.bonusSupplies;
         granted.supplies += DAILY_CONFIG.bonusSupplies;
+      }
+      // CODEX REWARD (owner 2026-11-25): the completion bonus carries the
+      // day's last 2 — a cleared day's claim pays exactly 10 codices.
+      if (typeof state.codices === "number" && isFinite(state.codices)) {
+        state.codices += DAILY_CONFIG.bonusCodices;
+        granted.codices += DAILY_CONFIG.bonusCodices;
+        if (typeof state.totalCodicesEarned === "number" && isFinite(state.totalCodicesEarned)) {
+          state.totalCodicesEarned += DAILY_CONFIG.bonusCodices;
+        }
       }
     }
     claimTokens(dayKey, "bonus", reason);

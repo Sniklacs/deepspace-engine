@@ -182,7 +182,7 @@ export function siteYieldLines(
   // Codices are earned on a clean return (no radiation hit, no wildcard),
   // never rolled as loot — the resolver's own formula, condition labelled.
   const codices =
-    Math.max(1, Math.round(1 + zone.risk / 45)) + (zone.radiationLevel >= DEEP ? 1 : 0);
+    (Math.max(1, Math.round(1 + zone.risk / 45)) + (zone.radiationLevel >= DEEP ? 1 : 0)) * 2;
   chance.push(t("play.zones.yieldCodices", "Clean return: +{n} Codices", { n: codices }));
 
   return {

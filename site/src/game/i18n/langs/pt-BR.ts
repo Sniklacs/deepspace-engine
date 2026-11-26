@@ -3476,7 +3476,7 @@ export const ptBR: Catalogue = {
   "store.medpacks.heading": "Kits Médicos",
   "store.medpacks.sub": "Cuidado de campo, para carregar: um kit médico deixa uma tropa ferida inteira de novo, no campo, sem cama nem estadia. A Oficina os fabrica com suprimentos; a loja os vende por Votivos.",
   "store.fieldKit.separate": "As partes do kit compradas separadamente: {n} Votivos",
-  "store.fieldKit.heldNote": "Fora de venda — o Kit Cirurgião de Campo volta por ordem do proprietário.",
+  "store.fieldKit.heldNote": "Fora de venda enquanto o pacote de torreta dentro dele é reprecificado. O kit volta quando os pacotes voltarem.",
   "store.tokenBundle.heading": "Pacotes de Fichas",
   "store.tokenBundle.sub": "Várias fichas de tempo em uma única compra, abaixo das partes compradas separadamente. Cada ficha chega aos seus estoques, pronta para usar em qualquer temporizador em andamento.",
   "store.tokenBundle.separate": "Comprado separadamente: {usd}",

@@ -5,6 +5,10 @@
 //   Codices           = human knowledge (the KNOWLEDGE track) → RESEARCH TREE.
 // Research costs Codices (earned, never looted) + real time, run by appointed
 // Leaders whose specialty boosts the matching domain line.
+//
+// CODEX REBALANCE (owner strike 2026-11-25): every codicesCost in this file
+// was HALVED, rounding UP (ceil(cost/2)) — nothing became free. Research
+// total 1,111 → 568. The expedition faucet doubled the same strike.
 import type { DomainId, Leader, Specialty } from "./types";
 import type { T } from "./i18n/types";
 import { keyifySegment } from "./i18n/keyify";
@@ -50,34 +54,34 @@ export const DOMAIN_SPECIALTY: Record<DomainId, Specialty> = {
 // ---- the 5-domain × 4-tech tree (≈20 nodes) ----
 export const TECH_TREE: Tech[] = [
   // Weaponry — arms & anti-Chorus. Reduces wildcard / corruption / chorus.
-  { id: "w1", domain: "weaponry", index: 0, name: "Chorus-Sig Jammers", icon: "📡", description: "Static-lines tuned to the hive's call.", effect: "Surprise wildcard encounters −25%", codicesCost: 4, durationMs: 40_000 },
-  { id: "w2", domain: "weaponry", index: 1, name: "Traction Cannons", icon: "💥", description: "Shells that dig taint out of the ground.", effect: "Corruption gain on raids −25%", codicesCost: 8, durationMs: 70_000 },
-  { id: "w3", domain: "weaponry", index: 2, name: "Ordnance Works", icon: "🏭", description: "A foundry that turns salvage into arms.", effect: "Weaponry Deploy cost −30%", codicesCost: 15, durationMs: 120_000 },
-  { id: "w4", domain: "weaponry", index: 3, name: "Siege Shore Batteries", icon: "🧨", description: "Coastal guns that keep the hive back.", effect: "Chorus attention gain −25%", codicesCost: 25, durationMs: 180_000 },
+  { id: "w1", domain: "weaponry", index: 0, name: "Chorus-Sig Jammers", icon: "📡", description: "Static-lines tuned to the hive's call.", effect: "Surprise wildcard encounters −25%", codicesCost: 2, durationMs: 40_000 },
+  { id: "w2", domain: "weaponry", index: 1, name: "Traction Cannons", icon: "💥", description: "Shells that dig taint out of the ground.", effect: "Corruption gain on raids −25%", codicesCost: 4, durationMs: 70_000 },
+  { id: "w3", domain: "weaponry", index: 2, name: "Ordnance Works", icon: "🏭", description: "A foundry that turns salvage into arms.", effect: "Weaponry Deploy cost −30%", codicesCost: 8, durationMs: 120_000 },
+  { id: "w4", domain: "weaponry", index: 3, name: "Siege Shore Batteries", icon: "🧨", description: "Coastal guns that keep the hive back.", effect: "Chorus attention gain −25%", codicesCost: 13, durationMs: 180_000 },
 
   // Agriculture — food & life. Boosts supplies.
-  { id: "a1", domain: "agriculture", index: 0, name: "Hydroponics Grid", icon: "💧", description: "Water-fed towers that never stop growing.", effect: "+2 supplies/min", codicesCost: 4, durationMs: 40_000 },
-  { id: "a2", domain: "agriculture", index: 1, name: "Seed Vaults", icon: "🌱", description: "Locked stores of the old world's crops.", effect: "+60% supplies recovered from explorations", codicesCost: 8, durationMs: 70_000 },
-  { id: "a3", domain: "agriculture", index: 2, name: "Triage Gardens", icon: "🩹", description: "Healing grounds that mend the wounded.", effect: "Scientist loss on raids −40%", codicesCost: 15, durationMs: 120_000 },
-  { id: "a4", domain: "agriculture", index: 3, name: "Terraced Farms", icon: "🌾", description: "Ridged fields carved into the slopes.", effect: "+2 supplies/min", codicesCost: 25, durationMs: 180_000 },
+  { id: "a1", domain: "agriculture", index: 0, name: "Hydroponics Grid", icon: "💧", description: "Water-fed towers that never stop growing.", effect: "+2 supplies/min", codicesCost: 2, durationMs: 40_000 },
+  { id: "a2", domain: "agriculture", index: 1, name: "Seed Vaults", icon: "🌱", description: "Locked stores of the old world's crops.", effect: "+60% supplies recovered from explorations", codicesCost: 4, durationMs: 70_000 },
+  { id: "a3", domain: "agriculture", index: 2, name: "Triage Gardens", icon: "🩹", description: "Healing grounds that mend the wounded.", effect: "Scientist loss on raids −40%", codicesCost: 8, durationMs: 120_000 },
+  { id: "a4", domain: "agriculture", index: 3, name: "Terraced Farms", icon: "🌾", description: "Ridged fields carved into the slopes.", effect: "+2 supplies/min", codicesCost: 13, durationMs: 180_000 },
 
   // Economy — trade & currency. Boosts exchange / yield.
-  { id: "e1", domain: "economy", index: 0, name: "Trade Ledgers", icon: "📒", description: "Honest books for an honest exchange.", effect: "Embers→supplies trade 2× better", codicesCost: 4, durationMs: 40_000 },
-  { id: "e2", domain: "economy", index: 1, name: "Salvage Contracts", icon: "📜", description: "Buyers bid on what you drag home.", effect: "+8% ember yield", codicesCost: 8, durationMs: 70_000 },
-  { id: "e3", domain: "economy", index: 2, name: "Price Index", icon: "🏷️", description: "The Cradle stops overpaying.", effect: "Exploration cost −10%", codicesCost: 15, durationMs: 120_000 },
-  { id: "e4", domain: "economy", index: 3, name: "Market Hall", icon: "🏛️", description: "A covered square where goods move.", effect: "+1 supplies/min", codicesCost: 25, durationMs: 180_000 },
+  { id: "e1", domain: "economy", index: 0, name: "Trade Ledgers", icon: "📒", description: "Honest books for an honest exchange.", effect: "Embers→supplies trade 2× better", codicesCost: 2, durationMs: 40_000 },
+  { id: "e2", domain: "economy", index: 1, name: "Salvage Contracts", icon: "📜", description: "Buyers bid on what you drag home.", effect: "+8% ember yield", codicesCost: 4, durationMs: 70_000 },
+  { id: "e3", domain: "economy", index: 2, name: "Price Index", icon: "🏷️", description: "The Cradle stops overpaying.", effect: "Exploration cost −10%", codicesCost: 8, durationMs: 120_000 },
+  { id: "e4", domain: "economy", index: 3, name: "Market Hall", icon: "🏛️", description: "A covered square where goods move.", effect: "+1 supplies/min", codicesCost: 13, durationMs: 180_000 },
 
   // Industry — workshops & fabrication. Cuts crafting cost / needs.
-  { id: "i1", domain: "industry", index: 0, name: "Auto-Forge", icon: "🔥", description: "A furnace that works the night shift.", effect: "Workshop crafting cost −15%", codicesCost: 4, durationMs: 40_000 },
-  { id: "i2", domain: "industry", index: 1, name: "Machine Shop", icon: "🔧", description: "Jigs and lathes that teach hands to fix.", effect: "Skilled-mechanics need −50%", codicesCost: 8, durationMs: 70_000 },
-  { id: "i3", domain: "industry", index: 2, name: "Battery Fabrication", icon: "🔋", description: "Stamp fresh packs instead of scavenging.", effect: "Battery need −50%", codicesCost: 15, durationMs: 120_000 },
-  { id: "i4", domain: "industry", index: 3, name: "Foundry Lines", icon: "⚙️", description: "A real production line at last.", effect: "Exploration duration −10%", codicesCost: 25, durationMs: 180_000 },
+  { id: "i1", domain: "industry", index: 0, name: "Auto-Forge", icon: "🔥", description: "A furnace that works the night shift.", effect: "Workshop crafting cost −15%", codicesCost: 2, durationMs: 40_000 },
+  { id: "i2", domain: "industry", index: 1, name: "Machine Shop", icon: "🔧", description: "Jigs and lathes that teach hands to fix.", effect: "Skilled-mechanics need −50%", codicesCost: 4, durationMs: 70_000 },
+  { id: "i3", domain: "industry", index: 2, name: "Battery Fabrication", icon: "🔋", description: "Stamp fresh packs instead of scavenging.", effect: "Battery need −50%", codicesCost: 8, durationMs: 120_000 },
+  { id: "i4", domain: "industry", index: 3, name: "Foundry Lines", icon: "⚙️", description: "A real production line at last.", effect: "Exploration duration −10%", codicesCost: 13, durationMs: 180_000 },
 
   // Logistics — range / vehicles / people. Extends fuel & bays.
-  { id: "l1", domain: "logistics", index: 0, name: "Long-Haul Chassis", icon: "🛻", description: "Rigs built for the far road.", effect: "Vehicle fuel (gas) need −50%", codicesCost: 4, durationMs: 40_000 },
-  { id: "l2", domain: "logistics", index: 1, name: "Silent Drives", icon: "🤫", description: "Engines that run without a sound.", effect: "Quiet battery need −40%", codicesCost: 8, durationMs: 70_000 },
-  { id: "l3", domain: "logistics", index: 2, name: "Fleet Yards", icon: "🏗️", description: "Bays for more vehicles — and more riders.", effect: "+1 Leader slot", codicesCost: 15, durationMs: 120_000 },
-  { id: "l4", domain: "logistics", index: 3, name: "Relay Network", icon: "📶", description: "Repeaters that keep convoys in touch.", effect: "+1 field slot · +1 scientist capacity", codicesCost: 25, durationMs: 180_000 },
+  { id: "l1", domain: "logistics", index: 0, name: "Long-Haul Chassis", icon: "🛻", description: "Rigs built for the far road.", effect: "Vehicle fuel (gas) need −50%", codicesCost: 2, durationMs: 40_000 },
+  { id: "l2", domain: "logistics", index: 1, name: "Silent Drives", icon: "🤫", description: "Engines that run without a sound.", effect: "Quiet battery need −40%", codicesCost: 4, durationMs: 70_000 },
+  { id: "l3", domain: "logistics", index: 2, name: "Fleet Yards", icon: "🏗️", description: "Bays for more vehicles — and more riders.", effect: "+1 Leader slot", codicesCost: 8, durationMs: 120_000 },
+  { id: "l4", domain: "logistics", index: 3, name: "Relay Network", icon: "📶", description: "Repeaters that keep convoys in touch.", effect: "+1 field slot · +1 scientist capacity", codicesCost: 13, durationMs: 180_000 },
 ];
 
 export function getTech(id: string): Tech {
@@ -88,7 +92,7 @@ export function techsByDomain(domain: DomainId): Tech[] {
   return TECH_TREE.filter((t) => t.domain === domain).sort((a, b) => a.index - b.index);
 }
 
-export const CODX_PER_INDEX = [4, 8, 15, 25];
+export const CODX_PER_INDEX = [2, 4, 8, 13];
 
 // ---- the hidden revelation chain (Unbound track; owner 2026-09-04) ----
 // Standalone jobs (own ids, own costs, NO 6th domain, NO deployedDomains key).
@@ -104,9 +108,9 @@ export interface RevelationNode {
   effect: string;
 }
 export const REVELATION_TREE: RevelationNode[] = [
-  { id: "rv1", codicesCost: 30, durationMs: 300_000, glyph: "🌀", name: "The Unwritten Page", description: "A page that was written before the machines learned to write. It reads you back.", effect: "The Chorus notices the pure" },
-  { id: "rv2", codicesCost: 45, durationMs: 600_000, glyph: "🕯️", name: "The Quiet Ledger", description: "The ledger balances without an engine to keep it.", effect: "Corruption drains slowly even in the field" },
-  { id: "rv3", codicesCost: 60, durationMs: 900_000, glyph: "🌒", name: "The Witness Without a Machine", description: "A glimpse only. The path does not show itself twice.", effect: "Opens the Unbound glimpse decision" },
+  { id: "rv1", codicesCost: 15, durationMs: 300_000, glyph: "🌀", name: "The Unwritten Page", description: "A page that was written before the machines learned to write. It reads you back.", effect: "The Chorus notices the pure" },
+  { id: "rv2", codicesCost: 23, durationMs: 600_000, glyph: "🕯️", name: "The Quiet Ledger", description: "The ledger balances without an engine to keep it.", effect: "Corruption drains slowly even in the field" },
+  { id: "rv3", codicesCost: 30, durationMs: 900_000, glyph: "🌒", name: "The Witness Without a Machine", description: "A glimpse only. The path does not show itself twice.", effect: "Opens the Unbound glimpse decision" },
 ];
 
 export function getRevelation(id: string): RevelationNode {
@@ -130,13 +134,13 @@ export interface ArmoryTech {
   durationMs: number;
 }
 export const ARMORY_TREE: ArmoryTech[] = [
-  { id: "armory_hub", icon: "🏛️", name: "Armory", description: "The Cradle's war-foundry: forges, rigs, and the mustered strength of the colony.", effect: "Opens the Armory — build or upgrade weapon families", codicesCost: 6, durationMs: 60_000 },
-  { id: "armory_frontline", icon: "⚔️", name: "Frontline Forges", description: "Close-combat arms and guard-line weapons that hold the line.", effect: "Unlocks the Frontline family (The Unwritten Blade)", codicesCost: 12, durationMs: 120_000 },
-  { id: "armory_assault", icon: "🔫", name: "Carbine Lines", description: "Mid-range plasma rifles that march with every column.", effect: "Unlocks the Assault family (The Attendance)", codicesCost: 12, durationMs: 120_000 },
-  { id: "armory_precision", icon: "🎯", name: "Rail Sightworks", description: "Long-range marksmanship — the aimed word at any distance.", effect: "Unlocks the Precision family (Revelation Lens)", codicesCost: 12, durationMs: 120_000 },
-  { id: "armory_siege", icon: "💥", name: "Siege Yard", description: "Extreme-range bombardment engines; the loudest curriculum.", effect: "Unlocks the Siege family (The Last Bell)", codicesCost: 12, durationMs: 120_000 },
-  { id: "armory_engine", icon: "🛡️", name: "War-Frame Shed", description: "Walkers, shield-rigs and escort frames that draw the line real.", effect: "Unlocks the Engine family (Chalk-Mark Warden)", codicesCost: 12, durationMs: 120_000 },
-  { id: "plasma_refinement", icon: "🔮", name: "Plasma Refinement", description: "The lab learns to condense embers into high-energy plasma.", effect: "Refine 25 embers → 1 plasma in the Lab", codicesCost: 10, durationMs: 90_000 },
+  { id: "armory_hub", icon: "🏛️", name: "Armory", description: "The Cradle's war-foundry: forges, rigs, and the mustered strength of the colony.", effect: "Opens the Armory — build or upgrade weapon families", codicesCost: 3, durationMs: 60_000 },
+  { id: "armory_frontline", icon: "⚔️", name: "Frontline Forges", description: "Close-combat arms and guard-line weapons that hold the line.", effect: "Unlocks the Frontline family (The Unwritten Blade)", codicesCost: 6, durationMs: 120_000 },
+  { id: "armory_assault", icon: "🔫", name: "Carbine Lines", description: "Mid-range plasma rifles that march with every column.", effect: "Unlocks the Assault family (The Attendance)", codicesCost: 6, durationMs: 120_000 },
+  { id: "armory_precision", icon: "🎯", name: "Rail Sightworks", description: "Long-range marksmanship — the aimed word at any distance.", effect: "Unlocks the Precision family (Revelation Lens)", codicesCost: 6, durationMs: 120_000 },
+  { id: "armory_siege", icon: "💥", name: "Siege Yard", description: "Extreme-range bombardment engines; the loudest curriculum.", effect: "Unlocks the Siege family (The Last Bell)", codicesCost: 6, durationMs: 120_000 },
+  { id: "armory_engine", icon: "🛡️", name: "War-Frame Shed", description: "Walkers, shield-rigs and escort frames that draw the line real.", effect: "Unlocks the Engine family (Chalk-Mark Warden)", codicesCost: 6, durationMs: 120_000 },
+  { id: "plasma_refinement", icon: "🔮", name: "Plasma Refinement", description: "The lab learns to condense embers into high-energy plasma.", effect: "Refine 25 embers → 1 plasma in the Lab", codicesCost: 5, durationMs: 90_000 },
 ];
 
 export function getArmoryTech(id: string): ArmoryTech {
@@ -160,9 +164,9 @@ export interface MusterTech {
   unlocksTier: 2 | 3 | 4;
 }
 export const MUSTER_TIER_TREE: MusterTech[] = [
-  { id: "muster_1", icon: "🎖️", name: "Advanced Drills", description: "Drill sergeants who forge recruits into professionals.", effect: "Unlocks Tier 2 troops", codicesCost: 8, durationMs: 90_000, unlocksTier: 2 },
-  { id: "muster_2", icon: "🏅", name: "Veteran Cadres", description: "Cadres of blooded soldiers who teach the hard lessons.", effect: "Unlocks Tier 3 troops", codicesCost: 15, durationMs: 180_000, unlocksTier: 3 },
-  { id: "muster_3", icon: "👑", name: "Elite Phalanx", description: "The finest soldiers your colony can produce. Legends start here.", effect: "Unlocks Tier 4 troops", codicesCost: 25, durationMs: 300_000, unlocksTier: 4 },
+  { id: "muster_1", icon: "🎖️", name: "Advanced Drills", description: "Drill sergeants who forge recruits into professionals.", effect: "Unlocks Tier 2 troops", codicesCost: 4, durationMs: 90_000, unlocksTier: 2 },
+  { id: "muster_2", icon: "🏅", name: "Veteran Cadres", description: "Cadres of blooded soldiers who teach the hard lessons.", effect: "Unlocks Tier 3 troops", codicesCost: 8, durationMs: 180_000, unlocksTier: 3 },
+  { id: "muster_3", icon: "👑", name: "Elite Phalanx", description: "The finest soldiers your colony can produce. Legends start here.", effect: "Unlocks Tier 4 troops", codicesCost: 13, durationMs: 300_000, unlocksTier: 4 },
 ];
 
 export function getMusterTech(id: string): MusterTech {
@@ -215,11 +219,11 @@ export function defenseKindsUnlockedAt(level: number): string[] {
 }
 
 const DEFENSE_LADDER: ReadonlyArray<{ codicesCost: number; durationMs: number }> = [
-  { codicesCost: 4, durationMs: 40_000 },
-  { codicesCost: 8, durationMs: 70_000 },
-  { codicesCost: 15, durationMs: 120_000 },
-  { codicesCost: 25, durationMs: 180_000 },
-  { codicesCost: 40, durationMs: 300_000 },
+  { codicesCost: 2, durationMs: 40_000 },
+  { codicesCost: 4, durationMs: 70_000 },
+  { codicesCost: 8, durationMs: 120_000 },
+  { codicesCost: 13, durationMs: 180_000 },
+  { codicesCost: 20, durationMs: 300_000 },
 ];
 
 const DEFENSE_NAMES: ReadonlyArray<{ name: string; description: string }> = [
@@ -291,10 +295,10 @@ export interface ExtractionTech {
 export const EXTRACTION_MAX_LEVEL = 4;
 
 const EXTRACTION_LADDER: ReadonlyArray<{ codicesCost: number; durationMs: number }> = [
-  { codicesCost: 4, durationMs: 40_000 },
-  { codicesCost: 8, durationMs: 70_000 },
-  { codicesCost: 15, durationMs: 120_000 },
-  { codicesCost: 25, durationMs: 180_000 },
+  { codicesCost: 2, durationMs: 40_000 },
+  { codicesCost: 4, durationMs: 70_000 },
+  { codicesCost: 8, durationMs: 120_000 },
+  { codicesCost: 13, durationMs: 180_000 },
 ];
 
 const EXTRACTION_NAMES: ReadonlyArray<{ name: string; description: string; effect: string }> = [
@@ -378,12 +382,12 @@ export interface SpyTech {
 }
 
 export const SPY_TREE: SpyTech[] = [
-  { id: "spy_1", icon: "🔓", name: "Hacking I — Quiet Hands", description: "Fingers before force: your people learn the combo lock's grammar — pins, wheels, and patience.", effect: "Crack Tier 1 combo locks on field crates", codicesCost: 4, durationMs: 40_000, hackingTier: 1, bankedForV2: false },
-  { id: "spy_2", icon: "🗝️", name: "Hacking II — Lockcraft", description: "Harder wheels, doubled pins: the craft deepens, and easy locks fall faster under practiced hands.", effect: "Crack Tier 2 combo locks · Tier 1 cracks faster", codicesCost: 8, durationMs: 70_000, hackingTier: 2, bankedForV2: false },
-  { id: "spy_3", icon: "👻", name: "Hacking III — Ghost Fingers", description: "The best locks on the Shatterlands, opened without a mark: the crack leaves no sign it ever happened.", effect: "Crack Tier 3 combo locks · all cracks faster", codicesCost: 15, durationMs: 120_000, hackingTier: 3, bankedForV2: false },
-  { id: "spy_4", icon: "📡", name: "Counter-Signals", description: "Static shaped like a lie: the enemy's probes and scans come home with the story you wrote for them.", effect: "Banks for Version 2 — when the spy systems wake, your probes and scans will lie for you", codicesCost: 25, durationMs: 180_000, hackingTier: 0, bankedForV2: true },
-  { id: "spy_5", icon: "🎭", name: "False Colors", description: "A flag is a story other people's instruments believe: names, marks, and allegiances worn like coats.", effect: "Banks for Version 2 — when the spy systems wake, your colors will read as you choose", codicesCost: 40, durationMs: 300_000, hackingTier: 0, bankedForV2: true },
-  { id: "spy_6", icon: "🕸️", name: "The Quiet Network", description: "Dead-drops, cut-outs, and patience measured in seasons: a web no single arrest can unravel.", effect: "Banks for Version 2 — when the spy systems wake, your network stands already woven", codicesCost: 60, durationMs: 600_000, hackingTier: 0, bankedForV2: true },
+  { id: "spy_1", icon: "🔓", name: "Hacking I — Quiet Hands", description: "Fingers before force: your people learn the combo lock's grammar — pins, wheels, and patience.", effect: "Crack Tier 1 combo locks on field crates", codicesCost: 2, durationMs: 40_000, hackingTier: 1, bankedForV2: false },
+  { id: "spy_2", icon: "🗝️", name: "Hacking II — Lockcraft", description: "Harder wheels, doubled pins: the craft deepens, and easy locks fall faster under practiced hands.", effect: "Crack Tier 2 combo locks · Tier 1 cracks faster", codicesCost: 4, durationMs: 70_000, hackingTier: 2, bankedForV2: false },
+  { id: "spy_3", icon: "👻", name: "Hacking III — Ghost Fingers", description: "The best locks on the Shatterlands, opened without a mark: the crack leaves no sign it ever happened.", effect: "Crack Tier 3 combo locks · all cracks faster", codicesCost: 8, durationMs: 120_000, hackingTier: 3, bankedForV2: false },
+  { id: "spy_4", icon: "📡", name: "Counter-Signals", description: "Static shaped like a lie: the enemy's probes and scans come home with the story you wrote for them.", effect: "Banks for Version 2 — when the spy systems wake, your probes and scans will lie for you", codicesCost: 13, durationMs: 180_000, hackingTier: 0, bankedForV2: true },
+  { id: "spy_5", icon: "🎭", name: "False Colors", description: "A flag is a story other people's instruments believe: names, marks, and allegiances worn like coats.", effect: "Banks for Version 2 — when the spy systems wake, your colors will read as you choose", codicesCost: 20, durationMs: 300_000, hackingTier: 0, bankedForV2: true },
+  { id: "spy_6", icon: "🕸️", name: "The Quiet Network", description: "Dead-drops, cut-outs, and patience measured in seasons: a web no single arrest can unravel.", effect: "Banks for Version 2 — when the spy systems wake, your network stands already woven", codicesCost: 30, durationMs: 600_000, hackingTier: 0, bankedForV2: true },
 ];
 
 export function getSpyTech(id: string): SpyTech {
@@ -427,7 +431,7 @@ export const SPACE_TRAINING_TREE: SpaceTech[] = [
     description:
       "Boots that grip hull and rock by graviton field. Crews drill in them until standing on a spinning stone feels like standing on a floor.",
     effect: `Banks for Season ${SPACE_TRAINING_WAKES_SEASON} — when the war reaches the rocks, trained crews move on hulls and asteroids like ground troops.`,
-    codicesCost: 4,
+    codicesCost: 2,
     durationMs: 40_000,
     wakesSeason: SPACE_TRAINING_WAKES_SEASON,
   },
@@ -438,7 +442,7 @@ export const SPACE_TRAINING_TREE: SpaceTech[] = [
     description:
       "Weightless drift, taught slow: how to fall forever and miss. A feather does not fight the fall — it rides it.",
     effect: `Banks for Season ${SPACE_TRAINING_WAKES_SEASON} — drift-trained crews cross open vacuum between rocks without burning their nerve or their fuel.`,
-    codicesCost: 8,
+    codicesCost: 4,
     durationMs: 70_000,
     wakesSeason: SPACE_TRAINING_WAKES_SEASON,
   },
@@ -449,7 +453,7 @@ export const SPACE_TRAINING_TREE: SpaceTech[] = [
     description:
       "Suit discipline, seal checks, and breathing in the black until the void stops being an emergency and starts being a workplace.",
     effect: `Banks for Season ${SPACE_TRAINING_WAKES_SEASON} — acclimated crews work long shifts outside the hull when the asteroid fields open.`,
-    codicesCost: 15,
+    codicesCost: 8,
     durationMs: 120_000,
     wakesSeason: SPACE_TRAINING_WAKES_SEASON,
   },
@@ -460,7 +464,7 @@ export const SPACE_TRAINING_TREE: SpaceTech[] = [
     description:
       "Reading a rock field the way ground troops read terrain: spin, shadow, drift lanes, and where a stone can hide a gun.",
     effect: `Banks for Season ${SPACE_TRAINING_WAKES_SEASON} — fieldcraft crews navigate and hold ground among the rocks when the fields open.`,
-    codicesCost: 25,
+    codicesCost: 13,
     durationMs: 180_000,
     wakesSeason: SPACE_TRAINING_WAKES_SEASON,
   },
@@ -471,7 +475,7 @@ export const SPACE_TRAINING_TREE: SpaceTech[] = [
     description:
       "Cutting ore out of cold stone in vacuum — anchors, tethers, and patience. The rocks are rich; they are also patient killers.",
     effect: `Banks for Season ${SPACE_TRAINING_WAKES_SEASON} — mining crews work the deep rocks for ore when the fields open.`,
-    codicesCost: 40,
+    codicesCost: 20,
     durationMs: 300_000,
     wakesSeason: SPACE_TRAINING_WAKES_SEASON,
   },
@@ -482,7 +486,7 @@ export const SPACE_TRAINING_TREE: SpaceTech[] = [
     description:
       "The destination of the whole line: fighting ship-to-rock and rock-to-rock, where cover moves, ground spins, and the sky is full of stone.",
     effect: `Banks for Season ${SPACE_TRAINING_WAKES_SEASON} — the war among the rocks. Crews who finished this line are ready the day it opens.`,
-    codicesCost: 60,
+    codicesCost: 30,
     durationMs: 600_000,
     wakesSeason: SPACE_TRAINING_WAKES_SEASON,
   },
@@ -543,10 +547,10 @@ export interface OrbitalTech {
 export const ORBITAL_MAX_LEVEL = 4;
 
 const ORBITAL_LADDER: ReadonlyArray<{ codicesCost: number; durationMs: number }> = [
-  { codicesCost: 4, durationMs: 40_000 },
-  { codicesCost: 8, durationMs: 70_000 },
-  { codicesCost: 15, durationMs: 120_000 },
-  { codicesCost: 25, durationMs: 180_000 },
+  { codicesCost: 2, durationMs: 40_000 },
+  { codicesCost: 4, durationMs: 70_000 },
+  { codicesCost: 8, durationMs: 120_000 },
+  { codicesCost: 13, durationMs: 180_000 },
 ];
 
 const ORBITAL_NAMES: ReadonlyArray<{ name: string; description: string; effect: string }> = [
@@ -643,11 +647,11 @@ export const GRAVIMETRIC_MAX_LEVEL = 5;
 export const GRAVIMETRIC_WORMHOLE_LEVEL = 3;
 
 const GRAVIMETRIC_LADDER: ReadonlyArray<{ codicesCost: number; durationMs: number }> = [
-  { codicesCost: 4, durationMs: 40_000 },
-  { codicesCost: 8, durationMs: 70_000 },
-  { codicesCost: 15, durationMs: 120_000 },
-  { codicesCost: 25, durationMs: 180_000 },
-  { codicesCost: 40, durationMs: 300_000 },
+  { codicesCost: 2, durationMs: 40_000 },
+  { codicesCost: 4, durationMs: 70_000 },
+  { codicesCost: 8, durationMs: 120_000 },
+  { codicesCost: 13, durationMs: 180_000 },
+  { codicesCost: 20, durationMs: 300_000 },
 ];
 
 const GRAVIMETRIC_NAMES: ReadonlyArray<{ name: string; description: string; effect: string }> = [

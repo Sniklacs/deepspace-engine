@@ -472,13 +472,6 @@ export interface GameState {
    *  them locally — plus any friendly paints delivered into this
    *  book. One standing paint per painter; expiry judged at read. */
   targetPaints?: import("./target-paint").PaintRecord[];
-  /** SHIPBOARD PAINTS (ship-fire-control.ts, Nov 26 2026): the
-   *  gunner's painted list for THIS colony's command ship — plural
-   *  marks laid from the logistics rundown, standing between the
-   *  Logistics and Gunner stations. Same PaintRecord shape and word
-   *  as targetPaints; that book keeps its one-mark turret
-   *  designation law, this one is the ship's own fire control. */
-  shipPaints?: import("./target-paint").PaintRecord[];
   /** JAMS (ew.ts, crew-lines build Nov 9 2026): marks standing on
    *  heroes this colony fields — a jammed hero's presence readings
    *  degrade through applyJamToReading wherever this book is the

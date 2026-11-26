@@ -75,7 +75,7 @@ export const SANCTUARY_CONFIG = {
    *  Craft research level, which adds bends directly). */
   keeperXpPerBend: 100,
   /** Research costs per level (Codices), mirroring the Lab's curve. */
-  researchCodices: [4, 8, 15, 25, 40],
+  researchCodices: [2, 4, 8, 13, 20],
   /** Research durations per level (ms), mirroring the Lab's curve. */
   researchDurationMs: [40_000, 70_000, 120_000, 180_000, 300_000],
 } as const;
