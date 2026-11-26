@@ -325,18 +325,40 @@ import {
   assaultBunker,
   bombardBunker,
   clearEmplacedWreck,
+  cutSupplyLine,
   dismantleEmplacedTurret,
   stampKitWreck,
   emplaceTurret,
+  feedDepotFromPack,
   garrisonBunker,
   isTurretKind,
+  moveBunker,
+  placeBunker,
+  placeSupplyLine,
   relieveBunker,
+  removeSupplyLine,
+  repairSupplyLine,
   repositionGarrison,
   stockDepot,
   withdrawBunker,
   type ControllerRef,
   type TroopCounts,
 } from "./war/beachheads";
+import {
+  PACK_GOOD_IDS,
+  ensureFieldPack,
+  packCarriesModule,
+  packDrawModule,
+  packLoadGood,
+  packLoadSupplies,
+  packStowMedpack,
+  packStowModule,
+  packTakeMedpack,
+  packUnloadGood,
+  packUnloadSupplies,
+  usePackMedpack,
+  type PackGoodId,
+} from "./ground/field-pack";
 import { turretPackStateOf } from "./turret-packs";
 import {
   loadAccountSaves,
@@ -7688,7 +7710,7 @@ const beachheadOrderFn = createServerFn({ method: "POST" }).validator(
     token: z.string(),
     beachheadId: z.string().min(1).max(64),
     bunkerId: z.string().min(1).max(96),
-    verb: z.enum(["garrison", "assault", "relieve", "withdraw", "emplace", "stock", "dismantle", "reposition", "bombard", "clearWreck", "turretDown"]),
+    verb: z.enum(["garrison", "assault", "relieve", "withdraw", "emplace", "stock", "dismantle", "reposition", "bombard", "clearWreck", "turretDown", "feed", "linePlace", "lineCut", "lineRepair", "lineRemove", "bunkerMove", "bunkerPlace"]),
     /** MOVE YOUR MEN (Nov 1 2026): for `reposition`, the bunker the
      *  men march FROM (the payload's bunkerId names the destination). */
     fromBunkerId: z.string().min(1).max(96).optional(),
@@ -7716,6 +7738,25 @@ const beachheadOrderFn = createServerFn({ method: "POST" }).validator(
     gunIndex: z.number().int().min(0).max(64).optional(),
     targetBunkerId: z.string().min(1).max(96).optional(),
     targetIndex: z.number().int().min(0).max(64).optional(),
+    /** SUPPLY LINES (slice 3, Nov 26 2026): for `linePlace`, the
+     *  payload's bunkerId names the FED bunker and fromBunkerId
+     *  the FEEDER; for lineCut / lineRepair / lineRemove, lineId
+     *  names the line (the bunkers ride on its record). For
+     *  `feed`, amount names the supplies fed from the pack. */
+    lineId: z.string().min(1).max(96).optional(),
+    /** MOVABLE BUNKERS + BUILD ANYWHERE (§1G, Nov 26 2026): for
+     *  `bunkerMove` / `bunkerPlace`, toX / toY name where the
+     *  bunker stands (field coordinates 0..1). For `bunkerMove`,
+     *  takeDownLines is the player's explicit confirm past the
+     *  over-reach warning. For `bunkerPlace`, the payload's
+     *  bunkerId is the anchor bunker whose sheet issued the
+     *  order (the judge works from toX / toY), and bunkerSize
+     *  optionally names the size to build (default: derived
+     *  from the ground, like the generator's own). */
+    toX: z.number().min(0).max(1).optional(),
+    toY: z.number().min(0).max(1).optional(),
+    takeDownLines: z.boolean().optional(),
+    bunkerSize: z.enum(["outpost", "bastion", "fortress"]).optional(),
   })
 ).handler(async ({ data }): Promise<GameResult> =>
   withColony(data.token, async (st, ctx) => {
@@ -7776,6 +7817,59 @@ const beachheadOrderFn = createServerFn({ method: "POST" }).validator(
       const rres = repositionGarrison(bh, data.fromBunkerId, data.bunkerId, actor, counts, ctx.now);
       if (!rres.ok) return { ok: false, error: rres.error ?? "Order refused." };
       if (rres.note) engine.log(st, `🏖️ ${rres.note}`);
+      return { ok: true };
+    }
+    // FEED SUPPLIES (Nov 26 2026): the by-hand door — the pack of
+    // record feeds the bunker's depot (its turrets eat from it).
+    // The workbench `stock` door (home stores) stands beside it;
+    // this one spends what the commander carried out.
+    if (data.verb === "feed") {
+      const pack = ensureFieldPack(st);
+      const fres = feedDepotFromPack(bh, data.bunkerId, actor, data.amount ?? 0, pack, ctx.now);
+      if (!fres.ok) return { ok: false, error: fres.error ?? "Order refused." };
+      if (fres.note) engine.log(st, `🎒 ${fres.note}`);
+      return { ok: true };
+    }
+    // SUPPLY LINES (slice 3, Nov 26 2026): place / cut / repair /
+    // remove — the model judges; the handler only routes. Placing
+    // is the Completion-Law prompt's verb: bunkerId = the fed
+    // bunker (the turret's), fromBunkerId = the feeding bunker.
+    if (data.verb === "linePlace") {
+      if (!data.fromBunkerId) return { ok: false, error: "Name the bunker that feeds the line." };
+      const lres = placeSupplyLine(bh, actor, data.fromBunkerId, data.bunkerId, ctx.now);
+      if (!lres.ok) return { ok: false, error: lres.error ?? "Order refused." };
+      if (lres.note) engine.log(st, `🛤️ ${lres.note}`);
+      return { ok: true };
+    }
+    if (data.verb === "lineCut" || data.verb === "lineRepair" || data.verb === "lineRemove") {
+      if (!data.lineId) return { ok: false, error: "Name the supply line." };
+      const lres =
+        data.verb === "lineCut"
+          ? cutSupplyLine(bh, actor, data.lineId, ctx.now)
+          : data.verb === "lineRepair"
+            ? repairSupplyLine(bh, actor, data.lineId, ctx.now)
+            : removeSupplyLine(bh, actor, data.lineId);
+      if (!lres.ok) return { ok: false, error: lres.error ?? "Order refused." };
+      if (lres.note) engine.log(st, `🛤️ ${lres.note}`);
+      return { ok: true };
+    }
+    // MOVABLE BUNKERS + BUILD ANYWHERE (§1G, Nov 26 2026): the
+    // model judges — a move re-derives the bunker's lines (an
+    // unconfirmed over-reach move refuses with the warning; a
+    // confirmed one takes the lines down in the open), a place
+    // counts the section allowance. The handler only routes.
+    if (data.verb === "bunkerMove") {
+      if (data.toX === undefined || data.toY === undefined) return { ok: false, error: "Name where the bunker stands next." };
+      const mres = moveBunker(bh, data.bunkerId, actor, data.toX, data.toY, { takeDownLines: data.takeDownLines === true });
+      if (!mres.ok) return { ok: false, error: mres.error ?? "Order refused." };
+      if (mres.note) engine.log(st, `🏖️ ${mres.note}`);
+      return { ok: true };
+    }
+    if (data.verb === "bunkerPlace") {
+      if (data.toX === undefined || data.toY === undefined) return { ok: false, error: "Name where the bunker stands." };
+      const pres = placeBunker(bh, actor, data.toX, data.toY, data.bunkerSize);
+      if (!pres.ok) return { ok: false, error: pres.error ?? "Order refused." };
+      if (pres.note) engine.log(st, `🏖️ ${pres.note}`);
       return { ok: true };
     }
     // Beachhead build (Oct 31 2026): DISMANTLE an emplaced turret —
@@ -8438,6 +8532,111 @@ const useMedpackFn = createServerFn({ method: "POST" }).validator(
     const res = useMedpack(st, data.cohortId, data.strength);
     if (!res.ok) return { ok: false, error: res.error ?? "No wound to close." };
     return { ok: true, value: `medpack used on ${res.healedCohortId}` };
+  }),
+);
+
+/** THE FIELD PACK (owner, Nov 26 2026 — "the backpack is the
+ *  player's hands"): the pack of record's doors. Load/unload move
+ *  between colony stores and the pack (EVERYTHING LOADABLE — any
+ *  flat resource); medpacks load from the colony stacks and are
+ *  USED from the pack where you stand; modules stow into the
+ *  pack, draw back to the racks (the undo door), and PLACE from
+ *  the pack onto the hero/leader standing there — THE FIELD IS
+ *  THE ROOM: the same equip judge the gear room answers to.
+ *  FEED SUPPLIES (pack → depot) rides beachheadOrderFn's `feed`
+ *  verb; pack → buggy is a ground-session verb (field-pack.ts). */
+const fieldPackFn = createServerFn({ method: "POST" }).validator(
+  z.object({
+    token: z.string(),
+    verb: z.enum(["load", "unload", "loadMedpack", "unloadMedpack", "useMedpack", "stowModule", "drawModule", "placeModule"]),
+    /** load/unload: a flat resource id ("supplies" or a pack good). */
+    good: z.string().min(1).max(32).optional(),
+    amount: z.number().int().min(0).max(1000000).optional(),
+    strength: z.enum(["standard", "strong"]).optional(),
+    cohortId: z.string().max(120).optional(),
+    heroId: z.string().max(120).optional(),
+    moduleId: z.string().min(1).max(120).optional(),
+    bearer: loadoutBearerSchema.optional(),
+    slot: z.enum(["module1", "module2"]).optional(),
+  }),
+).handler(async ({ data }): Promise<GameResult> =>
+  withColony(data.token, (st) => {
+    const pack = ensureFieldPack(st);
+    const amount = data.amount ?? 0;
+    if (data.verb === "load" || data.verb === "unload") {
+      const good = data.good ?? "";
+      const load = data.verb === "load";
+      const moved =
+        good === "supplies"
+          ? load
+            ? packLoadSupplies(pack, st.resources, amount)
+            : packUnloadSupplies(pack, st.resources, amount)
+          : (PACK_GOOD_IDS as readonly string[]).includes(good)
+            ? load
+              ? packLoadGood(pack, st.resources, good as PackGoodId, amount)
+              : packUnloadGood(pack, st.resources, good as PackGoodId, amount)
+            : -1;
+      if (moved < 0) return { ok: false, error: "That doesn't load — name a resource the colony can hold." };
+      if (moved <= 0) {
+        return {
+          ok: false,
+          error: load
+            ? `Nothing moved — home stores hold ${Math.max(0, Math.floor((st.resources as unknown as Record<string, number>)[good] ?? 0))} ${good}. NEED ${amount} · SHORT ${amount}.`
+            : `Nothing moved — the pack carries no ${good} to put back.`,
+        };
+      }
+      return { ok: true, value: `${load ? "loaded" : "unloaded"} ${moved} ${good}` };
+    }
+    if (data.verb === "loadMedpack" || data.verb === "unloadMedpack") {
+      const strength = data.strength ?? "standard";
+      const key = strength === "strong" ? "medpacksStrong" : "medpacks";
+      const count = Math.max(1, amount || 1);
+      if (data.verb === "loadMedpack") {
+        const held = Math.max(0, Math.floor(st[key] ?? 0));
+        const moved = Math.min(count, held);
+        if (moved <= 0) return { ok: false, error: `No ${strength} medpacks in the colony's stacks to load.` };
+        st[key] = held - moved;
+        packStowMedpack(pack, strength, moved);
+        return { ok: true, value: `${moved} ${strength} medpack${moved === 1 ? "" : "s"} in the pack` };
+      }
+      let moved = 0;
+      for (let i = 0; i < count; i++) if (packTakeMedpack(pack, strength)) moved++;
+      if (moved <= 0) return { ok: false, error: `No ${strength} medpack in the pack to put back.` };
+      st[key] = Math.max(0, Math.floor(st[key] ?? 0)) + moved;
+      return { ok: true, value: `${moved} ${strength} medpack${moved === 1 ? "" : "s"} back in the stacks` };
+    }
+    if (data.verb === "useMedpack") {
+      const res = usePackMedpack(st, pack, { cohortId: data.cohortId, heroId: data.heroId }, data.strength ?? "standard");
+      if (!res.ok) return { ok: false, error: res.error ?? "No wound to close." };
+      return { ok: true, value: res.healedHeroId ? `medpack used on hero ${res.healedHeroId}` : `medpack used on ${res.healedCohortId}` };
+    }
+    // ---- modules ride in the pack ----
+    const item = (st.modules ?? []).find((i) => i.id === data.moduleId);
+    if (!item) return { ok: false, error: "That module isn't in the colony's racks." };
+    if (data.verb === "stowModule") {
+      if (item.equippedBy) return { ok: false, error: "That module is worn — take it off before it rides in the pack." };
+      if (item.listedId) return { ok: false, error: "That module is listed on the market — delist it first." };
+      if (item.location !== "cradle") return { ok: false, error: "Only a module on the racks can be stowed in the pack." };
+      if (!packStowModule(pack, item.id)) return { ok: false, error: "That module already rides in the pack." };
+      item.location = "field";
+      item.locationSince = Date.now();
+      return { ok: true, value: `${item.name} rides in the pack` };
+    }
+    if (!packCarriesModule(pack, item.id)) return { ok: false, error: "That module doesn't ride in your pack." };
+    if (data.verb === "drawModule") {
+      if (item.equippedBy) return { ok: false, error: "That module is worn — take it off before drawing it from the pack." };
+      packDrawModule(pack, item.id);
+      item.location = "cradle";
+      item.locationSince = Date.now();
+      return { ok: true, value: `${item.name} back on the racks` };
+    }
+    // placeModule — THE FIELD IS THE ROOM: equip from the pack,
+    // where the bearer stands, through the room's own judge.
+    if (!data.bearer || !data.slot) return { ok: false, error: "Name who wears it and which slot." };
+    const res = engine.equipModuleItem(st, item.id, data.bearer, data.slot, Date.now(), { carriedInPack: true });
+    if (!res.ok) return { ok: false, error: res.error ?? "The fitting refused." };
+    packDrawModule(pack, item.id);
+    return { ok: true, value: `${item.name} fitted from the pack` };
   }),
 );
 
@@ -9331,6 +9530,7 @@ export {
   setMyAvatarFn,
   plantForwardBaseFn,
   beachheadOrderFn,
+  fieldPackFn,
   relocateColonyFn,
   placeHomeColonyFn,
   foundingNeighboursFn,

@@ -741,6 +741,15 @@ export interface GameState {
    *  same canonical item family, second strength — `medpacks` above is
    *  the standard (25%) stack. See game/medpacks.ts MEDPACK_STRENGTHS. */
   medpacksStrong?: number;
+  /** THE FIELD PACK (game/ground/field-pack.ts; owner Nov 26 2026 —
+   *  "the backpack is the player's hands"): the pack OF RECORD, the
+   *  carried inventory that persists on the colony — supplies,
+   *  goods, medpacks and module identities on the hero's back.
+   *  Optional + lazily ensured (ensureFieldPack); the ground
+   *  session's hero-pack is its session gun ledger, seeded from
+   *  this record's supplies. Saved backpack presets snapshot THIS
+   *  record (snapshotFieldPack). */
+  fieldPack?: import("./ground/field-pack").FieldPack;
   marketSettled?: string[];
   marketEvents?: string[];
   // ---- REWARDS (game/rewards.ts; owner ruling Nov 5 2026) ----

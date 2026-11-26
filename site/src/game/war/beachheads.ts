@@ -42,7 +42,7 @@
 //     locked siege falloff, the EMP field over the warden-shield
 //     layer, and the Longeye's approach read. Surviving guns pass to
 //     the taker at conversion (§4). The supply LINE (cut/starvation)
-//     is beachhead-build slice 3 — spec only, not built here.
+//     was beachhead-build slice 3 — BUILT Nov 26 2026, see §1F.
 //
 // WHAT IS DELIBERATELY NOT HERE (marked seams, §8 — do not invent):
 //   • Q1 bunker capacity limits — BUILT in slice 1 (design/beachhead-build.md):
@@ -152,6 +152,44 @@ export const BEACHHEAD_CONFIG = {
    *  neighbours on the line — a Supply Turret speeds its neighbours'
    *  refill across it. */
   supplyLinkRange: 0.22,
+  /** Slice 3 (Nov 26 2026): a PLACED supply line's haul rate —
+   *  feed moved feeder depot → fed depot per hour along a
+   *  standing line (§1F). Crew pencil: twice the rear refill —
+   *  a laid line is a deliberate haul, not the rear's drift. */
+  supplyLineFlowPerHour: 12,
+  /** Owner STRUCK (Nov 26 2026 — not a pencil): a supply line's
+   *  reach is 100 m of real ground. A turret stands up to 100 m
+   *  from the bunker that supplies it, and the line feeding it
+   *  cannot stretch past that — spacing is the point (bunched
+   *  guns die together to siege). Measured in TRUE meters
+   *  (bunkerDistanceM), never the normalized grid: the old
+   *  supplyLinkRange (0.22 of the grid) was worth a different
+   *  distance on every beachhead, so it never was a reach.
+   *  This is the LINE's physical reach only — hand-feeding from
+   *  the pack and every other supply door keep their own laws;
+   *  the number fences no placement and no strategy (the owner's
+   *  standing principle: laws must not inhibit strategies).
+   *  supplyLinkRange survives above for the Supply Turret's
+   *  neighbour-refill link (turrets.md §2.7) — a different
+   *  mechanism, not the placed line. */
+  supplyLineReachM: 100,
+  /** DESERTION (owner, Nov 26 2026): the cut-off bunker's
+   *  countdown — a grace before the first man walks, then
+   *  deserters per hour while the starving verdict stands (§1F).
+   *  BOTH NUMBERS ARE CREW PENCILS: the owner struck the law
+   *  (the countdown runs; the losses are real and permanent),
+   *  not these rates. His red pen is pending. */
+  desertionGraceHours: 2,
+  desertionPerHour: 1,
+  /** Owner STRUCK (Nov 26 2026): a section holds AT LEAST TEN
+   *  bunkers a player can place — the per-player, per-sector
+   *  PLACEMENT allowance. 10 is the struck floor ("10+"): the
+   *  number stands at 10 until the owner raises it. Found while
+   *  building (§1G): NO placement allowance existed before —
+   *  there was no build-a-bunker door at all; sectorSize (25)
+   *  is the world generator's layout count, not an allowance,
+   *  and it already reads above the floor. */
+  sectionBunkerAllowance: 10,
   /** Turret slice 1: mounts per bunker size (turrets.md §7 Q3 pencil
    *  1/2/3 — built to the pencil; the owner's red pen is pending). */
   mountsBySize: { outpost: 1, bastion: 2, fortress: 3 },
@@ -513,6 +551,22 @@ export interface Bunker {
   /** §4A: a takeover being converted. Mutually exclusive with `garrison`
    *  EXCEPT the defender's re-entered force lives inside the conversion. */
   conversion: ConversionState | null;
+  /** §1F desertion clock (Nov 26 2026): when the current starvation
+   *  episode was first observed by the advance. Absent = this bunker
+   *  is not on the clock. The episode belongs to the cut-off GROUND,
+   *  not to one force: it survives relief and reinforcement, and
+   *  resets only when the bunker changes hands or the verdict ends. */
+  starvingSince?: number;
+  /** §1F: deserters already collected in the current episode — the
+   *  advance collects cumulatively against the clock, so no tick
+   *  ever charges the same hour twice. Cleared with the episode;
+   *  the losses themselves are permanent (the event log keeps them). */
+  desertedThisEpisode?: number;
+  /** §1G (Nov 26 2026): who BUILT this bunker (placeBunker), when
+   *  a player placed it. Absent = the world generator laid it.
+   *  The section placement allowance counts a player's standing
+   *  placements by this stamp. */
+  placedBy?: ControllerRef;
 }
 
 // ============================================================================
@@ -524,7 +578,7 @@ export interface Bunker {
 // the bunker's DEPOT to fire — an unfed gun is a silent gun, visibly.
 // Slice 1's scope is the book's §6: Chaingun + Plasma Lance + Supply Turret
 // AT THE DEPOT (cap + refill on its own ground; the supply-LINE join —
-// cut line, starvation clocks — is beachhead-build slice 3, spec only).
+// cut line, starvation clocks — is beachhead-build slice 3, §1F).
 // Slice 2 (below, same section) adds the sight layer: Thunder, EMP,
 // Longeye Post — siege through the locked falloff and the spotter
 // rule, the field over the shield layer, and the mast that paints.
@@ -1850,6 +1904,17 @@ export interface Beachhead {
    *  advance; the tactical map draws from this list and nothing
    *  else — no record, no shell. */
   ordnance?: OrdnanceEvent[];
+  /** Slice 3 (Nov 26 2026): PLACED supply lines on this front
+   *  (§1F) — visible, placeable hauls between held bunkers.
+   *  Optional: pre-slice saves carry none; read through
+   *  supplyLinesOf(). */
+  supplyLines?: SupplyLine[];
+  /** Slice 3: monotonic supply-line id sequence for this beachhead. */
+  lineSeq?: number;
+  /** §1G (Nov 26 2026): monotonic player-built bunker id sequence.
+   *  Optional: pre-slice saves carry none; placeBunker derives it
+   *  from the standing bunkers on first use. */
+  bunkerSeq?: number;
 }
 
 /** One shell in the air, as the judge dealt it: real launch point,
@@ -2729,13 +2794,24 @@ export function assaultBunker(
     // SOLIDITY is what the timer decides (§4A) — until then the defender
     // may re-enter, and the wide view reads the bunker as converting.
     b.controller = actor;
+    // CAPTURE CUTS THE LINE (§1F, Nov 26 2026): this ground stood
+    // in between on any enemy line whose path crosses it — the
+    // take severs them here. The fresh force also starts with a
+    // clean desertion clock: the episode belonged to the old hold.
+    const severed = captureCutsSupplyLines(bh, b, actor, now);
+    resetStarvationClock(b);
+    const cutNote =
+      severed.length > 0
+        ? ` The ground taken severs ${severed.length} supply line${severed.length === 1 ? "" : "s"} that ran across it.`
+        : "";
     return {
       ok: true,
       note:
         `${actor.colonyName} took ${b.id} — conversion begun. It goes solid in ${Math.round(BEACHHEAD_CONFIG.conversionMs / 60000)} minutes unless the defender re-enters.` +
         (overflowHome > 0 ? ` ${overflowHome} survivors over the bunker's ${bunkerCapacity(b)} capacity marched home.` : "") +
         turretNote +
-        wreckNote,
+        wreckNote +
+        cutNote,
     };
   }
   if (targetKind === "defenderForce" && b.conversion) {
@@ -2749,7 +2825,19 @@ export function assaultBunker(
   }
   b.garrison = survivors;
   b.controller = actor;
-  return { ok: true, note: `${actor.colonyName} retook ${b.id} — the conversion is undone and the position is held again.` };
+  // CAPTURE CUTS THE LINE (§1F): a retake is a take — enemy lines
+  // running across this ground die with the change of hands, and
+  // the restored force starts with a clean desertion clock.
+  const severed = captureCutsSupplyLines(bh, b, actor, now);
+  resetStarvationClock(b);
+  return {
+    ok: true,
+    note:
+      `${actor.colonyName} retook ${b.id} — the conversion is undone and the position is held again.` +
+      (severed.length > 0
+        ? ` The ground retaken severs ${severed.length} supply line${severed.length === 1 ? "" : "s"} that ran across it.`
+        : ""),
+  };
 }
 
 /**
@@ -3061,6 +3149,775 @@ export function stockDepot(
   return {
     ok: true,
     note: `${moved} supplies stocked into ${b.id}'s depot — ${Math.floor(bunkerDepot(b))} / ${cap} on hand.`,
+  };
+}
+
+/**
+ * FEED SUPPLIES — BY HAND, FROM THE PACK (owner, Nov 26 2026 —
+ * the owner's named verb). STOCK above is the workbench door:
+ * home stores → depot, ordered from a chair. This is the other
+ * door of the one resupply system: the commander walks up to the
+ * bunker on foot and feeds its depot FROM HIS BACKPACK — the
+ * ground turrets on this ground eat from this same depot (the
+ * ground feed book), so feeding the depot IS feeding the turret.
+ * The source is any pack-shaped ledger ({ supplies }) — the
+ * field pack of record (game/ground/field-pack.ts) or the ground
+ * session's hero-pack both fit. NEED / HAVE / SHORT is stated at
+ * the door: NEED the amount asked (capped by the depot's room),
+ * HAVE what the pack carries, SHORT the difference when the pack
+ * can't cover it. A feed of nothing refuses with the reason.
+ */
+export function feedDepotFromPack(
+  bh: Beachhead,
+  bunkerId: string,
+  actor: ControllerRef,
+  amount: number,
+  pack: { supplies: number },
+  now: number,
+): BeachheadOrderResult {
+  void now;
+  const b = findBunker(bh, bunkerId);
+  if (!b) return { ok: false, error: "No such bunker on this beachhead." };
+  if (!holdsForWork(b, actor)) return { ok: false, error: "Only the bunker's holder can feed its depot." };
+  const want = Math.max(0, Math.trunc(amount));
+  if (want <= 0) return { ok: false, error: "Name how many supplies to feed into the depot." };
+  const cap = depotCap(b);
+  const room = cap - bunkerDepot(b);
+  if (room < 1) return { ok: false, error: `That depot is full — ${cap} supplies on hand.` };
+  const need = Math.min(want, Math.floor(room));
+  const have = Math.max(0, Math.floor(pack.supplies));
+  if (have < 1) {
+    return { ok: false, error: `FEED SUPPLIES — your pack is empty. NEED ${need} · HAVE 0 · SHORT ${need}. Load the pack first.` };
+  }
+  const moved = Math.min(need, have);
+  pack.supplies = have - moved;
+  b.depot = bunkerDepot(b) + moved;
+  const short = need - moved;
+  return {
+    ok: true,
+    note:
+      short > 0
+        ? `Fed ${moved} supplies from your pack into ${b.id}'s depot — the pack ran dry (SHORT ${short}). ${Math.floor(bunkerDepot(b))} / ${cap} on hand.`
+        : `Fed ${moved} supplies from your pack into ${b.id}'s depot — ${Math.floor(bunkerDepot(b))} / ${cap} on hand.`,
+  };
+}
+
+// ============================================================================
+// §1F SUPPLY LINES (beachhead-build slice 3 — owner, Nov 26 2026).
+//
+// Until today the line behind held ground "simply held" — an
+// implicit refill with no object a player could see, place, or
+// lose. The owner's ruling makes it a thing in the world:
+//
+//   • A LINE is a placed record: a feeder bunker hauls feed from
+//     its depot along the line into a fed bunker's depot, at
+//     supplyLineFlowPerHour, inside the advance — the join the
+//     slice-1/2 depot law was waiting for. Both ends must be the
+//     layer's to work (holdsForWork), and the line spans at most
+//     the struck 100 m reach (below — the line is a ground
+//     haul, not a teleport).
+//   • THE COMPLETION LAW: when a turret is built, the game
+//     prompts RIGHT THERE to set its line (pick the feeding
+//     bunker) — the prompt is a view concern; the verb it calls
+//     is placeSupplyLine below, and supplyLineCandidates is the
+//     picker's read. Lines are managed later from EITHER end:
+//     the same verbs serve the feeder's sheet and the fed
+//     bunker's sheet.
+//   • A CUT LINE STARVES: an enemy cuts the line (cutSupplyLine —
+//     never your own side; taking your own line down is
+//     removeSupplyLine), the haul stops, and when the fed
+//     bunker's depot runs dry with every line into it cut, it
+//     STARVES (bunkerStarving) — its guns stand silent under the
+//     Supply Law until the line is repaired (repairSupplyLine,
+//     by the holder of both ends) or feed arrives another way.
+//   • The line works only while its layer still holds both
+//     ends: ground that changes hands stops the haul (the new
+//     holder lays his own lines) — the record itself stands
+//     until removed, so a re-taken line can flow again.
+//   • THE REACH IS 100 m (owner STRUCK, Nov 26 2026): a line
+//     is laid only between bunkers ≤ supplyLineReachM apart in
+//     true meters (bunkerDistanceM) — placeSupplyLine refuses
+//     beyond it in plain words and supplyLineCandidates offers
+//     only bunkers inside it. Spacing is the owner's reason:
+//     bunched guns die together to siege. The reach is the
+//     line's physical limit ONLY — it fences no turret
+//     placement and no other supply door (hand-feeding from
+//     the pack has no range law here at all).
+//   • CAPTURE CUTS THE LINE (owner, Nov 26 2026): if an
+//     opponent TAKES a bunker that stands IN BETWEEN on a
+//     line's path — its footprint astride the feeder→fed
+//     segment (bunkerOnLinePath) — the capture itself cuts
+//     the line (captureCutsSupplyLines, cutCause "capture"),
+//     at the moment control passes: an assault win, a retake,
+//     or a column walking into the ground. Taking an ENDPOINT
+//     is not this law — the holds-both-ends rule already stops
+//     that haul, and the record stands for a re-take.
+//   • THE DESERTION COUNTDOWN (owner, Nov 26 2026): while the
+//     starving verdict stands, the fed bunker's troops are on
+//     the clock (advanceBeachhead's sweep, starvationClock for
+//     the sheet): a grace, then men desert at a pencil rate,
+//     collected cumulatively per episode. Deserters are GONE —
+//     no roster ever gets them back (permanence cuts both
+//     ways). A line standing again, feed in the depot, or the
+//     guns falling silent ends the verdict and the clock; the
+//     losses stand. The clock prices being cut off — it does
+//     not dictate how anyone defends (owner's principle).
+//
+// CALIBRATION: supplyLineFlowPerHour is a crew pencil (12/hr —
+// twice the rear refill, because a laid line is a deliberate
+// haul, not the rear's drift). The owner's red pen is pending.
+// The desertion rates (desertionGraceHours / desertionPerHour)
+// are crew pencils the same way; the 100 m reach is STRUCK.
+// ============================================================================
+
+/** One placed supply line: feeder depot → fed depot. */
+export interface SupplyLine {
+  id: string; // `sl-<beachheadId>-<n>`
+  /** The bunker whose depot hauls feed along the line. */
+  fromBunkerId: string;
+  /** The bunker whose depot — and so whose turrets — the line feeds. */
+  toBunkerId: string;
+  /** Who laid the line (the holder of both ends at laying time). */
+  placedBy: ControllerRef;
+  placedAt: number;
+  /** Epoch ms the line was cut. Absent = the line stands. */
+  cutAt?: number;
+  /** Who cut it — the war act's paper trail. */
+  cutBy?: ControllerRef;
+  /** How it was cut: "severed" by the cut verb (an enemy's
+   *  deliberate act on the line itself), or "capture" — the
+   *  ground in between was TAKEN and the line died with it
+   *  (owner, Nov 26 2026). Absent on lines cut before this
+   *  field existed — reads as the plain cut. */
+  cutCause?: "severed" | "capture";
+}
+
+/** Get-or-create the beachhead's line list (tolerant, the
+ *  house pattern: pre-slice saves carry none). */
+export function supplyLinesOf(bh: Beachhead): SupplyLine[] {
+  if (!Array.isArray(bh.supplyLines)) bh.supplyLines = [];
+  return bh.supplyLines;
+}
+
+export function supplyLineById(bh: Beachhead, lineId: string): SupplyLine | undefined {
+  return (bh.supplyLines ?? []).find((l) => l.id === lineId);
+}
+
+/** Lines INTO a bunker (it is the fed end). */
+export function supplyLinesInto(bh: Beachhead, bunkerId: string): SupplyLine[] {
+  return (bh.supplyLines ?? []).filter((l) => l.toBunkerId === bunkerId);
+}
+
+/** Lines OUT OF a bunker (it is the feeder end). */
+export function supplyLinesOutOf(bh: Beachhead, bunkerId: string): SupplyLine[] {
+  return (bh.supplyLines ?? []).filter((l) => l.fromBunkerId === bunkerId);
+}
+
+/** The picker's read for the Completion-Law prompt (and the
+ *  manage-from-either-end sheets): bunkers the actor holds for
+ *  work within the line's reach of the fed bunker — the struck
+ *  100 m in true meters (supplyLineReachM via bunkerDistanceM),
+ *  nearest first, each with its depot on hand and its distance
+ *  in METERS. The fed bunker itself never appears — its own
+ *  depot already feeds its guns. */
+export function supplyLineCandidates(
+  bh: Beachhead,
+  actor: ControllerRef,
+  fedBunkerId: string,
+): { bunker: Bunker; dist: number; depot: number }[] {
+  const fed = findBunker(bh, fedBunkerId);
+  if (!fed) return [];
+  const out: { bunker: Bunker; dist: number; depot: number }[] = [];
+  for (const b of bh.bunkers) {
+    if (b.id === fed.id) continue;
+    if (!holdsForWork(b, actor)) continue;
+    const dist = bunkerDistanceM(bh, b, fed);
+    if (dist > BEACHHEAD_CONFIG.supplyLineReachM) continue;
+    out.push({ bunker: b, dist, depot: bunkerDepot(b) });
+  }
+  return out.sort((a, b) => a.dist - b.dist);
+}
+
+/**
+ * PLACE A SUPPLY LINE — lay a haul line from a feeder bunker
+ * you hold to a fed bunker you hold, within line range. One
+ * standing line per (feeder, fed) pair: a cut line must be
+ * repaired or removed before a fresh one is laid the same way.
+ */
+export function placeSupplyLine(
+  bh: Beachhead,
+  actor: ControllerRef,
+  fromBunkerId: string,
+  toBunkerId: string,
+  now: number,
+): BeachheadOrderResult & { lineId?: string } {
+  const from = findBunker(bh, fromBunkerId);
+  const to = findBunker(bh, toBunkerId);
+  if (!from || !to) return { ok: false, error: "No such bunker on this beachhead." };
+  if (from.id === to.id) {
+    return { ok: false, error: "A bunker feeds its own turrets from its own depot — a line needs two ends." };
+  }
+  if (!holdsForWork(from, actor) || !holdsForWork(to, actor)) {
+    return { ok: false, error: "You can only lay a supply line between bunkers you hold." };
+  }
+  const distM = bunkerDistanceM(bh, from, to);
+  if (distM > BEACHHEAD_CONFIG.supplyLineReachM) {
+    const have = Math.round(distM);
+    const reach = BEACHHEAD_CONFIG.supplyLineReachM;
+    return {
+      ok: false,
+      error: `Too far for a supply line — a line reaches ${reach} m. NEED ≤ ${reach} m · HAVE ${have} m · SHORT ${have - reach} m of reach (${from.id} → ${to.id}). Lay it from nearer ground.`,
+    };
+  }
+  const lines = supplyLinesOf(bh);
+  const standing = lines.find((l) => l.fromBunkerId === from.id && l.toBunkerId === to.id && !l.cutAt);
+  if (standing) return { ok: false, error: `A supply line already runs ${from.id} → ${to.id}.`, lineId: standing.id };
+  bh.lineSeq = (typeof bh.lineSeq === "number" ? bh.lineSeq : lines.length) + 1;
+  const line: SupplyLine = {
+    id: `sl-${bh.id}-${bh.lineSeq}`,
+    fromBunkerId: from.id,
+    toBunkerId: to.id,
+    placedBy: actor,
+    placedAt: now,
+  };
+  lines.push(line);
+  return { ok: true, lineId: line.id, note: `Supply line laid ${from.id} → ${to.id} — feed hauls along it while both ends hold.` };
+}
+
+/**
+ * CUT A SUPPLY LINE — the enemy's act. Never your own side:
+ * the actor must not hold the fed bunker for work and must not
+ * be the line's layer (taking your own line down is REMOVE).
+ * The haul stops at once; the starvation clock is the fed
+ * bunker's depot running dry from here (bunkerStarving).
+ */
+export function cutSupplyLine(
+  bh: Beachhead,
+  actor: ControllerRef,
+  lineId: string,
+  now: number,
+): BeachheadOrderResult {
+  const line = supplyLineById(bh, lineId);
+  if (!line) return { ok: false, error: "No such supply line on this beachhead." };
+  if (line.cutAt) return { ok: false, error: "That line is already cut." };
+  if (sameController(line.placedBy, actor)) {
+    return { ok: false, error: "That's your own line — remove it if you want it gone; cutting is the enemy's work." };
+  }
+  const fed = findBunker(bh, line.toBunkerId);
+  if (fed && holdsForWork(fed, actor)) {
+    return { ok: false, error: "You hold the ground that line feeds — cutting it is not an enemy act from your hand." };
+  }
+  line.cutAt = now;
+  line.cutBy = actor;
+  line.cutCause = "severed";
+  return { ok: true, note: `Supply line ${line.fromBunkerId} → ${line.toBunkerId} is CUT — the haul stops; the depot at ${line.toBunkerId} eats what it holds and no more.` };
+}
+
+/**
+ * REPAIR A SUPPLY LINE — re-lay a cut line. The repair crew
+ * works its own ground: the actor must hold BOTH ends for work.
+ */
+export function repairSupplyLine(
+  bh: Beachhead,
+  actor: ControllerRef,
+  lineId: string,
+  now: number,
+): BeachheadOrderResult {
+  void now;
+  const line = supplyLineById(bh, lineId);
+  if (!line) return { ok: false, error: "No such supply line on this beachhead." };
+  if (!line.cutAt) return { ok: false, error: "That line stands — nothing to repair." };
+  const from = findBunker(bh, line.fromBunkerId);
+  const to = findBunker(bh, line.toBunkerId);
+  if (!from || !to || !holdsForWork(from, actor) || !holdsForWork(to, actor)) {
+    return { ok: false, error: "You can only repair a line whose ground you hold at both ends." };
+  }
+  delete line.cutAt;
+  delete line.cutBy;
+  delete line.cutCause;
+  return { ok: true, note: `Supply line ${line.fromBunkerId} → ${line.toBunkerId} repaired — feed hauls along it again.` };
+}
+
+/**
+ * REMOVE A SUPPLY LINE — the owner's own take-down (either end's
+ * sheet offers it; the actor must hold both ends for work, or be
+ * the line's layer). Distinct from CUT: no war, no starvation
+ * blame — the line simply stops being a thing in the world.
+ */
+export function removeSupplyLine(
+  bh: Beachhead,
+  actor: ControllerRef,
+  lineId: string,
+): BeachheadOrderResult {
+  const lines = supplyLinesOf(bh);
+  const i = lines.findIndex((l) => l.id === lineId);
+  if (i < 0) return { ok: false, error: "No such supply line on this beachhead." };
+  const line = lines[i];
+  const from = findBunker(bh, line.fromBunkerId);
+  const to = findBunker(bh, line.toBunkerId);
+  const holdsBoth = !!from && !!to && holdsForWork(from, actor) && holdsForWork(to, actor);
+  if (!holdsBoth && !sameController(line.placedBy, actor)) {
+    return { ok: false, error: "Only the line's own side can take it down." };
+  }
+  lines.splice(i, 1);
+  return { ok: true, note: `Supply line ${line.fromBunkerId} → ${line.toBunkerId} taken down.` };
+}
+
+/**
+ * DOES THIS BUNKER STAND IN BETWEEN ON THE LINE'S PATH? — the
+ * capture-cut geometry (owner, Nov 26 2026). True when the
+ * bunker's own footprint lies astride the feeder→fed segment:
+ * its center projects strictly between the two ends (an
+ * endpoint is not "in between" — that ground is the
+ * holds-both-ends law's) and its off-line distance is within
+ * its own half-width (bunkerWidthMBySize — the ground the
+ * position physically stands on). Judged in true meters, the
+ * same grid bunkerDistanceM reads.
+ */
+export function bunkerOnLinePath(bh: Beachhead, line: SupplyLine, b: Bunker): boolean {
+  const from = findBunker(bh, line.fromBunkerId);
+  const to = findBunker(bh, line.toBunkerId);
+  if (!from || !to) return false;
+  if (b.id === from.id || b.id === to.id) return false;
+  const spanX = Math.max(1, bh.sectors.length) * 1609.34;
+  const dx = (to.x - from.x) * spanX;
+  const dy = (to.y - from.y) * 1609.34;
+  const len2 = dx * dx + dy * dy;
+  if (len2 <= 0) return false;
+  const px = (b.x - from.x) * spanX;
+  const py = (b.y - from.y) * 1609.34;
+  const t = (px * dx + py * dy) / len2;
+  if (t <= 0 || t >= 1) return false;
+  const off = Math.hypot(px - t * dx, py - t * dy);
+  const corridor = BEACHHEAD_CONFIG.bunkerWidthMBySize[bunkerSize(b)] / 2;
+  return off <= corridor;
+}
+
+/**
+ * CAPTURE CUTS THE LINE (owner, Nov 26 2026) — the automatic
+ * cut event on a take: an opponent has just TAKEN `captured`;
+ * every STANDING line laid by anyone but the capturer whose
+ * path runs across the captured ground is cut where it
+ * stands (cutCause "capture", cutBy the taker). Called at the
+ * moment control passes — an assault win, a retake, a column
+ * walking into the ground — never for the layer's own takes.
+ * Returns the lines it cut, for the caller's note.
+ */
+export function captureCutsSupplyLines(
+  bh: Beachhead,
+  captured: Bunker,
+  capturer: ControllerRef,
+  now: number,
+): SupplyLine[] {
+  const cut: SupplyLine[] = [];
+  for (const line of bh.supplyLines ?? []) {
+    if (line.cutAt) continue;
+    if (sameController(line.placedBy, capturer)) continue;
+    if (!bunkerOnLinePath(bh, line, captured)) continue;
+    line.cutAt = now;
+    line.cutBy = capturer;
+    line.cutCause = "capture";
+    cut.push(line);
+  }
+  return cut;
+}
+
+/** Close a bunker's starvation episode (the verdict ended, or
+ *  the ground changed hands and a fresh force stands there).
+ *  The deserters already collected stay lost — only the clock
+ *  is cleared. */
+function resetStarvationClock(b: Bunker): void {
+  delete b.starvingSince;
+  delete b.desertedThisEpisode;
+}
+
+/**
+ * STARVING — the cut line's consequence, read plainly: the
+ * bunker fields at least one standing gun, its depot is dry,
+ * it HAS lines in, and every one of them is cut. No line at all
+ * is the older poverty (an unfed bunker), not starvation — a
+ * line was laid for this ground and the enemy severed it.
+ */
+export function bunkerStarving(bh: Beachhead, b: Bunker): boolean {
+  if (bunkerDepot(b) > 0) return false;
+  const guns = (b.emplaced ?? []).some((k) => !kitWrecked(k));
+  if (!guns) return false;
+  const into = supplyLinesInto(bh, b.id);
+  if (into.length === 0) return false;
+  return into.every((l) => typeof l.cutAt === "number");
+}
+
+/** The DESERTION COUNTDOWN as the bunker sheet reads it (owner,
+ *  Nov 26 2026): the starving verdict, how long the ground has
+ *  been cut off, what the clock has already cost, and when the
+ *  next man walks. The toll itself is collected by the advance
+ *  (advanceBeachhead's sweep) — this read never mutates. When
+ *  the verdict stands but no advance has opened the episode
+ *  yet, sinceMs is null and the full grace still stands: the
+ *  clock opens at the next tick. Rates are the config pencils
+ *  (desertionGraceHours / desertionPerHour). */
+export interface StarvationClock {
+  starving: boolean;
+  /** Episode start (epoch ms); null when not starving, or when
+   *  the verdict stands but the episode has not opened yet. */
+  sinceMs: number | null;
+  /** Hours the ground has been cut off at `now`. */
+  hoursCutOff: number;
+  /** Grace still standing before the first desertion (ms). */
+  graceLeftMs: number;
+  /** Troops already lost to desertion in this episode. */
+  deserted: number;
+  /** Ms until the next troop deserts at the pencil rate; null
+   *  when not starving, unopened, or nobody stands to lose. */
+  nextDesertionInMs: number | null;
+  /** Troops standing at the bunker right now. */
+  standing: number;
+}
+
+export function starvationClock(bh: Beachhead, b: Bunker, now: number): StarvationClock {
+  const standing = forceCount(b.garrison);
+  const graceMs = BEACHHEAD_CONFIG.desertionGraceHours * 3_600_000;
+  if (!bunkerStarving(bh, b)) {
+    return { starving: false, sinceMs: null, hoursCutOff: 0, graceLeftMs: 0, deserted: 0, nextDesertionInMs: null, standing };
+  }
+  const deserted = b.desertedThisEpisode ?? 0;
+  if (typeof b.starvingSince !== "number") {
+    return { starving: true, sinceMs: null, hoursCutOff: 0, graceLeftMs: graceMs, deserted, nextDesertionInMs: null, standing };
+  }
+  const elapsedMs = Math.max(0, now - b.starvingSince);
+  const nextAtMs = graceMs + ((deserted + 1) / BEACHHEAD_CONFIG.desertionPerHour) * 3_600_000;
+  return {
+    starving: true,
+    sinceMs: b.starvingSince,
+    hoursCutOff: elapsedMs / 3_600_000,
+    graceLeftMs: Math.max(0, graceMs - elapsedMs),
+    deserted,
+    nextDesertionInMs: standing > 0 ? Math.max(0, nextAtMs - elapsedMs) : null,
+    standing,
+  };
+}
+
+// ============================================================================
+// §1G MOVABLE BUNKERS + BUILD ANYWHERE (owner, Nov 26 2026).
+//
+// THE BASE DESIGN IS THE PLAYER'S (owner): in his own section a
+// bunker is not a fixture — he picks it up and sets it down
+// where he wants, and he BUILDS new ones where he wants. No
+// fixed plots. The doors:
+//
+//   • MOVE (moveBunker): your own bunker, picked up and set
+//     down — the SAME bunker relocated: depot, mounts (and the
+//     guns on them), and garrison ride with it; nothing is
+//     minted, nothing is lost. Sector and depth re-derive from
+//     the new ground (they are readings of where it stands);
+//     its size — what it IS — does not change.
+//   • BUILD ANYWHERE (placeBunker): a new bunker at the spot
+//     the player picks in a section where he holds ground,
+//     counted against the section placement allowance
+//     (sectionBunkerAllowance — STRUCK at 10+, §config). It
+//     stands as his claim (controller, no bodies); garrisoning
+//     it is the standing door, offered at the build moment by
+//     the sheet (the Completion Law).
+//   • LINES RE-DERIVE (§1F): a move re-measures every line
+//     touching the bunker. Lines that still reach (the struck
+//     100 m) stand untouched. A move that would stretch a line
+//     past the reach SAYS SO BEFORE IT LANDS (moveBunkerQuote —
+//     the lines named, with their new lengths), and the move
+//     only lands past that warning on the player's explicit
+//     confirm, taking those lines down — never a silent cut.
+//     The sheet's completion prompt then offers the fix: a
+//     fresh line from a bunker in reach (supplyLineCandidates).
+//   • STRATEGY CHECK (the owner's standing principle — laws
+//     must not inhibit strategies): the move/build doors carry
+//     NO cooldown, NO cost, and NO placement fence beyond the
+//     physical: the bunker is yours, the spot is on the field,
+//     no two positions stand on the same ground (footprints
+//     cannot overlap), a mid-conversion position is being
+//     fought over and cannot be carried off, and a line cannot
+//     stretch past 100 m. A build COST is an open number —
+//     none was struck and none existed; the door is free until
+//     the owner prices it (flagged in the checkpoint, not
+//     penciled here).
+// ============================================================================
+
+/** True meters between two field points (the bunkerDistanceM
+ *  grid, for raw coordinates). */
+function groundDistanceM(bh: Beachhead, ax: number, ay: number, bx: number, by: number): number {
+  const spanX = Math.max(1, bh.sectors.length) * 1609.34;
+  return Math.hypot((ax - bx) * spanX, (ay - by) * 1609.34);
+}
+
+/** The sector a field x falls in (sectors are x-bands). */
+function sectorForX(bh: Beachhead, x: number): BeachheadSector | undefined {
+  if (bh.sectors.length === 0) return undefined;
+  const idx = Math.min(bh.sectors.length - 1, Math.max(0, Math.floor(x * bh.sectors.length)));
+  return bh.sectors.find((s) => s.index === idx) ?? bh.sectors[idx];
+}
+
+/** The depth band a field y stands in — the layout generator's
+ *  own thresholds (rowFrac < 0.3 shore, > 0.85 rear) read on y. */
+function depthForY(y: number): BeachheadDepth {
+  return y < 0.3 ? "shore" : y > 0.85 ? "rear" : "mid";
+}
+
+/** Whose ground a bunker is, for the move/build doors: the
+ *  actor's garrison, the actor's conversion, or the actor's
+ *  bare claim. (holdsForWork is narrower — it wants bodies or
+ *  a crew; a claim the player just built is still his to move.) */
+function holdsGround(b: Bunker, actor: ControllerRef): boolean {
+  if (b.garrison) return sameController(b.garrison.owner, actor);
+  if (b.conversion) return sameController(b.conversion.by, actor);
+  return !!b.controller && sameController(b.controller, actor);
+}
+
+/** The physical overlap check: the bunker whose footprint the
+ *  spot would share, if any. Two positions cannot stand on the
+ *  same ground — footprints (bunkerWidthMBySize) may not meet. */
+function footprintBlocker(
+  bh: Beachhead,
+  selfId: string | null,
+  x: number,
+  y: number,
+  size: BunkerSize,
+): Bunker | undefined {
+  const half = BEACHHEAD_CONFIG.bunkerWidthMBySize[size] / 2;
+  for (const other of bh.bunkers) {
+    if (selfId && other.id === selfId) continue;
+    const need = half + BEACHHEAD_CONFIG.bunkerWidthMBySize[bunkerSize(other)] / 2;
+    if (groundDistanceM(bh, x, y, other.x, other.y) < need) return other;
+  }
+  return undefined;
+}
+
+function offField(x: number, y: number): boolean {
+  return !(x >= 0 && x <= 1 && y >= 0 && y <= 1);
+}
+
+/** How many of the actor's PLACED bunkers stand in a sector —
+ *  the allowance's count (placeBunker). Generated bunkers he
+ *  holds don't consume it: he didn't place them. */
+export function sectionPlacements(bh: Beachhead, actor: ControllerRef, sectorId: string): number {
+  return bh.bunkers.filter(
+    (b) =>
+      b.sectorId === sectorId &&
+      b.placedBy &&
+      sameController(b.placedBy, actor) &&
+      b.controller &&
+      sameController(b.controller, actor),
+  ).length;
+}
+
+/** What a build would do, read before it lands — the judge
+ *  placeBunker itself obeys (one judge, two callers: the verb
+ *  and the sheet's preview). */
+export interface PlaceBunkerQuote {
+  ok: boolean;
+  error?: string;
+  /** The sector the spot falls in, when it falls in one. */
+  sector?: BeachheadSector;
+  /** The size that would stand there (the named size, or the
+   *  ground's derivation). */
+  size?: BunkerSize;
+  /** The actor's standing placements in that sector, and the
+   *  allowance they count against. */
+  placed?: number;
+  allowance?: number;
+}
+
+export function placeBunkerQuote(
+  bh: Beachhead,
+  actor: ControllerRef,
+  x: number,
+  y: number,
+  size?: BunkerSize,
+): PlaceBunkerQuote {
+  if (offField(x, y)) {
+    return { ok: false, error: "Off the field — a bunker stands on the beachhead's own ground." };
+  }
+  const sector = sectorForX(bh, x);
+  if (!sector) return { ok: false, error: "No sections stand on this ground — bunkers are placed on a war front." };
+  const hisGround = bh.bunkers.some((b) => b.sectorId === sector.id && holdsGround(b, actor));
+  if (!hisGround) {
+    return { ok: false, error: `Not your section — you hold no ground in ${sector.label}. Build where your ground is.`, sector };
+  }
+  const placed = sectionPlacements(bh, actor, sector.id);
+  const allowance = BEACHHEAD_CONFIG.sectionBunkerAllowance;
+  if (placed >= allowance) {
+    return {
+      ok: false,
+      error: `${sector.label} placement allowance is full — NEED a free slot · HAVE ${placed} placed · the section allowance is ${allowance}. Take one down or build in another section.`,
+      sector,
+      placed,
+      allowance,
+    };
+  }
+  const depth = depthForY(y);
+  // The id the build would take (the sequence is only committed
+  // by the verb — a quote peeks so the derived size matches).
+  let n = typeof bh.bunkerSeq === "number" ? bh.bunkerSeq : bh.bunkers.length;
+  let id = "";
+  do {
+    n += 1;
+    id = `bk-${bh.id}-${n}`;
+  } while (findBunker(bh, id));
+  const finalSize = size ?? deriveBunkerSize(id, depth);
+  const blocker = footprintBlocker(bh, null, x, y, finalSize);
+  if (blocker) {
+    return { ok: false, error: `That ground is taken — ${blocker.id} stands there. Pick open ground.`, sector, placed, allowance };
+  }
+  return { ok: true, sector, size: finalSize, placed, allowance };
+}
+
+/**
+ * BUILD A BUNKER — anywhere in a section where the actor holds
+ * ground (owner, Nov 26 2026: BUILD ANYWHERE — no fixed plots),
+ * up to the section placement allowance (STRUCK: at least 10).
+ * The new bunker stands as the actor's claim with an empty
+ * depot and bare mounts; garrisoning it is the standing door.
+ * Physical refusals only: off the field, a footprint already
+ * standing there, a section that isn't his, a full allowance.
+ */
+export function placeBunker(
+  bh: Beachhead,
+  actor: ControllerRef,
+  x: number,
+  y: number,
+  size?: BunkerSize,
+): BeachheadOrderResult & { bunkerId?: string } {
+  const quote = placeBunkerQuote(bh, actor, x, y, size);
+  if (!quote.ok || !quote.sector || !quote.size) {
+    return { ok: false, error: quote.error ?? "That ground takes no bunker." };
+  }
+  const sector = quote.sector;
+  const depth = depthForY(y);
+  let n = typeof bh.bunkerSeq === "number" ? bh.bunkerSeq : bh.bunkers.length;
+  let id = "";
+  do {
+    n += 1;
+    id = `bk-${bh.id}-${n}`;
+  } while (findBunker(bh, id));
+  const finalSize = quote.size;
+  bh.bunkerSeq = n;
+  const b: Bunker = {
+    id,
+    sectorId: sector.id,
+    x,
+    y,
+    depth,
+    size: finalSize,
+    depot: 0,
+    controller: actor,
+    garrison: null,
+    conversion: null,
+    placedBy: actor,
+  };
+  bh.bunkers.push(b);
+  sector.bunkerIds.push(id);
+  return {
+    ok: true,
+    bunkerId: id,
+    note: `${id} built in ${sector.label} — your ground, where you set it. It stands as a claim: garrison it to hold it, because a claim without bodies is an open door.`,
+  };
+}
+
+/** What a move would do, read before it lands (the warning the
+ *  owner ordered: say it BEFORE, name the lines). */
+export interface MoveBunkerQuote {
+  ok: boolean;
+  error?: string;
+  /** Lines the move would take down — they would no longer
+   *  reach from the new position. Standing and cut alike: a
+   *  line past the reach hauls nothing even once repaired. */
+  breaks: SupplyLine[];
+  /** Each breaking line's new length in meters, by line id. */
+  breakMeters: Record<string, number>;
+}
+
+export function moveBunkerQuote(
+  bh: Beachhead,
+  bunkerId: string,
+  actor: ControllerRef,
+  toX: number,
+  toY: number,
+): MoveBunkerQuote {
+  const fail = (error: string): MoveBunkerQuote => ({ ok: false, error, breaks: [], breakMeters: {} });
+  const b = findBunker(bh, bunkerId);
+  if (!b) return fail("No such bunker on this beachhead.");
+  if (!holdsGround(b, actor)) return fail("That bunker isn't yours to move — a commander moves his own ground.");
+  if (b.conversion) return fail("That position is mid-conversion — the fight decides where it stands. Move it once it's held.");
+  if (offField(toX, toY)) return fail("Off the field — a bunker stands on the beachhead's own ground.");
+  const blocker = footprintBlocker(bh, b.id, toX, toY, bunkerSize(b));
+  if (blocker) return fail(`That ground is taken — ${blocker.id} stands there. Pick open ground.`);
+  const breaks: SupplyLine[] = [];
+  const breakMeters: Record<string, number> = {};
+  for (const line of bh.supplyLines ?? []) {
+    const otherId = line.fromBunkerId === b.id ? line.toBunkerId : line.toBunkerId === b.id ? line.fromBunkerId : null;
+    if (!otherId) continue;
+    const other = findBunker(bh, otherId);
+    if (!other) continue;
+    const m = groundDistanceM(bh, toX, toY, other.x, other.y);
+    if (m > BEACHHEAD_CONFIG.supplyLineReachM) {
+      breaks.push(line);
+      breakMeters[line.id] = m;
+    }
+  }
+  return { ok: true, breaks, breakMeters };
+}
+
+/**
+ * MOVE A BUNKER — pick it up, set it down (owner, Nov 26 2026).
+ * The same bunker relocated: depot, mounts, garrison, and its
+ * placed-by stamp ride with it. Lines re-derive from the new
+ * position: lines that still reach stand; a move that would
+ * break a line's reach REFUSES until the player confirms
+ * (opts.takeDownLines) — the warning names every line and its
+ * new length, and the confirmed move takes those lines down
+ * in the open. Never a silent cut.
+ */
+export function moveBunker(
+  bh: Beachhead,
+  bunkerId: string,
+  actor: ControllerRef,
+  toX: number,
+  toY: number,
+  opts?: { takeDownLines?: boolean },
+): BeachheadOrderResult & { tookDown?: SupplyLine[] } {
+  const quote = moveBunkerQuote(bh, bunkerId, actor, toX, toY);
+  if (!quote.ok) return { ok: false, error: quote.error };
+  if (quote.breaks.length > 0 && !opts?.takeDownLines) {
+    const names = quote.breaks
+      .map((l) => `${l.fromBunkerId} → ${l.toBunkerId} (${Math.round(quote.breakMeters[l.id])} m)`)
+      .join(", ");
+    return {
+      ok: false,
+      error: `Moving ${bunkerId} there breaks the ${BEACHHEAD_CONFIG.supplyLineReachM} m reach on: ${names}. Those lines come down if the move lands — confirm the move to take them down, or set the bunker down nearer.`,
+    };
+  }
+  const b = findBunker(bh, bunkerId)!;
+  b.x = toX;
+  b.y = toY;
+  const sector = sectorForX(bh, toX);
+  if (sector && sector.id !== b.sectorId) {
+    const old = bh.sectors.find((s) => s.id === b.sectorId);
+    if (old) old.bunkerIds = old.bunkerIds.filter((id) => id !== b.id);
+    sector.bunkerIds.push(b.id);
+    b.sectorId = sector.id;
+  }
+  b.depth = depthForY(toY);
+  let tookDown: SupplyLine[] = [];
+  if (quote.breaks.length > 0) {
+    const down = new Set(quote.breaks.map((l) => l.id));
+    tookDown = quote.breaks;
+    bh.supplyLines = supplyLinesOf(bh).filter((l) => !down.has(l.id));
+  }
+  return {
+    ok: true,
+    tookDown,
+    note:
+      `${b.id} stands where you set it — same depot (${Math.floor(bunkerDepot(b))} on hand), same mounts, same garrison.` +
+      (tookDown.length > 0
+        ? ` Took down ${tookDown.map((l) => `${l.fromBunkerId} → ${l.toBunkerId}`).join(", ")} — out of reach from here. Lay a fresh line from a bunker within ${BEACHHEAD_CONFIG.supplyLineReachM} m to feed this ground again.`
+        : ""),
   };
 }
 
@@ -3399,7 +4256,7 @@ export function bombardBunker(
 
 export interface BeachheadEvent {
   bunkerId: string;
-  kind: "solid" | "column-arrived" | "column-tolled" | "column-turned-back" | "breakthrough" | "raze-ended";
+  kind: "solid" | "column-arrived" | "column-tolled" | "column-turned-back" | "breakthrough" | "raze-ended" | "desertion" | "line-severed";
   note: string;
   /** Slice 2: bodies that turned back from an arrival (a full turn-back,
    *  or the over-capacity excess of a partial entry). The event RIDES
@@ -3574,10 +4431,24 @@ function resolveColumnArrival(
   }
   // (b)(iii) Truly empty — occupy: presence = control.
   if (!dest.garrison && !dest.conversion) {
+    let severedCount = 0;
     enterSeat(cap, (kept) => {
       dest.garrison = kept;
       dest.controller = col.owner;
+      // CAPTURE CUTS THE LINE (§1F): walking into ground that
+      // stands in between on an enemy line's path is a take —
+      // the line dies with the change of hands. The occupying
+      // force starts with a clean desertion clock.
+      severedCount = captureCutsSupplyLines(bh, dest, col.owner, now).length;
+      resetStarvationClock(dest);
     }, `${col.owner.colonyName}'s column reached ${dest.id} — the position is held.`);
+    if (severedCount > 0) {
+      events.push({
+        bunkerId: dest.id,
+        kind: "line-severed",
+        note: `${col.owner.colonyName}'s hold on ${dest.id} severs ${severedCount} supply line${severedCount === 1 ? "" : "s"} that ran across the ground.`,
+      });
+    }
     return;
   }
   // (b)(iv) The ground no longer admits the column.
@@ -3623,15 +4494,66 @@ export function advanceBeachhead(
     bh.columns = bh.columns.filter((c) => !dueIds.has(c.id));
     for (const col of due) resolveColumnArrival(bh, col, now, events, fielded);
   }
+  // §1F DESERTION (owner, Nov 26 2026): the cut-off bunker's
+  // countdown. The sweep runs HERE — on the state the advance
+  // inherited, BEFORE the refill and haul below settle the new
+  // window — because the verdict judges the window that was
+  // LIVED: a depot the rear refill is about to top up was still
+  // dry while the guns stood silent, and a line cut mid-window
+  // (or severed by a capture resolved above) already stopped
+  // the food. The episode opens on first observation, credited
+  // with the elapsed window — the same uniformity the refill
+  // and the haul keep. Grace first (desertionGraceHours), then
+  // men walk at desertionPerHour, collected CUMULATIVELY
+  // against the episode counter so no tick charges an hour
+  // twice. Deserters are removed from the garrison and are
+  // GONE — never returned to any roster (permanence cuts both
+  // ways). The episode closes when the verdict ends — a line
+  // standing again, feed in the depot, the guns gone or
+  // wrecked — and the losses stand. Rates are crew pencils.
+  if (elapsed > 0) {
+    for (const b of bh.bunkers) {
+      if (!bunkerStarving(bh, b)) {
+        if (b.starvingSince !== undefined || b.desertedThisEpisode !== undefined) resetStarvationClock(b);
+        continue;
+      }
+      if (typeof b.starvingSince !== "number") {
+        b.starvingSince = now - elapsed;
+        b.desertedThisEpisode = 0;
+      }
+      const hoursIn = Math.max(0, (now - b.starvingSince) / 3_600_000);
+      const dueLosses = Math.floor(
+        Math.max(0, hoursIn - BEACHHEAD_CONFIG.desertionGraceHours) * BEACHHEAD_CONFIG.desertionPerHour,
+      );
+      const already = b.desertedThisEpisode ?? 0;
+      if (dueLosses > already) {
+        b.desertedThisEpisode = dueLosses;
+        if (b.garrison) {
+          const before = forceCount(b.garrison);
+          const take = Math.min(dueLosses - already, before);
+          if (take > 0) {
+            const { kept } = splitForceAt(b.garrison, before - take);
+            b.garrison = forceCount(kept) > 0 ? kept : null;
+            events.push({
+              bunkerId: b.id,
+              kind: "desertion",
+              note: `${b.id} on ${bh.name} is cut off — ${take} of its garrison deserted after ${Math.floor(hoursIn)} h without supply. ${forceCount(kept)} still stand${forceCount(kept) === 1 ? "s" : ""}.`,
+            });
+          }
+        }
+      }
+    }
+  }
   // Turret slice 1: DEPOT REFILL (§1C). Held ground is fed from behind
   // the line — the depot refills at depotRefillPerHour up to its cap
   // while bodies or a conversion crew work the bunker (an empty claim
   // has nobody to haul feed). A Supply Turret on the bunker triples
   // its own refill; one on a same-holder neighbour across the supply
   // link doubles it (turrets.md §2.7: it refills its own and linked
-  // neighbours' depots faster). The cut-line/starvation clocks that
-  // will one day interrupt this are beachhead-build slice 3's — NOT
-  // built here; until then the line behind held ground simply holds.
+  // neighbours' depots faster). The rear refill is never
+  // interrupted; the PLACED lines of §1F are the join that can be
+  // cut — their haul runs just below, and their starvation clock
+  // is the fed depot running dry (bunkerStarving).
   if (elapsed > 0) {
     const hours = elapsed / 3_600_000;
     for (const b of bh.bunkers) {
@@ -3639,6 +4561,23 @@ export function advanceBeachhead(
       if (!holder || (!b.garrison && !b.conversion)) continue;
       const gain = BEACHHEAD_CONFIG.depotRefillPerHour * depotRefillMult(bh, b, holder) * hours;
       if (gain > 0) b.depot = Math.min(depotCap(b), bunkerDepot(b) + gain);
+    }
+    // SUPPLY LINES (§1F, slice 3): feed hauls along every STANDING
+    // line whose layer still holds both ends — feeder depot pays,
+    // fed depot receives up to its cap. A cut line hauls nothing;
+    // that silence is the starvation clock's engine.
+    for (const line of bh.supplyLines ?? []) {
+      if (line.cutAt) continue;
+      const from = findBunker(bh, line.fromBunkerId);
+      const to = findBunker(bh, line.toBunkerId);
+      if (!from || !to) continue;
+      if (!holdsForWork(from, line.placedBy) || !holdsForWork(to, line.placedBy)) continue;
+      const want = BEACHHEAD_CONFIG.supplyLineFlowPerHour * hours;
+      const moved = Math.min(want, bunkerDepot(from), depotCap(to) - bunkerDepot(to));
+      if (moved > 0) {
+        from.depot = bunkerDepot(from) - moved;
+        to.depot = bunkerDepot(to) + moved;
+      }
     }
   }
   if (elapsed === 0) return events;
@@ -3652,6 +4591,9 @@ export function advanceBeachhead(
       b.garrison = conv.crew;
       b.controller = conv.by;
       b.conversion = null;
+      // Gone solid — cleared and restocked under a new hold: any
+      // desertion episode from the old hold closes here (§1F).
+      resetStarvationClock(b);
       events.push({
         bunkerId: b.id,
         kind: "solid",

@@ -8193,12 +8193,19 @@ export function equipModuleItem(
   bearer: LoadoutBearer,
   slot: "module1" | "module2",
   now = Date.now(),
+  opts?: { carriedInPack?: boolean },
 ): { ok: boolean; error?: string; state: GameState; swappedId?: string } {
   advance(state, now);
   const item = (state.modules ?? []).find((i) => i.id === itemId);
   if (!item) return fail("That module is not on the racks.");
   if (!bearerExists(state, bearer)) return fail("That hero or leader is not with the colony.");
-  if (item.location !== "cradle") {
+  // THE FIELD DOOR (owner, Nov 26 2026 — THE FIELD IS THE ROOM):
+  // a module riding in the commander's backpack (location "field",
+  // recorded in the field pack) can be worn where he stands —
+  // the caller (the field-pack door) has already judged that the
+  // item truly rides in the pack. Every other rule below is the
+  // same judge the racks door answers to.
+  if (item.location !== "cradle" && !(opts?.carriedInPack && item.location === "field")) {
     return fail("That module isn't on the racks — only stored modules can be worn.");
   }
   if (item.listedId) {

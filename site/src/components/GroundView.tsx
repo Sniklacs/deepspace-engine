@@ -261,6 +261,7 @@ import { deviceSnapshot, setDeviceBoomZoom, setDeviceNavMode, setDeviceRailHome,
 import { createGpuGround, type GpuAssets, type GpuGround } from "../game/ground/gpu-ground";
 import { GPU_FPS_FLOOR, GPU_SLOW_SUSTAIN_MS, GPU_START_GRACE_MS, gpuAutoCapNext } from "../game/ground/gpu-cap";
 import { createHeroPack, debitPack, loadPack, type HeroPack } from "../game/ground/hero-pack";
+import { seedBuggyFromPack, type FieldPack } from "../game/ground/field-pack";
 import { hostEffectOfParts, type ModifierPart } from "../game/modifiers";
 import {
   boomZoomAfterPinch,
@@ -473,9 +474,12 @@ import {
 } from "../game/waypoints";
 import WaypointNav from "./WaypointNav";
 import {
+  GUN_FEED_CAP,
   GUN_FEED_MARK,
+  GUN_FEED_PER_SHOT,
   buggyDeployCarried,
   buggyDestroyed,
+  buggyFeedSupplies,
   buggyGunFire,
   buggyHullPoints,
   buggyJudgeHullUnits,
@@ -1533,6 +1537,12 @@ function GroundCommandPanel({
   onLoadPack,
   onBaseShip,
   onStockBunker,
+  onFeedBunker,
+  fieldPackSupplies,
+  onFieldPackLoad,
+  onFieldPackUnload,
+  buggyFeed,
+  onSeedBuggy,
   onClose,
 }: {
   t: GroundT;
@@ -1545,6 +1555,16 @@ function GroundCommandPanel({
   onLoadPack?: (amount: number) => void;
   onBaseShip?: (siteId: string, data: Record<string, unknown>, label: string) => void;
   onStockBunker?: (bunkerId: string, amount: number) => void;
+  /** FEED SUPPLIES (Nov 26 2026): pack of record → depot, by hand. */
+  onFeedBunker?: (bunkerId: string, amount: number) => void;
+  fieldPackSupplies?: number;
+  /** Load the pack OF RECORD from colony stores (fieldPackFn). */
+  onFieldPackLoad?: (amount: number) => void;
+  /** Put the pack of record's supplies back into colony stores. */
+  onFieldPackUnload?: (amount: number) => void;
+  /** The standing buggy's feed aboard (null = no buggy here). */
+  buggyFeed?: number | null;
+  onSeedBuggy?: (amount: number) => void;
   onClose: () => void;
 }) {
   const heldBunkers = beachhead.bunkers.filter(
@@ -1590,6 +1610,43 @@ function GroundCommandPanel({
         </div>
         {(packStores ?? 0) <= 0 && (packCount ?? 0) <= 0 && (
           <p className="mt-1 text-[13px] font-medium text-red-300">{t("ground.pack.noneAnywhere", "No supplies anywhere — the stores are empty and so is your pack.")}</p>
+        )}
+        {buggyFeed != null && (
+          <div className="mt-2 border-t border-white/10 pt-2" data-testid="ground-cmd-buggy-feed">
+            <p className="text-[13px] leading-snug text-white/85">
+              {t("ground.pack.buggyLine", "Buggy feed: {n} / {cap} aboard — her gun eats {per} a shot.", { n: Math.floor(buggyFeed), cap: GUN_FEED_CAP, per: GUN_FEED_PER_SHOT })}
+            </p>
+            <button type="button" data-testid="ground-cmd-buggy-seed"
+              disabled={!onSeedBuggy || (packCount ?? 0) <= 0 || buggyFeed >= GUN_FEED_CAP}
+              onClick={() => { sound.click(); onSeedBuggy?.(50); }}
+              className="mt-1.5 flex min-h-[44px] items-center rounded-lg border border-emerald-200/40 bg-emerald-950/60 px-3 text-[13px] font-semibold text-emerald-50 disabled:opacity-50">
+              🎒 {t("ground.pack.seedBuggy", "Feed supplies — seed the buggy (50)")}
+            </button>
+            {(packCount ?? 0) <= 0 && (
+              <p className="mt-1 text-[11px] text-white/50">{t("ground.pack.seedNeedsPack", "Your pack is empty — load it above, then seed her.")}</p>
+            )}
+          </div>
+        )}
+        {onFieldPackLoad && (
+          <div className="mt-2 border-t border-white/10 pt-2" data-testid="ground-cmd-fieldpack">
+            <p className="text-[13px] leading-snug text-white/85">
+              {t("ground.pack.recordLine", "Pack of record: {n} supplies — the carried inventory that persists: everything loadable rides in it, Feed spends from it, presets snapshot it.", { n: Math.floor(fieldPackSupplies ?? 0) })}
+            </p>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              <button type="button" data-testid="ground-cmd-fieldpack-load"
+                disabled={(homeSupplies ?? 0) <= 0}
+                onClick={() => { sound.click(); onFieldPackLoad(50); }}
+                className="flex min-h-[44px] items-center rounded-lg border border-white/20 px-3 text-[13px] font-semibold text-white/85 disabled:opacity-50">
+                {t("ground.pack.recordLoad", "Load the pack (50)")}
+              </button>
+              <button type="button" data-testid="ground-cmd-fieldpack-unload"
+                disabled={!onFieldPackUnload || (fieldPackSupplies ?? 0) <= 0}
+                onClick={() => { sound.click(); onFieldPackUnload?.(50); }}
+                className="flex min-h-[44px] items-center rounded-lg border border-white/20 px-3 text-[13px] font-semibold text-white/85 disabled:opacity-50">
+                {t("ground.pack.recordUnload", "Put back (50)")}
+              </button>
+            </div>
+          </div>
         )}
       </div>
       {forwardBases.length === 0 && heldBunkers.length === 0 && (
@@ -1692,17 +1749,31 @@ function GroundCommandPanel({
                     max: mounts.max,
                   })}
                 </span>
-                <button type="button" data-testid={`ground-cmd-stock-${b.id}`}
-                  disabled={!onStockBunker || (homeSupplies ?? 0) < 50}
-                  onClick={() => { sound.click(); onStockBunker?.(b.id, 50); }}
-                  className="flex min-h-[44px] items-center rounded-lg border border-emerald-200/40 bg-emerald-950/60 px-3 text-[13px] font-semibold text-emerald-50 disabled:opacity-50">
-                  {t("ground.command.stock50", "Stock 50")}
-                </button>
+                <span className="flex gap-1.5">
+                  <button type="button" data-testid={`ground-cmd-stock-${b.id}`}
+                    disabled={!onStockBunker || (homeSupplies ?? 0) < 50}
+                    onClick={() => { sound.click(); onStockBunker?.(b.id, 50); }}
+                    className="flex min-h-[44px] items-center rounded-lg border border-emerald-200/40 bg-emerald-950/60 px-3 text-[13px] font-semibold text-emerald-50 disabled:opacity-50">
+                    {t("ground.command.stock50", "Stock 50")}
+                  </button>
+                  <button type="button" data-testid={`ground-cmd-feed-${b.id}`}
+                    disabled={!onFeedBunker || (fieldPackSupplies ?? 0) < 1}
+                    onClick={() => { sound.click(); onFeedBunker?.(b.id, 50); }}
+                    title={t("ground.command.feedHint", "Feed this depot from your backpack — by hand, where you stand.")}
+                    className="flex min-h-[44px] items-center rounded-lg border border-amber-200/40 bg-amber-950/60 px-3 text-[13px] font-semibold text-amber-50 disabled:opacity-50">
+                    🎒 {t("ground.command.feed50", "Feed 50")}
+                  </button>
+                </span>
               </div>
             );
           })}
           {(homeSupplies ?? 0) < 50 && (
             <p className="mt-1 text-[11px] text-white/50">{t("ground.command.stockShort", "Home stores hold fewer than 50 supplies — the stock door waits on the stores.")}</p>
+          )}
+          {onFeedBunker && (
+            <p className="mt-1 text-[11px] text-white/50">
+              {t("ground.command.packLine", "Your pack of record holds {n} supplies — Feed spends from it, by hand.", { n: Math.floor(fieldPackSupplies ?? 0) })}
+            </p>
           )}
         </div>
       )}
@@ -2207,6 +2278,10 @@ export default function GroundView({
   homeGas,
   onBaseShip,
   onStockBunker,
+  onFeedBunker,
+  fieldPackSupplies,
+  onFieldPackLoad,
+  onFieldPackUnload,
   packState,
   defenseLevel,
   onDeployPack,
@@ -2325,6 +2400,13 @@ export default function GroundView({
   /** Stock a held bunker's depot from home stores (the beachhead
    *  "stock" verb) — supplies moved from boots on the ground. */
   onStockBunker?: (bunkerId: string, amount: number) => void;
+  /** FEED SUPPLIES (Nov 26 2026): feed a held bunker's depot from
+   *  the pack OF RECORD (the beachhead "feed" verb) — the by-hand
+   *  door, from boots on the ground. */
+  onFeedBunker?: (bunkerId: string, amount: number) => void;
+  /** The pack of record's supplies (state.fieldPack) — the feed
+   *  door's HAVE line on the ground. */
+  fieldPackSupplies?: number;
   /** The player's turret-pack state (inventory + fielded) — the
    *  ground build door reads it; deployment itself rides
    *  onDeployPack to the shared both-chairs verb. */
@@ -5130,6 +5212,33 @@ export default function GroundView({
       setPadNote(null);
     }
     syncPackUi();
+  };
+  // FEED SUPPLIES — PACK → BUGGY (owner, Nov 26 2026): on foot,
+  // beside your own buggy, seed her gun feed from the pack. The
+  // session pack adapts to the field-pack shape for the one call
+  // (field-pack.ts owns the verb); her feed aboard persists home
+  // through the vehicle record, as every buggy truth does.
+  const seedBuggyAmount = (amount: number) => {
+    const p = packRef.current;
+    const buggy = vehRef.current.buggy;
+    if (!p || !buggy) return;
+    const fp: FieldPack = { supplies: p.pack, goods: {}, medpacks: { standard: 0, strong: 0 }, modules: [] };
+    const r = seedBuggyFromPack(fp, buggy, amount);
+    if (r.moved > 0) {
+      p.pack = fp.supplies;
+      packDryRef.current = false;
+      syncPackUi();
+      showPadNote(
+        t("ground.pack.seeded", "Seeded {n} supplies into the buggy — her gun stays fed ({feed} aboard).", {
+          n: r.moved,
+          feed: Math.floor(buggyFeedSupplies(buggy)),
+        }),
+        false,
+      );
+    } else if (r.error) {
+      showPadNote(r.error, true);
+      sound.error();
+    }
   };
   // THE FIRING THUMB STEERS (Slice 3): the fire pad registers its own
   // pointer here on press; the loop's move handler reads the same ref
@@ -16305,6 +16414,12 @@ export default function GroundView({
           onLoadPack={loadPackAmount}
           onBaseShip={onBaseShip}
           onStockBunker={onStockBunker}
+          onFeedBunker={onFeedBunker}
+          fieldPackSupplies={fieldPackSupplies}
+          onFieldPackLoad={onFieldPackLoad}
+          onFieldPackUnload={onFieldPackUnload}
+          buggyFeed={vehRef.current.buggy ? buggyFeedSupplies(vehRef.current.buggy) : null}
+          onSeedBuggy={seedBuggyAmount}
           onClose={() => setPanel(null)}
         />
       )}

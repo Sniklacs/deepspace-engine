@@ -264,17 +264,10 @@ function Cave({ state, now, onMuster, onToQuarters }: {
   // his front is carried around like the other four (said on the
   // wall below, in the portrait set's own words).
   const portrait = troopPortraitUrl(kind, race);
-  // THE TRUE MODELS (Nov 25–26 2026): the painted Wardens stand in
-  // their caves as real 3D holograms — the Nephilim first (the
-  // one-model proof), the Grays second (chain E: action pose, his
-  // shield source emitting its own glow). Every other figure keeps
-  // the flat road below.
-  const WARDEN_HOLO_3D: Partial<Record<string, string>> = {
-    nephilim: "/art/troops/nephilim-warden-holo.glb",
-    grays: "/art/troops/grays-warden-holo.glb",
-  };
-  const holo3dUrl = kind === "warden" ? (WARDEN_HOLO_3D[race] ?? null) : null;
-  const isHolo3D = holo3dUrl !== null;
+  // THE FIRST TRUE MODEL (Nov 25 2026): the painted Nephilim Warden
+  // stands in his cave as a real 3D hologram — the one-model proof the
+  // band builds on. Every other figure keeps the flat road below.
+  const isHolo3D = race === "nephilim" && kind === "warden";
   const hasBack = portrait === null && kind === "warden";
   const showBack = hasBack && facing > 120 && facing < 240;
   const squash = Math.abs(Math.cos((facing * Math.PI) / 180));
@@ -414,10 +407,10 @@ function Cave({ state, now, onMuster, onToQuarters }: {
           <span aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 rounded-full"
             style={{ boxShadow: "inset 0 0 34px rgba(255,179,92,.4), 0 0 26px rgba(255,179,92,.30)" }} />
         )}
-        {holo3dUrl ? (
+        {isHolo3D ? (
           <Suspense fallback={null}>
             <CaveHologram3D
-              modelUrl={holo3dUrl}
+              modelUrl="/art/troops/nephilim-warden-holo.glb"
               facing={facing}
               fallbackSrc={portrait ?? ""}
               alt={`${label(kind)} hologram — drag him to turn him, drag up or down to climb the ladder`}

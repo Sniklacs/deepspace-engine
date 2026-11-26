@@ -25,7 +25,7 @@ import type { GameState } from "../game/types";
 import { renderScale } from "../game/graphics-quality";
 import { useRegisterControlSurface } from "../game/windows/float-yield";
 import type { GameResult } from "../game/api";
-import { awardPilotXpFn, beachheadOrderFn, forwardBaseLaunchFn, forwardBaseShipFn, presenceStandFn, recoveryVerbFn, supplyTurretDryFn, turretPackClearWreckFn, turretPackDeployAtFn, turretPackDeployFn, turretPackDismantleFn, turretPackStockFn, turretPackWreckFn, vehicleMachinesSyncFn, waypointsSyncFn } from "../game/api";
+import { awardPilotXpFn, beachheadOrderFn, fieldPackFn, forwardBaseLaunchFn, forwardBaseShipFn, presenceStandFn, recoveryVerbFn, supplyTurretDryFn, turretPackClearWreckFn, turretPackDeployAtFn, turretPackDeployFn, turretPackDismantleFn, turretPackStockFn, turretPackWreckFn, vehicleMachinesSyncFn, waypointsSyncFn } from "../game/api";
 import { pilotLevelOf } from "../game/pilot-skills";
 import { shipArtUrl, shipName } from "../game/worldmap";
 import { groundShipArt } from "../game/ground/buggy-skins";
@@ -53,15 +53,22 @@ import {
   TURRET_KINDS,
   beachheadSummary,
   bunkerSize,
+  bunkerStarving,
   bunkerViewState,
   conversionProgress,
   fieldedKitAt,
   forceCounts,
   forcePower,
   kitWrecked,
+  moveBunkerQuote,
+  placeBunkerQuote,
   satelliteReadBeachhead,
   sameController,
   siegePainted,
+  starvationClock,
+  supplyLineCandidates,
+  supplyLinesInto,
+  supplyLinesOutOf,
   turretFeedPlanCombined,
   turretFeedPlanFor,
   turretMountState,
@@ -71,6 +78,7 @@ import {
   type ControllerRef,
   type TurretKind,
 } from "../game/war/beachheads";
+import { supplyLineReminderSuppressed, suppressSupplyLineReminder } from "../game/supply-line-reminder";
 import {
   MARCH_FIGURE_CAP,
   SCAN_FIGURES_ZOOM,
@@ -457,6 +465,11 @@ export default function BeachheadView({
   } | null>(null);
   const [moveWin, setMoveWin] = useState(false);
   const moveTotal = move ? TROOP_TYPES.reduce((n, k) => n + (move.counts[k] || 0), 0) : 0;
+  // §1G (Nov 26 2026): bunker move/build placement — armed from the
+  // bunker sheet; the next ground tap is the destination, quoted on
+  // the sheet (the model's own reads) before any order is issued.
+  const [placing, setPlacing] = useState<{ mode: "move"; bunkerId: string } | { mode: "build"; anchorId: string } | null>(null);
+  const [placeDest, setPlaceDest] = useState<{ x: number; y: number } | null>(null);
   /** The tactical frame the painter last engaged (probe + move reads). */
   const tacticalRef = useRef<{ bunkerId: string; rings: string[] } | null>(null);
   // What the painter drew for the range rings this frame (probe).
@@ -545,6 +558,11 @@ export default function BeachheadView({
   // Turret slice 1: the depot-stocking amount — opens empty (the
   // quantity-input law: a number field never arrives pre-filled).
   const [stockAmt, setStockAmt] = useState("");
+  // SUPPLY LINES (Nov 26 2026): the Completion-Law prompt's local
+  // dismissal — the durable per-login flag lives in
+  // game/supply-line-reminder.ts; this only re-renders the sheet
+  // the moment the toggle is tapped.
+  const [linePromptOff, setLinePromptOff] = useState(false);
   useEffect(() => { setPanelMin(false); setStockAmt(""); }, [selectedId]);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1268,6 +1286,36 @@ export default function BeachheadView({
       }
       ctx.restore();
     };
+    // SUPPLY LINES (Nov 26 2026): the placed lines stand on the
+    // ground itself — amber while they haul, rose and broken when
+    // cut, a pip at the fed end naming the haul's direction.
+    if (layerState.bunkers) {
+      for (const line of bh.supplyLines ?? []) {
+        const fromB = bh.bunkers.find((x) => x.id === line.fromBunkerId);
+        const toB = bh.bunkers.find((x) => x.id === line.toBunkerId);
+        if (!fromB || !toB) continue;
+        const [fx, fy] = toPx(fromB.x, fromB.y);
+        const [tx, ty] = toPx(toB.x, toB.y);
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(fx, fy);
+        ctx.lineTo(tx, ty);
+        if (line.cutAt) {
+          ctx.setLineDash([6, 5]);
+          ctx.strokeStyle = "rgba(248,113,113,0.85)";
+        } else {
+          ctx.strokeStyle = "rgba(251,191,36,0.75)";
+        }
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(tx, ty, 3, 0, Math.PI * 2);
+        ctx.fillStyle = line.cutAt ? "#f87171" : "#fbbf24";
+        ctx.fill();
+        ctx.restore();
+      }
+    }
     for (const b of bh.bunkers) {
       const [px, py] = toPx(b.x, b.y);
       if (px < -80 || px > W + 80 || py < -160 || py > H + 80) continue;
@@ -2298,6 +2346,17 @@ export default function BeachheadView({
     const W = canvas.clientWidth;
     const H = canvas.clientHeight;
     const ys = ySquashOf(canvas);
+    // §1G PLACEMENT (Nov 26 2026): with a bunker move/build armed,
+    // a tap on the ground IS the destination — convert it through
+    // the camera and hold it for the sheet's quote. Selection and
+    // the reposition arm are untouched; the placing state has its
+    // own Cancel (Exit Law — a stray tap never silently disarms).
+    if (placing) {
+      const wx = (px - W / 2) / cam.scale + cam.cx;
+      const wy = cam.cy - (py - H / 2) / (cam.scale * ys);
+      setPlaceDest({ x: Math.min(1, Math.max(0, wx)), y: Math.min(1, Math.max(0, wy)) });
+      return;
+    }
     let best: Bunker | null = null;
     // Pick radius grows with the structures themselves — at working zoom
     // a tap anywhere on the fortification selects it.
@@ -2506,6 +2565,59 @@ export default function BeachheadView({
   const issueStock = (label: string) => {
     if (!selected) return;
     issueStockAmount(selected.id, Math.max(0, Math.trunc(Number(stockAmt) || 0)), label);
+  };
+  // FEED SUPPLIES (Nov 26 2026): the by-hand door beside STOCK —
+  // the pack of record feeds the selected bunker's depot.
+  const issueFeedFromPack = (label: string) => {
+    if (!bh || !selected || !token || !onAction) return;
+    const amt = Math.max(0, Math.trunc(Number(stockAmt) || 0));
+    if (amt <= 0) return;
+    onAction(
+      () => beachheadOrderFn({ data: { token, beachheadId: bh.id, bunkerId: selected.id, verb: "feed", troops: ZERO_COUNTS, amount: amt } }),
+      label,
+    );
+  };
+  // SUPPLY LINES (Nov 26 2026): the line verbs — place names the
+  // FED bunker in bunkerId (the selected one) and the FEEDER in
+  // fromBunkerId; cut/repair/remove name the line itself.
+  const issueLinePlace = (fromBunkerId: string, label: string) => {
+    if (!bh || !selected || !token || !onAction) return;
+    onAction(
+      () => beachheadOrderFn({ data: { token, beachheadId: bh.id, bunkerId: selected.id, verb: "linePlace", troops: ZERO_COUNTS, fromBunkerId } }),
+      label,
+    );
+  };
+  const issueLineVerb = (verb: "lineCut" | "lineRepair" | "lineRemove", lineId: string, label: string) => {
+    if (!bh || !selected || !token || !onAction) return;
+    onAction(
+      () => beachheadOrderFn({ data: { token, beachheadId: bh.id, bunkerId: selected.id, verb, troops: ZERO_COUNTS, lineId } }),
+      label,
+    );
+  };
+  // MOVABLE BUNKERS + BUILD ANYWHERE (§1G, Nov 26 2026): the two
+  // placement orders. The sheet quotes them with the model's own
+  // reads first (moveBunkerQuote / placeBunkerQuote) — the order
+  // below is only ever issued past that read, and a move past the
+  // reach warning carries the player's explicit confirm.
+  const issueBunkerMove = (dest: { x: number; y: number }, takeDownLines: boolean, label: string) => {
+    if (!bh || !placing || placing.mode !== "move" || !token || !onAction) return;
+    const bunkerId = placing.bunkerId;
+    onAction(
+      () => beachheadOrderFn({ data: { token, beachheadId: bh.id, bunkerId, verb: "bunkerMove", troops: ZERO_COUNTS, toX: dest.x, toY: dest.y, takeDownLines } }),
+      label,
+    );
+    setPlacing(null);
+    setPlaceDest(null);
+  };
+  const issueBunkerPlace = (dest: { x: number; y: number }, label: string) => {
+    if (!bh || !placing || placing.mode !== "build" || !token || !onAction) return;
+    const anchorId = placing.anchorId;
+    onAction(
+      () => beachheadOrderFn({ data: { token, beachheadId: bh.id, bunkerId: anchorId, verb: "bunkerPlace", troops: ZERO_COUNTS, toX: dest.x, toY: dest.y } }),
+      label,
+    );
+    setPlacing(null);
+    setPlaceDest(null);
   };
   // DEFENSES (Oct 31 2026): the dismantle verbs — one per turret
   // family, both landing on the same card. Kit: the beachhead order
@@ -2999,10 +3111,23 @@ export default function BeachheadView({
             >
               {t("beachhead.stockBtn", "Stock supplies")}
             </button>
+            <button
+              type="button"
+              disabled={stockN <= 0 || (state.fieldPack?.supplies ?? 0) < 1 || depotFull}
+              onClick={() => issueFeedFromPack(t("beachhead.feedBtn", "Feed supplies"))}
+              data-testid="turret-feed-btn"
+              title={t("beachhead.feedHint", "Feed the depot from your backpack — the by-hand door.")}
+              className="min-h-[44px] rounded-lg border border-emerald-400/40 bg-black/60 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-emerald-200 hover:bg-black/80 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              🎒 {t("beachhead.feedBtn", "Feed supplies")}
+            </button>
             <span className="text-[11px] text-text-3">
               {t("beachhead.haveLine", "Have: {list}", {
                 list: t("beachhead.resPart", "{n} {res}", { n: Math.floor(res.supplies), res: t("beachhead.res.supplies", "supplies") }),
               })}
+            </span>
+            <span className="text-[11px] text-text-3">
+              {t("beachhead.packLine", "Pack: {n} supplies", { n: Math.floor(state.fieldPack?.supplies ?? 0) })}
             </span>
           </div>
           {depotFull ? (
@@ -3011,6 +3136,274 @@ export default function BeachheadView({
             <p className="mt-1 text-[11px] font-medium text-rose-200">{t("beachhead.stockNoSupplies", "No supplies in home stores.")}</p>
           ) : null}
         </div>
+      </div>
+    );
+  })() : null;
+
+  // ---- Supply LINES (Nov 26 2026 — beachhead-build slice 3) ----
+  // The line is a thing in the world now: laid from a feeder
+  // bunker to this one, drawn in the sheet, cut by the enemy,
+  // repaired by its holder. THE COMPLETION LAW: a bunker with
+  // guns and NO standing line in wears the prompt right here —
+  // pick the feeding bunker, done in the same shot — with the
+  // per-login "don't remind me" toggle beside it. The section
+  // serves BOTH ends (manage from either end): lines in (this
+  // bunker is fed) and lines out (this bunker feeds) both stand
+  // here with their verbs.
+  const panelLines = canBuild && selected && bh && token && onAction ? (() => {
+    const linesIn = supplyLinesInto(bh, selected.id);
+    const linesOut = supplyLinesOutOf(bh, selected.id);
+    const standingIn = linesIn.filter((l) => !l.cutAt);
+    const candidates = supplyLineCandidates(bh, viewer, selected.id);
+    const hasGuns = (selected.emplaced ?? []).length > 0;
+    const starving = bunkerStarving(bh, selected);
+    const promptOn = hasGuns && standingIn.length === 0 && !linePromptOff && !supplyLineReminderSuppressed(state);
+    const lineRow = (l: (typeof linesIn)[number], dir: "in" | "out") => (
+      <div key={l.id} className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5">
+        <span className={`text-[13px] ${l.cutAt ? "text-rose-200" : "text-white/85"}`}>
+          {dir === "in"
+            ? t("beachhead.lineIn", "Line in — from {id}", { id: l.fromBunkerId })
+            : t("beachhead.lineOut", "Line out — feeds {id}", { id: l.toBunkerId })}
+          {l.cutAt
+            ? l.cutCause === "capture"
+              ? ` · ${t("beachhead.lineCutCapture", "CUT — the ground in between was taken")}`
+              : ` · ${t("beachhead.lineCutState", "CUT")}`
+            : ` · ${t("beachhead.lineFlowing", "hauling")}`}
+        </span>
+        <span className="flex gap-1.5">
+          {l.cutAt ? (
+            <button type="button" data-testid={`line-repair-${l.id}`}
+              onClick={() => issueLineVerb("lineRepair", l.id, t("beachhead.lineRepair", "Repair the line"))}
+              className="flex min-h-[44px] items-center rounded-lg border border-emerald-200/40 bg-emerald-950/60 px-3 text-[13px] font-semibold text-emerald-50">
+              {t("beachhead.lineRepair", "Repair the line")}
+            </button>
+          ) : !sameController(l.placedBy, viewer) ? (
+            <button type="button" data-testid={`line-cut-${l.id}`}
+              onClick={() => issueLineVerb("lineCut", l.id, t("beachhead.lineCut", "Cut the line"))}
+              className="flex min-h-[44px] items-center rounded-lg border border-rose-200/40 bg-rose-950/60 px-3 text-[13px] font-semibold text-rose-50">
+              {t("beachhead.lineCut", "Cut the line")}
+            </button>
+          ) : null}
+          <button type="button" data-testid={`line-remove-${l.id}`}
+            onClick={() => issueLineVerb("lineRemove", l.id, t("beachhead.lineRemove", "Take the line down"))}
+            className="flex min-h-[44px] items-center rounded-lg border border-white/20 bg-black/50 px-3 text-[13px] font-semibold text-white/85">
+            {t("beachhead.lineRemove", "Take down")}
+          </button>
+        </span>
+      </div>
+    );
+    return (
+      <div className="mt-3 border-t border-line pt-3" data-testid="beachhead-lines">
+        <p className="text-xs font-semibold uppercase tracking-wider text-text-1">
+          {t("beachhead.linesTitle", "Supply lines")}
+        </p>
+        {starving && (
+          <p className="mt-1 text-xs font-semibold text-rose-200" data-testid="beachhead-starving">
+            {t("beachhead.starving", "STARVING — every line in is cut and the depot is dry. These guns stand silent until a line is repaired or feed arrives.")}
+          </p>
+        )}
+        {starving && (() => {
+          const clock = starvationClock(bh, selected, Date.now());
+          const hours = Math.floor(clock.hoursCutOff);
+          return (
+            <p className="mt-1 text-xs text-rose-100/85" data-testid="beachhead-desertion-clock">
+              {clock.sinceMs === null
+                ? t("beachhead.desertionStarts", "Cut off — the desertion countdown opens with the next supply tick. Reconnect this bunker before its men start walking.")
+                : clock.graceLeftMs > 0
+                  ? t("beachhead.desertionGrace", "Cut off for {h} h — desertion starts in {m} min. Reconnect this bunker or its men start walking.", { h: hours, m: Math.max(1, Math.ceil(clock.graceLeftMs / 60000)) })
+                  : clock.nextDesertionInMs === null
+                    ? t("beachhead.desertionGone", "Cut off for {h} h — {lost} deserted. Nobody stands here to lose.", { h: hours, lost: clock.deserted })
+                    : t("beachhead.desertionRunning", "Cut off for {h} h — {lost} deserted so far. The next man walks in {m} min unless a line stands again.", { h: hours, lost: clock.deserted, m: Math.max(1, Math.ceil(clock.nextDesertionInMs / 60000)) })}
+            </p>
+          );
+        })()}
+        {linesIn.map((l) => lineRow(l, "in"))}
+        {linesOut.map((l) => lineRow(l, "out"))}
+        {linesIn.length === 0 && linesOut.length === 0 && !promptOn && (
+          <p className="mt-1 text-[11px] text-text-3">{t("beachhead.noLines", "No lines touch this bunker yet.")}</p>
+        )}
+        {promptOn && (
+          <div className="mt-2 rounded-lg border border-amber-300/40 bg-amber-950/40 px-2.5 py-2" data-testid="beachhead-line-prompt">
+            <p className="text-[13px] font-semibold text-amber-100">
+              {t("beachhead.linePrompt", "This turret has no supply line. Set it now — pick the bunker that feeds it:")}
+            </p>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {candidates.map((c) => (
+                <button key={c.bunker.id} type="button" data-testid={`line-place-${c.bunker.id}`}
+                  onClick={() => issueLinePlace(c.bunker.id, t("beachhead.linePlace", "Lay the supply line"))}
+                  className="flex min-h-[44px] items-center rounded-lg border border-amber-200/50 bg-amber-900/70 px-3 text-[13px] font-semibold text-amber-50">
+                  {t("beachhead.lineCandidate", "{id} · depot {n} · {d} m", { id: c.bunker.id, n: Math.floor(c.depot), d: Math.round(c.dist) })}
+                </button>
+              ))}
+              {candidates.length === 0 && (
+                <span className="text-[12px] text-amber-100/70">
+                  {t("beachhead.lineNoCandidates", "No held bunker stands within 100 m — a line reaches 100 m and no more. Take nearer ground first.")}
+                </span>
+              )}
+            </div>
+            <label className="mt-2 flex items-center gap-2 text-[12px] text-amber-100/80">
+              <input
+                type="checkbox"
+                data-testid="beachhead-line-noremind"
+                onChange={(e) => {
+                  if (e.target.checked) {
+                    suppressSupplyLineReminder(state);
+                    setLinePromptOff(true);
+                  }
+                }}
+                className="h-4 w-4"
+              />
+              {t("beachhead.lineNoRemind", "Don't remind me again on this login")}
+            </label>
+          </div>
+        )}
+        {!promptOn && candidates.length > 0 && (
+          <div className="mt-2">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-text-3">
+              {t("beachhead.lineLay", "Lay a line into this bunker from:")}
+            </p>
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              {candidates
+                .filter((c) => !standingIn.some((l) => l.fromBunkerId === c.bunker.id))
+                .map((c) => (
+                  <button key={c.bunker.id} type="button" data-testid={`line-place-${c.bunker.id}`}
+                    onClick={() => issueLinePlace(c.bunker.id, t("beachhead.linePlace", "Lay the supply line"))}
+                    className="flex min-h-[44px] items-center rounded-lg border border-white/20 bg-black/50 px-3 text-[13px] font-semibold text-white/85">
+                    {t("beachhead.lineCandidate", "{id} · depot {n} · {d} m", { id: c.bunker.id, n: Math.floor(c.depot), d: Math.round(c.dist) })}
+                  </button>
+                ))}
+            </div>
+          </div>
+        )}
+        <p className="mt-1.5 text-[11px] text-text-3">
+          {t("beachhead.lineHint", "A standing line hauls feed from the feeder's depot into this one (100 m reach). A cut line starves the guns it fed — and a cut-off bunker's men desert on the clock.")}
+        </p>
+      </div>
+    );
+  })() : null;
+
+  // ---- POSITION — movable bunkers + build anywhere (§1G, Nov 26 2026) ----
+  // The base design is the player's: this sheet carries the move
+  // door (his own bunker, picked up and set down — depot, mounts,
+  // and garrison ride) and the build door (a new bunker where he
+  // taps, in a section where he holds ground, up to the struck
+  // allowance of 10). Arming either turns ground taps into the
+  // destination (pickBunker); the destination is QUOTED here with
+  // the model's own reads before any order issues — a move that
+  // would break a line's 100 m reach warns here first, names the
+  // lines, and only lands on the explicit confirm.
+  const mineToMove = !!selected && (
+    (!!selected.garrison && sameController(selected.garrison.owner, viewer)) ||
+    (!!selected.conversion && sameController(selected.conversion.by, viewer)) ||
+    (!selected.garrison && !selected.conversion && !!selected.controller && sameController(selected.controller, viewer))
+  );
+  const panelPlace = mineToMove && selected && bh && token && onAction ? (() => {
+    const cancel = () => { setPlacing(null); setPlaceDest(null); };
+    const btn = "flex min-h-[44px] items-center rounded-lg border border-white/20 bg-black/50 px-3 text-[13px] font-semibold text-white/85";
+    return (
+      <div className="mt-3 border-t border-line pt-3" data-testid="beachhead-place">
+        <p className="text-xs font-semibold uppercase tracking-wider text-text-1">
+          {t("beachhead.placeTitle", "Position — your ground, your design")}
+        </p>
+        {!placing && (
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            <button type="button" data-testid="bunker-move-arm"
+              onClick={() => { setPlacing({ mode: "move", bunkerId: selected.id }); setPlaceDest(null); }}
+              className={btn}>
+              {t("beachhead.moveBunker", "Move this bunker")}
+            </button>
+            <button type="button" data-testid="bunker-build-arm"
+              onClick={() => { setPlacing({ mode: "build", anchorId: selected.id }); setPlaceDest(null); }}
+              className={btn}>
+              {t("beachhead.buildBunker", "Build a new bunker")}
+            </button>
+          </div>
+        )}
+        {placing && !placeDest && (
+          <p className="mt-1 text-[12px] text-amber-100/85">
+            {placing.mode === "move"
+              ? t("beachhead.placeTapMove", "Tap the ground where this bunker stands next.")
+              : t("beachhead.placeTapBuild", "Tap the ground where the new bunker stands.")}
+            {" "}
+            <button type="button" data-testid="bunker-place-cancel" onClick={cancel} className="font-semibold text-white underline">
+              {t("beachhead.placeCancel", "Cancel")}
+            </button>
+          </p>
+        )}
+        {placing && placeDest && placing.mode === "move" && (() => {
+          const q = moveBunkerQuote(bh, placing.bunkerId, viewer, placeDest.x, placeDest.y);
+          if (!q.ok) return (
+            <div className="mt-1.5">
+              <p className="text-[12px] font-semibold text-rose-200">{q.error}</p>
+              <div className="mt-1.5 flex gap-1.5">
+                <button type="button" data-testid="bunker-place-repick" onClick={() => setPlaceDest(null)} className={btn}>{t("beachhead.placeRepick", "Pick another spot")}</button>
+                <button type="button" data-testid="bunker-place-cancel" onClick={cancel} className={btn}>{t("beachhead.placeCancel", "Cancel")}</button>
+              </div>
+            </div>
+          );
+          if (q.breaks.length > 0) return (
+            <div className="mt-1.5 rounded-lg border border-amber-300/40 bg-amber-950/40 px-2.5 py-2">
+              <p className="text-[12px] font-semibold text-amber-100">
+                {t("beachhead.moveBreaks", "That spot breaks the 100 m reach on: {lines}. Those lines come down if the move lands.", {
+                  lines: q.breaks.map((l) => `${l.fromBunkerId} → ${l.toBunkerId} (${Math.round(q.breakMeters[l.id])} m)`).join(", "),
+                })}
+              </p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                <button type="button" data-testid="bunker-move-confirm"
+                  onClick={() => issueBunkerMove(placeDest, true, t("beachhead.moveBunkerOrder", "Move the bunker"))}
+                  className="flex min-h-[44px] items-center rounded-lg border border-amber-200/50 bg-amber-900/70 px-3 text-[13px] font-semibold text-amber-50">
+                  {t("beachhead.moveAnyway", "Move anyway — take the lines down")}
+                </button>
+                <button type="button" data-testid="bunker-place-repick" onClick={() => setPlaceDest(null)} className={btn}>{t("beachhead.placeRepick", "Pick another spot")}</button>
+                <button type="button" data-testid="bunker-place-cancel" onClick={cancel} className={btn}>{t("beachhead.placeCancel", "Cancel")}</button>
+              </div>
+            </div>
+          );
+          return (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              <button type="button" data-testid="bunker-move-confirm"
+                onClick={() => issueBunkerMove(placeDest, false, t("beachhead.moveBunkerOrder", "Move the bunker"))}
+                className="flex min-h-[44px] items-center rounded-lg border border-emerald-200/40 bg-emerald-950/60 px-3 text-[13px] font-semibold text-emerald-50">
+                {t("beachhead.moveSetDown", "Set it down here")}
+              </button>
+              <button type="button" data-testid="bunker-place-repick" onClick={() => setPlaceDest(null)} className={btn}>{t("beachhead.placeRepick", "Pick another spot")}</button>
+              <button type="button" data-testid="bunker-place-cancel" onClick={cancel} className={btn}>{t("beachhead.placeCancel", "Cancel")}</button>
+            </div>
+          );
+        })()}
+        {placing && placeDest && placing.mode === "build" && (() => {
+          const q = placeBunkerQuote(bh, viewer, placeDest.x, placeDest.y);
+          if (!q.ok) return (
+            <div className="mt-1.5">
+              <p className="text-[12px] font-semibold text-rose-200">{q.error}</p>
+              <div className="mt-1.5 flex gap-1.5">
+                <button type="button" data-testid="bunker-place-repick" onClick={() => setPlaceDest(null)} className={btn}>{t("beachhead.placeRepick", "Pick another spot")}</button>
+                <button type="button" data-testid="bunker-place-cancel" onClick={cancel} className={btn}>{t("beachhead.placeCancel", "Cancel")}</button>
+              </div>
+            </div>
+          );
+          return (
+            <div className="mt-1.5">
+              <p className="text-[12px] text-text-2">
+                {t("beachhead.buildRead", "{sector} — a {size} stands there. Your placements in this section: {placed} of {allowance}.", {
+                  sector: q.sector?.label ?? "",
+                  size: q.size ?? "",
+                  placed: q.placed ?? 0,
+                  allowance: q.allowance ?? 10,
+                })}
+              </p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                <button type="button" data-testid="bunker-build-confirm"
+                  onClick={() => issueBunkerPlace(placeDest, t("beachhead.buildBunkerOrder", "Build the bunker"))}
+                  className="flex min-h-[44px] items-center rounded-lg border border-emerald-200/40 bg-emerald-950/60 px-3 text-[13px] font-semibold text-emerald-50">
+                  {t("beachhead.buildHere", "Build it here")}
+                </button>
+                <button type="button" data-testid="bunker-place-repick" onClick={() => setPlaceDest(null)} className={btn}>{t("beachhead.placeRepick", "Pick another spot")}</button>
+                <button type="button" data-testid="bunker-place-cancel" onClick={cancel} className={btn}>{t("beachhead.placeCancel", "Cancel")}</button>
+              </div>
+            </div>
+          );
+        })()}
       </div>
     );
   })() : null;
@@ -4017,6 +4410,25 @@ export default function BeachheadView({
             origin, and the one thing left to do. Both float over the
             map with pointer-events only on their controls, so the
             destination tap always reaches the ground it means. */}
+        {placing && (
+          <div
+            data-testid="beachhead-placing-banner"
+            className="pointer-events-none absolute left-1/2 top-[60px] z-30 flex w-[min(94vw,430px)] -translate-x-1/2 items-center gap-2 rounded-lg border border-amber-300/40 bg-amber-950/85 px-3 py-2 shadow-xl backdrop-blur-sm"
+          >
+            <p className="min-w-0 flex-1 text-[11px] font-semibold leading-snug text-amber-100">
+              {placing.mode === "move"
+                ? t("beachhead.placingMoveBanner", "🏗 Moving {id} — tap the ground where it stands next.", { id: placing.bunkerId })
+                : t("beachhead.placingBuildBanner", "🏗 Building a bunker — tap the ground where it stands.")}
+            </p>
+            <button
+              type="button"
+              onClick={() => { setPlacing(null); setPlaceDest(null); }}
+              className="pointer-events-auto min-h-[36px] flex-none rounded-md border border-white/25 px-2 text-[11px] font-semibold text-white"
+            >
+              {t("beachhead.moveCancel", "Cancel")}
+            </button>
+          </div>
+        )}
         {move && moveTotal > 0 && (
           <div
             data-testid="beachhead-move-banner"
@@ -4559,7 +4971,9 @@ export default function BeachheadView({
                   <div className="max-h-[46dvh] overflow-y-auto p-2.5">
                     {panelStatus}
                     {panelSupply}
+                    {panelLines}
                     {panelPlacing}
+                    {panelPlace}
                     {panelOrders}
                   </div>
                 )}
@@ -4727,7 +5141,9 @@ export default function BeachheadView({
           </div>
 
           {panelSupply}
+          {panelLines}
           {panelPlacing}
+          {panelPlace}
           {panelOrders}
         </div>
       ) : (
@@ -4788,6 +5204,28 @@ export default function BeachheadView({
               onAction(
                 () => beachheadOrderFn({ data: { token, beachheadId: bh.id, bunkerId, verb: "stock", troops: ZERO_COUNTS, amount } }),
                 t("ground.command.stock50", "Stock 50"),
+              );
+            }}
+            onFeedBunker={(bunkerId, amount) => {
+              if (!token || !onAction) return;
+              onAction(
+                () => beachheadOrderFn({ data: { token, beachheadId: bh.id, bunkerId, verb: "feed", troops: ZERO_COUNTS, amount } }),
+                t("ground.command.feed50", "Feed 50"),
+              );
+            }}
+            fieldPackSupplies={Math.floor(state.fieldPack?.supplies ?? 0)}
+            onFieldPackLoad={(amount) => {
+              if (!token || !onAction) return;
+              onAction(
+                () => fieldPackFn({ data: { token, verb: "load", good: "supplies", amount } }),
+                t("ground.pack.recordLoad", "Load the pack (50)"),
+              );
+            }}
+            onFieldPackUnload={(amount) => {
+              if (!token || !onAction) return;
+              onAction(
+                () => fieldPackFn({ data: { token, verb: "unload", good: "supplies", amount } }),
+                t("ground.pack.recordUnload", "Put back (50)"),
               );
             }}
             onDeployPack={(kind, bunkerId) => {
