@@ -741,21 +741,6 @@ export interface GameState {
    *  same canonical item family, second strength — `medpacks` above is
    *  the standard (25%) stack. See game/medpacks.ts MEDPACK_STRENGTHS. */
   medpacksStrong?: number;
-  /** THE FIELD PACK (game/ground/field-pack.ts; owner Nov 26 2026 —
-   *  "the backpack is the player's hands"): the pack OF RECORD, the
-   *  carried inventory that persists on the colony — supplies,
-   *  goods, medpacks and module identities on the hero's back.
-   *  Optional + lazily ensured (ensureFieldPack); the ground
-   *  session's hero-pack is its session gun ledger, seeded from
-   *  this record's supplies. Saved backpack presets snapshot THIS
-   *  record (snapshotFieldPack). */
-  fieldPack?: import("./ground/field-pack").FieldPack;
-  /** BACKPACK PRESETS (owner 2026-11-26) — the preset family's pack
-   *  book (ground/pack-kits.ts): the standing pack of record saved
-   *  as named snapshots (snapshotFieldPack paper — counts + module
-   *  ids, never the goods). On the ACCOUNT record beside fieldPack.
-   *  Optional for migration: initialized by ensurePackKits. */
-  packKits?: import("./ground/pack-kits").PackKitBook;
   marketSettled?: string[];
   marketEvents?: string[];
   // ---- REWARDS (game/rewards.ts; owner ruling Nov 5 2026) ----
@@ -967,17 +952,6 @@ export interface GameState {
    *  are board — the book resets with the season like the roster it
    *  assigns from. */
   squads?: import("./war/squads").SquadBook;
-  /** SQUAD PRESETS (owner 2026-11-26) — the preset family's squad
-   *  book (war/squad-presets.ts): standing squads saved WITH their
-   *  modules (picks + the part's lines on paper, never the part).
-   *  Optional for migration: initialized by ensureSquadPresets. */
-  squadPresets?: import("./war/squad-presets").SquadPresetBook;
-  /** BUNKER PRESETS (owner 2026-11-26) — the preset family's bunker
-   *  book (war/bunker-presets.ts): a bunker's turret setup saved as
-   *  an ordered kind list. On the ACCOUNT record, never on the
-   *  beachhead — contested ground changes hands, the book doesn't.
-   *  Optional for migration: initialized by ensureBunkerPresets. */
-  bunkerPresets?: import("./war/bunker-presets").BunkerPresetBook;
   /** THE BARRACKS HERO (owner revision 2026-10-22) — the hero
    *  assigned to the Barracks: the military training arm, with
    *  per-hero locked-in training experience (war/barracks-hero.ts).

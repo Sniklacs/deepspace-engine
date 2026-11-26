@@ -4,15 +4,18 @@
 //   THE HOLO — the colony ground (shared art, the game's own ground
 //     read) tilted over the emitter. On it stand the REAL radar
 //     posts: bunkers on the player's held beachheads carrying an
-//     emplaced radar-tower (war/beachheads bunkerDefenses +
-//     ground/ground-radar RADAR_TOWER_KIND — the counting sense).
+//     emplaced radar-tower or small-radar (war/beachheads
+//     bunkerDefenses + ground/ground-radar — the counting sense).
 //     Held bunkers without a tower stand hollow — they are the
 //     seats a post can be planted on.
 //   MODES — levers on the emitter base:
 //     WATCH      tap a post/bunker/waypoint to read it; SET COURSE
 //                designates it in that ground's real waypoint book.
 //     DROP RADAR tap a held bunker → the REAL emplace verb
-//                (beachheadOrderFn "emplace", turret radar-tower).
+//                (beachheadOrderFn "emplace") — the SAME door plants
+//                either post: the Small Radar (Defense Systems 1,
+//                half eye) or the Radar Tower (L4, full eye); a lever
+//                on the emitter base picks which (Hans, Nov 26 2026).
 //     DRAW RING  drag the ring's six handles by hand. The ring is a
 //                SESSION read — the game persists no perimeter ring
 //                record today (named gap, carved on the rim).
@@ -45,7 +48,7 @@ import OperationsRoomShell from "../OperationsRoomShell";
 import type { GameState } from "../../game/types";
 import type { Tab } from "../../game/nav-slots";
 import { bunkerDefenses, type Beachhead, type Bunker, type TurretKind } from "../../game/war/beachheads";
-import { RADAR_EYE_M, RADAR_TOWER_KIND, radarTowerHeld } from "../../game/ground/ground-radar";
+import { RADAR_EYE_M, RADAR_TOWER_KIND, SMALL_RADAR_EYE_M, SMALL_RADAR_KIND, radarGrade } from "../../game/ground/ground-radar";
 import { FIELD_D, FIELD_W } from "../../game/ground/ground-model";
 import {
   WORLD_WAYPOINT_SPAN, addWaypoint, removeWaypoint, setActiveWaypoint, waypointBookFor,
@@ -61,7 +64,7 @@ import { voiceEngine } from "../../game/voice/voice-engine";
 type Mode = "watch" | "drop" | "draw";
 const RANGES = [1, 2, 3] as const;
 
-interface Post { bh: Beachhead; bunker: Bunker; tower: boolean; held: boolean }
+interface Post { bh: Beachhead; bunker: Bunker; tower: boolean; small: boolean; held: boolean }
 
 function heldBy(b: Bunker, colonyId: string): boolean {
   return b.controller?.colonyId === colonyId || b.garrison?.owner?.colonyId === colonyId || b.conversion?.by?.colonyId === colonyId;
@@ -74,8 +77,9 @@ export default function RadarRoom({
   raceId?: string | null;
   onLeave: () => void;
   onNavigate: (tab: Tab) => void;
-  /** the real emplace verb (play.tsx: beachheadOrderFn emplace radar-tower) */
-  onEmplaceRadar: (beachheadId: string, bunkerId: string) => void;
+  /** the real emplace verb (play.tsx: beachheadOrderFn emplace <kind>) —
+   *  one door plants either radar post (Hans, Nov 26 2026). */
+  onEmplaceRadar: (beachheadId: string, bunkerId: string, kind: TurretKind) => void;
   /** persist a ground's waypoint book (play.tsx: waypointsSyncFn) */
   onWaypoints: (groundId: string, book: WaypointBook) => void;
 }) {
@@ -88,21 +92,26 @@ export default function RadarRoom({
   const planeRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{ kind: "handle"; i: number } | null>(null);
 
+  const [dropKind, setDropKind] = useState<TurretKind>(SMALL_RADAR_KIND as TurretKind);
   const posts: Post[] = useMemo(() => {
     const out: Post[] = [];
     for (const bh of state.beachheads ?? []) {
       for (const b of bh.bunkers) {
         const held = heldBy(b, colonyId);
         const tower = bunkerDefenses(b).some((k) => k.kind === RADAR_TOWER_KIND);
-        if (tower || held) out.push({ bh, bunker: b, tower, held });
+        const small = bunkerDefenses(b).some((k) => k.kind === SMALL_RADAR_KIND);
+        if (tower || small || held) out.push({ bh, bunker: b, tower, small, held });
       }
     }
     return out;
   }, [state.beachheads, colonyId]);
 
   const towers = posts.filter((p) => p.tower && p.held);
-  const towerHeld = useMemo(
-    () => (state.beachheads ?? []).some((bh) => radarTowerHeld(bh, colonyId)),
+  const watchGrade = useMemo(
+    () => (state.beachheads ?? []).reduce<ReturnType<typeof radarGrade>>(
+      (acc, bh) => (acc === "big" ? acc : (radarGrade(bh, colonyId) ?? acc)),
+      null,
+    ),
     [state.beachheads, colonyId],
   );
   const homeBook = useMemo(
@@ -112,11 +121,13 @@ export default function RadarRoom({
   const stand = state.presence?.stand && state.presence.stand.groundId === HOME_GROUND_ID ? state.presence.stand : null;
   const range = RANGES[rangeIdx];
 
-  const semiraLine = !towerHeld
-    ? "No tower stands on held ground, so the watch is blind. Plant a radar post and this table wakes."
-    : towers.length === 1
-      ? "One tower holds the perimeter. Its eye reaches five miles — what crosses inside a fight, it counts."
-      : `${towers.length} towers hold the perimeter. The ring is only as honest as the ground under it.`;
+  const semiraLine = watchGrade === null
+    ? "No radar stands on held ground, so the watch is blind. Plant a radar post and this table wakes."
+    : watchGrade === "small"
+      ? "A small radar holds the perimeter. Its eye reaches two and a half miles — what crosses inside a fight, it counts."
+      : towers.length === 1
+        ? "One tower holds the perimeter. Its eye reaches five miles — what crosses inside a fight, it counts."
+        : `${towers.length} towers hold the perimeter. The ring is only as honest as the ground under it.`;
 
   const pct = (e: RPointerEvent) => {
     const r = planeRef.current!.getBoundingClientRect();
@@ -131,7 +142,7 @@ export default function RadarRoom({
     if (mode === "draw") return;
     const p = pct(e);
     if (mode === "drop") {
-      setNote("A post stands on a bunker, not bare dirt — tap one of your held bunkers and the tower goes up there.");
+      setNote("A post stands on a bunker, not bare dirt — tap one of your held bunkers and the post goes up there.");
       return;
     }
     // WATCH: plant the waypoint at the tapped ground (the real book).
@@ -238,21 +249,21 @@ export default function RadarRoom({
           {/* REAL posts + held seats, at their bunkers' true positions */}
           {posts.map((p) => (
             <button key={p.bunker.id} type="button" data-post="1" data-testid={`radar-post-${p.bunker.id}`}
-              aria-label={p.tower ? `Radar post on ${p.bh.name}` : `Held bunker on ${p.bh.name} — no tower yet`}
+              aria-label={p.tower ? `Radar post on ${p.bh.name}` : p.small ? `Small radar on ${p.bh.name}` : `Held bunker on ${p.bh.name} — no radar yet`}
               className="absolute -translate-x-1/2 -translate-y-1/2"
               style={{ left: `${p.bunker.x * 100}%`, top: `${p.bunker.y * 100}%`, width: "13%", touchAction: "manipulation" }}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={() => {
                 setSelected(`post:${p.bunker.id}`);
                 if (mode === "drop") {
-                  if (p.tower) setNote("A tower already stands on that bunker.");
+                  if (p.tower || p.small) setNote("A radar already stands on that bunker.");
                   else if (!p.held) setNote("That ground is not held — a post only stands on your own ground.");
-                  else { onEmplaceRadar(p.bh.id, p.bunker.id); setNote(`Planting the radar tower on ${p.bh.name} — the bench pays its way.`); }
+                  else { onEmplaceRadar(p.bh.id, p.bunker.id, dropKind); setNote(`Planting the ${dropKind === SMALL_RADAR_KIND ? "small radar" : "radar tower"} on ${p.bh.name} — the bench pays its way.`); }
                 }
               }}
             >
-              {p.tower ? (
-                <img src={TURRET_SPRITES[RADAR_TOWER_KIND as TurretKind]} alt="" draggable={false}
+              {p.tower || p.small ? (
+                <img src={TURRET_SPRITES[(p.tower ? RADAR_TOWER_KIND : SMALL_RADAR_KIND) as TurretKind]} alt="" draggable={false}
                   className="w-full drop-shadow-[0_0_10px_rgba(56,189,248,.8)]" />
               ) : (
                 <TroopFigure kind="longeye" raceId={raceId} className="mx-auto w-3/5 opacity-70" />
@@ -286,6 +297,20 @@ export default function RadarRoom({
             {label}
           </button>
         ))}
+        {/* which post the drop plants — the same door, both posts
+            (Hans, Nov 26 2026): the small radar from Defense Systems 1,
+            the tower from L4. Shown only while DROP RADAR stands. */}
+        {mode === "drop" && (
+          <span className="flex items-end gap-2" role="group" aria-label="Radar post to plant">
+            {([[SMALL_RADAR_KIND, "SMALL RADAR"], [RADAR_TOWER_KIND, "RADAR TOWER"]] as [string, string][]).map(([k, label]) => (
+              <button key={k} type="button" data-testid={`radar-drop-${k}`} aria-pressed={dropKind === k}
+                onClick={() => setDropKind(k as TurretKind)}
+                className={`rounded-t-full border px-3 pb-2 pt-3 text-[10px] font-bold tracking-widest ${dropKind === k ? "border-amber-200/80 bg-amber-400/25 text-amber-50" : "border-white/20 bg-black/40 text-white/60"}`}>
+                {label}
+              </button>
+            ))}
+          </span>
+        )}
         {/* range dial on the emitter rim */}
         <button type="button" data-testid="radar-range-dial" aria-label={`Range dial — currently times ${range}`}
           onClick={() => setRangeIdx((i) => (i + 1) % RANGES.length)}
@@ -345,8 +370,8 @@ export default function RadarRoom({
 
       {/* facts carved on the emitter rim — no plate, no deck traffic */}
       <div data-testid="radar-rim" className="absolute bottom-[2%] right-[2%] w-[46%] max-w-sm text-right text-[11.5px] leading-relaxed text-white/75">
-        <p>{towerHeld ? `${towers.length} tower${towers.length === 1 ? "" : "s"} held · eye ${Math.round(RADAR_EYE_M * range).toLocaleString()} m at ×${range}` : "NO TOWER HELD — the watch is blind"}</p>
-        <p>Contacts: none stand on this surface — the tower counts them inside a live ground fight, presence-grade only. Cloaked passes show nothing, by law.</p>
+        <p>{watchGrade ? (watchGrade === "big" ? `${towers.length} tower${towers.length === 1 ? "" : "s"} held · eye ${Math.round(RADAR_EYE_M * range).toLocaleString()} m at ×${range}` : `small radar held · eye ${Math.round(SMALL_RADAR_EYE_M * range).toLocaleString()} m at ×${range}`) : "NO RADAR HELD — the watch is blind"}</p>
+        <p>Contacts: none stand on this surface — the radar counts them inside a live ground fight, presence-grade only. Cloaked passes show nothing, by law.</p>
         <p>Ring + post drag are session reads: the game keeps no perimeter-ring record, and a post moves only by emplacing on its bunker. JUMP THERE does not exist — SET COURSE is the true verb.</p>
         {note ? <p data-testid="radar-note" className="text-amber-100/90">{note}</p> : null}
       </div>

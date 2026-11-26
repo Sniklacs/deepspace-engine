@@ -67,13 +67,9 @@
 //   · The Lab's bench fits (beam turret / armor skirts / cargo pods
 //     as abstract toggles) have no game verb as toggles; the bench
 //     carries the game's real fitting path instead — locker pieces.
-import { lazy, Suspense, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { PointerEvent as RPointerEvent } from "react";
 import OperationsRoomShell from "../OperationsRoomShell";
-
-/** The true 3D machine — lazy, so three.js loads only when the
- *  yard opens (the Cave's pattern). */
-const ModelStage3D = lazy(() => import("../ModelStage3D"));
 import type { GameState } from "../../game/types";
 import type { Tab } from "../../game/nav-slots";
 import {
@@ -95,20 +91,6 @@ import { shipLoadoutRead } from "../../game/ship-loadout-read";
 import type { VehicleFitChange, VehicleId, FitContext } from "../../game/vehicle-loadouts";
 import { roomSkinResolution } from "../../game/rooms-art";
 import { voiceEngine } from "../../game/voice/voice-engine";
-
-/** THE CRADLE STANDS — every race's own frigate as a true 3D model
- *  (Nov 29 2026 widening, Hans: "all the skins need to be added").
- *  The Watchers keep their proven v3 gold command ship; the other
- *  five races stand on their painted frigate GLBs. Other classes
- *  have no models yet and keep the flat road — named, not hidden. */
-const FRIGATE_MODEL_3D: Partial<Record<string, string>> = {
-  watchers: "/art/ships/watcher-command-ship-3d.glb",
-  grays: "/art/ships/grays-frigate-3d.glb",
-  nephilim: "/art/ships/nephilim-frigate-3d.glb",
-  anunnaki: "/art/ships/anunnaki-frigate-3d.glb",
-  ashtar: "/art/ships/ashtar-frigate-3d.glb",
-  draconians: "/art/ships/draconians-frigate-3d.glb",
-};
 
 /** Ohya's standing cut — the game's own hero body art (the same
  *  cut family the ground nameplates carry), at his yard post. */
@@ -223,14 +205,8 @@ export default function ShipyardRoom({
         </p>
       ) : null}
 
-      {/* THE WINDOW — the hull herself on the cradle, touch-spin.
-          THE TRUE MODELS (Nov 26 2026; EVERY RACE Nov 29 2026): each
-          race's own frigate stands on this cradle as a real 3D model
-          when the wheel rests on her frigate; her flat art is the
-          model's loading/failure face, and the other classes (no
-          models exist yet) keep the flat road. */}
-      <CradleHull art={art} name={shipName(race, cls)} cls={cls}
-        modelUrl={cls === "frigate" ? (FRIGATE_MODEL_3D[race] ?? null) : null} />
+      {/* THE WINDOW — the hull herself on the cradle, touch-spin */}
+      <CradleHull art={art} name={shipName(race, cls)} cls={cls} />
 
       {/* yard plate under the glass (Lab: left 50%, top 67.1%, w 58%) */}
       <p className="absolute left-1/2 top-[65.5%] w-[72%] -translate-x-1/2 text-center text-[13px] font-semibold text-teal-50/90"
@@ -363,7 +339,7 @@ export default function ShipyardRoom({
 /** The hull on the cradle: real game ship art, touch-spin by dragging
  *  the hull herself. Past edge-on the art carries around (mirrored),
  *  the Barracks carry-around for a single-view cut. */
-function CradleHull({ art, name, cls, modelUrl }: { art: string | null; name: string; cls: ShipClass; modelUrl?: string | null }) {
+function CradleHull({ art, name, cls }: { art: string | null; name: string; cls: ShipClass }) {
   const [rot, setRot] = useState(0);
   const drag = useRef<{ x: number; rot: number } | null>(null);
   const onPointer = (kind: "down" | "move" | "up") => (e: RPointerEvent<HTMLDivElement>) => {
@@ -377,19 +353,7 @@ function CradleHull({ art, name, cls, modelUrl }: { art: string | null; name: st
   return (
     <div className="absolute left-[8.8%] top-[10.8%] flex h-[52%] w-[58%] touch-none flex-col items-center justify-center"
       data-testid="shipyard-cradle" onPointerDown={onPointer("down")} onPointerMove={onPointer("move")} onPointerUp={onPointer("up")}>
-      {modelUrl && art ? (
-        <div className="flex max-h-[82%] w-full items-center justify-center" data-testid="shipyard-cradle-model">
-          <Suspense fallback={null}>
-            <ModelStage3D
-              modelUrl={modelUrl}
-              facing={rot}
-              fallbackSrc={art}
-              alt={`${name} — a true 3D model; drag her to turn her`}
-              className="block w-full max-w-[520px]"
-              style={{ filter: "drop-shadow(0 14px 14px rgba(0,0,0,.65))" }} />
-          </Suspense>
-        </div>
-      ) : art ? (
+      {art ? (
         <img src={art} alt="" aria-hidden="true" draggable={false}
           className="max-h-[82%] w-auto max-w-full object-contain"
           style={{ transform: `scaleX(${(flip ? -1 : 1) * Math.max(0.12, squash)})`, filter: "drop-shadow(0 14px 14px rgba(0,0,0,.65))" }} />

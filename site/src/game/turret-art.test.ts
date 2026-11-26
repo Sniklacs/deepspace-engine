@@ -19,8 +19,8 @@ import {
 const PUBLIC = join(import.meta.dir, "..", "..", "public");
 
 describe("turret art wave — every kind has a face", () => {
-  test("all 14 fieldable kinds carry a painting and a sprite", () => {
-    expect(TURRET_KINDS.length).toBe(14);
+  test("all 15 fieldable kinds carry a painting and a sprite", () => {
+    expect(TURRET_KINDS.length).toBe(15);
     expect(turretArtComplete()).toBe(true);
     for (const kind of TURRET_KINDS) {
       expect(TURRET_PAINTINGS[kind]).toBe(`/art/turrets/${kind}.webp`);
@@ -43,7 +43,7 @@ describe("turret art wave — every kind has a face", () => {
 });
 
 describe("turret wrecks — every kind has a destroyed face (Oct 31 2026)", () => {
-  test("all 14 fieldable kinds carry a wreck painting and a wreck sprite", () => {
+  test("all 15 fieldable kinds carry a wreck painting and a wreck sprite", () => {
     expect(turretWreckArtComplete()).toBe(true);
     for (const kind of TURRET_KINDS) {
       expect(TURRET_WRECK_PAINTINGS[kind]).toBe(`/art/turrets/wrecks/${kind}-wreck.webp`);

@@ -438,7 +438,7 @@ export default function AppShell({
           in the frame beside the window layer so he survives tab
           switches. His whole existence is the Settings toggle:
           adjutantPopups OFF = he does not stand in the rooms at all. */}
-      <HelpGuideHost state={state} groundMode={groundMode} doorStands={tab === "colony"} />
+      <HelpGuideHost state={state} groundMode={groundMode} />
       {/* The global 🤝 (owner 2026-10-02): always visible when alliance mates
           can use help ticks or a distress beacon is up — on every tab. */}
       {onAction && !groundMode && (

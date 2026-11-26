@@ -92,8 +92,18 @@ export interface Squad {
   homeBunkerId: string | null;
   insideBunkerId: string | null;
   patrolAxis: "EW" | "NS" | null;
-  patrolDir: number; // +1 / -1 along the axis
+  patrolDir: number; // +1 / -1 along the axis — and along a route (below)
   patrolAnnounced: boolean;
+  /** THE PLAYER'S ROUTE (owner, Nov 26 2026 — PATROLS in the POV):
+   *  waypoints the commander placed on the radar, in the order he
+   *  placed them (1 is the start). While it stands, the patrol
+   *  walks HIS route — forward through the points, then REVERSES
+   *  back down the same points — never the axis lines. Null = no
+   *  route; the axis patrol (patrol-ew / patrol-ns) is the older
+   *  quick door and clears this when it lands. */
+  patrolRoute: { x: number; z: number }[] | null;
+  /** The route point the squad is currently walking toward. */
+  patrolWp: number;
   firing: boolean;
   /** True while the squad is firing on its own defense (the fire
    *  step sets it) — distinct from an ordered engage/cover-fire. */
@@ -228,6 +238,7 @@ export function createParty(scene: GroundScene): PartyState {
     })),
     order: "follow", homeBunkerId: null, insideBunkerId: null,
     patrolAxis: null, patrolDir: 1, patrolAnnounced: false, firing: false,
+    patrolRoute: null, patrolWp: 0,
     defensiveFire: false, targetId: null, shotsFired: 0, hurtAt: -99,
     designatedId: null, designatedLostS: 0,
     carryingHero: false, extractPhase: null, pickupT: 0,
@@ -326,6 +337,7 @@ function setOrder(p: PartyState, s: Squad, order: OrderKind, ackKey: string): Ha
   s.order = order; s.defensiveFire = false; // a fresh order resets the defense
   s.designatedId = null; s.designatedLostS = 0; // …and replaces any designation (the ATTACK case re-marks after this)
   s.patrolAnnounced = order === "patrol" ? s.patrolAnnounced : false;
+  if (order !== "patrol") s.patrolRoute = null; // a fresh order replaces the route too (the route verb re-sets it after this, below)
   if (order !== "patrol") s.patrolAxis = s.patrolAxis;
   s.firing = order === "engage" || order === "cover-fire";
   say(p, s.n, ackKey, { n: s.n });
@@ -368,8 +380,8 @@ export function giveOrder(
       if (b?.bunkerId) { s.homeBunkerId = b.bunkerId; s.targetX = b.cx; s.targetZ = b.cz; }
       return setOrder(p, s, "return-bunker", "ground.comms.ackReturn");
     }
-    case "patrol-ew": s.patrolAxis = "EW"; return setOrder(p, s, "patrol", "ground.comms.ackPatrol");
-    case "patrol-ns": s.patrolAxis = "NS"; return setOrder(p, s, "patrol", "ground.comms.ackPatrol");
+    case "patrol-ew": s.patrolAxis = "EW"; s.patrolRoute = null; return setOrder(p, s, "patrol", "ground.comms.ackPatrol");
+    case "patrol-ns": s.patrolAxis = "NS"; s.patrolRoute = null; return setOrder(p, s, "patrol", "ground.comms.ackPatrol");
     case "occupy": {
       const b = nearestOccupiable(scene, s);
       if (!b?.bunkerId) { say(p, s.n, "ground.comms.noBunker", { n: s.n }); return { kind: "ack", squad: s.n }; }
@@ -389,7 +401,7 @@ export function giveOrder(
         say(p, s.n, "ground.comms.noTarget", { n: s.n });
         return { kind: "ack", squad: s.n };
       }
-      s.order = "attack"; s.defensiveFire = false; s.patrolAnnounced = false;
+      s.order = "attack"; s.defensiveFire = false; s.patrolAnnounced = false; s.patrolRoute = null;
       s.designatedId = m.id; s.designatedLostS = 0;
       s.firing = false; // until the first round actually leaves — the fire step owns the muzzle truth
       say(p, s.n, "ground.comms.ackAttack", { n: s.n, kind: m.kind });
@@ -400,6 +412,40 @@ export function giveOrder(
     case "follow": return setOrder(p, s, "follow", "ground.comms.ackFollow");
     case "extract": s.extractPhase = "to-hero"; return setOrder(p, s, "extract", "ground.comms.ackExtract");
   }
+}
+
+/** SET A PATROL ROUTE (owner, Nov 26 2026 — PATROLS in the POV):
+ *  the wheel's PATROL clip commits through here. The waypoints are
+ *  the commander's own, placed on the radar in his order — waypoint
+ *  1 is the start. The squad walks them FORWARD (1→2→3→4), then
+ *  REVERSES back down the same points (4→3→2→1), back and forth —
+ *  the movement step owns the walk; this verb owns the standing
+ *  order. A route needs at least two points (the clip's EXECUTE
+ *  never stands below two; the verb judges it too, and answers
+ *  honestly instead of half-standing an order). A wiped squad
+ *  answers silence, like every order. Any later order replaces the
+ *  route (setOrder clears it) — the route fences nothing. */
+export function setSquadPatrolRoute(
+  p: PartyState,
+  n: number,
+  waypoints: readonly { x: number; z: number }[],
+): HailResult {
+  const s = p.squads.find((q) => q.n === n);
+  if (!s) { say(p, 0, "ground.comms.noSuchSquad", { n }); return { kind: "unknown", key: "ground.comms.noSuchSquad" }; }
+  if (squadWiped(s)) return { kind: "silence" };
+  const pts = waypoints
+    .filter((w) => Number.isFinite(w.x) && Number.isFinite(w.z))
+    .map((w) => ({ x: w.x, z: w.z }));
+  if (pts.length < 2) {
+    say(p, s.n, "ground.comms.patrolNeedsTwo", { n: s.n });
+    return { kind: "ack", squad: s.n };
+  }
+  const r = setOrder(p, s, "patrol", "ground.comms.ackPatrolRoute");
+  s.patrolRoute = pts;
+  s.patrolWp = 0;
+  s.patrolDir = 1;
+  s.patrolAxis = null;
+  return r;
 }
 
 /** Nearest friendly-held or EMPTY bunker — an enemy-held (Chorus/other)
@@ -955,16 +1001,33 @@ export function stepParty(
       }
       case "in-bunker": break; // STAYS — the whole point of the order
       case "patrol": {
-        const axis = s.patrolAxis ?? "EW";
-        const range = 60;
-        const anchor = axis === "EW" ? s.z : s.x;
-        const cur = axis === "EW" ? s.x : s.z;
-        let target = cur + s.patrolDir * 10;
-        if (cur > range - 1) s.patrolDir = -1;
-        if (cur < -range + 1) s.patrolDir = 1;
-        target = cur + s.patrolDir * 10; void anchor;
-        if (axis === "EW") moveToward(s, target, s.z, step, scene.boxes, bounds);
-        else moveToward(s, s.x, target, step, scene.boxes, bounds);
+        if (s.patrolRoute && s.patrolRoute.length >= 2) {
+          // THE ROUTE WALK (owner, Nov 26 2026): forward through
+          // his points in the order he placed them (1→2→3→4),
+          // then REVERSE back down the same points (4→3→2→1) —
+          // a back-and-forth patrol along his route, never a
+          // jump back to the start, never an axis line.
+          const last = s.patrolRoute.length - 1;
+          const wpi = Math.max(0, Math.min(last, s.patrolWp));
+          const wp = s.patrolRoute[wpi];
+          if (moveToward(s, wp.x, wp.z, step, scene.boxes, bounds)) {
+            let next = wpi + s.patrolDir;
+            if (next > last) { s.patrolDir = -1; next = last - 1; }
+            else if (next < 0) { s.patrolDir = 1; next = 1; }
+            s.patrolWp = Math.max(0, Math.min(last, next));
+          }
+        } else {
+          const axis = s.patrolAxis ?? "EW";
+          const range = 60;
+          const anchor = axis === "EW" ? s.z : s.x;
+          const cur = axis === "EW" ? s.x : s.z;
+          let target = cur + s.patrolDir * 10;
+          if (cur > range - 1) s.patrolDir = -1;
+          if (cur < -range + 1) s.patrolDir = 1;
+          target = cur + s.patrolDir * 10; void anchor;
+          if (axis === "EW") moveToward(s, target, s.z, step, scene.boxes, bounds);
+          else moveToward(s, s.x, target, step, scene.boxes, bounds);
+        }
         // PATROL CONTACT RULE: spot → announce FIRST → defensive, never offensive.
         const r = spotReport(s, fight, scene.boxes);
         if (r && !s.patrolAnnounced) {

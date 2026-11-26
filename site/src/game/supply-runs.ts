@@ -525,6 +525,7 @@ export const TURRET_FEED_PER_SHOT: Record<string, number> = {
   "targeting-array": 0,
   "aegis-interceptor": 3,
   "radar-tower": 0,
+  "small-radar": 0,
   "graviton-turret": 2,
   "trebuchet": 9,
   // The Beam Turret (Nov 23 2026): a damage kind — feed follows its

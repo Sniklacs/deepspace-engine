@@ -194,6 +194,10 @@ export const WEAPON_RECIPES: Record<string, ItemRecipe> = {
   "supply-turret": recipe({ "hull-frame": 1 }, { warplate: 1 }, 3),
   "targeting-array": recipe({ "power-cell": 1, "sensor-core": 1 }, {}, 8),
   "radar-tower": recipe({ "hull-frame": 1, "sensor-core": 1 }, {}, 10),
+  // The Small Radar (Hans, Nov 26 2026): the level-1 ear — a bare
+  // sensor-core on a post, lighter than the tower's hull-frame +
+  // sensor-core, on the longeye-post's quick clock.
+  "small-radar": recipe({ "sensor-core": 1 }, {}, 3),
   "aegis-interceptor": recipe({ "hull-frame": 1, "power-cell": 1 }, {}, 9),
   "aegis-grid": recipe({ "hull-frame": 1, "power-cell": 1 }, {}, 9),
   "war-drum-array": recipe({ "power-cell": 1, "sensor-core": 1 }, {}, 8),

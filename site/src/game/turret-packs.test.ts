@@ -53,6 +53,11 @@ describe("pack cost/time ladder (turrets.md §0 — slowest build 10 minutes, ca
     expect(turretPackSpec("plasma-lance")!.buildMs).toBe(4 * 60_000);
     expect(turretPackSpec("thunder-turret")!.buildMs).toBe(7 * 60_000);
     expect(turretPackSpec("radar-tower")!.buildMs).toBe(10 * 60_000);
+    // The Small Radar's pack (Hans, Nov 26 2026): the quick clock, and
+    // its cost reads from its TURRETS spec like the original eight.
+    expect(turretPackSpec("small-radar")!.buildMs).toBe(3 * 60_000);
+    expect(turretPackSpec("small-radar")!.cost).toEqual({ supplies: 20, warplate: 0, plasma: 0 });
+    expect(turretPackSpec("small-radar")!.name).toBe("Small Radar");
     expect(turretPackSpec("graviton-turret")!.buildMs).toBe(10 * 60_000);
     expect(turretPackSpec("trebuchet")!.buildMs).toBe(10 * 60_000);
   });

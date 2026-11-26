@@ -393,6 +393,10 @@ async function runSeedWarlord(uname: string): Promise<Record<string, any>> {
 interface HealthAggregate {
   reverb: number;
   war: { attackers: string[]; raids: number; nextLandingAt?: number } | null;
+  /** Public diplomatic facts (Hans, Nov 26 2026): declared wars +
+   *  standing pacts + alliance names, aggregated from the same saves
+   *  scan (game/portal-relations.ts). Null = the world stands quiet. */
+  relations: import("./src/game/portal-relations").PortalRelations | null;
 }
 
 const HEALTH_AGG_TTL_MS = 20_000;
@@ -402,7 +406,7 @@ async function healthAggregate(now: number): Promise<HealthAggregate> {
   if (healthAggCache && now - healthAggCache.at < HEALTH_AGG_TTL_MS) {
     return healthAggCache.agg;
   }
-  let agg: HealthAggregate = { reverb: 0, war: null };
+  let agg: HealthAggregate = { reverb: 0, war: null, relations: null };
   try {
     const [{ loadAllSaves }, { formationReverb }] = await Promise.all([
       import("./src/game/store"),
@@ -413,9 +417,11 @@ async function healthAggregate(now: number): Promise<HealthAggregate> {
     let raids = 0;
     let nextLandingAt: number | undefined;
     const attackers = new Set<string>();
+    const scannedGames: unknown[] = [];
     for (const { saves } of all) {
       const games = (saves as { games?: Record<string, unknown> })?.games ?? {};
       for (const game of Object.values(games)) {
+        scannedGames.push(game);
         const g = game as {
           formations?: { formations?: unknown[] };
           worldMap?: { incomingRaids?: unknown[] };
@@ -447,11 +453,19 @@ async function healthAggregate(now: number): Promise<HealthAggregate> {
         }
       }
     }
+    // The relations feed is its own best-effort: a failure here leaves
+    // relations null and never sinks reverb/war with it.
+    let relations: HealthAggregate["relations"] = null;
+    try {
+      const { relationsFromSaves } = await import("./src/game/portal-relations");
+      relations = relationsFromSaves(scannedGames);
+    } catch { /* quiet world on failure — the page just omits the line */ }
     agg = {
       reverb: Math.round(reverb),
       war: raids > 0
         ? { attackers: [...attackers], raids, ...(nextLandingAt !== undefined ? { nextLandingAt } : {}) }
         : null,
+      relations,
     };
   } catch {
     // Aggregate is decorative next to the health core — stay quiet, stay up.
@@ -565,6 +579,10 @@ export default async function vercelHandler(
         // cap (WORLD_MAX_PLAYERS, default 1000) closes the gate; no cap is
         // configured today, so every live world accepts. `reverb`/`war`
         // come from the memoized saves aggregate (see healthAggregate).
+        // PROBE LAW (owner, Nov 26 2026): the account count above stays
+        // SERVER-SIDE — it feeds the cap verdict and nothing else. Player
+        // totals are probe information, never public: the count is NOT
+        // published in this payload (it was, until this fix).
         const maxPlayers = Number(process.env.WORLD_MAX_PLAYERS) || 1000;
         const accepting = process.env.WORLD_ACCEPTING !== "0" && playerCount < maxPlayers;
         const agg = await healthAggregate(Date.now());
@@ -575,10 +593,10 @@ export default async function vercelHandler(
           worldId,
           worldName,
           raceLock,
-          playerCount,
           reverb: agg.reverb,
           accepting,
           war: agg.war,
+          relations: agg.relations,
           serverBuild: serverBuildSha(),
           timestamp: new Date().toISOString(),
         }));

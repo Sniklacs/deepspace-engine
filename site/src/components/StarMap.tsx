@@ -38,7 +38,6 @@ type ServerHealth = "checking" | "up" | "down";
 interface PlanetDatum {
   server: KnownServer;
   health: ServerHealth;
-  playerCount?: number;
   reverb?: number;
   /** From the health payload's balance lever (undefined = world doesn't
    *  report it — older deployment). */
@@ -1048,7 +1047,6 @@ export default function StarMap({ onSelect }: { onSelect: (server: KnownServer) 
           return {
             ...p,
             health: "up" as ServerHealth,
-            playerCount: st.lastUp.playerCount,
             reverb: st.lastUp.reverb,
             accepting: st.lastUp.accepting,
             stale: st.stale,
@@ -1058,7 +1056,6 @@ export default function StarMap({ onSelect }: { onSelect: (server: KnownServer) 
           return {
             ...p,
             health: "down" as ServerHealth,
-            playerCount: st.lastUp?.playerCount,
             reverb: st.lastUp?.reverb,
             accepting: st.lastUp?.accepting,
             stale: st.lastUp !== null,
@@ -2132,9 +2129,6 @@ function DetailPanel({
                   ? t("servers.statusDown", "Offline")
                   : t("servers.statusChecking", "Checking…")}
             </span>
-            {planet.playerCount !== undefined && (
-              <span style={{ opacity: planet.stale ? 0.45 : 1 }}>{t("servers.inhabitants", "{count} inhabitants", { count: planet.playerCount.toLocaleString() })}</span>
-            )}
             {planet.reverb !== undefined && (
               <span style={{
                 ...(underAttack ? { color: "#fca5a5", fontWeight: 700 } : {}),

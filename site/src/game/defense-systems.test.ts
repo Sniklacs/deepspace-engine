@@ -86,6 +86,14 @@ describe("defense systems — kind unlock gating per level", () => {
     expect(unlockLevelForKind("trebuchet")).toBe(5);
   });
 
+  test("the Small Radar stands at L1 beside the Chaingun; the tower stays at L4 (Hans, Nov 26 2026)", () => {
+    expect(unlockLevelForKind("small-radar")).toBe(1);
+    expect(turretKindUnlocked("small-radar", 1)).toBe(true);
+    expect(unlockLevelForKind("radar-tower")).toBe(4);
+    expect(turretKindUnlocked("radar-tower", 3)).toBe(false);
+    expect(turretKindUnlocked("radar-tower", 4)).toBe(true);
+  });
+
   test("gating is cumulative and closed below the unlock level", () => {
     for (let level = 0; level <= 5; level++) {
       const kinds = turretKindsForLevel(level);

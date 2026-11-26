@@ -88,61 +88,12 @@ import { radarTowerHeld } from "../../game/ground/ground-radar";
 import { BARRACKS_SKINS, BARRACKS_TROOP_CUTS, roomHasLabPainting, roomSkinResolution, troopPortraitUrl } from "../../game/rooms-art";
 import TroopFigure from "../TroopFigure";
 /** The true 3D hologram — lazy, so three.js loads only when a cave
- *  actually stands a real model (every kind, every race — Nov 29). */
+ *  actually stands a real model (today: the Nephilim Warden). */
 const CaveHologram3D = lazy(() => import("../CaveHologram3D"));
 import { WORLD_CONFIG_PUBLIC } from "../../game/world-config";
 
 /** Cave order — the Lab band's order. */
 const BAND: TroopType[] = ["warden", "bulwark", "longeye", "reaver", "thunder"];
-
-/** THE CAVE STANDS — every race's every troop kind that has a painted
- *  3D model, standing as a true hologram (Nov 29 2026 widening). The
- *  Grays and Nephilim Wardens point at their proven holo exports;
- *  the rest at the reduced painted GLBs. */
-const TROOP_HOLO_3D: Partial<Record<string, Partial<Record<TroopType, string>>>> = {
-  watchers: {
-    warden: "/art/troops/watchers-warden-holo.glb",
-    bulwark: "/art/troops/watchers-bulwark-holo.glb",
-    longeye: "/art/troops/watchers-longeye-holo.glb",
-    reaver: "/art/troops/watchers-reaver-holo.glb",
-    thunder: "/art/troops/watchers-thunder-holo.glb",
-  },
-  grays: {
-    warden: "/art/troops/grays-warden-holo.glb",
-    bulwark: "/art/troops/grays-bulwark-holo.glb",
-    longeye: "/art/troops/grays-longeye-holo.glb",
-    reaver: "/art/troops/grays-reaver-holo.glb",
-    thunder: "/art/troops/grays-thunder-holo.glb",
-  },
-  nephilim: {
-    warden: "/art/troops/nephilim-warden-holo.glb",
-    bulwark: "/art/troops/nephilim-bulwark-holo.glb",
-    longeye: "/art/troops/nephilim-longeye-holo.glb",
-    reaver: "/art/troops/nephilim-reaver-holo.glb",
-    thunder: "/art/troops/nephilim-thunder-holo.glb",
-  },
-  anunnaki: {
-    warden: "/art/troops/anunnaki-warden-holo.glb",
-    bulwark: "/art/troops/anunnaki-bulwark-holo.glb",
-    longeye: "/art/troops/anunnaki-longeye-holo.glb",
-    reaver: "/art/troops/anunnaki-reaver-holo.glb",
-    thunder: "/art/troops/anunnaki-thunder-holo.glb",
-  },
-  ashtar: {
-    warden: "/art/troops/ashtar-warden-holo.glb",
-    bulwark: "/art/troops/ashtar-bulwark-holo.glb",
-    longeye: "/art/troops/ashtar-longeye-holo.glb",
-    reaver: "/art/troops/ashtar-reaver-holo.glb",
-    thunder: "/art/troops/ashtar-thunder-holo.glb",
-  },
-  draconians: {
-    warden: "/art/troops/draconians-warden-holo.glb",
-    bulwark: "/art/troops/draconians-bulwark-holo.glb",
-    longeye: "/art/troops/draconians-longeye-holo.glb",
-    reaver: "/art/troops/draconians-reaver-holo.glb",
-    thunder: "/art/troops/draconians-thunder-holo.glb",
-  },
-};
 /** Each troop kind's weapon family (the same five war roles). */
 const FAMILY_OF: Record<TroopType, WeaponType> = {
   bulwark: "frontline", reaver: "assault", longeye: "precision", thunder: "siege", warden: "engine",
@@ -313,15 +264,10 @@ function Cave({ state, now, onMuster, onToQuarters }: {
   // his front is carried around like the other four (said on the
   // wall below, in the portrait set's own words).
   const portrait = troopPortraitUrl(kind, race);
-  // THE TRUE MODELS (Nov 25–26 2026; EVERY KIND, EVERY RACE —
-  // Nov 29 2026, Hans: "all the skins need to be added"): the painted
-  // troops stand in their caves as real 3D holograms. The Nephilim
-  // and Grays Wardens keep their proven holo exports; every other
-  // kind and race stands on its painted model's reduced GLB, copied
-  // in from the troop model line. A kind with no model yet keeps the
-  // flat road below.
-  const holo3dUrl = TROOP_HOLO_3D[race]?.[kind] ?? null;
-  const isHolo3D = holo3dUrl !== null;
+  // THE FIRST TRUE MODEL (Nov 25 2026): the painted Nephilim Warden
+  // stands in his cave as a real 3D hologram — the one-model proof the
+  // band builds on. Every other figure keeps the flat road below.
+  const isHolo3D = race === "nephilim" && kind === "warden";
   const hasBack = portrait === null && kind === "warden";
   const showBack = hasBack && facing > 120 && facing < 240;
   const squash = Math.abs(Math.cos((facing * Math.PI) / 180));
@@ -461,12 +407,12 @@ function Cave({ state, now, onMuster, onToQuarters }: {
           <span aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 rounded-full"
             style={{ boxShadow: "inset 0 0 34px rgba(255,179,92,.4), 0 0 26px rgba(255,179,92,.30)" }} />
         )}
-        {holo3dUrl ? (
+        {isHolo3D ? (
           <Suspense fallback={null}>
             <CaveHologram3D
-              modelUrl={holo3dUrl}
+              modelUrl="/art/troops/nephilim-warden-holo.glb"
               facing={facing}
-              fallbackSrc={portrait ?? CUT_OF[kind]}
+              fallbackSrc={portrait ?? ""}
               alt={`${label(kind)} hologram — drag him to turn him, drag up or down to climb the ladder`}
               className="block w-full"
               style={{

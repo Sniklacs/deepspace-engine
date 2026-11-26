@@ -123,7 +123,10 @@ export function ceilingFieldedCount(fielded: readonly { spotId: string }[]): num
  * is the coordinator's free spread under Hans's Oct 26 21:36 ruling.
  */
 export const DEFENSE_TYPE_UNLOCKS: Record<number, string[]> = {
-  1: ["chaingun"],
+  // L1 carries the Small Radar beside the Chaingun (Hans, Nov 26
+  // 2026): players need radar pretty quick — the small post's eye is
+  // half the tower's, and the tower itself still stands at L4.
+  1: ["chaingun", "small-radar"],
   2: ["rocket-turret", "longeye-post", "supply-turret"],
   3: ["plasma-lance", "emp-turret", "flak-turret"],
   4: ["thunder-turret", "targeting-array", "aegis-interceptor", "radar-tower", "graviton-turret"],

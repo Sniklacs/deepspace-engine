@@ -10,14 +10,8 @@ import {
   buggyRaceArt,
   groundShipArt,
   groundShipArtAngles,
-  groundShipArtAnglesFor,
   buggyRaceFineArt,
-  buggyModelArt,
-  buggyModelFineArt,
-  frigateRaceArt,
-  frigateRaceFineArt,
   shipFineArtAngles,
-  shipFineArtAnglesFor,
   BUGGY_ANGLES,
   BUGGY_FINE_ANGLES,
   SHIP_GROUND_ART,
@@ -283,127 +277,6 @@ describe("the doubled turn sets (fine half-steps)", () => {
   test("ship classes without a fine set resolve null — the coarse sweep stands", () => {
     for (const cls of ["frigate", "bulwark", "vanguard", "fatcat", "herald", "no-such-class", ""]) {
       expect(shipFineArtAngles(cls)).toBeNull();
-    }
-  });
-});
-
-// ============================================================================
-// THE MODEL LAYER (buggy/ships ground bake, Nov 29 2026) — the ground
-// machines wear their race's real 3D model, baked to the seam's nine
-// bearings. The pins: every race carries the full nine for BOTH the
-// buggy and the frigate, every file ships on disk, no race shares
-// another's bake, and the race-aware ship resolver leaves the scout
-// and the legacy classes byte-identical.
-// ============================================================================
-
-describe("the model layer — buggy bakes", () => {
-  test("EVERY race resolves all nine model masters at the model paths", () => {
-    for (const race of RACES) {
-      const masters = buggyModelArt(race);
-      if (!masters) throw new Error(`no model buggy set resolved for ${race}`);
-      for (const angle of BUGGY_ANGLES) {
-        expect(masters[angle]).toBe(`/art/vehicles/model/buggy-${race}-${angle}.webp`);
-      }
-      const fine = buggyModelFineArt(race);
-      if (!fine) throw new Error(`no model buggy fine set resolved for ${race}`);
-      for (const angle of BUGGY_FINE_ANGLES) {
-        expect(fine[angle]).toBe(`/art/vehicles/model/buggy-${race}-${angle}.webp`);
-      }
-    }
-  });
-
-  test("every baked buggy master's file exists on disk — all six races, all nine bearings", () => {
-    for (const race of RACES) {
-      const masters = buggyModelArt(race);
-      const fine = buggyModelFineArt(race);
-      if (!masters || !fine) throw new Error(`model set missing for ${race}`);
-      for (const src of [...Object.values(masters), ...Object.values(fine)]) {
-        expect(existsSync(fileURLToPath(new URL(`../../../public${src}`, import.meta.url)))).toBe(true);
-      }
-    }
-  });
-
-  test("no two races share a bake — and a bake is never the painting it falls back to", () => {
-    const seen = new Set<string>();
-    for (const race of RACES) {
-      const masters = buggyModelArt(race);
-      if (!masters) throw new Error(`model set missing for ${race}`);
-      for (const angle of BUGGY_ANGLES) {
-        expect(seen.has(masters[angle])).toBe(false);
-        seen.add(masters[angle]);
-        expect(masters[angle]).not.toBe(buggyArtSrcFor(race, angle));
-      }
-    }
-    expect(seen.size).toBe(RACES.length * BUGGY_ANGLES.length);
-  });
-
-  test("absent or unknown race resolves null — the paintings stand untouched", () => {
-    expect(buggyModelArt(null)).toBeNull();
-    expect(buggyModelArt(undefined)).toBeNull();
-    expect(buggyModelArt("")).toBeNull();
-    expect(buggyModelArt("no-such-race")).toBeNull();
-    expect(buggyModelFineArt(null)).toBeNull();
-    expect(buggyModelFineArt("no-such-race")).toBeNull();
-  });
-});
-
-describe("the model layer — frigate race masters", () => {
-  test("EVERY race resolves all nine frigate masters at the model paths, every file on disk", () => {
-    for (const race of RACES) {
-      const masters = frigateRaceArt(race);
-      if (!masters) throw new Error(`no frigate set resolved for ${race}`);
-      for (const angle of BUGGY_ANGLES) {
-        expect(masters[angle]).toBe(`/art/vehicles/model/ship-frigate-${race}-${angle}.webp`);
-      }
-      const fine = frigateRaceFineArt(race);
-      if (!fine) throw new Error(`no frigate fine set resolved for ${race}`);
-      for (const angle of BUGGY_FINE_ANGLES) {
-        expect(fine[angle]).toBe(`/art/vehicles/model/ship-frigate-${race}-${angle}.webp`);
-      }
-      for (const src of [...Object.values(masters), ...Object.values(fine)]) {
-        expect(existsSync(fileURLToPath(new URL(`../../../public${src}`, import.meta.url)))).toBe(true);
-      }
-    }
-  });
-
-  test("absent or unknown race resolves null — the class elevation stands", () => {
-    expect(frigateRaceArt(null)).toBeNull();
-    expect(frigateRaceArt(undefined)).toBeNull();
-    expect(frigateRaceArt("no-such-race")).toBeNull();
-    expect(frigateRaceFineArt(null)).toBeNull();
-    expect(frigateRaceFineArt("no-such-race")).toBeNull();
-  });
-});
-
-describe("the race-aware ship resolver (frigate by race, the rest by class)", () => {
-  test("a frigate with a known race wears her race's baked masters + fine set", () => {
-    for (const race of RACES) {
-      expect(groundShipArtAnglesFor("frigate", race)).toBe(frigateRaceArt(race));
-      expect(shipFineArtAnglesFor("frigate", race)).toBe(frigateRaceFineArt(race));
-    }
-  });
-
-  test("a frigate with no race keeps the legacy read — no set, no fine set", () => {
-    expect(groundShipArtAnglesFor("frigate", null)).toBeNull();
-    expect(groundShipArtAnglesFor("frigate", undefined)).toBeNull();
-    expect(groundShipArtAnglesFor("frigate", "no-such-race")).toBeNull();
-    expect(shipFineArtAnglesFor("frigate", null)).toBeNull();
-    expect(shipFineArtAnglesFor("frigate", "no-such-race")).toBeNull();
-  });
-
-  test("the scout reads byte-identical whatever race is named — her class seam is untouched", () => {
-    for (const race of [...RACES, null, undefined]) {
-      expect(groundShipArtAnglesFor("scout", race)).toBe(groundShipArtAngles("scout"));
-      expect(shipFineArtAnglesFor("scout", race)).toBe(shipFineArtAngles("scout"));
-    }
-  });
-
-  test("classes without a set stay setless under any race — the single elevation stands", () => {
-    for (const cls of ["bulwark", "vanguard", "fatcat", "herald", "no-such-class", ""]) {
-      for (const race of [...RACES, null]) {
-        expect(groundShipArtAnglesFor(cls, race)).toBeNull();
-        expect(shipFineArtAnglesFor(cls, race)).toBeNull();
-      }
     }
   });
 });

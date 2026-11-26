@@ -364,11 +364,6 @@ import {
   setSquadPicksInBook,
 } from "./war/squads";
 import {
-  applySquadPresetChange,
-  ensureSquadPresets,
-  type SquadPresetChange,
-} from "./war/squad-presets";
-import {
   admitPatients,
   currentKeeperXp,
   healCostPerTroop,
@@ -6256,21 +6251,6 @@ export function setSquadComposition(
   return { ok: true, state };
 }
 
-/** SQUAD PRESETS (owner 2026-11-26) — the preset family's squad door:
- *  save / apply / delete / rename a standing squad WITH its module
- *  (war/squad-presets.ts judges the whole; a refusal moves nothing). */
-export function squadPreset(
-  state: GameState,
-  change: SquadPresetChange,
-): { ok: boolean; error?: string; ledger?: import("./vehicle-loadouts").LedgerLine[]; state?: GameState } {
-  ensureSquadPresets(state);
-  const roster = state.troops?.home.roster ?? emptyRoster();
-  const r = applySquadPresetChange(state, ensureSquads(state), change, roster);
-  if (!r.ok) return { ok: false, error: r.error, ledger: r.ledger };
-  if (r.book) state.squads = r.book;
-  return { ok: true, state };
-}
-
 // THE BARRACKS HERO (owner revision 2026-10-22) — the standalone
 // instructor system is thrown out; a HERO holds the Barracks instead:
 // the military training arm, with dominance over the formations and
@@ -8213,19 +8193,12 @@ export function equipModuleItem(
   bearer: LoadoutBearer,
   slot: "module1" | "module2",
   now = Date.now(),
-  opts?: { carriedInPack?: boolean },
 ): { ok: boolean; error?: string; state: GameState; swappedId?: string } {
   advance(state, now);
   const item = (state.modules ?? []).find((i) => i.id === itemId);
   if (!item) return fail("That module is not on the racks.");
   if (!bearerExists(state, bearer)) return fail("That hero or leader is not with the colony.");
-  // THE FIELD DOOR (owner, Nov 26 2026 — THE FIELD IS THE ROOM):
-  // a module riding in the commander's backpack (location "field",
-  // recorded in the field pack) can be worn where he stands —
-  // the caller (the field-pack door) has already judged that the
-  // item truly rides in the pack. Every other rule below is the
-  // same judge the racks door answers to.
-  if (item.location !== "cradle" && !(opts?.carriedInPack && item.location === "field")) {
+  if (item.location !== "cradle") {
     return fail("That module isn't on the racks — only stored modules can be worn.");
   }
   if (item.listedId) {

@@ -88,6 +88,10 @@ export const SQUAD_SPOKES: readonly SpokeVerbDef[] = [
   order("return-bunker", "Return to bunker", "🏠", 1),
   order("patrol-ew", "Patrol east–west", "↔", 1),
   order("patrol-ns", "Patrol north–south", "↕", 1),
+  // THE PATROL CLIP (owner, Nov 26 2026): not a radio order — the
+  // spoke opens the route clip (waypoints placed on the radar, a
+  // waiting EXECUTE); the host resolves it like "comms"/"rename".
+  { id: "patrol-route", labelKey: "ground.comms.patrolRoute", labelFallback: "Patrol — set a route", icon: "🗺", ring: 1 },
   order("occupy", "Occupy", "🚩", 1),
   order("extract", "Extract", "🚁", 1),
   order("report-hostile", "Report hostile", "👀", 1),

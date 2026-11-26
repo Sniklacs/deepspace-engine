@@ -167,6 +167,7 @@ import {
   hash01,
   holderOf,
   normToMeters,
+  overlandCamera,
   thirdPersonCamera,
   type BoundaryContact,
   type BodyState,
@@ -261,7 +262,6 @@ import { deviceSnapshot, setDeviceBoomZoom, setDeviceNavMode, setDeviceRailHome,
 import { createGpuGround, type GpuAssets, type GpuGround } from "../game/ground/gpu-ground";
 import { GPU_FPS_FLOOR, GPU_SLOW_SUSTAIN_MS, GPU_START_GRACE_MS, gpuAutoCapNext } from "../game/ground/gpu-cap";
 import { createHeroPack, debitPack, loadPack, type HeroPack } from "../game/ground/hero-pack";
-import { seedBuggyFromPack, type FieldPack } from "../game/ground/field-pack";
 import { hostEffectOfParts, type ModifierPart } from "../game/modifiers";
 import {
   boomZoomAfterPinch,
@@ -310,6 +310,7 @@ import {
   memberOffset,
   orderCoverMe,
   renameSquad,
+  setSquadPatrolRoute,
   squadDisplayName,
   stepParty,
   squadAlive,
@@ -318,6 +319,13 @@ import {
   type GroundOrderName,
   type PartyState,
 } from "../game/ground/ground-party";
+import {
+  MAX_GROUND_DOORS,
+  nearestCrossableDoor,
+  placeDoor,
+  strikeDoor,
+  type GroundDoor,
+} from "../game/ground/ground-doors";
 import { resolveSpokes } from "../game/spokes";
 import { buildTargetWheelRings } from "../game/spoke-target";
 import { buildLogisticsWheelRings } from "../game/spoke-logistics";
@@ -437,17 +445,7 @@ import { ORDNANCE_MEAN_SPEED_MPS, turretMountState, TURRETS, type Beachhead, typ
 import { sound } from "../game/sound";
 import { useDeviceSettings, useLang, useT } from "./i18n/I18n";
 import { heroBodySkin, heroBodyArtSrc } from "../game/ground/hero-skins";
-import {
-  pickTroopAnimClip,
-  troopAnimFrameAt,
-  troopAnimFrameRect,
-  troopAnimSheet,
-  troopAnimSheetDef,
-  troopBodySkin,
-  TROOP_ANIM_ART,
-  type TroopAnimClip,
-  type TroopAnimSheet,
-} from "../game/ground/troop-skins";
+import { troopBodySkin } from "../game/ground/troop-skins";
 import { chorusBodySkin } from "../game/ground/chorus-skins";
 import {
   TURRET_PEDESTAL_BASE_HALF_M,
@@ -465,6 +463,7 @@ import {
 import { rangefinderText, terrainRangeM } from "../game/rangefinder";
 import { buildRadarDisc, sceneToNorm, SECTION_M, type RadarDiscModel } from "../game/ground/ground-radar-disc";
 import GroundRadarDisc from "./GroundRadarDisc";
+import { HeroHealthBar } from "./HeroHealthBar";
 import { HoloReticle } from "./HoloReticle";
 import {
   activeWaypoint,
@@ -484,12 +483,9 @@ import {
 } from "../game/waypoints";
 import WaypointNav from "./WaypointNav";
 import {
-  GUN_FEED_CAP,
   GUN_FEED_MARK,
-  GUN_FEED_PER_SHOT,
   buggyDeployCarried,
   buggyDestroyed,
-  buggyFeedSupplies,
   buggyGunFire,
   buggyHullPoints,
   buggyJudgeHullUnits,
@@ -622,7 +618,7 @@ import {
   windowSnapshot,
 } from "../game/windows/window-store";
 import { WindowFrame } from "./windows/WindowFrame";
-import { artCanvas, buggyArtSrcFor, buggyModelFineArt, buggyRaceFineArt, buggySkinModelFirst, BUGGY_ANGLES, BUGGY_FINE_ANGLES, groundShipArtAnglesFor, shipFineArtAnglesFor, stripeSrcX, type BuggyAngle, type BuggyFineAngle, type BuggySkin } from "../game/ground/buggy-skins";
+import { artCanvas, buggyArtSrcFor, buggyRaceFineArt, buggySkinFor, BUGGY_ANGLES, BUGGY_FINE_ANGLES, groundShipArtAngles, shipFineArtAngles, stripeSrcX, type BuggyAngle, type BuggyFineAngle, type BuggySkin } from "../game/ground/buggy-skins";
 import { EXTRACTOR_DRAW_HEIGHT_M, EXTRACTOR_FRAME_COUNT, EXTRACTOR_FRAME_MS, extractorSkinFor, type ExtractorSkin } from "../game/ground/extractor-art";
 import { EXTRACTOR_PLANT_RANGE_M, type ExtractorStatus } from "../game/site-extractors";
 import {
@@ -704,10 +700,6 @@ const FAR = 300; // meters — the ashen haze closes here
 interface FigureSkin {
   canvas: HTMLCanvasElement;
   aspect: number; // w/h of the art
-  /** Optional sprite-sheet frame rect (px into canvas): an animated
-   *  troop sheet draws ONE frame of its grid. Absent = the whole
-   *  canvas — every existing draw is unchanged. */
-  srcRect?: { x: number; y: number; w: number; h: number };
 }
 
 /** THE FIGURE SKIN SEAM: the hero's body as one canvas, drawn in the
@@ -1551,12 +1543,6 @@ function GroundCommandPanel({
   onLoadPack,
   onBaseShip,
   onStockBunker,
-  onFeedBunker,
-  fieldPackSupplies,
-  onFieldPackLoad,
-  onFieldPackUnload,
-  buggyFeed,
-  onSeedBuggy,
   onClose,
 }: {
   t: GroundT;
@@ -1569,16 +1555,6 @@ function GroundCommandPanel({
   onLoadPack?: (amount: number) => void;
   onBaseShip?: (siteId: string, data: Record<string, unknown>, label: string) => void;
   onStockBunker?: (bunkerId: string, amount: number) => void;
-  /** FEED SUPPLIES (Nov 26 2026): pack of record → depot, by hand. */
-  onFeedBunker?: (bunkerId: string, amount: number) => void;
-  fieldPackSupplies?: number;
-  /** Load the pack OF RECORD from colony stores (fieldPackFn). */
-  onFieldPackLoad?: (amount: number) => void;
-  /** Put the pack of record's supplies back into colony stores. */
-  onFieldPackUnload?: (amount: number) => void;
-  /** The standing buggy's feed aboard (null = no buggy here). */
-  buggyFeed?: number | null;
-  onSeedBuggy?: (amount: number) => void;
   onClose: () => void;
 }) {
   const heldBunkers = beachhead.bunkers.filter(
@@ -1624,43 +1600,6 @@ function GroundCommandPanel({
         </div>
         {(packStores ?? 0) <= 0 && (packCount ?? 0) <= 0 && (
           <p className="mt-1 text-[13px] font-medium text-red-300">{t("ground.pack.noneAnywhere", "No supplies anywhere — the stores are empty and so is your pack.")}</p>
-        )}
-        {buggyFeed != null && (
-          <div className="mt-2 border-t border-white/10 pt-2" data-testid="ground-cmd-buggy-feed">
-            <p className="text-[13px] leading-snug text-white/85">
-              {t("ground.pack.buggyLine", "Buggy feed: {n} / {cap} aboard — her gun eats {per} a shot.", { n: Math.floor(buggyFeed), cap: GUN_FEED_CAP, per: GUN_FEED_PER_SHOT })}
-            </p>
-            <button type="button" data-testid="ground-cmd-buggy-seed"
-              disabled={!onSeedBuggy || (packCount ?? 0) <= 0 || buggyFeed >= GUN_FEED_CAP}
-              onClick={() => { sound.click(); onSeedBuggy?.(50); }}
-              className="mt-1.5 flex min-h-[44px] items-center rounded-lg border border-emerald-200/40 bg-emerald-950/60 px-3 text-[13px] font-semibold text-emerald-50 disabled:opacity-50">
-              🎒 {t("ground.pack.seedBuggy", "Feed supplies — seed the buggy (50)")}
-            </button>
-            {(packCount ?? 0) <= 0 && (
-              <p className="mt-1 text-[11px] text-white/50">{t("ground.pack.seedNeedsPack", "Your pack is empty — load it above, then seed her.")}</p>
-            )}
-          </div>
-        )}
-        {onFieldPackLoad && (
-          <div className="mt-2 border-t border-white/10 pt-2" data-testid="ground-cmd-fieldpack">
-            <p className="text-[13px] leading-snug text-white/85">
-              {t("ground.pack.recordLine", "Pack of record: {n} supplies — the carried inventory that persists: everything loadable rides in it, Feed spends from it, presets snapshot it.", { n: Math.floor(fieldPackSupplies ?? 0) })}
-            </p>
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
-              <button type="button" data-testid="ground-cmd-fieldpack-load"
-                disabled={(homeSupplies ?? 0) <= 0}
-                onClick={() => { sound.click(); onFieldPackLoad(50); }}
-                className="flex min-h-[44px] items-center rounded-lg border border-white/20 px-3 text-[13px] font-semibold text-white/85 disabled:opacity-50">
-                {t("ground.pack.recordLoad", "Load the pack (50)")}
-              </button>
-              <button type="button" data-testid="ground-cmd-fieldpack-unload"
-                disabled={!onFieldPackUnload || (fieldPackSupplies ?? 0) <= 0}
-                onClick={() => { sound.click(); onFieldPackUnload?.(50); }}
-                className="flex min-h-[44px] items-center rounded-lg border border-white/20 px-3 text-[13px] font-semibold text-white/85 disabled:opacity-50">
-                {t("ground.pack.recordUnload", "Put back (50)")}
-              </button>
-            </div>
-          </div>
         )}
       </div>
       {forwardBases.length === 0 && heldBunkers.length === 0 && (
@@ -1763,31 +1702,17 @@ function GroundCommandPanel({
                     max: mounts.max,
                   })}
                 </span>
-                <span className="flex gap-1.5">
-                  <button type="button" data-testid={`ground-cmd-stock-${b.id}`}
-                    disabled={!onStockBunker || (homeSupplies ?? 0) < 50}
-                    onClick={() => { sound.click(); onStockBunker?.(b.id, 50); }}
-                    className="flex min-h-[44px] items-center rounded-lg border border-emerald-200/40 bg-emerald-950/60 px-3 text-[13px] font-semibold text-emerald-50 disabled:opacity-50">
-                    {t("ground.command.stock50", "Stock 50")}
-                  </button>
-                  <button type="button" data-testid={`ground-cmd-feed-${b.id}`}
-                    disabled={!onFeedBunker || (fieldPackSupplies ?? 0) < 1}
-                    onClick={() => { sound.click(); onFeedBunker?.(b.id, 50); }}
-                    title={t("ground.command.feedHint", "Feed this depot from your backpack — by hand, where you stand.")}
-                    className="flex min-h-[44px] items-center rounded-lg border border-amber-200/40 bg-amber-950/60 px-3 text-[13px] font-semibold text-amber-50 disabled:opacity-50">
-                    🎒 {t("ground.command.feed50", "Feed 50")}
-                  </button>
-                </span>
+                <button type="button" data-testid={`ground-cmd-stock-${b.id}`}
+                  disabled={!onStockBunker || (homeSupplies ?? 0) < 50}
+                  onClick={() => { sound.click(); onStockBunker?.(b.id, 50); }}
+                  className="flex min-h-[44px] items-center rounded-lg border border-emerald-200/40 bg-emerald-950/60 px-3 text-[13px] font-semibold text-emerald-50 disabled:opacity-50">
+                  {t("ground.command.stock50", "Stock 50")}
+                </button>
               </div>
             );
           })}
           {(homeSupplies ?? 0) < 50 && (
             <p className="mt-1 text-[11px] text-white/50">{t("ground.command.stockShort", "Home stores hold fewer than 50 supplies — the stock door waits on the stores.")}</p>
-          )}
-          {onFeedBunker && (
-            <p className="mt-1 text-[11px] text-white/50">
-              {t("ground.command.packLine", "Your pack of record holds {n} supplies — Feed spends from it, by hand.", { n: Math.floor(fieldPackSupplies ?? 0) })}
-            </p>
           )}
         </div>
       )}
@@ -1837,6 +1762,13 @@ function GroundBuildPanel({
   onPlantStagingPost,
   onStockStagingPost,
   onStrikeStagingPost,
+  buildMode,
+  doors,
+  doorArm,
+  doorSpot,
+  onDoorArmChange,
+  onPlaceDoor,
+  onStrikeDoor,
 }: {
   t: GroundT;
   beachhead: Beachhead;
@@ -1875,6 +1807,16 @@ function GroundBuildPanel({
   onPlantStagingPost?: ((x: number, z: number) => void) | null;
   onStockStagingPost?: ((postId: string, amount: number) => void) | null;
   onStrikeStagingPost?: ((postId: string) => void) | null;
+  /** BUILD MODE (owner, Nov 26 2026): true only in the overland
+   *  stand — the panel becomes the full palette. DOORS ride it:
+   *  built in POV only, so the doors section stands only here. */
+  buildMode?: boolean;
+  doors?: GroundDoor[];
+  doorArm?: boolean;
+  doorSpot?: { x: number; z: number } | null;
+  onDoorArmChange?: (armed: boolean) => void;
+  onPlaceDoor?: () => void;
+  onStrikeDoor?: (id: string) => void;
 }) {
   const sectionMode = !!sectionSpots?.length;
   const secSpot = sectionMode
@@ -1911,7 +1853,7 @@ function GroundBuildPanel({
   const nowMs = Date.now();
   return (
     <GroundPanel
-      title={`🔨 ${t("ground.build.title", "Build — turret packs")}`}
+      title={`🔨 ${buildMode ? t("ground.build.modeTitle", "Build mode — the whole palette") : t("ground.build.title", "Build — turret packs")}`}
       testid="ground-build-window"
       defaultTop={72}
       onClose={onClose}
@@ -2149,6 +2091,85 @@ function GroundBuildPanel({
               })()}
             </div>
           )}
+          {/* BUILD MODE — THE DOORS (owner, Nov 26 2026): the full
+              palette stands only in the survey stand, and doors
+              are built ONLY here — never out on the ground. The
+              spot is picked on the radar glass (the planning
+              surface); PLACE stands once a spot is chosen and
+              waits while he re-picks — the waiting-execute shape.
+              The cap states NEED/HAVE plainly and the strike list
+              stands beside the make (THE UNDO RULE). */}
+          {buildMode && (
+            <div className="mt-4 border-t border-white/10 pt-3" data-testid="ground-build-doors">
+              <p className="text-xs font-semibold uppercase tracking-wider text-white/60">
+                🚪 {t("ground.build.doorsTitle", "Doors — your crossings to this stand")}
+              </p>
+              <p className="mt-1 text-[13px] text-white/75">
+                {t("ground.build.doorsCount", "Standing: {have} of {max}", { have: (doors ?? []).length, max: MAX_GROUND_DOORS })}
+              </p>
+              {(doors ?? []).map((d) => (
+                <div key={d.id} className="mt-1.5 flex items-center justify-between gap-2">
+                  <span className="text-[13px] text-white/85">🚪 {d.name}</span>
+                  <button
+                    type="button"
+                    data-testid="ground-door-strike"
+                    onClick={() => { sound.click(); onStrikeDoor?.(d.id); }}
+                    className="rounded-md border border-red-300/40 bg-red-950/60 px-2 py-1 text-[12px] font-semibold text-red-100"
+                  >
+                    {t("ground.build.doorsStrike", "Take down")}
+                  </button>
+                </div>
+              ))}
+              {(doors ?? []).length >= MAX_GROUND_DOORS ? (
+                <p className="mt-2 text-[13px] text-amber-100/85">
+                  {t("ground.build.doorsCap", "Four doors stand — that is a door per side. Take one down to place another.")}
+                </p>
+              ) : doorArm ? (
+                <div className="mt-2">
+                  <p className="text-[13px] text-white/75">
+                    {doorSpot
+                      ? t("ground.build.doorsSpot", "Spot set — {x}, {z}. Tap the radar again to move it.", { x: Math.round(doorSpot.x), z: Math.round(doorSpot.z) })
+                      : t("ground.build.doorsArmedHint", "Tap the radar to set the door's spot — anywhere in your section.")}
+                  </p>
+                  <div className="mt-2 flex gap-2">
+                    {doorSpot && (
+                      <button
+                        type="button"
+                        data-testid="ground-door-place"
+                        onClick={() => { sound.click(); onPlaceDoor?.(); }}
+                        className="flex min-h-[44px] flex-1 items-center justify-center rounded-lg border border-amber-200/50 bg-amber-950/70 text-sm font-bold text-amber-100"
+                      >
+                        🚪 {t("ground.build.doorsPlace", "Build the door here")}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => { sound.click(); onDoorArmChange?.(false); }}
+                      className="flex min-h-[44px] flex-1 items-center justify-center rounded-lg border border-white/20 bg-white/5 text-sm font-semibold text-white/85"
+                    >
+                      {t("ground.build.doorsCancel", "Not now")}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="ground-door-arm"
+                  onClick={() => { sound.click(); onDoorArmChange?.(true); }}
+                  className="mt-2 flex min-h-[44px] w-full items-center justify-center rounded-lg border border-amber-200/50 bg-amber-950/70 text-sm font-bold text-amber-100"
+                >
+                  🚪 {t("ground.build.doorsArm", "Place a new door")}
+                </button>
+              )}
+              {/* THE BUNKER ROW — its seam named, never faked
+                  (build-anywhere ruling, Nov 26 2026): bunkers
+                  become placeable when the bunker law lands in
+                  this build; until then the palette says so. */}
+              <p className="mt-3 border-t border-white/10 pt-2 text-[12px] text-white/55">
+                {t("ground.build.bunkersSeam", "Bunkers: placing and moving bunkers rides the bunker law when it lands in this build — until then, turret packs deploy at the bunkers standing.")}
+              </p>
+            </div>
+          )}
         </>
     </GroundPanel>
   );
@@ -2277,66 +2298,6 @@ function stagingPostBoxes(posts: readonly StagingPost[] | null | undefined): Gro
   }));
 }
 
-// ANIMPROBE (freeze-hunt instrumentation, TEMPORARY — removed before
-// any fix ships): armed only by the ?animprobe=1 query flag; when off,
-// every hook is a single boolean check. The freeze drive polls
-// window.__animProbe() for a snapshot that walks the anim chain:
-// race gate -> preload/ensure -> promise resolution -> figure calls
-// -> clip/frame advance -> party pass iteration. Second-level sheet
-// loader events land in window.__animSheetEvents (troop-skins.ts).
-const ANIM_PROBE: boolean =
-  typeof window !== "undefined" &&
-  (() => {
-    try {
-      return new URLSearchParams(window.location.search).has("animprobe");
-    } catch {
-      return false;
-    }
-  })();
-const animProbeState = {
-  preloadRace: null as string | null,
-  preloadArtPresent: null as boolean | null,
-  ensureCalls: {} as Record<string, number>,
-  ensureResolved: {} as Record<string, number>,
-  ensureNullKeys: [] as string[],
-  figureCalls: 0,
-  figureNullNoRace: 0,
-  figureNullSheetMissing: 0,
-  figureSheetHits: 0,
-  clipFrames: [] as Array<{ key: string; clip: string; frame: number; ts: number }>,
-  partyRuns: 0,
-  partyMembersLast: 0,
-  partyMembersMax: 0,
-  callsInPass: 0,
-  tsFirst: 0,
-  tsLast: 0,
-  drawSrcRectCalls: 0,
-  drawSrcRectSamples: [] as Array<{ x: number; y: number; ts: number }>,
-};
-if (ANIM_PROBE && typeof window !== "undefined") {
-  const w = window as unknown as { __animProbe?: unknown; __animSheetEvents?: unknown[] };
-  if (!Array.isArray(w.__animSheetEvents)) w.__animSheetEvents = [];
-  w.__animProbe = () => ({
-    preloadRace: animProbeState.preloadRace,
-    preloadArtPresent: animProbeState.preloadArtPresent,
-    ensureCalls: { ...animProbeState.ensureCalls },
-    ensureResolved: { ...animProbeState.ensureResolved },
-    ensureNullKeys: [...animProbeState.ensureNullKeys],
-    figureCalls: animProbeState.figureCalls,
-    figureNullNoRace: animProbeState.figureNullNoRace,
-    figureNullSheetMissing: animProbeState.figureNullSheetMissing,
-    figureSheetHits: animProbeState.figureSheetHits,
-    clipFrames: animProbeState.clipFrames.slice(-60),
-    partyRuns: animProbeState.partyRuns,
-    partyMembersLast: animProbeState.partyMembersLast,
-    partyMembersMax: animProbeState.partyMembersMax,
-    drawSrcRectCalls: animProbeState.drawSrcRectCalls,
-    drawSrcRectSamples: animProbeState.drawSrcRectSamples.slice(-30),
-    tsSpanMs: animProbeState.tsFirst ? animProbeState.tsLast - animProbeState.tsFirst : 0,
-    sheetEvents: (w.__animSheetEvents as unknown[]).slice(-40),
-  });
-}
-
 export default function GroundView({
   beachhead,
   viewerColonyId,
@@ -2352,10 +2313,6 @@ export default function GroundView({
   homeGas,
   onBaseShip,
   onStockBunker,
-  onFeedBunker,
-  fieldPackSupplies,
-  onFieldPackLoad,
-  onFieldPackUnload,
   packState,
   defenseLevel,
   onDeployPack,
@@ -2474,18 +2431,6 @@ export default function GroundView({
   /** Stock a held bunker's depot from home stores (the beachhead
    *  "stock" verb) — supplies moved from boots on the ground. */
   onStockBunker?: (bunkerId: string, amount: number) => void;
-  /** FEED SUPPLIES (Nov 26 2026): feed a held bunker's depot from
-   *  the pack OF RECORD (the beachhead "feed" verb) — the by-hand
-   *  door, from boots on the ground. */
-  onFeedBunker?: (bunkerId: string, amount: number) => void;
-  /** The pack of record's supplies (state.fieldPack) — the feed
-   *  door's HAVE line on the ground. */
-  fieldPackSupplies?: number;
-  /** Load the pack OF RECORD from colony stores (fieldPackFn) —
-   *  forwarded to the command panel, which works the verb. */
-  onFieldPackLoad?: (amount: number) => void;
-  /** Put the pack of record's supplies back into colony stores. */
-  onFieldPackUnload?: (amount: number) => void;
   /** The player's turret-pack state (inventory + fielded) — the
    *  ground build door reads it; deployment itself rides
    *  onDeployPack to the shared both-chairs verb. */
@@ -3143,9 +3088,23 @@ export default function GroundView({
   const rangeRef = useRef<HTMLDivElement | null>(null);
   const sessionRef = useRef<GroundSession | null>(session ?? null);
   sessionRef.current = session ?? null;
-  const [camMode, setCamMode] = useState<CameraMode>(() => session?.camMode ?? "third");
+  // POV IS DOOR-GATED (owner, Nov 26 2026): a session that would
+  // restore the overland stand WITHOUT a crossing this visit falls
+  // back to third person — the stand is entered through a door,
+  // never by a remembered flip.
+  const [camMode, setCamMode] = useState<CameraMode>(() =>
+    session?.camMode === "overland" ? "third" : (session?.camMode ?? "third"),
+  );
   const camModeRef = useRef<CameraMode>("third");
   camModeRef.current = camMode;
+  // THE CROSSED DOOR: which door the player crossed into the stand
+  // through, and the stand he steps back to. The back door returns
+  // to the exact origin — the hero never moved; the stand anchored
+  // on his pose at the door.
+  const [crossedDoor, setCrossedDoor] = useState<GroundDoor | null>(null);
+  const crossedDoorRef = useRef<GroundDoor | null>(null);
+  crossedDoorRef.current = crossedDoor;
+  const returnCamRef = useRef<CameraMode>("third");
   // THE BOOM ZOOM (camera build): the loop's live copy of the
   // device record's boomZoomM — pinch and wheel write it here
   // first (the frame never waits on a record write), and the
@@ -3174,8 +3133,33 @@ export default function GroundView({
     supplyDryToldRef.current.add(turretId);
     supplyDryRef.current?.(turretId);
   };
-  const toggleCamRef = useRef(() => setCamMode((m) => (m === "first" ? "third" : "first")));
-  toggleCamRef.current = () => setCamMode((m) => (m === "first" ? "third" : "first"));
+  // THE CAMERA CYCLE (door-gated, Nov 26 2026 — supersedes the
+  // free three-stand cycle struck the same morning): on the ground
+  // the toggle runs FIRST ↔ THIRD only. OVERLAND is not a stop on
+  // the toggle anymore — the stand is reached by CROSSING A DOOR
+  // (crossDoor below), and in the stand the toggle is the step
+  // back through the crossed door.
+  const cycleCam = (m: CameraMode): CameraMode => (m === "first" ? "third" : "first");
+  /** CROSS: the hero stands at a door; stepping through it puts
+   *  him in the survey stand, anchored on his pose at the door. */
+  const crossDoor = (door: GroundDoor) => {
+    sound.click();
+    returnCamRef.current = camModeRef.current === "overland" ? "third" : camModeRef.current;
+    setCrossedDoor(door);
+    setCamMode("overland");
+  };
+  /** THE BACK DOOR: step back through the crossed door to the
+   *  ground stand he left — the exact origin, by construction. */
+  const stepBackThroughDoor = () => {
+    sound.click();
+    setCrossedDoor(null);
+    setCamMode(returnCamRef.current);
+  };
+  const toggleCamRef = useRef(() => setCamMode(cycleCam));
+  toggleCamRef.current = () => {
+    if (camModeRef.current === "overland") stepBackThroughDoor();
+    else setCamMode(cycleCam);
+  };
 
   // ---------- the first fight (React side: doors, HUD, panels) ----------
   // First paint tells the truth about a resumed session: a fight in
@@ -4053,6 +4037,104 @@ export default function GroundView({
   // The glass long-press's pending offer: a point on the ground
   // the player is asked to confirm as a waypoint.
   const [wpOffer, setWpOffer] = useState<{ x: number; z: number } | null>(null);
+  // THE PATROL CLIP (owner, Nov 26 2026): the route draft a squad
+  // wheel's PATROL spoke opens. Waypoints collect from taps on the
+  // radar — the radar is the planning surface from where he stands;
+  // he does not walk each point. From the second point on, the
+  // EXECUTE control stands floating at the side, waiting — he can
+  // keep adding points and commits anytime, at his own pace (THE
+  // WAITING-EXECUTE PATTERN: nothing forces a finish order, the
+  // commit control never rushes him). The ref mirror feeds the
+  // disc tick, which plots the draft's points on the glass as he
+  // drops them.
+  const [patrolDraft, setPatrolDraft] = useState<{ squadN: number; name: string; points: { x: number; z: number }[] } | null>(null);
+  const patrolDraftRef = useRef<{ squadN: number; name: string; points: { x: number; z: number }[] } | null>(null);
+  patrolDraftRef.current = patrolDraft;
+  /** A tap (or a held press) on the glass while the clip stands:
+   *  invert it through the glass's own projection — the nav
+   *  waypoint's door (discTapToScene) — and drop the next point. */
+  const addPatrolPoint = (pt: { x: number; y: number }) => {
+    const spot = discTapToScene(
+      pt,
+      discModel?.rimM ?? 0,
+      poseRef.current ?? scene.spawn,
+      beachhead.sectors?.length ?? 1,
+    );
+    if (!spot) return;
+    sound.click();
+    setPatrolDraft((d) => (d ? { ...d, points: [...d.points, spot] } : d));
+  };
+  /** EXECUTE: the draft becomes the squad's standing route. The
+   *  engine verb judges the minimum itself; the clip closes either
+   *  way and the squad answers in the log (CALL AND VERIFY). */
+  const executePatrol = () => {
+    const d = patrolDraftRef.current;
+    const pp = partyRef.current;
+    if (!d || !pp) return;
+    sound.click();
+    setSquadPatrolRoute(pp, d.squadN, d.points);
+    setRadioLog([...pp.log]);
+    setPatrolDraft(null);
+  };
+  // ---- THE FOUR DOORS (owner, Nov 26 2026) -----------------------
+  // The section's built doors stand in this state for the visit
+  // (colony-record persistence is the named staging-post-shaped
+  // seam in the checkpoint — not faked here). Placement is armed
+  // from BUILD MODE (the overland stand's build panel) and the
+  // spot is picked on the radar glass, the planning surface —
+  // the same inversion the patrol clip drops its waypoints by.
+  const [doors, setDoors] = useState<GroundDoor[]>([]);
+  const doorsRef = useRef<GroundDoor[]>([]);
+  doorsRef.current = doors;
+  const [doorArm, setDoorArm] = useState(false);
+  const [doorSpot, setDoorSpot] = useState<{ x: number; z: number } | null>(null);
+  const doorSpotRef = useRef<{ x: number; z: number } | null>(null);
+  doorSpotRef.current = doorSpot;
+  const doorSeqRef = useRef(0);
+  const addDoorSpot = (pt: { x: number; y: number }) => {
+    const spot = discTapToScene(
+      pt,
+      discModel?.rimM ?? 0,
+      poseRef.current ?? scene.spawn,
+      beachhead.sectors?.length ?? 1,
+    );
+    if (!spot) return;
+    sound.click();
+    setDoorSpot(spot);
+  };
+  const placeDoorHere = () => {
+    if (!doorSpot) return;
+    doorSeqRef.current += 1;
+    const r = placeDoor(doorsRef.current, `door-${doorSeqRef.current}`, doorSpot.x, doorSpot.z);
+    if (!r.ok) return; // the cap is gated in the panel; a refusal here stays silent rather than lying
+    sound.click();
+    setDoors(r.doors);
+    setDoorSpot(null);
+    setDoorArm(false);
+  };
+  const strikeDoorHere = (id: string) => {
+    sound.click();
+    setDoors((ds) => strikeDoor(ds, id));
+  };
+  // THE CROSSING OFFER: while the hero stands on the ground within
+  // a door's radius, the nearest door names itself as a crossing.
+  // Read on the radar's own 250 ms cadence — a chip, not a loop.
+  const [nearDoor, setNearDoor] = useState<(GroundDoor & { distM: number }) | null>(null);
+  useEffect(() => {
+    if (camMode === "overland") {
+      setNearDoor(null);
+      return;
+    }
+    const read = () => {
+      const pose = poseRef.current;
+      if (!pose) return;
+      const near = nearestCrossableDoor(doorsRef.current, scene.door, pose.x, pose.z);
+      setNearDoor((prev) => (prev?.id === near?.id ? prev : near));
+    };
+    read();
+    const id = window.setInterval(read, 250);
+    return () => window.clearInterval(id);
+  }, [camMode, scene]);
   // The arrival line — BARE TEXT (owner, Nov 9 2026: transient
   // reports are words, no box): spoken when the route advances.
   const [navNote, setNavNote] = useState<string | null>(null);
@@ -4061,6 +4143,29 @@ export default function GroundView({
     setNavNote(line);
     if (navNoteTimerRef.current) window.clearTimeout(navNoteTimerRef.current);
     navNoteTimerRef.current = window.setTimeout(() => setNavNote(null), 3000);
+  };
+  /** THE MEDPACK DOOR (health bars, Nov 26 2026): clicking the
+   *  hero's bar is the heal verb. The hero IS the player's own
+   *  body on this ground (distance 0 — inside the 5 m throw by
+   *  construction; the auto-run case belongs to other heroes,
+   *  and the ground fields no second hero with an hp01 truth
+   *  today — named in the checkpoint). The pack that feeds the
+   *  throw lands with the resupply crew's pack record; until it
+   *  merges, the click speaks the empty-hands case honestly —
+   *  NEED stated, the doors named — never silence, never a fake
+   *  heal. When the pack record lands, THIS handler consumes a
+   *  medpack and raises fight.heroHp01; the bar needs no change. */
+  const healHeroFromPack = () => {
+    const hp = fightRef.current?.heroHp01 ?? 1;
+    if (hp >= 0.999) {
+      sound.click();
+      speakNavNote(t("ground.heroBar.whole", "Whole — no medpack needed."));
+      return;
+    }
+    sound.error();
+    speakNavNote(
+      t("ground.heroBar.noMedpack", "No medpack in your pack — medpacks come from crates on the ground and the colony stores."),
+    );
   };
   // The arrival judge's door into the frame loop: the loop runs
   // on refs, this ref is re-pointed at the render-fresh closure
@@ -4411,6 +4516,21 @@ export default function GroundView({
           },
         };
       }
+      if (verb.id === "patrol-route") {
+        // THE PATROL CLIP (owner, Nov 26 2026): the spoke opens the
+        // route draft for this squad — waypoints are placed on the
+        // radar from where he stands; EXECUTE waits at the side
+        // from the second point on. A wiped squad's clip stands
+        // with the honest word, like its order spokes.
+        if (squadWiped(sq)) {
+          return { hint: t("spoke.hint.squadDown", "{name} is down — no one answers.", { name }) };
+        }
+        return {
+          action: () => {
+            setPatrolDraft({ squadN: n, name, points: [] });
+          },
+        };
+      }
       if (verb.id.startsWith("order.")) {
         const ord = verb.id.slice("order.".length) as GroundOrderName;
         if (squadWiped(sq)) {
@@ -4497,13 +4617,8 @@ export default function GroundView({
   useEffect(() => {
     if (!enableVehicles) return;
     let live = true;
-    // THE MODEL LAYER (buggy/ships ground bake, Nov 29 2026): the
-    // buggy wears her race's real 3D model, baked to these same
-    // masters — buggySkinModelFirst loads the baked master, and a
-    // master that fails leaves the race's painting standing in its
-    // place (the fallback is the painting, never a placeholder).
     for (const angle of BUGGY_ANGLES) {
-      buggySkinModelFirst(WORLD_CONFIG_PUBLIC.raceLock, angle).then((skin) => {
+      buggySkinFor(WORLD_CONFIG_PUBLIC.raceLock, angle).then((skin) => {
         if (live && skin) vehRef.current.skins[angle] = skin;
       });
     }
@@ -4511,11 +4626,8 @@ export default function GroundView({
     // her race's set carries the doubled frames, load all four and
     // raise fineSet — the draw then reads sixteen bearings around
     // her instead of eight. A race without a fine set leaves the
-    // flag down and the coarse sweep stands untouched. The MODEL
-    // fine set stands in front of the painted one (every race
-    // carries the baked four); the painted set remains the read
-    // for a race with no model entry.
-    const fineSet = buggyModelFineArt(WORLD_CONFIG_PUBLIC.raceLock) ?? buggyRaceFineArt(WORLD_CONFIG_PUBLIC.raceLock);
+    // flag down and the coarse sweep stands untouched.
+    const fineSet = buggyRaceFineArt(WORLD_CONFIG_PUBLIC.raceLock);
     vehRef.current.fineSet = !!fineSet;
     vehRef.current.fineSkins = {};
     if (fineSet) {
@@ -4535,11 +4647,7 @@ export default function GroundView({
     // draw picks by bearing (buggyViewBlend), so the chase seat
     // sees her stern, not her flank. A class without a set leaves
     // shipAngleSet false and the draw keeps the single elevation.
-    // THE FRIGATE'S RACE MASTERS (Nov 29 2026): a frigate resolves
-    // through the race-aware seam — her race's baked model masters
-    // when the race is known, the class seam otherwise (the scout
-    // reads exactly as she did).
-    const angleSet = shipClass ? groundShipArtAnglesFor(shipClass, WORLD_CONFIG_PUBLIC.raceLock) : null;
+    const angleSet = shipClass ? groundShipArtAngles(shipClass) : null;
     vehRef.current.shipAngleSet = !!angleSet;
     if (angleSet) {
       // A class change re-paints from empty — a stale master of
@@ -4553,7 +4661,7 @@ export default function GroundView({
       // HER FINE HALF-STEPS (skin sweep, Nov 23 2026): the scout's
       // doubled frames ride the same load — shipFineSet raises only
       // for a class that carries them.
-      const shipFine = shipClass ? shipFineArtAnglesFor(shipClass, WORLD_CONFIG_PUBLIC.raceLock) : null;
+      const shipFine = shipClass ? shipFineArtAngles(shipClass) : null;
       vehRef.current.shipFineSet = !!shipFine;
       vehRef.current.shipFineSkins = {};
       if (shipFine) {
@@ -4618,43 +4726,8 @@ export default function GroundView({
   // Each party member's last known heading (radians, the figure seam's
   // yaw convention) — a troop wears his FRONT when he faces the camera
   // and his BACK when he turns away (the Front Law), and a standing
-  // troop keeps the last heading he moved on. `t` is the render-clock
-  // stamp of that sighting: the animated seam reads a member's ground
-  // speed off the distance he covered since it.
-  const troopHeadRef = useRef<Map<string, { x: number; z: number; yaw: number; t: number }>>(new Map());
-  // ANIMATED TROOP SHEETS (Nov 29 2026): the baked motion of the
-  // rigged troops (troop-skins.ts TROOP_ANIM_ART) — loaded sheets by
-  // `${kind}:${facing}:${clip}`, the loads in flight, each member's
-  // attack clock (a fresh shot starts his attack clip), the set of
-  // members seen alive (an alive→dead edge starts a death), and the
-  // dying: members playing their death sheet once where they fell.
-  const troopAnimSheetRef = useRef<Map<string, TroopAnimSheet>>(new Map());
-  const troopAnimLoadingRef = useRef<Set<string>>(new Set());
-  const troopAnimStateRef = useRef<Map<string, { attackStart: number; prevSinceShot: number; speed: number }>>(new Map());
-  const troopAliveRef = useRef<Set<string>>(new Set());
-  const dyingRef = useRef<Map<string, { kind: TroopType; x: number; z: number; facing: "front" | "back"; start: number }>>(new Map());
-  /** Load one baked sheet into the anim ref (once; failures simply
-   *  never land and the member keeps the still seam). Sheets are NOT
-   *  texturized like the stills: a sheet is ~17× a still's pixels and
-   *  the per-pixel weather pass would hitch a frame per sheet — the
-   *  baked render carries the model's own paint already. */
-  const ensureTroopAnimSheet = (kind: TroopType, facing: "front" | "back", clip: TroopAnimClip): void => {
-    const race = WORLD_CONFIG_PUBLIC.raceLock;
-    if (!race) return;
-    const key = `${kind}:${facing}:${clip}`;
-    if (troopAnimSheetRef.current.has(key) || troopAnimLoadingRef.current.has(key)) return;
-    if (!troopAnimSheetDef(race, kind, facing, clip)) return;
-    if (ANIM_PROBE) animProbeState.ensureCalls[key] = (animProbeState.ensureCalls[key] ?? 0) + 1;
-    troopAnimLoadingRef.current.add(key);
-    void troopAnimSheet(race, kind, facing, clip).then((sheet) => {
-      troopAnimLoadingRef.current.delete(key);
-      if (ANIM_PROBE) {
-        if (sheet) animProbeState.ensureResolved[key] = (animProbeState.ensureResolved[key] ?? 0) + 1;
-        else if (!animProbeState.ensureNullKeys.includes(key)) animProbeState.ensureNullKeys.push(key);
-      }
-      if (sheet) troopAnimSheetRef.current.set(key, sheet);
-    });
-  };
+  // troop keeps the last heading he moved on.
+  const troopHeadRef = useRef<Map<string, { x: number; z: number; yaw: number }>>(new Map());
   useEffect(() => {
     let live = true;
     const race = WORLD_CONFIG_PUBLIC.raceLock;
@@ -4684,27 +4757,6 @@ export default function GroundView({
     return () => {
       live = false;
     };
-  }, []);
-
-  // ANIMATED SHEETS PRELOAD: a race with baked motion warms the two
-  // always-on clips (idle + walk, every kind, both facings) at mount;
-  // run / attack / death load on first need through the same door and
-  // the member wears the still until his sheet lands — the fallback
-  // law, never a placeholder.
-  useEffect(() => {
-    const race = WORLD_CONFIG_PUBLIC.raceLock;
-    if (ANIM_PROBE) {
-      animProbeState.preloadRace = race;
-      animProbeState.preloadArtPresent = !!(race && TROOP_ANIM_ART[race]);
-    }
-    if (!race || !TROOP_ANIM_ART[race]) return;
-    for (const kind of TROOP_TYPES) {
-      for (const facing of ["back", "front"] as const) {
-        ensureTroopAnimSheet(kind, facing, "idle");
-        ensureTroopAnimSheet(kind, facing, "walk");
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // THE CHORUS'S SKINS (Chorus skins pass, Nov 1 2026 — the v2 round's
@@ -4919,7 +4971,8 @@ export default function GroundView({
   // THE DISC'S TICK: while the glass stands (full or chip), rebuild
   // its picture from the live refs — the hero's pose, the scene's
   // standing turrets, the beachhead's holders, the forward bases, the
-  // tower-gated contacts (radarRead's own gate — no tower, no dots)
+  // radarRead contacts (the tower's counting read, or — no tower —
+  // the fight read: sight / engagement, Hans Nov 26 2026)
   // and the optics' selected gun. Four reads a second: the cone
   // tracks a turn, a capture recolors a blip, a selected Trebuchet
   // draws its ring — without a render storm.
@@ -4944,7 +4997,11 @@ export default function GroundView({
       // fact today — no hero-class kind fights on the ground yet —
       // so every contact below is a troop, exactly as before.
       const heroObservations: HeroPresenceObservation[] = [];
-      const troopContacts = gated.tower ? gated.contacts.filter((c) => !HERO_CONTACT_KINDS.has(c.kind)) : [];
+      // radarRead hands back only lawful contacts: the tower's full
+      // read, or the fight read when no tower stands (the enemies in
+      // the fight you're in plot red — Hans, Nov 26 2026). Hero
+      // OBSERVATIONS below stay tower-gated by the presence law.
+      const troopContacts = gated.contacts.filter((c) => !HERO_CONTACT_KINDS.has(c.kind));
       if (gated.tower) {
         for (const c of gated.contacts) {
           if (!HERO_CONTACT_KINDS.has(c.kind)) continue;
@@ -5045,9 +5102,38 @@ export default function GroundView({
           // exact, flags on the glass, the active one flagged.
           // FULL-NAV ranges ride only in full mode — the minimal
           // picture carries no numbers, by his toggle.
-          waypoints: wpBookRef.current.list.map((w) => ({
-            id: w.id, name: w.name, x: w.x, z: w.z, active: w.id === wpBookRef.current.activeId,
-          })),
+          waypoints: [
+            ...wpBookRef.current.list.map((w) => ({
+              id: w.id, name: w.name, x: w.x, z: w.z, active: w.id === wpBookRef.current.activeId,
+            })),
+            // THE PATROL ROUTE ON THE GLASS (Nov 26 2026): while
+            // the clip stands, its points plot numbered in his
+            // order as he drops them; once a route is EXECUTEd,
+            // its points stay on the glass while the squad walks
+            // it — the point he is headed for flagged active.
+            ...(patrolDraftRef.current
+              ? patrolDraftRef.current.points.map((pt, i) => ({
+                  id: `patrol-draft-${i}`, name: String(i + 1), x: pt.x, z: pt.z, active: false,
+                }))
+              : (partyRef.current?.squads ?? [])
+                  .filter((sq) => sq.order === "patrol" && sq.patrolRoute && sq.patrolRoute.length >= 2)
+                  .flatMap((sq) =>
+                    (sq.patrolRoute ?? []).map((pt, i) => ({
+                      id: `patrol-${sq.n}-${i}`, name: String(i + 1), x: pt.x, z: pt.z, active: i === sq.patrolWp,
+                    })),
+                  )),
+            // THE BUILT DOORS ON THE GLASS (Nov 26 2026): his own
+            // crossings plot beside the command door the disc
+            // already carries — findable from anywhere, and while
+            // build mode arms a placement, the chosen spot plots
+            // as the door-to-be.
+            ...doorsRef.current.map((d) => ({
+              id: `door-${d.id}`, name: "🚪", x: d.x, z: d.z, active: false,
+            })),
+            ...(doorSpotRef.current
+              ? [{ id: "door-spot", name: "🚪?", x: doorSpotRef.current.x, z: doorSpotRef.current.z, active: true }]
+              : []),
+          ],
           ranges: navModeRef.current === "full",
           // THE DOOR (NO DEATH-DODGE): the command center's door
           // stands on the glass, exact, always — the one way out,
@@ -5359,33 +5445,6 @@ export default function GroundView({
       setPadNote(null);
     }
     syncPackUi();
-  };
-  // FEED SUPPLIES — PACK → BUGGY (owner, Nov 26 2026): on foot,
-  // beside your own buggy, seed her gun feed from the pack. The
-  // session pack adapts to the field-pack shape for the one call
-  // (field-pack.ts owns the verb); her feed aboard persists home
-  // through the vehicle record, as every buggy truth does.
-  const seedBuggyAmount = (amount: number) => {
-    const p = packRef.current;
-    const buggy = vehRef.current.buggy;
-    if (!p || !buggy) return;
-    const fp: FieldPack = { supplies: p.pack, goods: {}, medpacks: { standard: 0, strong: 0 }, modules: [] };
-    const r = seedBuggyFromPack(fp, buggy, amount);
-    if (r.moved > 0) {
-      p.pack = fp.supplies;
-      packDryRef.current = false;
-      syncPackUi();
-      showPadNote(
-        t("ground.pack.seeded", "Seeded {n} supplies into the buggy — her gun stays fed ({feed} aboard).", {
-          n: r.moved,
-          feed: Math.floor(buggyFeedSupplies(buggy)),
-        }),
-        false,
-      );
-    } else if (r.error) {
-      showPadNote(r.error, true);
-      sound.error();
-    }
   };
   // THE FIRING THUMB STEERS (Slice 3): the fire pad registers its own
   // pointer here on press; the loop's move handler reads the same ref
@@ -9413,7 +9472,11 @@ export default function GroundView({
       // at the default 6.5 m and shipBoom 1 this is the shipped
       // framing exactly.
       const cam =
-        camModeRef.current === "first" ? firstPersonCamera(pose, bobY) : thirdPersonCamera(pose, scene.boxes, shipBoom, boomZoomRef.current * shipBoom);
+        camModeRef.current === "first"
+          ? firstPersonCamera(pose, bobY)
+          : camModeRef.current === "overland"
+            ? overlandCamera(pose)
+            : thirdPersonCamera(pose, scene.boxes, shipBoom, boomZoomRef.current * shipBoom);
       // The posture's eye: prone sees the field from 0.42 m, kneel
       // from 0.95 — the camera sits where the stance puts the head,
       // lifted by whatever the feet stand on (or the jump's arc) —
@@ -9980,6 +10043,72 @@ export default function GroundView({
         // below; damage and reach ride into heroShoot itself.
         const gunFx = hostEffectOfParts(modifierParts, { kind: "gun", ref: "hero-gun" });
         recoil = Math.max(0, recoil - dt * 6);
+        // ---------- THE POSTED GUNNER (ground-gunner build, owner
+        // Nov 26 2026) ----------
+        // The driver has stepped off (mode "foot") — but the buggy's
+        // seated gunner STAYS POSTED and mans the cage gun himself.
+        // The mount traverses the full circle (buggyGunTarget bears
+        // any direction — the gunner is not the driver, and the
+        // mount turns where the driver can't look), the gun's own
+        // cycle judge paces his fire, and his downs pay through the
+        // same deed + split as a driven kill. No gunner seated: the
+        // gun sleeps with the machine, exactly as before this build.
+        if (fight.phase === "fighting" && vehRef.current.mode === "foot" && vehRef.current.buggy) {
+          const vpG = vehPropsRef.current;
+          const buggyFitG = vpG.fits ? (fitOf(vpG.fits, "buggy") as { driverId?: string | null; gunnerId?: string | null }) : null;
+          const gunnerId = buggyFitG?.gunnerId ?? null;
+          const buggy = vehRef.current.buggy;
+          if (gunnerId && buggy.gunCooldownS <= 0) {
+            const figsG: GroundFigure[] = fight.members.map((m) => ({
+              id: m.id, x: m.x, z: m.z, hp01: m.hp01, dead: m.state === "dead",
+            }));
+            const tgtG = buggyGunTarget(buggy, figsG);
+            if (tgtG) {
+              const tmG = fight.members.find((mm) => mm.id === tgtG.id);
+              const tSpeedG = tmG ? Math.hypot(tmG.vx, tmG.vz) : 0;
+              const tDistG = Math.hypot(tgtG.x - buggy.x, tgtG.z - buggy.z);
+              const gBends = engineerSeatBends(vpG.fits, gunnerId);
+              const rG = buggyGunFire(buggy, tgtG, {
+                roll: fight.rng(),
+                hitFactor: unlockedMountHitFactor(tDistG, tSpeedG),
+                ...(gBends ? { dispersionFactor: gBends.dispersionFactor } : {}),
+              });
+              // THE FEED SPEAKS, same as the driven gun: a starved
+              // posted gun names its shortage; cycling is its normal
+              // breath and stays silent.
+              if (!rG.fired && rG.reason && rG.reason.startsWith(GUN_FEED_MARK)) setVehNote(rG.reason);
+              if (rG.fired) {
+                const be = groundEventXY(buggy.x, buggy.z);
+                battleSfx.shot("turret", be.x, be.y);
+                tracers.push({ x1: buggy.x, z1: buggy.z, h1: 1.7, x2: tgtG.x, z2: tgtG.z, h2: 1.05, ttl: 0.06, max: 0.06, color: "251,191,36" });
+                const m = tmG;
+                if (m) {
+                  m.hp01 = tgtG.hp01;
+                  if (tgtG.dead && m.state !== "dead") {
+                    m.state = "dead";
+                    m.sinceDeath = 0;
+                    bursts.push({ x: m.x, z: m.z, h: 1.0, ttl: 0.22, max: 0.22, size: 2.6 });
+                    const e = groundEventXY(m.x, m.z);
+                    battleSfx.explosion(e.x, e.y, m.kind === "thunder");
+                    // DOWN ACCRUAL: the posted gunner's hand judged
+                    // this fall — the fact names him, not the
+                    // driver standing beside the machine.
+                    recordDownFact({ victimId: m.id, killerHeroId: gunnerId, method: "other", warmonger: false });
+                    // THE DEED: the buggy gun's kill pays the
+                    // appointed DRIVER's line (recordFlightDeed:
+                    // no seat, no deed), and the server flush
+                    // splits the gunner's share off the landed
+                    // batch — the same circuit as a driven kill.
+                    recordFlightDeed(vehRef.current.pilotLedger, buggyFitG?.driverId ?? null, "buggyKill");
+                  } else if (rG.event) {
+                    const e = groundEventXY(m.x, m.z);
+                    battleSfx.impact(e.x, e.y, true);
+                  }
+                }
+              }
+            }
+          }
+        }
         if (wantFire && shotAcc >= HERO_SHOT_INTERVAL_S && vehRef.current.mode !== "foot" && fight.phase === "fighting") {
           // ---------- VEHICLE GUNS ----------
           // In the seat, the trigger works the MACHINE's gun. Both
@@ -10048,6 +10177,14 @@ export default function GroundView({
                     // DOWN ACCRUAL: the buggy's gun judged this fall —
                     // the hero driving is the killer.
                     recordDownFact({ victimId: m.id, killerHeroId: heroIdRef.current, method: "other", warmonger: false });
+                    // THE DEED (ground-gunner build, Nov 26 2026):
+                    // the kill is a pilot-line deed under the
+                    // appointed DRIVER's seat — recordFlightDeed pays
+                    // no seat-less deed, the ship gate's own law —
+                    // and the server flush splits the seated
+                    // gunner's share off the landed batch
+                    // (applyBuggyGunnerKillShare).
+                    recordFlightDeed(vehRef.current.pilotLedger, fDriverId, "buggyKill");
                   } else if (r.event) {
                     const e = groundEventXY(m.x, m.z);
                     battleSfx.impact(e.x, e.y, true);
@@ -11208,25 +11345,6 @@ export default function GroundView({
         const visBotY = base.y - figH * hiddenFrac;
         const figW = figH * skinC.aspect;
         const x0 = base.x - figW / 2;
-        // The frame rect (animated sheets): source reads offset into
-        // the rect; without one the whole canvas is the source, as
-        // every figure before the sheets drew.
-        const srcX0 = skinC.srcRect?.x ?? 0;
-        const srcY0 = skinC.srcRect?.y ?? 0;
-        const srcWFull = skinC.srcRect?.w ?? skinC.canvas.width;
-        const srcHFull = skinC.srcRect?.h ?? skinC.canvas.height;
-        if (ANIM_PROBE && skinC.srcRect) {
-          // ANIMPROBE branch (e): the rects drawFigure actually
-          // receives — if these advance while the screen is frozen,
-          // the break is below this seam (GPU/texture cache).
-          animProbeState.drawSrcRectCalls++;
-          const samples = animProbeState.drawSrcRectSamples;
-          const lastS = samples[samples.length - 1];
-          if (!lastS || lastS.x !== srcX0 || lastS.y !== srcY0) {
-            samples.push({ x: srcX0, y: srcY0, ts: performance.now() });
-            if (samples.length > 30) samples.shift();
-          }
-        }
         if (gpuNow) {
           // THE GPU FIGURE: one billboard for the whole body — the
           // terrain crop becomes the billboard's sunken bottom edge
@@ -11243,10 +11361,8 @@ export default function GroundView({
             widthM: heightM * skinC.aspect,
             botM: -sink + hiddenFrac * heightM,
             topM: heightM - sink,
-            u0: (srcX0 + (opts?.flip ? srcWFull : 0)) / skinC.canvas.width,
-            v0: srcY0 / skinC.canvas.height,
-            u1: (srcX0 + (opts?.flip ? 0 : srcWFull)) / skinC.canvas.width,
-            v1: (srcY0 + srcHFull * (1 - hiddenFrac)) / skinC.canvas.height,
+            u0: opts?.flip ? 1 : 0, v0: 0,
+            u1: opts?.flip ? 0 : 1, v1: 1 - hiddenFrac,
             alpha,
             dp: base.dp,
           });
@@ -11268,14 +11384,14 @@ export default function GroundView({
         // [y0, y1) — the source rows follow proportionally.
         const drawStripeSeg = (sx: number, srcX: number, srcW: number, y0: number, y1: number) => {
           if (y1 - y0 < 1) return;
-          const srcY = srcY0 + ((y0 - top.y) / figH) * srcHFull;
-          const srcH = ((y1 - y0) / figH) * srcHFull;
+          const srcY = ((y0 - top.y) / figH) * skinC.canvas.height;
+          const srcH = ((y1 - y0) / figH) * skinC.canvas.height;
           g2.drawImage(skinC.canvas, srcX, srcY, srcW, srcH, sx, y0, stripeW + 0.6, y1 - y0);
         };
         for (let sx = x0; sx < x0 + figW; sx += stripeW) {
           const col = Math.max(0, Math.min(W - 1, Math.floor(sx + stripeW / 2)));
-          const srcW = (stripeW / figW) * srcWFull;
-          const srcX = srcX0 + stripeSrcX(((sx - x0) / figW) * srcWFull, srcW, srcWFull, opts?.flip === true);
+          const srcW = (stripeW / figW) * skinC.canvas.width;
+          const srcX = stripeSrcX(((sx - x0) / figW) * skinC.canvas.width, srcW, skinC.canvas.width, opts?.flip === true);
           // BOTH occlusions price this stripe (train marriage): the
           // LAND crops the figure's bottom at visBotY (terrain
           // hiddenFrac — drawStripeSeg's proportional source rows
@@ -12094,87 +12210,6 @@ export default function GroundView({
         const dot = (cam.x - wx) * fx + (cam.z - wz) * fz;
         return troopSkinRef.current.get(`${kind}:${dot > 0 ? "front" : "back"}`) ?? skinArmed;
       };
-      // THE ANIMATED FIGURE (Nov 29 2026): a member of a race with
-      // baked motion wears the clip that matches what he's DOING —
-      // pickTroopAnimClip is the law (firing beats moving; run past
-      // the threshold; walk; idle). His attack clock: sinceShot wraps
-      // to ~0 at the moment he fires, and that edge starts the attack
-      // sheet from the shot's own moment; it plays through once. His
-      // speed reads off the head tracker's last stamp, lightly
-      // smoothed so a threshold never strobes, and looping clips run
-      // on the render clock with a per-member phase so a squad never
-      // marches in lockstep. A sheet that hasn't landed yet resolves
-      // null — the caller keeps the still figure (the fallback law)
-      // and the load is kicked off here so the motion arrives.
-      const troopAnimFigure = (
-        kind: TroopType,
-        key: string,
-        m: { sinceShot: number },
-        wx: number,
-        wz: number,
-        fx: number,
-        fz: number,
-        prev: { x: number; z: number; t: number } | undefined,
-      ): FigureSkin | null => {
-        const race = WORLD_CONFIG_PUBLIC.raceLock;
-        if (!race || !TROOP_ANIM_ART[race]) {
-          if (ANIM_PROBE) {
-            animProbeState.figureCalls++;
-            animProbeState.figureNullNoRace++;
-          }
-          return null;
-        }
-        if (ANIM_PROBE) {
-          // One troopAnimFigure call per alive party member per
-          // render pass: a ts change marks a new pass, so the call
-          // count between ts changes is the party-pass member count.
-          animProbeState.figureCalls++;
-          if (ts !== animProbeState.tsLast) {
-            if (animProbeState.tsLast !== 0) {
-              animProbeState.partyRuns++;
-              animProbeState.partyMembersLast = animProbeState.callsInPass;
-              if (animProbeState.callsInPass > animProbeState.partyMembersMax) {
-                animProbeState.partyMembersMax = animProbeState.callsInPass;
-              }
-            }
-            if (animProbeState.tsFirst === 0) animProbeState.tsFirst = ts;
-            animProbeState.tsLast = ts;
-            animProbeState.callsInPass = 0;
-          }
-          animProbeState.callsInPass++;
-        }
-        const dot = (cam.x - wx) * fx + (cam.z - wz) * fz;
-        const facing = dot > 0 ? "front" : "back";
-        let instSpeed = 0;
-        if (prev && ts > prev.t) {
-          instSpeed = Math.hypot(wx - prev.x, wz - prev.z) / ((ts - prev.t) / 1000);
-        }
-        const st = troopAnimStateRef.current.get(key) ?? { attackStart: -Infinity, prevSinceShot: 99, speed: 0 };
-        st.speed = st.speed * 0.6 + instSpeed * 0.4;
-        if (m.sinceShot < st.prevSinceShot - 0.001) st.attackStart = ts - m.sinceShot * 1000;
-        st.prevSinceShot = m.sinceShot;
-        troopAnimStateRef.current.set(key, st);
-        const attackDef = troopAnimSheetDef(race, kind, facing, "attack");
-        const attackMs = attackDef ? (attackDef.frames / attackDef.fps) * 1000 : 0;
-        const firing = attackMs > 0 && ts - st.attackStart < attackMs;
-        const clip = pickTroopAnimClip({ firing, speedMps: st.speed });
-        const sheet = troopAnimSheetRef.current.get(`${kind}:${facing}:${clip}`);
-        if (!sheet) {
-          if (ANIM_PROBE) animProbeState.figureNullSheetMissing++;
-          ensureTroopAnimSheet(kind, facing, clip);
-          return null;
-        }
-        let phase = 0;
-        for (let i = 0; i < key.length; i++) phase = (phase * 31 + key.charCodeAt(i)) % 3000;
-        const elapsed = clip === "attack" ? ts - st.attackStart : ts + phase;
-        const frame = troopAnimFrameAt(sheet.def, elapsed, clip !== "attack");
-        if (ANIM_PROBE) {
-          animProbeState.figureSheetHits++;
-          animProbeState.clipFrames.push({ key, clip, frame, ts });
-          if (animProbeState.clipFrames.length > 120) animProbeState.clipFrames.splice(0, 60);
-        }
-        return { canvas: sheet.canvas, aspect: sheet.def.frameAspect, srcRect: troopAnimFrameRect(sheet.def, frame) };
-      };
       // THE CHORUS FIGURE (Chorus skins pass): a member wears his
       // kind's PAINTED body (chorus-skins.ts) — FRONT when he faces
       // the camera, BACK when he turns away (the Front Law), by the
@@ -12202,26 +12237,11 @@ export default function GroundView({
             ? fight.members.find((mm) => mm.id === sq.targetId && mm.state !== "dead") ?? null
             : null;
           sq.members.forEach((m, mi) => {
+            if (m.hp01 <= 0) return;
             const off = memberOffset(mi);
             const wx = sq.x + off.dx;
             const wz = sq.z + off.dz;
             const key = `${sq.n}:${mi}`;
-            if (m.hp01 <= 0) {
-              // THE FALL (Nov 29 2026): alive last frame, dead now —
-              // his death sheet starts where he stands, in the facing
-              // his last heading earns; the dying pass below plays it
-              // out. A member never seen alive starts no death.
-              if (troopAliveRef.current.delete(key)) {
-                const head = troopHeadRef.current.get(key);
-                const yawD = head?.yaw ?? pose.yaw;
-                const dotD = (cam.x - wx) * Math.sin(yawD) + (cam.z - wz) * Math.cos(yawD);
-                const facingD = dotD > 0 ? "front" : "back";
-                dyingRef.current.set(key, { kind: sq.kind, x: wx, z: wz, facing: facingD, start: ts });
-                ensureTroopAnimSheet(sq.kind, facingD, "death");
-              }
-              return;
-            }
-            troopAliveRef.current.add(key);
             const prev = troopHeadRef.current.get(key);
             let yaw = prev?.yaw ?? pose.yaw;
             if (sqTarget) {
@@ -12231,9 +12251,8 @@ export default function GroundView({
               const dz = wz - prev.z;
               if (dx * dx + dz * dz > 0.0009) yaw = Math.atan2(dx, dz);
             }
-            troopHeadRef.current.set(key, { x: wx, z: wz, yaw, t: ts });
-            const skinP = troopAnimFigure(sq.kind, key, m, wx, wz, Math.sin(yaw), Math.cos(yaw), prev)
-              ?? troopFigure(sq.kind, wx, wz, Math.sin(yaw), Math.cos(yaw));
+            troopHeadRef.current.set(key, { x: wx, z: wz, yaw });
+            const skinP = troopFigure(sq.kind, wx, wz, Math.sin(yaw), Math.cos(yaw));
             figJobs.push({ d2: figDist2(wx, wz), run: () => {
               const r = drawFigure(skinP, wx, wz, FIGURE_HEIGHT);
               // Muzzle flash — the same star the Chorus figures speak
@@ -12315,33 +12334,6 @@ export default function GroundView({
             }
           }
         }
-      }
-      // ---------- the dying (Nov 29 2026) ----------
-      // A member who fell plays his death sheet ONCE at the spot
-      // where he fell, in the facing he died in, then is gone — the
-      // party pass above skips the dead; this pass is their last
-      // moment on the field. A sheet that failed to land (or a race
-      // with no baked death) ends the entry silently: the old
-      // behavior, a man simply gone.
-      for (const [key, d] of dyingRef.current) {
-        const sheet = troopAnimSheetRef.current.get(`${d.kind}:${d.facing}:death`);
-        if (!sheet) {
-          if (!troopAnimLoadingRef.current.has(`${d.kind}:${d.facing}:death`)) dyingRef.current.delete(key);
-          continue;
-        }
-        const elapsed = ts - d.start;
-        const durMs = (sheet.def.frames / sheet.def.fps) * 1000;
-        if (elapsed > durMs) {
-          dyingRef.current.delete(key);
-          continue;
-        }
-        const frame = troopAnimFrameAt(sheet.def, elapsed, false);
-        const skinD: FigureSkin = {
-          canvas: sheet.canvas,
-          aspect: sheet.def.frameAspect,
-          srcRect: troopAnimFrameRect(sheet.def, frame),
-        };
-        figJobs.push({ d2: figDist2(d.x, d.z), run: () => drawFigure(skinD, d.x, d.z, FIGURE_HEIGHT) });
       }
       // ---------- forward bases: held ground + staged troops -------
       // The ring is the base's held radius drawn ON the ground; the
@@ -14299,10 +14291,14 @@ export default function GroundView({
             onClose={() => { sound.click(); setDiscMode("off"); }}
             onGuide={tapDiscForGuide}
             onMarkTap={resolveMarkTap}
-            onGlassLongPress={(pt) => {
+            onGlassTap={patrolDraft ? addPatrolPoint : doorArm ? addDoorSpot : undefined}
+            onGlassLongPress={patrolDraft ? addPatrolPoint : doorArm ? addDoorSpot : (pt) => {
               // The empty-glass long-press (owner, Nov 9 2026):
               // invert the tap through the glass's own projection
               // and OFFER the mark — Set on the chip plants it.
+              // (While a patrol draft stands, a press on the glass
+              // drops a route point instead — the clip owns the
+              // glass for its life; the offer returns with it gone.)
               const spot = discTapToScene(
                 pt,
                 discModel?.rimM ?? 0,
@@ -15199,6 +15195,79 @@ export default function GroundView({
             ✕
           </button>
         </div>
+      )}
+      {/* THE PATROL CLIP (owner, Nov 26 2026 — THE WAITING-EXECUTE
+          PATTERN): the draft stands while he drops points on the
+          radar; the clip names the squad, counts the points, and
+          offers Undo/Cancel — it never commits anything by itself
+          and never rushes him. EXECUTE stands apart (below). */}
+      {/* THE CROSSING (door-gated POV, Nov 26 2026): while the
+          hero stands within a door's radius on the ground, the
+          door names itself — one tap crosses into the survey
+          stand. The command door offers the same crossing beside
+          its standing step inside; neither is a remote flip. */}
+      {nearDoor && camMode !== "overland" && (
+        <button
+          type="button"
+          data-testid="ground-door-cross"
+          onClick={() => crossDoor(nearDoor)}
+          className="absolute bottom-[196px] left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-lg border border-amber-200/60 bg-black/75 px-3 py-2 text-[13px] font-semibold text-amber-100"
+        >
+          🚪 {t("ground.door.cross", "Cross the {name} — step up to the survey", { name: nearDoor.name })}
+        </button>
+      )}
+      {patrolDraft && (
+        <div
+          data-testid="ground-patrol-clip"
+          className="absolute bottom-[248px] left-1/2 z-30 flex max-w-[92vw] -translate-x-1/2 flex-col gap-1 rounded-lg border border-emerald-200/50 bg-black/75 px-3 py-2"
+        >
+          <div className="flex items-center gap-2 whitespace-nowrap">
+            <span className="text-[13px] font-semibold text-emerald-100">
+              🗺 {t("ground.patrol.title", "Patrol — {name}", { name: patrolDraft.name })}
+            </span>
+            <span className="text-[12px] text-white/75">
+              {patrolDraft.points.length === 0
+                ? t("ground.patrol.countNone", "No waypoints yet — tap the radar.")
+                : t("ground.patrol.count", "{count} waypoints set.", { count: patrolDraft.points.length })}
+            </span>
+            {patrolDraft.points.length > 0 && (
+              <button
+                type="button"
+                data-testid="ground-patrol-undo"
+                onClick={() => { sound.click(); setPatrolDraft((d) => (d ? { ...d, points: d.points.slice(0, -1) } : d)); }}
+                className="flex min-h-[44px] items-center rounded-md border border-white/30 px-3 text-[13px] font-bold text-white/85"
+              >
+                ↩ {t("ground.patrol.undo", "Undo last")}
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="ground-patrol-cancel"
+              onClick={() => { sound.click(); setPatrolDraft(null); }}
+              className="flex min-h-[44px] items-center rounded-md border border-white/30 px-3 text-[13px] font-bold text-white/85"
+            >
+              ✕ {t("ground.patrol.cancel", "Cancel")}
+            </button>
+          </div>
+          <span className="text-[11px] leading-snug text-white/60">
+            {t("ground.patrol.hint", "Tap the radar to drop waypoints. Waypoint 1 is the start; the squad walks them in order, then back down the same points.")}
+          </span>
+        </div>
+      )}
+      {/* EXECUTE — floating at the side, waiting (owner, Nov 26
+          2026): it appears the moment the second waypoint lands
+          and stands there while he keeps adding; he hits it when
+          HE is ready. Below two points it does not stand at all —
+          the minimum is the appearance, not a disabled button. */}
+      {patrolDraft && patrolDraft.points.length >= 2 && (
+        <button
+          type="button"
+          data-testid="ground-patrol-execute"
+          onClick={executePatrol}
+          className="absolute right-3 top-1/2 z-30 flex min-h-[52px] -translate-y-1/2 items-center rounded-lg border border-emerald-300/70 bg-emerald-500/25 px-4 text-[15px] font-bold text-emerald-100 shadow-lg"
+        >
+          ▶ {t("ground.patrol.execute", "Execute patrol")}
+        </button>
       )}
       {/* THE DOOR — the only way off the ground (NO DEATH-DODGE,
           owner Nov 6 2026). Offered by the loop while the hero
@@ -16271,7 +16340,7 @@ export default function GroundView({
           style={railBtnStyle}
           className="flex shrink-0 flex-col items-center justify-center overflow-hidden rounded-lg border border-orange-200/40 bg-orange-950/70 px-1 text-orange-100">
           <span aria-hidden="true">🔨</span>
-          <span className="font-semibold" style={railLblStyle}>{t("ground.build.open", "Build")}</span>
+          <span className="font-semibold" style={railLblStyle}>{camMode === "overland" ? t("ground.build.modeOpen", "Build mode") : t("ground.build.open", "Build")}</span>
         </button>
         {/* THE NAV TAB (owner, Nov 9 2026): the waypoint system's
             door on the rail — the full nav display stands in its
@@ -16706,12 +16775,6 @@ export default function GroundView({
           onLoadPack={loadPackAmount}
           onBaseShip={onBaseShip}
           onStockBunker={onStockBunker}
-          onFeedBunker={onFeedBunker}
-          fieldPackSupplies={fieldPackSupplies}
-          onFieldPackLoad={onFieldPackLoad}
-          onFieldPackUnload={onFieldPackUnload}
-          buggyFeed={vehRef.current.buggy ? buggyFeedSupplies(vehRef.current.buggy) : null}
-          onSeedBuggy={seedBuggyAmount}
           onClose={() => setPanel(null)}
         />
       )}
@@ -16791,6 +16854,13 @@ export default function GroundView({
           onPlantStagingPost={onPlantStagingPost}
           onStockStagingPost={onStockStagingPost}
           onStrikeStagingPost={onStrikeStagingPost}
+          buildMode={camMode === "overland"}
+          doors={doors}
+          doorArm={doorArm}
+          doorSpot={doorSpot}
+          onDoorArmChange={(armed) => { setDoorArm(armed); if (!armed) setDoorSpot(null); }}
+          onPlaceDoor={placeDoorHere}
+          onStrikeDoor={strikeDoorHere}
         />
       )}
       {/* camera switch — both skins, one body (owner amendment).
@@ -16801,8 +16871,20 @@ export default function GroundView({
       <button
         type="button"
         data-testid="ground-cam-toggle"
-        aria-label={camMode === "first" ? t("ground.camThird", "Third person") : t("ground.camFirst", "First person")}
-        title={camMode === "first" ? t("ground.camThird", "Third person") : t("ground.camFirst", "First person")}
+        aria-label={
+          camMode === "overland"
+            ? t("ground.door.stepBack", "Step back through the {name}", { name: crossedDoor?.name ?? "door" })
+            : camMode === "first"
+              ? t("ground.camThird", "Third person")
+              : t("ground.camFirst", "First person")
+        }
+        title={
+          camMode === "overland"
+            ? t("ground.door.stepBack", "Step back through the {name}", { name: crossedDoor?.name ?? "door" })
+            : camMode === "first"
+              ? t("ground.camThird", "Third person")
+              : t("ground.camFirst", "First person")
+        }
         onClick={() => {
           sound.click();
           toggleCamRef.current();
@@ -16823,6 +16905,24 @@ export default function GroundView({
           {t("ground.camWord", "Camera")}
         </span>
       </button>
+      {/* THE OVERLAND STAND'S NAME (owner, Nov 26 2026 — doors tell
+          the truth, inside the view too): while the survey stand is
+          up, a quiet caption names where he stands and what answers
+          here. Pointer-events-none — a caption never eats a tap. */}
+      {camMode === "overland" && (
+        <div
+          data-testid="ground-overland-caption"
+          data-hud-chrome=""
+          className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2 rounded-md border border-white/15 bg-black/55 px-2.5 py-1.5 text-center"
+        >
+          <span className="text-[11px] font-semibold tracking-widest text-white/85">
+            {t("ground.overland.caption", "OVERLAND — YOUR LAND")}
+          </span>
+          <span className="mt-0.5 block text-[11px] text-white/70">
+            {t("ground.overland.verbs", "Build, tap, move — everything answers from here.")}
+          </span>
+        </div>
+      )}
       {/* THE FIRST FIGHT — the door in: a Chorus patrol is called onto
           this ground (the owner's step 2). ≥48px, always reachable. */}
       {phase === "idle" && (
@@ -16841,6 +16941,14 @@ export default function GroundView({
       )}
       {/* fight HUD — the hero's health is the Fall's clock; the count
           is the squad still standing */}
+      {/* THE HERO'S BAR — CONSTANT IN THE FIELD (owner, Nov 26
+          2026): the one HeroHealthBar, carrying his NAME, standing
+          whether or not a fight is running — inside the fight HUD
+          while he fights (below), and on its own plate when the
+          field is quiet (further below). Its click is the medpack
+          door: the empty-hands case speaks NEED and names the
+          doors today (the pack record that feeds the throw lands
+          with the resupply merge — the seam is healHeroFromPack). */}
       {(phase === "fighting" || phase === "fallen") && (
         <div
           data-testid="ground-fight-hud"
@@ -16852,10 +16960,12 @@ export default function GroundView({
             <span>{t("ground.fight.hero", "HERO")}</span>
             <span>{t("ground.fight.foes", "Chorus standing: {n}", { n: hud.alive })}</span>
           </div>
-          <div className="mt-1 h-2.5 overflow-hidden rounded bg-white/15">
-            <div
-              className={`h-full ${hud.hp < 0.35 ? "bg-red-500" : hud.hp < 0.65 ? "bg-amber-400" : "bg-emerald-400"}`}
-              style={{ width: `${Math.max(0, Math.round(hud.hp * 100))}%` }}
+          <div className="pointer-events-auto mt-1">
+            <HeroHealthBar
+              name={(heroId ? HERO_BY_ID[heroId]?.name : undefined) ?? t("ground.fight.hero", "HERO")}
+              hp01={hud.hp}
+              onClick={healHeroFromPack}
+              testid="ground-hero-bar"
             />
           </div>
           <div className="mt-1.5 flex items-center gap-2">
@@ -16884,6 +16994,25 @@ export default function GroundView({
           by the HUD dials — at z-45 so no window or card can cover
           it while he aims. Its laser is painted in the frame loop
           (the bolts' buffer, both engines). */}
+      {/* THE QUIET-FIELD PLATE: the same bar, standing when no
+          fight HUD does — constant while the hero is in the
+          field, per the ruling. One component, two mounts, never
+          both at once. */}
+      {phase !== "fighting" && phase !== "fallen" && (
+        <div
+          data-testid="ground-hero-bar-plate"
+          data-hud-chrome=""
+          className="absolute left-1/2 top-16 z-20 -translate-x-1/2 rounded-md border border-white/15 bg-black/55 px-2 py-1.5"
+          style={{ width: "min(62vw, calc(300px * var(--hud-s)))" }}
+        >
+          <HeroHealthBar
+            name={(heroId ? HERO_BY_ID[heroId]?.name : undefined) ?? t("ground.fight.hero", "HERO")}
+            hp01={fightRef.current?.heroHp01 ?? 1}
+            onClick={healHeroFromPack}
+            testid="ground-hero-bar"
+          />
+        </div>
+      )}
       {(phase === "fighting" || (enableVehicles && vehMode !== "foot")) && (
         <div
           ref={crosshairRef}

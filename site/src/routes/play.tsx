@@ -35,7 +35,6 @@ import {
   musterTroopsFn,
   renameSquadFn,
   setSquadCompositionFn,
-  squadPresetFn,
   assignBarracksHeroFn,
   saveFormationPlanFn,
   createFormationFn,
@@ -2280,7 +2279,7 @@ function PlayPage() {
         </StageBoundary>
       ) : tab === "room-radar" ? (
         <StageBoundary stage="room-radar" onBack={() => switchTab("camp")} backLabel="Camp">
-        <RadarRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onEmplaceRadar={(beachheadId, bunkerId) => act(() => beachheadOrderFn({ data: { token: token!, beachheadId, bunkerId, verb: "emplace", troops: { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 }, turret: "radar-tower" } }), "emplace")} onWaypoints={(groundId, book) => { waypointsSyncFn({ data: { token: token!, groundId, book } }).catch(() => {}); }} />
+        <RadarRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onEmplaceRadar={(beachheadId, bunkerId, kind) => act(() => beachheadOrderFn({ data: { token: token!, beachheadId, bunkerId, verb: "emplace", troops: { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 }, turret: kind } }), "emplace")} onWaypoints={(groundId, book) => { waypointsSyncFn({ data: { token: token!, groundId, book } }).catch(() => {}); }} />
         </StageBoundary>
       ) : tab === "room-beachhead" ? (
         <StageBoundary stage="room-beachhead" onBack={() => switchTab("camp")} backLabel="Camp">
@@ -2504,7 +2503,7 @@ function PlayPage() {
         />
       )}
       {/* BARRACKS (owner 2026-10-04): the dedicated troop-building page — one module, one page. */}
-      {tab === "troops" && <TroopsTab state={state} now={now} onMuster={(type, count, tier) => act(() => musterTroopsFn({ data: { token: token!, type, count, tier: tier ?? 1 } }), "muster")} onGoToResearch={() => goToLabAnchor("lab-muster-research")} onRenameSquad={(vector, name) => act(() => renameSquadFn({ data: { token: token!, vector, name } }), "rename squad")} onSetSquadComposition={(vector, picks) => act(() => setSquadCompositionFn({ data: { token: token!, vector, picks } }), "rebuild squad")} onSquadPreset={(change) => act(() => squadPresetFn({ data: { token: token!, change } }), "squad preset")} onAssignBarracksHero={(heroId) => act(() => assignBarracksHeroFn({ data: { token: token!, heroId } }), "assign barracks hero")} onGoToArena={() => switchTab("arena")} onOpenWarRoom={() => goToWarRoom(switchTab)} onBuildTier={(id) => act(() => startBuildingTierFn({ data: { token: token!, buildingId: id } }), "build")} onGoCradle={() => switchTab("colony")} />}
+      {tab === "troops" && <TroopsTab state={state} now={now} onMuster={(type, count, tier) => act(() => musterTroopsFn({ data: { token: token!, type, count, tier: tier ?? 1 } }), "muster")} onGoToResearch={() => goToLabAnchor("lab-muster-research")} onRenameSquad={(vector, name) => act(() => renameSquadFn({ data: { token: token!, vector, name } }), "rename squad")} onSetSquadComposition={(vector, picks) => act(() => setSquadCompositionFn({ data: { token: token!, vector, picks } }), "rebuild squad")} onAssignBarracksHero={(heroId) => act(() => assignBarracksHeroFn({ data: { token: token!, heroId } }), "assign barracks hero")} onGoToArena={() => switchTab("arena")} onOpenWarRoom={() => goToWarRoom(switchTab)} onBuildTier={(id) => act(() => startBuildingTierFn({ data: { token: token!, buildingId: id } }), "build")} onGoCradle={() => switchTab("colony")} />}
       {/* HEROES & LEADERS HALL (owner 2026-10-12): one module, one page — the
           roster, attributes, deed tiers and the level ladder. Heroes are
           earned, never bought, and nothing here SELLS anything — but held
@@ -2681,6 +2680,7 @@ function PlayPage() {
           onDecision={() => { void refresh(); }}
           onAction={(fn, label) => act(fn, label)}
           onEnterBeachhead={() => switchTab("beachhead")}
+          onOpenArena={() => switchTab("arena")}
           muted={muted}
         />
       )}

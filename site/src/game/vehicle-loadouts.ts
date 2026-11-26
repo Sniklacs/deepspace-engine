@@ -118,33 +118,14 @@ export const SHIP_CREW = 3;
 export const KEEPER_LOG_CAP = 50;
 
 /** Gear resources a rack can carry (ids are GameState.resources keys;
- *  labels are the stores' own names for them). EVERYTHING LOADABLE
- *  (owner law, Nov 26 2026): the full flat resource set — the same
- *  family crates.ts names CRATE_RESOURCE_IDS. crates.ts imports THIS
- *  module, so the list is declared here; the two lists must move
- *  together (a test pins them equal). A curated whitelist here once
- *  silently barred supplies from every rack in the game. */
-export const RACK_RESOURCE_IDS = [
-  "embers", "chipsets", "supplies", "hazmat", "shots", "alloys",
-  "medkit", "mechkit", "armorkit", "skmech", "gas", "battery",
-  "plasma", "warplate",
-] as const;
+ *  labels are the stores' own names for them). */
+export const RACK_RESOURCE_IDS = ["hazmat", "mechkit", "skmech", "armorkit"] as const;
 export type RackResourceId = (typeof RACK_RESOURCE_IDS)[number];
 export const RACK_RESOURCE_LABELS: Record<RackResourceId, string> = {
-  embers: "Embers",
-  chipsets: "Chipsets",
-  supplies: "Supplies",
   hazmat: "Hazmat suits",
-  shots: "Radiation shots",
-  alloys: "Alloys",
-  medkit: "Medical kit",
   mechkit: "Mechanics kit",
-  armorkit: "Armor kit",
   skmech: "Skilled mechanics",
-  gas: "Fuel",
-  battery: "Battery packs",
-  plasma: "Plasma",
-  warplate: "Warplate",
+  armorkit: "Armor kit",
 };
 
 // ---- state -------------------------------------------------------------------
@@ -290,20 +271,11 @@ export function emptyVehicleLoadouts(): VehicleLoadoutsState {
 export interface VehicleFitHolder {
   vehicleFits?: VehicleLoadoutsState;
   resources: {
-    embers?: number;
-    chipsets?: number;
-    supplies?: number;
     hazmat?: number;
-    shots?: number;
-    alloys?: number;
-    medkit?: number;
     mechkit?: number;
-    armorkit?: number;
     skmech?: number;
-    gas?: number;
-    battery?: number;
-    plasma?: number;
-    warplate?: number;
+    armorkit?: number;
+    supplies?: number;
   };
   turretPacks?: TurretPackState | Partial<TurretPackState> | null;
   /** The modifier parts ledger (modifiers.ts) — read for rack lines. */
@@ -390,10 +362,6 @@ function sanitizePresets(raw: Record<string, Partial<VehicleFitCore>> | undefine
   const out: Record<string, VehicleFitCore> = {};
   if (!raw || typeof raw !== "object") return out;
   for (const [name, core] of Object.entries(raw)) {
-    // The book's discipline holds on the read too: an over-long name
-    // or a book past its cap sheds its tail, first-kept in order.
-    if (name.length > PRESET_NAME_MAX) continue;
-    if (Object.keys(out).length >= PRESET_CAP) break;
     const clean = sanitizeCore(core);
     // A preset never carries a locker instance (savePreset refuses
     // to record one) — a bent legacy record reads instance-free.
@@ -1156,24 +1124,12 @@ export function setHazardDuty(holder: VehicleFitHolder, vehicle: VehicleId, duty
 
 // ---- presets -------------------------------------------------------------------------------------
 
-/** Preset discipline — the formation book's own law, mirrored (the war
- *  room caps names at 40 and the book at 25): a preset name runs to 40
- *  characters, and a machine's book holds 25 presets. */
-export const PRESET_NAME_MAX = 40;
-export const PRESET_CAP = 25;
-
 /** SAVE A PRESET: the whole fit — gun, tiers, rack — under a name.
  *  People are not cargo: the seated pilot/driver is NOT in a preset. */
 export function savePreset(holder: VehicleFitHolder, vehicle: VehicleId, name: string): FitResult {
   const fit = fitOf(holder, vehicle);
   const clean = name.trim();
   if (!clean) return { ok: false, error: "Name the preset first." };
-  if (clean.length > PRESET_NAME_MAX) {
-    return { ok: false, error: `Preset names run to ${PRESET_NAME_MAX} characters.` };
-  }
-  if (!fit.presets[clean] && Object.keys(fit.presets).length >= PRESET_CAP) {
-    return { ok: false, error: `Her book holds ${PRESET_CAP} presets — strike one to save another.` };
-  }
   // A preset is a paper fit — gun kind, tiers, rack. A locker
   // INSTANCE is a physical piece; a preset cannot hold it (the
   // same piece would stand in two fits at once).
@@ -1198,26 +1154,6 @@ export function deletePreset(holder: VehicleFitHolder, vehicle: VehicleId, name:
   if (!fit.presets[name]) return { ok: false, error: "No preset by that name." };
   delete fit.presets[name];
   return { ok: true, note: `Preset “${name}” struck.` };
-}
-
-/** RENAME A PRESET: the fit doesn't move — only its name in the book.
- *  The book's order stands (the renamed preset keeps its place), and a
- *  name another preset already carries is refused, never merged. */
-export function renamePreset(holder: VehicleFitHolder, vehicle: VehicleId, name: string, to: string): FitResult {
-  const fit = fitOf(holder, vehicle);
-  const preset = fit.presets[name];
-  if (!preset) return { ok: false, error: "No preset by that name." };
-  const clean = to.trim();
-  if (!clean) return { ok: false, error: "Name the preset first." };
-  if (clean.length > PRESET_NAME_MAX) {
-    return { ok: false, error: `Preset names run to ${PRESET_NAME_MAX} characters.` };
-  }
-  if (clean === name) return { ok: true, note: `Preset “${name}” — same name, nothing moved.` };
-  if (fit.presets[clean]) return { ok: false, error: `A preset named “${clean}” already stands in her book.` };
-  const rebuilt: Record<string, VehicleFitCore> = {};
-  for (const [k, v] of Object.entries(fit.presets)) rebuilt[k === name ? clean : k] = v;
-  fit.presets = rebuilt;
-  return { ok: true, note: `Preset “${name}” is now “${clean}”.` };
 }
 
 /** APPLY A PRESET — AT BASE ONLY, and all-or-nothing: the whole fit
@@ -1297,8 +1233,7 @@ export type VehicleFitChange =
   | { type: "hazard-duty"; duty: "radiation" | null }
   | { type: "save-preset"; name: string }
   | { type: "apply-preset"; name: string }
-  | { type: "delete-preset"; name: string }
-  | { type: "rename-preset"; name: string; to: string };
+  | { type: "delete-preset"; name: string };
 
 export function applyVehicleFit(
   holder: VehicleFitHolder,
@@ -1343,7 +1278,6 @@ export function applyVehicleFit(
     case "save-preset": return savePreset(holder, vehicle, change.name);
     case "apply-preset": return applyPreset(holder, vehicle, change.name, ctx);
     case "delete-preset": return deletePreset(holder, vehicle, change.name);
-    case "rename-preset": return renamePreset(holder, vehicle, change.name, change.to);
   }
 }
 
@@ -1723,26 +1657,44 @@ export const PILOT_XP_CALL_CAPS: Record<PilotXpSource, number> = {
   flightMinute: 30,
   shipKill: 40,
   touchdown: 10,
+  buggyKill: 40,
 };
 
 /** THE PILOT XP GATE (Nov 6 2026): the server-side judge of the
  *  view's flight-deed batches (api.ts awardPilotXpFn). The one rule
- *  that matters: XP lands ONLY on the hero the ship fit seats —
- *  judged against THIS holder's own record, never the caller's
- *  claim. No seat, or a different name, refuses the whole batch (the
- *  helm escort fallback never earns; the seat is the earner). Each
+ *  that matters: XP lands ONLY on the hero the fit seats — judged
+ *  against THIS holder's own record, never the caller's claim. No
+ *  seat, or a different name, refuses the whole batch (the helm
+ *  escort fallback never earns; the seat is the earner). Each
  *  award's count clamps to its per-call cap before awardPilotXp
  *  pays it. This is the verb the flight surface was missing: deeds
- *  the view witnessed, paid to the pilot who flew them. */
+ *  the view witnessed, paid to the pilot who flew them.
+ *
+ *  THE BUGGY DOOR (ground-gunner build, Nov 26 2026): a batch may
+ *  also carry buggyKill deeds — the buggy gun's kills. Those judge
+ *  against the BUGGY's own seat: the appointed DRIVER is their
+ *  earner, under the identical law (no seat, or a different name,
+ *  refuses the whole batch). The two families judge independently —
+ *  a batch with only buggy deeds never needs a ship pilot, and a
+ *  hero who holds both seats settles both families in one batch. */
 export function applyPilotXpAwards(
   holder: VehicleFitHolder & PilotSkillHolder,
   heroId: string,
   awards: readonly PilotXpAward[],
 ): { ok: boolean; error?: string; xp?: number; level?: number; leveledUp?: boolean } {
-  const fit = fitOf(holder, "ship") as ShipFit;
-  if (!fit.pilotId) return { ok: false, error: "No pilot sits in the ship's seat — flight deeds earn for the seated pilot alone." };
-  if (heroId !== fit.pilotId) return { ok: false, error: "Those deeds belong to the seated pilot — the seat is the earner." };
   if (!awards || awards.length === 0) return { ok: false, error: "No flight deeds to pay." };
+  const hasShipDeeds = awards.some((a) => a.source !== "buggyKill");
+  const hasBuggyDeeds = awards.some((a) => a.source === "buggyKill");
+  if (hasShipDeeds) {
+    const fit = fitOf(holder, "ship") as ShipFit;
+    if (!fit.pilotId) return { ok: false, error: "No pilot sits in the ship's seat — flight deeds earn for the seated pilot alone." };
+    if (heroId !== fit.pilotId) return { ok: false, error: "Those deeds belong to the seated pilot — the seat is the earner." };
+  }
+  if (hasBuggyDeeds) {
+    const fit = fitOf(holder, "buggy") as BuggyFit;
+    if (!fit.driverId) return { ok: false, error: "No driver is appointed to the buggy — gun deeds earn for the appointed driver alone." };
+    if (heroId !== fit.driverId) return { ok: false, error: "Those deeds belong to the appointed driver — the seat is the earner." };
+  }
   let last: { xp: number; level: number; leveledUp: boolean } | null = null;
   let any = false;
   for (const a of awards) {

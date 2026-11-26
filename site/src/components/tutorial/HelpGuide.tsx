@@ -367,7 +367,7 @@ export function OfficerCourseBody({ ctx }: { ctx: WindowCtx }) {
 // the standing figure only — reports and suggestions wait for the
 // shell, so he never interrupts a fight.
 // ------------------------------------------------------------------
-export function HelpGuideHost({ state, groundMode, doorStands }: { state: GameState | null; groundMode: boolean; doorStands?: boolean }) {
+export function HelpGuideHost({ state, groundMode }: { state: GameState | null; groundMode: boolean }) {
   const { on, lang } = useOfficerSettings();
   const ui = useHelpGuideState();
   const adjutant = usePlayerAdjutant();
@@ -463,19 +463,8 @@ export function HelpGuideHost({ state, groundMode, doorStands }: { state: GameSt
   if (!on) return null;
 
   const offerDest = ui.offerDestId ? helpDestination(ui.offerDestId) : null;
-  // THE DOOR VETO (Nov 29 2026, Hans's live report): the suggestion
-  // and offer cards stand fixed at bottom-left — the exact corner
-  // where the Cradle scene docks its "Step onto the home ground"
-  // door. On every fresh colony load the standing suggestion (the
-  // "Armory needs 6 codices" card) sat OVER that door and ate its
-  // mouse clicks; the door read as dead until the card was waved
-  // off. While the colony tab stands (doorStands), both cards WAIT
-  // — hidden, not dismissed, their standing state untouched, the
-  // FirstRunNudge story-veto discipline — and stand again the
-  // moment the player leaves the colony tab. The officer's figure
-  // and button are untouched; only the cards yield the door.
   const showSuggestion =
-    !doorStands && !groundMode && suggestion && ui.suggestionWavedKey !== suggestion.key && !ui.offerOpen && !ui.walkDestId;
+    !groundMode && suggestion && ui.suggestionWavedKey !== suggestion.key && !ui.offerOpen && !ui.walkDestId;
 
   return (
     <>
@@ -550,7 +539,7 @@ export function HelpGuideHost({ state, groundMode, doorStands }: { state: GameSt
       )}
 
       {/* the one-time offer, on arrival */}
-      {!doorStands && ui.offerOpen && offerDest && (
+      {ui.offerOpen && offerDest && (
         <div
           data-testid="help-offer"
           style={{

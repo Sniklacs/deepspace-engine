@@ -139,26 +139,6 @@ export default function CampStage({
   // draconians entry by design (the c225dac warning).
   const campRace = (state.race ?? WORLD_CONFIG_PUBLIC.raceLock ?? "").trim().toLowerCase();
   const campGround = roomSkinUrl("camp", campRace) ?? ROOM_SHARED_ART.colonyGround;
-  // RACE-FIT (Nov 29 2026, Hans's live report — "the camp still has
-  // draconian skins in it as far as the artwork goes"): three door
-  // figures in CAMP_PLACES hardcode the DRACONIAN Lab art for every
-  // race — the Forge place stands on the Lab forge painting, the
-  // Shipyard place on the Lab shipyard painting, the Buggy place on
-  // the shared doom-buggy cut (the Draconian machine). They resolve
-  // per race here, through the same families the rooms themselves
-  // use: Forge → the race's own forge family, Shipyard → the race's
-  // own cradle family (its rooms-art fallback), Buggy → the race's
-  // own buggy front cut. Draconians keep the Lab art — their true
-  // skin. (No per-race Forge/Shipyard room painting exists for any
-  // other race yet — the family skin is the labelled holding skin
-  // those rooms already stand on.)
-  const placeArt = (p: CampPlace): string => {
-    if (!campRace || campRace === "draconians") return p.art;
-    if (p.id === "forge") return roomSkinUrl("forge", campRace) ?? p.art;
-    if (p.id === "shipyard") return roomSkinUrl("shipyard", campRace) ?? p.art;
-    if (p.id === "buggy") return `/art/vehicles/buggy-${campRace}-front.webp`;
-    return p.art;
-  };
   const raceWay = RACE_WAY[campRace]
     ?? (campRace ? campRace.charAt(0).toUpperCase() + campRace.slice(1).replace(/s$/, "") : "Draconian");
 
@@ -199,7 +179,6 @@ export default function CampStage({
 
         {CAMP_PLACES.map((p) => {
           const status = placeStatus(state, p.id);
-          const art = placeArt(p);
           const lit = tourPlace?.id === p.id && !tourParked;
           return (
             <div key={p.id} className="camp-place absolute"
@@ -214,9 +193,9 @@ export default function CampStage({
                       className="mx-auto block max-h-[22vh] w-auto max-w-full object-contain"
                       style={{ filter: "drop-shadow(0 6px 8px rgba(0,0,0,.6))" }} />
                   ) : (
-                    <img src={art} alt="" aria-hidden="true" draggable={false}
+                    <img src={p.art} alt="" aria-hidden="true" draggable={false}
                       className="mx-auto block max-h-[22vh] w-auto max-w-full object-contain"
-                      style={{ filter: "drop-shadow(0 6px 8px rgba(0,0,0,.6))", borderRadius: art.endsWith("planet-orbit.webp") || art.includes("forge-skin") || art.includes("shipyard-skin") || art.endsWith("-skin.webp") ? "50%" : undefined }} />
+                      style={{ filter: "drop-shadow(0 6px 8px rgba(0,0,0,.6))", borderRadius: p.art.endsWith("planet-orbit.webp") || p.art.includes("forge-skin") || p.art.includes("shipyard-skin") ? "50%" : undefined }} />
                   )}
                 </span>
                 <span className="mt-1 block text-center text-[13px] font-semibold uppercase tracking-wider text-amber-50" style={{ textShadow: "0 2px 6px rgba(0,0,0,.95)" }}>{p.name}</span>
