@@ -35,6 +35,7 @@ import { noteMilestoneEvent } from "./milestones";
 import { EMPTY_RAID_LOOT, garrisonComposition, type RaidLoot } from "./raids";
 import type { DefenderGroundingCard, RaidResultPayload } from "./raid-protocol";
 import { removeTroopsNewestFirst, rosterByType, rosterCount } from "./war/troops";
+import { colonyTotalStrength, judgeRaidDefenderCompensation } from "./war/compensation";
 import { ensureWorldMap, type KnownColony } from "./worldmap";
 import { sendMail } from "./mailbox";
 import { mailReportFromRaidResult } from "./battle-report-mail";
@@ -270,6 +271,7 @@ export function applyRaidResultToDefender(
   // The garrison that fought takes the battle's losses — newest cohorts
   // first, the same order the sub-colony bleed uses.
   let defenderLossesApplied = 0;
+  const rosterBeforeBleed = state.troops?.home?.roster ? rosterCount(state.troops.home.roster) : 0;
   if (!result.stoodDown && result.defenderLosses > 0) {
     const roster = state.troops?.home?.roster;
     if (roster) {
@@ -305,6 +307,26 @@ export function applyRaidResultToDefender(
   alert.lootTaken = appliedLoot;
   alert.verdictAppliedAt = now;
   alert.defenderLossesApplied = defenderLossesApplied;
+
+  // COMPENSATION (owner Nov 26 2026, doors 3 + 1): the defender's own
+  // losses are judged here, once (the alreadyApplied door above makes
+  // re-delivery a no-op) — a colony wiped with everything at risk is
+  // answered under the defense door; a one-sided crushing under the
+  // mismatch door. The committed read is the verdict's stamped
+  // fight-start count when it rides, else this roster as it stood
+  // before the bleed.
+  if (!result.stoodDown && defenderLossesApplied > 0) {
+    judgeRaidDefenderCompensation(state, {
+      raidId: result.raidId,
+      attackerLabel: (result.attackerNames || []).join(", ") || "raiders",
+      attackerCommitted: result.attackerCommitted,
+      defenderCommitted: result.defenderCommitted ?? rosterBeforeBleed,
+      defenderLossesApplied,
+      totalStrength: colonyTotalStrength(state) + defenderLossesApplied,
+      attackerWon: result.won,
+      now,
+    });
+  }
 
   // Mailbox battle report — the applied truth, matching the verdict.
   const names = (result.attackerNames || []).join(", ") || "raiders";

@@ -51,6 +51,11 @@ export interface MailMessage {
    *  that jumps straight to the page the mail is about. Absent on old
    *  messages — no button renders. */
   goTo?: MailGoTo;
+  /** COMPENSATION (owner Nov 26 2026): the claimable package this
+   *  letter carries (war/compensation.ts). The mail face renders the
+   *  claim door while the package stands unclaimed. Absent on every
+   *  other letter — no door renders. */
+  compensationPackageId?: string;
 }
 
 /** Where a mail's "Go to" button takes you. */
@@ -113,6 +118,8 @@ export function sendMail(
     goTo?: MailGoTo;
     /** Structured battle report for the Bulge face (battle mail). */
     report?: MailBattleReport;
+    /** Compensation package this letter carries (war/compensation.ts). */
+    compensationPackageId?: string;
   },
 ): MailMessage {
   const box = ensureMailbox(state);
@@ -128,6 +135,7 @@ export function sendMail(
     read: false,
     ...(msg.goTo ? { goTo: { tab: msg.goTo.tab, label: msg.goTo.label } } : {}),
     ...(msg.report ? { report: msg.report } : {}),
+    ...(msg.compensationPackageId ? { compensationPackageId: msg.compensationPackageId } : {}),
   };
   box.unshift(m);
   purgeMailbox(box);

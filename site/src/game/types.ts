@@ -952,6 +952,16 @@ export interface GameState {
    *  are board — the book resets with the season like the roster it
    *  assigns from. */
   squads?: import("./war/squads").SquadBook;
+  /** THE REINFORCEMENT BIN (owner Nov 26 2026) — the held pool of
+   *  squads earmarked as battle reinforcements, the finished-troop
+   *  routing default, and the muster waypoint (war/reinforcement-
+   *  bin.ts). Optional for migration: initialized by
+   *  ensureReinforcementBin on first advance. */
+  reinforcementBin?: import("./war/reinforcement-bin").ReinforcementBin;
+  /** BATTLE / LOSS COMPENSATION (owner Nov 26 2026) — the package book
+   *  + daily-cap ledger for war/compensation.ts's three-door judge.
+   *  Optional for migration: initialized by ensureCompensation. */
+  compensation?: import("./war/compensation").CompensationState;
   /** THE BARRACKS HERO (owner revision 2026-10-22) — the hero
    *  assigned to the Barracks: the military training arm, with
    *  per-hero locked-in training experience (war/barracks-hero.ts).

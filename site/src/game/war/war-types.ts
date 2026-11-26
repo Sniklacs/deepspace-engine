@@ -250,6 +250,58 @@ export interface CommittedForce {
   fobStage: FobStage;
 }
 
+/** THE REINFORCEMENT BIN (owner Nov 26 2026) — one colony's choice,
+ *  stamped on the battle at its start: does this colony's bin supply
+ *  this side? Per-colony because a rally side carries many colonies —
+ *  each commander's bin answers for his own squads. A side/colony
+ *  with no stamped choice reads the bin's standing default live
+ *  (war/reinforcement-bin.ts). Public: the choice is the player's
+ *  own, and the war board reads it. */
+export interface BinSupplyChoice {
+  side: BattleSide;
+  colonyId: string;
+  enabled: boolean;
+}
+
+/** One bin fill that actually marched (war/reinforcement-bin.ts's
+ *  judge, inside advanceBattles): a squad out of the bin filled a
+ *  dead squad's place. Public ledger — the war board's reinforcement
+ *  postings read it, and the count per (side, colony) is the judge's
+ *  own idempotency book (fills never double-march). */
+export interface BinFillRecord {
+  side: BattleSide;
+  colonyId: string;
+  colonyName: string;
+  squadName: string;
+  /** Supply weight that marched (the battle engine's troop unit). */
+  troops: number;
+  at: number;
+}
+
+/** BATTLE / LOSS COMPENSATION (owner Nov 26 2026): the three doors a
+ *  judged loss can be answered through — mismatch (a one-sided wipe,
+ *  anywhere), war (cross-server + beachhead theaters, both sides),
+ *  defense (a colony defender wiped with everything at risk). See
+ *  war/compensation.ts. */
+export type CompensationDoor = "mismatch" | "war" | "defense";
+
+/** One compensation granted in this battle (war/compensation.ts's
+ *  judge, inside advanceBattles). Public ledger — the war board reads
+ *  it, and the per-colony line is the judge's own idempotency book
+ *  (a colony is never judged twice for the same battle). */
+export interface CompensationRecord {
+  colonyId: string;
+  colonyName: string;
+  door: CompensationDoor;
+  /** Real judged troops this colony lost in the battle. */
+  losses: number;
+  supplies: number;
+  codices: number;
+  /** The claimable mail package this line paid into. */
+  packageId: string;
+  at: number;
+}
+
 /** The battle entity — a persistent timeline, resolved lazily like everything
  *  else in this game (offline-safe; `advanceBattles` in battle-engine.ts). */
 export interface Battle {
@@ -282,6 +334,17 @@ export interface Battle {
   decisions: BattleDecision[];
   /** B11 aid beacons (≤ maxAidPerSide per side). */
   aidCalls: AidCall[];
+  /** THE REINFORCEMENT BIN (owner Nov 26 2026): per-colony supply
+   *  choices stamped at this battle's start (the toggle on the
+   *  battle + rally doors). Absent entry = the colony's standing
+   *  bin default rules. See war/reinforcement-bin.ts. */
+  binSupply?: BinSupplyChoice[];
+  /** Bin fills that marched in this battle (public ledger — the
+   *  war board's reinforcement postings read it). */
+  binFills?: BinFillRecord[];
+  /** Compensation granted in this battle (public ledger — see
+   *  CompensationRecord). */
+  compensation?: CompensationRecord[];
   /** Rally battles: which alliance's war band marched (alliances.md §2). The
    *  memorial plaques read this + the per-pledger roster segments. */
   allianceId?: string;
@@ -309,6 +372,14 @@ export interface Battle {
    *  B3/B11/B12) so this slice already owns the strip seam. */
   internal: {
     committedAt: number;
+    /** COMPENSATION (owner Nov 26 2026): the commit-time strengths —
+     *  folded powers + headcounts as createBattle stamped them, before
+     *  any mid-battle arrival/fill/entry could drift the live figures.
+     *  The mismatch judge reads the fight-start truth from here.
+     *  Absent on battles created before the stamp existed; the judge
+     *  falls back to segment committed weight, then live power. */
+    startPower?: { attacker: number; defender: number };
+    startTroops?: { attacker: number; defender: number };
     /** Roster-commit SEGMENTS (war/roster-commit.ts): every detachment of REAL
      *  troops locked out of a roster for this battle — the initial force,
      *  mid-battle reinforcements, aid arrivals, maneuver entries. Absent/empty

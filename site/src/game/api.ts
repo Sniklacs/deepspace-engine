@@ -276,6 +276,19 @@ import {
   type RallyCrossWorldTarget,
 } from "./war/rallies";
 import {
+  ensureReinforcementBin,
+  moveGatheredToBin,
+  pullSquadFromBin,
+  setBinDestination,
+  setBinSupplyDefault,
+  setBinWaypoint,
+  stageSquadInBin,
+  stampBinSupplyChoice,
+  type BinDestination,
+} from "./war/reinforcement-bin";
+import { claimCompensation, judgeBeachheadAssaultCompensation } from "./war/compensation";
+import { squadDisplayName, squadOf } from "./war/squads";
+import {
   addMusterPledge,
   addMusterRejoin,
   arriveMuster,
@@ -959,6 +972,17 @@ async function flushRaidResultDeliveries(
       stoodDown: raid.stoodDown === true,
       attackerLosses,
       defenderLosses: raid.defenderLosses ?? 0,
+      // COMPENSATION (owner Nov 26 2026): the fight-start committed
+      // headcounts, from this server's own judged records (the raid's
+      // deployment + the grounding card), so the defender's mismatch
+      // judge reads numbers, not claims.
+      attackerCommitted: raid.deployment
+        ? Object.values(raid.deployment as Record<string, Record<string, number>>).reduce(
+            (n, byType) => n + Object.values(byType ?? {}).reduce((m, c) => m + (c ?? 0), 0),
+            0,
+          )
+        : undefined,
+      defenderCommitted: raid.defenderGrounding?.garrisonCount,
       lootTaken: raid.lootTaken ?? {},
       // Sub-colony fights carry the place's record (kitty draw per
       // gun, the dry round, the fall facts) so the defender's server
@@ -5543,6 +5567,24 @@ const toggleMailSavedFn = createServerFn({ method: "POST" }).validator(
   return { ok: res.ok, error: res.error, state: res.state ? publicState(res.state) : undefined };
 });
 
+// COMPENSATION (owner Nov 26 2026): the claim door on a compensation
+// letter — credits the package's supplies + codices to the real
+// balances, once (war/compensation.ts's claimCompensation owns the
+// judge; this door only routes).
+const claimCompensationFn = createServerFn({ method: "POST" }).validator(
+  z.object({ token: z.string(), packageId: z.string() })
+).handler(async ({ data }): Promise<GameResult> => {
+  const accountId = await accountForToken(data.token);
+  if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
+  const st = await loadActiveState(accountId);
+  if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
+  const res = claimCompensation(st, data.packageId, Date.now());
+  if (!res.ok) return { ok: false, error: res.error };
+  const saved = await saveActiveState(accountId, st);
+  if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
+  return { ok: true, state: publicState(st) };
+});
+
 // Gleaning: field a party bound for a husk in the player's own known
 // book (owner Nov 13 2026). The party then loads and launches through
 // the standing raid fns — same machinery, purpose "glean".
@@ -7282,6 +7324,102 @@ const setSquadCompositionFn = createServerFn({ method: "POST" }).validator(
 );
 
 // ---------------------------------------------------------------------------
+// THE REINFORCEMENT BIN (owner 2026-11-26) — the held pool of
+// reinforcement squads (war/reinforcement-bin.ts). One verb family:
+// stage a standing squad or a hand-picked composition, pull a squad
+// back, set the standing defaults (supply toggle + finished-troop
+// destination), mark/clear the muster waypoint, move the gathered
+// pool in, and stamp the per-battle supply toggle (the battle door).
+// ---------------------------------------------------------------------------
+
+const binPickSchema = z.object({
+  type: z.string().max(16),
+  tier: z.number().int().min(1).max(4),
+  count: z.number().int().min(0).max(10_000),
+  rank: z.number().int().min(0).max(11).optional(),
+});
+
+const reinforcementBinFn = createServerFn({ method: "POST" }).validator(
+  z.object({
+    token: z.string(),
+    verb: z.enum(["stageSquad", "stage", "pull", "settings", "waypoint", "gatherToBin", "battleToggle"]),
+    vector: squadVectorSchema.optional(),
+    name: z.string().max(64).optional(),
+    picks: z.array(binPickSchema).max(64).optional(),
+    squadId: z.string().max(64).optional(),
+    supplyByDefault: z.boolean().optional(),
+    defaultDestination: z.enum(["garrison", "bin", "waypoint"]).optional(),
+    waypoint: z.object({ x: z.number().min(-10_000).max(10_000), z: z.number().min(-10_000).max(10_000) }).nullable().optional(),
+    battleId: z.string().max(128).optional(),
+    enabled: z.boolean().optional(),
+  })
+).handler(async ({ data }): Promise<GameResult> =>
+  withColony(data.token, async (st, ctx) => {
+    const now = ctx.now;
+    switch (data.verb) {
+      case "stageSquad": {
+        if (!data.vector) return { ok: false, error: "Which squad?" };
+        const squad = squadOf(engine.ensureSquads(st), data.vector);
+        if (!squad.picks || squad.picks.length === 0) {
+          return { ok: false, error: "That squad has no assigned troops — build its composition first, or stage a hand-picked squad." };
+        }
+        const r = stageSquadInBin(st, { name: squadDisplayName(squad), picks: squad.picks }, now);
+        if (!r.ok) return { ok: false, error: r.error };
+        return { ok: true, value: r.note ?? "staged" };
+      }
+      case "stage": {
+        const r = stageSquadInBin(st, { name: data.name, picks: data.picks ?? [] }, now);
+        if (!r.ok) return { ok: false, error: r.error };
+        return { ok: true, value: r.note ?? "staged" };
+      }
+      case "pull": {
+        if (!data.squadId) return { ok: false, error: "Which squad?" };
+        const r = pullSquadFromBin(st, data.squadId);
+        if (!r.ok) return { ok: false, error: r.error };
+        return { ok: true, value: "pulled" };
+      }
+      case "settings": {
+        if (data.supplyByDefault !== undefined) setBinSupplyDefault(st, data.supplyByDefault);
+        if (data.defaultDestination !== undefined) setBinDestination(st, data.defaultDestination as BinDestination);
+        return { ok: true, value: "saved" };
+      }
+      case "waypoint": {
+        setBinWaypoint(st, data.waypoint ?? null);
+        return { ok: true, value: data.waypoint ? "marked" : "cleared" };
+      }
+      case "gatherToBin": {
+        const r = moveGatheredToBin(st, now);
+        if (r.moved <= 0) return { ok: false, error: "Nothing at the waypoint could stage — the garrison may be fully committed." };
+        return { ok: true, value: r.notes[0] ?? "moved" };
+      }
+      case "battleToggle": {
+        if (!data.battleId || data.enabled === undefined) return { ok: false, error: "Which battle?" };
+        const battle = (st.battles ?? []).find((b) => b && typeof b === "object" && b.id === data.battleId);
+        if (!battle) return { ok: false, error: "That battle isn't on your board." };
+        if (battle.status !== "active") return { ok: false, error: "That battle is already decided." };
+        ensureReinforcementBin(st);
+        // Stamp MY entry on every side my own troops fight on: the
+        // side I own outright, or a rally side carrying my segments.
+        let stamped = 0;
+        for (const side of ["attacker", "defender"] as const) {
+          const rc = battle.internal.rosterCommits?.[side];
+          const segs = Array.isArray(rc) ? rc : rc ? [rc] : [];
+          const mine =
+            battle[side].colonyId === ctx.colonyId ||
+            segs.some((s) => s && typeof s === "object" && s.colonyId === ctx.colonyId);
+          if (!mine) continue;
+          stampBinSupplyChoice(battle, side, ctx.colonyId, data.enabled);
+          stamped += 1;
+        }
+        if (stamped === 0) return { ok: false, error: "Your troops aren't fighting in that battle." };
+        return { ok: true, value: data.enabled ? "supplying" : "held" };
+      }
+    }
+    return { ok: false, error: "Unknown bin verb." };
+  }),
+);
+
+// ---------------------------------------------------------------------------
 // ALLIANCE DOCTRINES (owner 2026-10-11) — the war band's way of war.
 // Alliance-scoped, never global: doctrines ride the canonical alliance
 // record (canonicalAllianceTx) and fan out with sync-alliance. Any member
@@ -7858,6 +7996,18 @@ const beachheadOrderFn = createServerFn({ method: "POST" }).validator(
               const packsNow = turretPackStateOf(st);
               const r = assaultBunker(bh, data.bunkerId, actor, roster, counts, ctx.now, packsNow.fielded);
               if (r.ok) st.turretPacks = packsNow;
+              // COMPENSATION (owner Nov 26 2026): a beachhead assault
+              // is a war-theater fight — the actor's own real losses
+              // are judged for a compensation package in this save
+              // (the beachhead lives here; the actor's roster paid).
+              if (r.ok && r.fight) {
+                judgeBeachheadAssaultCompensation(st, {
+                  fightId: `bh-${bh.id}-${data.bunkerId}-${ctx.now}`,
+                  bunkerLabel: `${bh.name} — bunker ${data.bunkerId}`,
+                  actorLosses: r.fight.attackerLosses,
+                  now: ctx.now,
+                });
+              }
               return r;
             })()
           : data.verb === "withdraw"
@@ -8815,10 +8965,16 @@ const rallyPlanFn = createServerFn({ method: "POST" }).validator(
 );
 
 const rallyLaunchFn = createServerFn({ method: "POST" }).validator(
-  z.object({ token: z.string(), rallyId: z.string() })
+  z.object({
+    token: z.string(),
+    rallyId: z.string(),
+    /** THE REINFORCEMENT BIN (owner 2026-11-26): the launcher's
+     *  supply toggle from the rally door. Absent = unstamped. */
+    binSupply: z.boolean().optional(),
+  })
 ).handler(async ({ data }): Promise<GameResult> =>
   withColony(data.token, async (st, ctx) =>
-    canonicalRallyTx(st, data.rallyId, (fst) => launchRally(fst, data.rallyId, ctx.colonyId, ctx.now)),
+    canonicalRallyTx(st, data.rallyId, (fst) => launchRally(fst, data.rallyId, ctx.colonyId, ctx.now, data.binSupply)),
   ),
 );
 
@@ -9208,6 +9364,7 @@ export {
   markAllMailReadFn,
   deleteMailFn,
   toggleMailSavedFn,
+  claimCompensationFn,
   createRaidFn,
   createGleanFn,
   setRaidTargetFn,
@@ -9318,6 +9475,7 @@ export {
   warRoomSetLockFn,
   renameSquadFn,
   setSquadCompositionFn,
+  reinforcementBinFn,
   assignBarracksHeroFn,
   recordBarracksPracticeFn,
   assignSanctuaryKeeperFn,

@@ -134,6 +134,12 @@ export interface RaidResultPayload {
   /** Defender casualties — applied to the defender's REAL garrison by
    *  their own server on receipt (defender-judged, Nov 3 2026). */
   defenderLosses: number;
+  /** COMPENSATION (owner Nov 26 2026): committed headcounts at fight
+   *  start, stamped by the fight's own server so the defender's
+   *  mismatch judge reads judged numbers, never a claim. Optional —
+   *  stale senders omit them and the defender's door-1 read skips. */
+  attackerCommitted?: number;
+  defenderCommitted?: number;
   lootTaken: RaidLoot;
   resolvedAt: number;
   /** True when the raid stood down without a fight (the defender's side

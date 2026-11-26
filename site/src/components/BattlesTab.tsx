@@ -30,7 +30,8 @@ import { buildCommsHost } from "./comms-host";
 import type { SceneBattle } from "../game/war/battle-scene-model";
 import { availableWeight } from "../game/war/troops";
 import { afterActionReportsOf, type AfterActionReport } from "../game/after-action";
-import { battleIssueFn, battleRespondFn, battleScreenFn } from "../game/api";
+import { battleIssueFn, battleRespondFn, battleScreenFn, reinforcementBinFn } from "../game/api";
+import { binSupplyFor, sanitizeReinforcementBin } from "../game/war/reinforcement-bin";
 import type { GameResult } from "../game/api";
 import {
   aidMarchLineT,
@@ -636,7 +637,7 @@ function ActiveBattles({ state, now, token, onDecision, onAction, tutorialEnable
             ))}
           </div>
           {view === "detail" ? (
-            <BattleDetail state={state} battle={selected} now={now} token={token} onDecision={onDecision} tutorialEnabled={tutorialEnabled} muted={muted} />
+            <BattleDetail state={state} battle={selected} now={now} token={token} onDecision={onDecision} tutorialEnabled={tutorialEnabled} muted={muted} onBinToggle={token && onAction ? (enabled) => onAction(() => reinforcementBinFn({ data: { token, verb: "battleToggle", battleId: selected.id, enabled } }), "bin supply") : undefined} />
           ) : (
             <BattleScene
               scene={sceneFromBattle(selected)}
@@ -1258,7 +1259,7 @@ function ScreenPanel({ state, battle, side, token }: {
   );
 }
 
-function BattleDetail({ state, battle, now, token, onDecision, tutorialEnabled = true, muted = false }: {
+function BattleDetail({ state, battle, now, token, onDecision, tutorialEnabled = true, muted = false, onBinToggle }: {
   state: GameState;
   battle: Battle;
   now: number;
@@ -1267,6 +1268,9 @@ function BattleDetail({ state, battle, now, token, onDecision, tutorialEnabled =
   tutorialEnabled?: boolean;
   /** The sound layer's mute (the Cradle sheet's Sound row). */
   muted?: boolean;
+  /** THE REINFORCEMENT BIN (owner Nov 26 2026): stamp my supply
+   *  choice on this battle — the toggle at the battle's start. */
+  onBinToggle?: (enabled: boolean) => void;
 }) {
   const t = useT();
   const m = battleMoment(battle, now);
@@ -1322,6 +1326,35 @@ function BattleDetail({ state, battle, now, token, onDecision, tutorialEnabled =
           <ArenaModeBanner mode={battle.arena.stakes ? "stakes" : "bloodless"} compact />
         </div>
       )}
+
+      {/* THE REINFORCEMENT BIN toggle (owner Nov 26 2026): at the
+          battle's start — does my bin supply my side? Plus the fills
+          that already marched, read off the battle's own ledger. */}
+      {side !== null && battle.status === "active" && (() => {
+        const supplying = binSupplyFor(battle, side, me.colonyId, sanitizeReinforcementBin(state.reinforcementBin));
+        const myFills = (battle.binFills ?? []).filter((f) => f.colonyId === me.colonyId);
+        return (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2">
+            <div>
+              <p className="text-sm font-semibold text-text-1">🧺 {t("bin.battleToggle", "Reinforcements from the bin")}</p>
+              {myFills.map((f, i) => (
+                <p key={`${f.at}-${i}`} className="text-xs text-text-2">
+                  {t("bin.filled", "🧺 {name} marched in from the bin (+{troops})", { name: f.squadName, troops: f.troops })}
+                </p>
+              ))}
+            </div>
+            {onBinToggle && (
+              <button
+                className={`min-h-[44px] rounded px-3 py-2 text-xs font-semibold ${supplying ? "bg-acc text-white" : "border border-line text-text-2"}`}
+                onClick={() => onBinToggle(!supplying)}
+                aria-pressed={supplying}
+              >
+                {supplying ? t("bin.battleOn", "Supplying") : t("bin.battleOff", "Held back")}
+              </button>
+            )}
+          </div>
+        );
+      })()}
 
       {/* The narrator, the Leaders and the heroes speak here (§12.4). */}
       {(tutorial.cue || tutorial.showControls) && (

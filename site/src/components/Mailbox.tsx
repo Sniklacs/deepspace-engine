@@ -19,7 +19,7 @@ import {
   type MailMessage,
 } from "../game/mailbox";
 import BattleReportMail from "./BattleReportMail";
-import { markMailReadFn, markAllMailReadFn, deleteMailFn, toggleMailSavedFn } from "../game/api";
+import { markMailReadFn, markAllMailReadFn, deleteMailFn, toggleMailSavedFn, claimCompensationFn } from "../game/api";
 import { Panel } from "./ui/Panel";
 import { ActionButton } from "./ui/ActionButton";
 import { Sheet, SheetHeader } from "./Sheet";
@@ -152,6 +152,21 @@ export default function MailboxSheet({
     if (openId === id) setOpenId(null);
   };
 
+  // COMPENSATION (owner Nov 26 2026): the claim door on a compensation
+  // letter — the package book rides publicState, so the door reads
+  // claimed/unclaimed straight from the state in hand.
+  const compPackageOf = (m: MailMessage) =>
+    m.compensationPackageId
+      ? (state.compensation?.packages ?? []).find((p) => p.id === m.compensationPackageId)
+      : undefined;
+  const doClaimCompensation = (m: MailMessage) => {
+    if (!m.compensationPackageId || !token) return;
+    onAction(
+      () => claimCompensationFn({ data: { token, packageId: m.compensationPackageId! } }),
+      "compensation-claim",
+    );
+  };
+
   const openMsg = openId ? messages.find((m) => m.id === openId) : null;
 
   return (
@@ -244,6 +259,30 @@ export default function MailboxSheet({
                       {openMsg.body}
                     </p>
                     {openMsg.report ? <BattleReportMail report={openMsg.report} /> : null}
+                    {openMsg.compensationPackageId ? (
+                      <div className="mt-2">
+                        {(() => {
+                          const pkg = compPackageOf(openMsg);
+                          if (pkg && pkg.claimedAt != null) {
+                            return (
+                              <p className="text-[12px] font-semibold text-acc">
+                                {t("mailbox.compensationClaimed", "Compensation claimed — credited to your stores.")}
+                              </p>
+                            );
+                          }
+                          return (
+                            <ActionButton
+                              size="sm"
+                              variant="primary"
+                              icon="crate"
+                              label={t("mailbox.compensationClaim", "Claim compensation")}
+                              onClick={() => doClaimCompensation(openMsg)}
+                              testid={`mail-comp-claim-${m.id}`}
+                            />
+                          );
+                        })()}
+                      </div>
+                    ) : null}
                     <div className="mt-2 flex items-center justify-between gap-2">
                       <button
                         type="button"

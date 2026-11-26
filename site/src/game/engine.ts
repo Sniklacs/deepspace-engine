@@ -364,6 +364,12 @@ import {
   setSquadPicksInBook,
 } from "./war/squads";
 import {
+  ensureReinforcementBin,
+  routeMusteredToBin,
+  type MusteredOrder,
+} from "./war/reinforcement-bin";
+import { judgeRaidAttackerCompensation } from "./war/compensation";
+import {
   admitPatients,
   currentKeeperXp,
   healCostPerTroop,
@@ -2891,6 +2897,7 @@ export function advance(state: GameState, now = Date.now()): GameState {
   ensureMemorials(state); // Battle plaques (owner 2026-09-30): backfilled empty, never wiped
   ensureTroops(state, now); // MUSTER: garrison + queues + hunger clock (additive on old saves)
   ensureSquads(state); // STANDING SQUADS (owner 2026-10-22): the five buses' names + assigned compositions (additive)
+  ensureReinforcementBin(state); // THE REINFORCEMENT BIN (owner 2026-11-26): held reinforcement squads + finished-troop routing (additive)
   ensureBarracksHero(state); // THE BARRACKS HERO (owner revision 2026-10-22): the training arm (additive)
   ensureSanctuary(state); // THE SAMITRA SANCTUARY (owner 2026-10-22): the hospital (additive)
   ensureForwardBases(state, now); // BEACHHEADS: forward bases + shared server band pools (additive)
@@ -3329,6 +3336,19 @@ export function advance(state: GameState, now = Date.now()): GameState {
     const musterDueBefore = state.troops.home.musterQueue
       .filter((o) => !!o && typeof o === "object" && o.completesAt <= now)
       .reduce((n, o) => n + Math.max(0, Math.trunc(o.count)), 0);
+    // THE REINFORCEMENT BIN (owner 2026-11-26): the same due list, kept
+    // as orders — after the tick consumes them, the bin's default
+    // routing claims its share (routeMusteredToBin). Only orders the
+    // tick actually consumed may route: an order still queued after
+    // the tick (an early tick, a scarred shape) routes when it lands.
+    const musterDueOrders = state.troops.home.musterQueue
+      .filter((o) => !!o && typeof o === "object" && o.completesAt <= now)
+      .map((o) => ({
+        id: o.id as string,
+        type: o.type,
+        tier: (typeof o.tier === "number" ? o.tier : 1) as MusteredOrder["tier"],
+        count: Math.max(0, Math.trunc(o.count)),
+      }));
     // Stationed allied guests eat from the host's stockpile and desert
     // BEFORE host troops (alliances.md §7). Their mirrors shrink here; the
     // senders' locks release through the seam (idempotent per tick).
@@ -3359,6 +3379,16 @@ export function advance(state: GameState, now = Date.now()): GameState {
       .reduce((n, o) => n + Math.max(0, Math.trunc(o.count)), 0);
     const musteredNow = Math.max(0, musterDueBefore - musterDueAfter);
     if (musteredNow > 0) accrueBarracksTrainingXp(state, "muster", musteredNow);
+    // THE REINFORCEMENT BIN routing (owner 2026-11-26): the orders the
+    // tick actually consumed (their ids left the queue) route per the
+    // bin's default — into the bin, or out to the muster waypoint.
+    if (musterDueOrders.length > 0) {
+      const stillQueued = new Set(state.troops.home.musterQueue.map((o) => o?.id));
+      const consumed = musterDueOrders.filter((o) => !stillQueued.has(o.id));
+      if (consumed.length > 0) {
+        for (const line of routeMusteredToBin(state, consumed, now)) log(state, line);
+      }
+    }
   }
 
   // FORWARD BASES (design/forward-base.md §5): each beachhead advances its
@@ -7258,6 +7288,25 @@ export function advanceRaids(state: GameState, now: number): void {
       raid.attackerLosses = result.attackerLosses;
       raid.defenderLosses = result.defenderLosses;
       raid.lootTaken = result.lootTaken;
+
+      // COMPENSATION (owner Nov 26 2026, door 1): a weak attacker
+      // wiped by a far stronger defender is answered in the
+      // attacker's own save — judged here, once, where the fight's
+      // own numbers stand (deployment heads vs the grounding card).
+      judgeRaidAttackerCompensation(state, {
+        raidId: raid.id,
+        targetLabel: `${raid.targetOwnerName}'s colony`,
+        attackerCommitted: raid.deployment
+          ? Object.values(raid.deployment).reduce(
+              (n, byType) => n + Object.values(byType ?? {}).reduce((m, c) => m + (c ?? 0), 0),
+              0,
+            )
+          : 0,
+        defenderCommitted: defenderTroops,
+        attackerLosses: Object.values(result.attackerLosses).reduce((n, c) => n + (c ?? 0), 0),
+        attackerWon: result.won,
+        now,
+      });
 
       // The defender's real garrison bleeds DEFENDER-side, when the
       // verdict is applied to their save (raid-resolution.ts) — nothing

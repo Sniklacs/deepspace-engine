@@ -57,6 +57,8 @@ import {
 import { currentSeason } from "../seasons";
 import { planComposition, planWeight, maneuverWeight, surpriseMult, validateBattlePlan, type BattlePlan } from "./maneuvers";
 import { commitRosterWeight, segmentsFor, stampRosterSegment } from "./roster-commit";
+import { binSupplyFor, ensureReinforcementBin, squadsLost } from "./reinforcement-bin";
+import { settleBattleCompensation } from "./compensation";
 import {
   BATTLES_CONFIG,
   type AidCall,
@@ -71,6 +73,8 @@ import {
   type BattleReserves,
   type BattleSide,
   type BattleSideReport,
+  type BinSupplyChoice,
+  type RosterCommitSegment,
   type BattleWindow,
   type BattleWindowView,
   type CommittedForce,
@@ -247,6 +251,12 @@ export interface CreateBattleInput {
    *  to power/duration/casualties exactly like a situational multiplier —
    *  computeForcePower itself stays a pure function of the force. */
   relicFold?: Partial<Record<BattleSide, RelicFoldStamp>>;
+  /** THE REINFORCEMENT BIN (owner Nov 26 2026): per-colony supply
+   *  choices stamped at creation (the toggle on the battle + rally
+   *  doors). A creator stamps only its OWN colony's entry; every
+   *  other colony's side reads its standing bin default live. See
+   *  war/reinforcement-bin.ts. */
+  binSupply?: BinSupplyChoice[];
 }
 
 /** Build the battle entity purely: snapshot forces in, strength+duration+
@@ -293,6 +303,7 @@ export function createBattle(input: CreateBattleInput, now: number): Battle {
     windows: buildWindows(pa, pd, now, durationMs),
     decisions: [],
     aidCalls: [],
+    binSupply: input.binSupply ? structuredClone(input.binSupply) : undefined,
     internal: { committedAt: now },
   };
   // RELIC FOLD: stamp both sides and rebuild the figures from the honest
@@ -305,6 +316,15 @@ export function createBattle(input: CreateBattleInput, now: number): Battle {
     battle.durationMs = battleDurationMs(battle.forcePower.attacker, battle.forcePower.defender);
     battle.windows = buildWindows(battle.forcePower.attacker, battle.forcePower.defender, now, battle.durationMs);
   }
+  // COMPENSATION (owner Nov 26 2026): stamp the fight-start strengths
+  // (folded powers + headcounts) before any mid-battle arrival, fill,
+  // or entry can drift the live figures — the mismatch judge reads
+  // the committed truth from this stamp (war/compensation.ts).
+  battle.internal.startPower = { attacker: battle.forcePower.attacker, defender: battle.forcePower.defender };
+  battle.internal.startTroops = {
+    attacker: Math.max(0, Math.trunc(att.troops) || 0),
+    defender: Math.max(0, Math.trunc(def.troops) || 0),
+  };
   return battle;
 }
 
@@ -526,6 +546,7 @@ export function advanceBattles(state: GameState, now: number): number {
     try {
     advanceAidArrivals(b, now);
     advanceManeuverEntries(b, now);
+    advanceBinReinforcements(state, b, now);
     // Keep timed surprise modifiers honest on the live view: powers re-derive
     // every tick for plan battles so an expired window drops out even with no
     // other battle event. (Casualties are NOT re-stamped here — the blanket
@@ -535,6 +556,12 @@ export function advanceBattles(state: GameState, now: number): number {
     if (now < battleEndAt(b)) continue;
     resolveScheduled(b);
     appendReportOnce(state, b);
+    // COMPENSATION (owner Nov 26 2026): judge this colony's losses in
+    // the just-resolved battle through the three doors (war /
+    // defense / mismatch) — idempotent via the battle's public
+    // compensation ledger, offline like everything here
+    // (war/compensation.ts).
+    settleBattleCompensation(state, b, now);
     logBattle(state, b);
     // MEMORIALS (owner 2026-09-30): a resolved battle with 1,000+ total
     // casualties earns a permanent plaque — the game's history layer.
@@ -1084,6 +1111,85 @@ export function advanceAidArrivals(battle: Battle, now: number): number {
     landed += 1;
   }
   return landed;
+}
+
+/**
+ * THE REINFORCEMENT BIN (owner Nov 26 2026; war/reinforcement-bin.ts):
+ * when one of THIS colony's squads dies in the battle and the bin
+ * supplies this side (the battle's stamped choice, else the bin's
+ * standing default), the next squad out of the bin fills its place —
+ * automatically, server-judged, offline-safe (called from
+ * advanceBattles before the resolve check, so a late fill can still
+ * flip the outcome — the aid-arrival discipline). The fill TRANSFERS
+ * the squad's staging lock: the weight was committed out of the
+ * garrison when the squad was staged, so nothing commits twice —
+ * the stamped segment simply carries it from here, and the resolve
+ * bills/releases it like any committed detachment. SHIPS SHORT by
+ * construction: fills march one-for-one while the bin has squads,
+ * then stop — never a refusal, never a fabricated body.
+ *
+ * Whose squads: this state's colony's ORIGINAL segments (initial /
+ * maneuver / rally) in stamped order — a squad reads dead when the
+ * side's ticking casualties, read at the colony's pro-rata share of
+ * the side's committed weight, consume its full weight. V1 draws on
+ * the Cradle garrison only: a side fighting out of a forward base
+ * does not draw the bin (named seam in reinforcement-bin.ts).
+ * Returns how many squads marched.
+ */
+export function advanceBinReinforcements(state: GameState, battle: Battle, now: number): number {
+  if (battle.status !== "active") return 0;
+  const myId = state.gameId ?? "";
+  if (!myId) return 0;
+  const bin = ensureReinforcementBin(state);
+  if (bin.squads.length === 0) return 0;
+  let marched = 0;
+  for (const side of ["attacker", "defender"] as BattleSide[]) {
+    const isMine = (s: RosterCommitSegment) =>
+      s.colonyId === myId || (s.colonyId === undefined && battle[side].colonyId === myId);
+    const originals = segmentsFor(battle, side).filter(
+      (s) => s.kind === "initial" || s.kind === "maneuver" || s.kind === "rally",
+    );
+    const myOriginals = originals.filter(isMine);
+    if (myOriginals.length === 0) continue;
+    if (!myOriginals.some((s) => s.home.kind === "home")) continue; // the bin is a Cradle supply (v1)
+    if (!binSupplyFor(battle, side, myId, bin)) continue;
+    const totalOriginal = originals.reduce((n, s) => n + s.weight + s.tollsPaid, 0);
+    const myWeight = myOriginals.reduce((n, s) => n + s.weight + s.tollsPaid, 0);
+    if (totalOriginal <= 0 || myWeight <= 0) continue;
+    const myLosses = liveCasualties(battle, side, now) * (myWeight / totalOriginal);
+    const lost = squadsLost(
+      myOriginals.map((s) => s.weight + s.tollsPaid),
+      myLosses,
+    );
+    let fillsMade = (battle.binFills ?? []).filter((f) => f.side === side && f.colonyId === myId).length;
+    while (lost > fillsMade && bin.squads.length > 0) {
+      const squad = bin.squads.shift()!;
+      stampRosterSegment(battle, side, {
+        id: `rc-bin-${battle.id}-${side}-${squad.id}`,
+        kind: "reinforcement",
+        home: { kind: "home" },
+        weight: squad.weight,
+        tollsPaid: 0,
+        colonyId: myId,
+        committedAt: now,
+      });
+      battle[side].troops += squad.weight;
+      (battle.binFills ??= []).push({
+        side,
+        colonyId: myId,
+        colonyName: state.playerName || "An unnamed colony",
+        squadName: squad.name,
+        troops: squad.weight,
+        at: now,
+      });
+      recomputePowers(battle, now);
+      recomputeCasualties(battle);
+      ensureEdgeWindow(battle, other(side), now);
+      fillsMade += 1;
+      marched += 1;
+    }
+  }
+  return marched;
 }
 
 /**
