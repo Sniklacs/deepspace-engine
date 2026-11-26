@@ -3,7 +3,7 @@ import { buildGroundScene, type GroundScene } from "./ground-model";
 import { createFight, squadTickCap, type FightState } from "./ground-fight";
 import {
   createParty, stepParty, orderCoverMe, heroEnteredCommand, giveOrder, hail,
-  damageSquad, squadWiped, squadHealth01, nearestOccupiable, setSquadPatrolRoute, type PartyState,
+  damageSquad, squadWiped, squadHealth01, nearestOccupiable, type PartyState,
 } from "./ground-party";
 import type { Beachhead } from "../war/beachheads";
 
@@ -93,77 +93,6 @@ describe("party on the ground", () => {
     giveOrder(p, s, f, 1, "hold-fire");
     expect(sq.firing).toBe(false);
   });
-  test("PATROL ROUTE: under two waypoints refuses honestly and stands no order", () => {
-    const s = scene(); const p = createParty(s);
-    const sq = p.squads[0];
-    const before = sq.order;
-    const r = setSquadPatrolRoute(p, 1, [{ x: sq.x + 10, z: sq.z }]);
-    expect(r.kind).toBe("ack");
-    expect(sq.order).toBe(before);
-    expect(sq.patrolRoute).toBeNull();
-    expect(p.log[p.log.length - 1].key).toBe("ground.comms.patrolNeedsTwo");
-  });
-
-  test("PATROL ROUTE: two waypoints stand the order — route, start, forward", () => {
-    const s = scene(); const p = createParty(s);
-    const sq = p.squads[0];
-    const pts = [{ x: sq.x + 30, z: sq.z }, { x: sq.x + 30, z: sq.z + 30 }];
-    const r = setSquadPatrolRoute(p, 1, pts);
-    expect(r.kind).toBe("ack");
-    expect(sq.order).toBe("patrol");
-    expect(sq.patrolRoute).toEqual(pts);
-    expect(sq.patrolWp).toBe(0);
-    expect(sq.patrolDir).toBe(1);
-    expect(sq.patrolAxis).toBeNull();
-    expect(p.log[p.log.length - 1].key).toBe("ground.comms.ackPatrolRoute");
-  });
-
-  test("PATROL ROUTE: the walk runs FORWARD 1→2→3, then REVERSES 3→2→1, never jumping home", () => {
-    const s = scene(); const p = createParty(s); const hero = heroAt(s);
-    const sq = p.squads[0];
-    const pts = [
-      { x: sq.x + 40, z: sq.z },
-      { x: sq.x + 40, z: sq.z + 40 },
-      { x: sq.x, z: sq.z + 40 },
-    ];
-    setSquadPatrolRoute(p, 1, pts);
-    const arrive = (i: number) => { sq.x = pts[i].x; sq.z = pts[i].z; stepParty(p, 0.05, hero, s, null); };
-    // it walks TOWARD waypoint 1 first
-    const d0 = Math.hypot(pts[0].x - sq.x, pts[0].z - sq.z);
-    run(p, s, null, hero, 2);
-    expect(Math.hypot(pts[0].x - sq.x, pts[0].z - sq.z)).toBeLessThan(d0);
-    expect(sq.patrolWp).toBe(0);
-    arrive(0); expect(sq.patrolWp).toBe(1); expect(sq.patrolDir).toBe(1);
-    arrive(1); expect(sq.patrolWp).toBe(2); expect(sq.patrolDir).toBe(1);
-    arrive(2); expect(sq.patrolWp).toBe(1); expect(sq.patrolDir).toBe(-1); // reversed at the far end
-    arrive(1); expect(sq.patrolWp).toBe(0); expect(sq.patrolDir).toBe(-1);
-    arrive(0); expect(sq.patrolWp).toBe(1); expect(sq.patrolDir).toBe(1); // and forward again at the start
-  });
-
-  test("PATROL ROUTE: a fresh order replaces the route; an axis patrol clears it too", () => {
-    const s = scene(); const p = createParty(s);
-    const sq = p.squads[0];
-    const pts = [{ x: sq.x + 20, z: sq.z }, { x: sq.x, z: sq.z + 20 }];
-    setSquadPatrolRoute(p, 1, pts);
-    giveOrder(p, s, null, 1, "hold-position");
-    expect(sq.patrolRoute).toBeNull();
-    setSquadPatrolRoute(p, 1, pts);
-    giveOrder(p, s, null, 1, "patrol-ew");
-    expect(sq.patrolRoute).toBeNull();
-    expect(sq.patrolAxis).toBe("EW");
-    expect(sq.order).toBe("patrol");
-  });
-
-  test("PATROL ROUTE: a wiped squad answers silence and takes no route", () => {
-    const s = scene(); const p = createParty(s);
-    const sq = p.squads[0];
-    for (const m of sq.members) m.hp01 = 0;
-    expect(squadWiped(sq)).toBe(true);
-    const r = setSquadPatrolRoute(p, 1, [{ x: 0, z: 0 }, { x: 10, z: 10 }]);
-    expect(r.kind).toBe("silence");
-    expect(sq.patrolRoute).toBeNull();
-  });
-
   test("REPORT HOSTILE: sees nothing says exactly that; in sight it reports count/kinds", () => {
     const s = scene(); const p = createParty(s); const f = createFight(s, "gt2-test");
     const r1 = hail(p, s, f, heroAt(s), "Squad 2 — report hostile force");

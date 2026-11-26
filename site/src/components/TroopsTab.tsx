@@ -152,6 +152,9 @@ interface TroopsTabProps {
    *  Squads panel still reads, its saves just go nowhere. */
   onRenameSquad?: (vector: import("../game/war/war-types").ManeuverVector, name: string) => void;
   onSetSquadComposition?: (vector: import("../game/war/war-types").ManeuverVector, picks: import("../game/war/deploy-loadout").DeploymentPick[]) => void;
+  /** SQUAD PRESETS (owner Nov 26 2026): the preset book's door,
+   *  forwarded to the Squads panel like the other squad saves. */
+  onSquadPreset?: (change: import("../game/war/squad-presets").SquadPresetChange) => void;
   onAssignBarracksHero?: (heroId: string | null) => void;
   /** BUILDING TIERS: raise the Barracks' tier; the gate's Go walks to the Cradle. */
   onBuildTier?: (id: import("../game/building-tiers").ColonyBuildingId) => void;
@@ -177,7 +180,7 @@ const INITIAL_TIERS: Record<TroopType, TroopTier> = {
   bulwark: 1, reaver: 1, longeye: 1, thunder: 1, warden: 1,
 };
 
-export default function TroopsTab({ state, now, onMuster, onGoToResearch, onRenameSquad, onSetSquadComposition, onAssignBarracksHero, onGoToArena, onOpenWarRoom, onBuildTier, onGoCradle }: TroopsTabProps) {
+export default function TroopsTab({ state, now, onMuster, onGoToResearch, onRenameSquad, onSetSquadComposition, onSquadPreset, onAssignBarracksHero, onGoToArena, onOpenWarRoom, onBuildTier, onGoCradle }: TroopsTabProps) {
   const t = useT();
   const home = state.troops?.home ?? null;
   const roster = home?.roster ?? null;
@@ -333,7 +336,7 @@ export default function TroopsTab({ state, now, onMuster, onGoToResearch, onRena
       </section>
 
       {/* Standing squads — names, compositions, development (owner Oct 22 2026) */}
-      <SquadsPanel state={state} now={now} onRenameSquad={onRenameSquad} onSetSquadComposition={onSetSquadComposition} onAssignBarracksHero={onAssignBarracksHero} onGoToArena={onGoToArena} />
+      <SquadsPanel state={state} now={now} onRenameSquad={onRenameSquad} onSetSquadComposition={onSetSquadComposition} onSquadPreset={onSquadPreset} onAssignBarracksHero={onAssignBarracksHero} onGoToArena={onGoToArena} />
 
       {/* Muster queues */}
       <section className="rounded-xl border border-zinc-700/60 bg-zinc-900/60 dial-plate" aria-label={t("troops.training", "Training")}>

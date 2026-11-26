@@ -135,6 +135,10 @@ export function VehicleFitWindowBody({ state, vehicle, initialSection, atBase, m
   );
   const [result, setResult] = useState<FitResult | null>(null);
   const [presetName, setPresetName] = useState("");
+  /** The preset row being renamed, and its draft name (saved-loadouts
+   *  build, Nov 26 2026 — the book's rename door). */
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
   const [shipSrc, setShipSrc] = useState(() => shipArtSrc(state));
 
   const ctx: FitContext = useMemo(() => ({ atBase: atBase === true, moving: moving === true }), [atBase, moving]);
@@ -801,25 +805,74 @@ export function VehicleFitWindowBody({ state, vehicle, initialSection, atBase, m
               <p className="mt-3 text-xs text-text-3">{t("vehicle.presetsEmpty")}</p>
             ) : (
               <ul className="mt-3 space-y-1">
-                {Object.keys(fit.presets).map((name) => (
-                  <li key={name} className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/20 px-2.5 py-1.5">
-                    <span className="truncate text-xs text-text-1">{name}</span>
-                    <span className="flex shrink-0 gap-1">
-                      <button
-                        data-testid={`vehicle-preset-apply-${name}`}
-                        onClick={() => doChange({ type: "apply-preset", name })}
-                        className="min-h-[32px] rounded-lg border border-amber-400/50 bg-amber-400/15 px-2 text-[11px] font-semibold text-amber-100"
-                      >
-                        {t("vehicle.presetApply")}
-                      </button>
-                      <button
-                        data-testid={`vehicle-preset-delete-${name}`}
-                        onClick={() => doChange({ type: "delete-preset", name })}
-                        className="min-h-[32px] rounded-lg border border-white/15 px-2 text-[11px] text-text-2 hover:bg-white/10"
-                      >
-                        {t("vehicle.presetDelete")}
-                      </button>
-                    </span>
+                {Object.entries(fit.presets).map(([name, preset]) => (
+                  <li key={name} className="rounded-lg border border-white/10 bg-black/20 px-2.5 py-1.5">
+                    {renaming === name ? (
+                      <span className="flex items-center gap-1">
+                        <input
+                          value={renameDraft}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          aria-label={t("vehicle.presetName")}
+                          data-testid={`vehicle-preset-rename-input-${name}`}
+                          className="min-h-[32px] min-w-0 flex-1 rounded-lg border border-white/15 bg-black/40 px-2 text-xs text-text-1"
+                        />
+                        <button
+                          data-testid={`vehicle-preset-rename-save-${name}`}
+                          onClick={() => {
+                            if (renameDraft.trim()) doChange({ type: "rename-preset", name, to: renameDraft.trim() });
+                            setRenaming(null);
+                          }}
+                          className="min-h-[32px] shrink-0 rounded-lg border border-cyan-300/40 bg-cyan-400/15 px-2 text-[11px] font-semibold text-cyan-100"
+                        >
+                          {t("vehicle.presetRenameSave", "Save name")}
+                        </button>
+                        <button
+                          data-testid={`vehicle-preset-rename-cancel-${name}`}
+                          onClick={() => setRenaming(null)}
+                          className="min-h-[32px] shrink-0 rounded-lg border border-white/15 px-2 text-[11px] text-text-2 hover:bg-white/10"
+                        >
+                          {t("vehicle.presetCancel", "Cancel")}
+                        </button>
+                      </span>
+                    ) : (
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="min-w-0">
+                          <span className="block truncate text-xs text-text-1">{name}</span>
+                          <span className="block truncate text-[10px] text-text-3">
+                            {t("vehicle.presetSummary", "{gun} · Tier {tier} · {n} racked", {
+                              gun: preset.gunKind
+                                ? (turretPackSpec(preset.gunKind)?.name ?? preset.gunKind)
+                                : t("vehicle.presetOwnGun", "Integral gun"),
+                              tier: String(preset.tier),
+                              n: String(preset.rack.reduce((sum, e) => sum + e.qty, 0)),
+                            })}
+                          </span>
+                        </span>
+                        <span className="flex shrink-0 gap-1">
+                          <button
+                            data-testid={`vehicle-preset-apply-${name}`}
+                            onClick={() => doChange({ type: "apply-preset", name })}
+                            className="min-h-[32px] rounded-lg border border-amber-400/50 bg-amber-400/15 px-2 text-[11px] font-semibold text-amber-100"
+                          >
+                            {t("vehicle.presetApply")}
+                          </button>
+                          <button
+                            data-testid={`vehicle-preset-rename-${name}`}
+                            onClick={() => { setRenaming(name); setRenameDraft(name); }}
+                            className="min-h-[32px] rounded-lg border border-white/15 px-2 text-[11px] text-text-2 hover:bg-white/10"
+                          >
+                            {t("vehicle.presetRename", "Rename")}
+                          </button>
+                          <button
+                            data-testid={`vehicle-preset-delete-${name}`}
+                            onClick={() => doChange({ type: "delete-preset", name })}
+                            className="min-h-[32px] rounded-lg border border-white/15 px-2 text-[11px] text-text-2 hover:bg-white/10"
+                          >
+                            {t("vehicle.presetDelete")}
+                          </button>
+                        </span>
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>

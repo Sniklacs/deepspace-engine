@@ -952,6 +952,17 @@ export interface GameState {
    *  are board — the book resets with the season like the roster it
    *  assigns from. */
   squads?: import("./war/squads").SquadBook;
+  /** SQUAD PRESETS (owner 2026-11-26) — the preset family's squad
+   *  book (war/squad-presets.ts): standing squads saved WITH their
+   *  modules (picks + the part's lines on paper, never the part).
+   *  Optional for migration: initialized by ensureSquadPresets. */
+  squadPresets?: import("./war/squad-presets").SquadPresetBook;
+  /** BUNKER PRESETS (owner 2026-11-26) — the preset family's bunker
+   *  book (war/bunker-presets.ts): a bunker's turret setup saved as
+   *  an ordered kind list. On the ACCOUNT record, never on the
+   *  beachhead — contested ground changes hands, the book doesn't.
+   *  Optional for migration: initialized by ensureBunkerPresets. */
+  bunkerPresets?: import("./war/bunker-presets").BunkerPresetBook;
   /** THE BARRACKS HERO (owner revision 2026-10-22) — the hero
    *  assigned to the Barracks: the military training arm, with
    *  per-hero locked-in training experience (war/barracks-hero.ts).

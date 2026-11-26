@@ -364,6 +364,11 @@ import {
   setSquadPicksInBook,
 } from "./war/squads";
 import {
+  applySquadPresetChange,
+  ensureSquadPresets,
+  type SquadPresetChange,
+} from "./war/squad-presets";
+import {
   admitPatients,
   currentKeeperXp,
   healCostPerTroop,
@@ -6248,6 +6253,21 @@ export function setSquadComposition(
   const r = setSquadPicksInBook(ensureSquads(state), vector, picks, roster);
   if (!r.ok) return { ok: false, error: r.error };
   state.squads = r.book;
+  return { ok: true, state };
+}
+
+/** SQUAD PRESETS (owner 2026-11-26) — the preset family's squad door:
+ *  save / apply / delete / rename a standing squad WITH its module
+ *  (war/squad-presets.ts judges the whole; a refusal moves nothing). */
+export function squadPreset(
+  state: GameState,
+  change: SquadPresetChange,
+): { ok: boolean; error?: string; ledger?: import("./vehicle-loadouts").LedgerLine[]; state?: GameState } {
+  ensureSquadPresets(state);
+  const roster = state.troops?.home.roster ?? emptyRoster();
+  const r = applySquadPresetChange(state, ensureSquads(state), change, roster);
+  if (!r.ok) return { ok: false, error: r.error, ledger: r.ledger };
+  if (r.book) state.squads = r.book;
   return { ok: true, state };
 }
 

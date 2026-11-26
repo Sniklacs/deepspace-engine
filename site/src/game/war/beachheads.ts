@@ -1214,7 +1214,7 @@ export function turretSpecOf(kit: EmplacedKit): TurretSpec | null {
   return isTurretKind(kit.kind) ? TURRETS[kit.kind] : null;
 }
 
-const SIZE_RANK: Record<BunkerSize, number> = { outpost: 1, bastion: 2, fortress: 3 };
+export const SIZE_RANK: Record<BunkerSize, number> = { outpost: 1, bastion: 2, fortress: 3 };
 
 /** Mount state of a bunker's defenses against a size: how many of its
  *  mounts the turret array has taken, and how many the size offers
@@ -2859,7 +2859,7 @@ const RESOURCE_KINDS: readonly ResourceKind[] = ["supplies", "warplate", "plasma
  *  A bare claim, another holder's ground, and a defender re-entered
  *  into someone else's conversion all fail this — their roads are the
  *  garrison family's, not the workbench's. */
-function holdsForWork(b: Bunker, actor: ControllerRef): boolean {
+export function holdsForWork(b: Bunker, actor: ControllerRef): boolean {
   if (b.garrison && sameController(b.garrison.owner, actor)) return true;
   if (b.conversion && sameController(b.conversion.by, actor)) return true;
   return false;
