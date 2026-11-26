@@ -44,8 +44,7 @@
 //          Prices derive from the pack's own Armory build cost at this
 //          module's unit rates (below) — and the packs are HELD FROM
 //          SALE (2026-11-22) until the owner grades the war-material
-//          ember bridge: see TURRET_PACKS_ON_SALE. THE BRIDGE WAS
-//          STRUCK 2026-11-25 and the packs are ON SALE at the peg.
+//          ember bridge: see TURRET_PACKS_ON_SALE.
 //        · MEDPACKS — the field healing consumable (medpacks.ts, ONE
 //          canonical item id "medpack"), in the ruling's TWO STRENGTHS:
 //          standard (25% of a hero's health, `state.medpacks`) and
@@ -914,98 +913,28 @@ export function xpPacksHeld(state: GameState, packId: string): number {
  *  NOT SOLD at any price. The definitions and the derivation stay
  *  intact for the bridge build; the purchase door refuses, and the
  *  packs stand out of the featured rotation. Packs a player already
- *  holds are untouched — deployment never ran through the store.
- *
- *  THE RECORD CHANGED, 2026-11-25: the owner graded the ember bridge
- *  and struck it (rulings §8, STRUCK ~19:02 EST) — plasma = 25 embers
- *  refined, warplate priced off the deep-drop rates 6/18/35% — and
- *  ordered the turrets ON SALE at the peg. The bridge stands as ruled
- *  constants in the derivation below (TURRET_PACK_EARN_RATES); this
- *  flag is TRUE and the purchase door is open. The held note under it
- *  is dormant text, kept for the day a hold ever returns. */
-export const TURRET_PACKS_ON_SALE = true;
+ *  holds are untouched — deployment never ran through the store. */
+export const TURRET_PACKS_ON_SALE = false;
 export const TURRET_PACKS_HELD_NOTE =
   "Turret packs are held from sale while their prices are re-struck — they return at the owner's graded rate.";
 
 /**
- * THE EMBER BRIDGE (owner ruling 2026-11-22 §8, STRUCK by the owner
- * 2026-11-25) — the ruled rates that give the two war materials their
- * Votive earn prices, so a turret pack prices at the peg like
- * everything else on the shelf. Plasma and warplate carry no craft
- * cost in supplies; what they cost is embers and deep runs, so the
- * bridge walks from the deep run to the numeraire:
- *
- *   · PLASMA = 25 embers — the Lab's refine cost
- *     (ARMORY_CONFIG.plasmaRefineEmbers, game/armory.ts). The literal
- *     stands here and is pinned to the config by test — this module
- *     sits low in the import order, so its tables are literal and
- *     pinned, the same discipline as RESOURCE_UNIT_VOTIVES vs CRAFT.
- *   · WARPLATE is priced off the deep-drop rates (FORGE_CONFIG,
- *     game/forge.ts): warplate drops on 6% / 18% / 35% of deep runs
- *     by tier, in lots of 1 / 1–2 / 2–3 — an expected 0.06 / 0.27 /
- *     0.875 plates per run. A deep run pays 75 / 90 / 135 embers by
- *     tier (the canonical deep sites' yields — Shattered Academies
- *     50, Quantum Facility 60, Dark-Matter Observatory 90 — at the
- *     two-scientist factor the supply-burn sim prices runs at).
- *     Averaged over the three deep tiers the ruling names: 100
- *     embers a run against 0.4017 plates a run, so ONE PLATE stands
- *     for ≈ 248.96 EMBERS of deep running.
- *   · ONE EMBER = 15 SUPPLIES — the deep run's own exchange: its net
- *     supplies cost (entry + gear burned − scrap returned) over its
- *     ember yield, on the sim's run ledgers (tier 1 ≈ 1,127 / 75 ≈
- *     15.0; tier 3 ≈ 1,899 / 135 ≈ 14.1), rounded to 15.
- *
- * Earn prices follow at the supplies rate (SUPPLIES_VOTIVE_RATE —
- * supplies are the numeraire): plasma 25 × 15 × 2 = 750 V, warplate
- * ≈ 7,469 V. Shelf rates are earn × THE PEG. The two judgments
- * inside the bridge — the 15-supplies ember, and the equal weighting
- * of the three tiers — are the owner's to re-strike with a single
- * number each; the drop table and the refine cost are the game's own
- * constants, pinned by test so the bridge cannot drift from them.
+ * THE PRICE DERIVATION for a turret pack (standing machinery, HELD —
+ * see TURRET_PACKS_ON_SALE above). A pack's Armory build cost
+ * (turret-packs.ts, read from the turret array) is priced at this
+ * module's OWN unit rates: supplies at RESOURCE_UNIT_VOTIVES.supplies
+ * (2 Votives — the store's standing price for a unit of stores), and
+ * warplate / plasma at RESOURCE_UNIT_VOTIVES.alloys (the store's one
+ * refined-material rate, the forged alloy). Rounded to the nearest 5.
+ * No new curve is invented; the one judgment inside the derivation —
+ * refined warplate and plasma at the alloy rate — is the owner's to
+ * move when he grades the bridge pencil.
  */
-export const EMBER_SUPPLIES_VALUE = 15;
-/** Embers a deep run pays, by forge depth tier 1..3 (see above). */
-export const DEEP_RUN_EMBERS_BY_TIER: readonly number[] = [75, 90, 135];
-/** Expected warplate per deep run, by tier 1..3 — FORGE_CONFIG's
- *  dropChanceByTier × the mean of its dropQtyByTier, pinned by test. */
-export const DEEP_RUN_WARPLATE_BY_TIER: readonly number[] = [0.06, 0.27, 0.875];
-
-const meanOf = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0) / xs.length;
-
-/** Embers of deep running one warplate stands for, over the deep tiers. */
-export const WARPLATE_EMBERS = meanOf(DEEP_RUN_EMBERS_BY_TIER) / meanOf(DEEP_RUN_WARPLATE_BY_TIER);
-/** Embers one plasma stands for — the refine cost (ARMORY_CONFIG, pinned by test). */
-export const PLASMA_EMBERS = 25;
-
-/** EARN price per unit of a turret pack's bill, in Votives: the
- *  bridge materials at their ember cost × the ember's supplies
- *  exchange × the supplies rate; supplies at the numeraire itself. */
-export const TURRET_PACK_EARN_RATES = {
-  supplies: SUPPLIES_VOTIVE_RATE,
-  warplate: WARPLATE_EMBERS * EMBER_SUPPLIES_VALUE * SUPPLIES_VOTIVE_RATE,
-  plasma: PLASMA_EMBERS * EMBER_SUPPLIES_VALUE * SUPPLIES_VOTIVE_RATE,
-} as const;
-
-/** SHELF price per unit of a turret pack's bill, in Votives — earn ×
- *  THE PEG, like everything else on the shelf. (Before the strike
- *  these two lines read the alloy rate; that rate was the defect —
- *  rulings §8.) */
 export const TURRET_PACK_VOTIVE_RATES = {
   supplies: RESOURCE_UNIT_VOTIVES.supplies,
-  warplate: TURRET_PACK_EARN_RATES.warplate * STORE_PEG,
-  plasma: TURRET_PACK_EARN_RATES.plasma * STORE_PEG,
+  warplate: RESOURCE_UNIT_VOTIVES.alloys,
+  plasma: RESOURCE_UNIT_VOTIVES.alloys,
 } as const;
-
-/** The EARN cost of a pack's Armory bill, in Votives — the floor the
- *  shelf price is struck from (and the featured price's basis, when
- *  a pack features: featuredPriceFor reads earn, never shelf). */
-export function turretPackEarnVotives(cost: TurretPackCost): number {
-  return (
-    cost.supplies * TURRET_PACK_EARN_RATES.supplies +
-    cost.warplate * TURRET_PACK_EARN_RATES.warplate +
-    cost.plasma * TURRET_PACK_EARN_RATES.plasma
-  );
-}
 
 export function turretPackStorePriceVotives(cost: TurretPackCost): number {
   const raw =
@@ -1024,8 +953,8 @@ export interface TurretPackStoreItem {
   /** Defense Systems level that unlocks DEPLOYING this kind (the pack
    *  can be held before then; turret-packs.ts gates the deployment). */
   unlockLevel: number | null;
-  /** Derived shelf price (Votives) — the derivation above, at the
-   *  struck ember bridge (see TURRET_PACKS_ON_SALE). */
+  /** Derived shelf price (Votives) — HELD from sale until the owner
+   *  grades the war-material bridge (see TURRET_PACKS_ON_SALE). */
   priceVotives: number;
 }
 
@@ -1152,16 +1081,12 @@ export interface FieldKitDef {
   priceVotives: number;
 }
 
-/** HELD FROM SALE — first because the kit carries a Supply Turret
- *  pack, and turret packs were held (selling the kit would have sold
- *  the pack through a side door). The packs went on sale 2026-11-25,
- *  and the owner ruled the same night that the kit STAYS held until
- *  it is designed — held like the Extraction Contract, on its own
- *  word, not the turret hold. Its price still derives from the shelf
- *  below, so it stands right the day it returns. */
+/** HELD FROM SALE: the kit carries a Supply Turret pack, and turret
+ *  packs are held (TURRET_PACKS_ON_SALE) — selling the kit would sell
+ *  the pack through a side door. The kit returns when the packs do. */
 export const FIELD_KIT_ON_SALE = false;
 export const FIELD_KIT_HELD_NOTE =
-  "Held from sale — the Field Surgeon Kit returns at the owner's word.";
+  "Held from sale while the turret pack inside it is repriced — the kit returns when the packs do.";
 
 /** THE FIELD SURGEON KIT — the expansion's bundle: field care in both
  *  strengths and the turret that feeds the line, in one crate.

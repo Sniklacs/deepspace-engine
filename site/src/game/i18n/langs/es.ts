@@ -3481,7 +3481,7 @@ export const es: Catalogue = {
   "store.medpacks.heading": "Botiquines",
   "store.medpacks.sub": "Cuidado de campo, para llevar: un botiquín deja entera de nuevo a una tropa herida, en el campo, sin cama ni estancia. El Taller los fabrica con suministros; la tienda los vende por Votivos.",
   "store.fieldKit.separate": "Las partes del kit compradas por separado: {n} Votivos",
-  "store.fieldKit.heldNote": "Retirado de la venta: el kit de cirujano de campo volverá cuando el propietario lo disponga.",
+  "store.fieldKit.heldNote": "Retirado de la venta mientras se recalcula el precio del paquete de torreta que contiene. El kit volverá cuando vuelvan los paquetes.",
   "store.tokenBundle.heading": "Paquetes de Fichas",
   "store.tokenBundle.sub": "Varias fichas de tiempo en una sola compra, por debajo de las partes compradas por separado. Cada ficha llega a tus almacenes, lista para usar en cualquier temporizador en curso.",
   "store.tokenBundle.separate": "Comprado por separado: {usd}",

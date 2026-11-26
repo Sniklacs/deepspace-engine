@@ -72,9 +72,10 @@
 // can never walk/turn/fire the hero — input ownership); posture
 // stands in a vertical stack up the left edge, clear of the stick's
 // home, and the camera switch is an icon button that covers nothing;
-// desktop takes POINTER LOCK on the first click in (Esc unlocks
-// only — leaving stays with the door-gated Back), LMB fires under
-// lock. Feel is tuned per device in Settings → Controls (device
+// the mouse is a CLICKER (owner, Nov 25 2026 — Slice 6's pointer
+// lock is cut out whole): a click never captures the mouse; drag
+// looks, a held mouse drag fires, leaving stays with the door.
+// Feel is tuned per device in Settings → Controls (device
 // record: look/fine-aim sensitivity, invert-Y, steering, friction).
 // THE EXIT DOOR (NO DEATH-DODGE — owner, Nov 6 2026): there is NO
 // exit button on the ground. Not Back, not Escape, not the radar
@@ -3771,16 +3772,10 @@ export default function GroundView({
   // during render, so a state it reads must already exist (a TDZ
   // here crashed every GroundView mount — drive-caught).
   const [groundTurretId, setGroundTurretId] = useState<string | null>(null);
-  // POINTER LOCK YIELDS TO PANELS (Slice 6 seam): a locked mouse
-  // cannot work a window — every press retargets to the locked
-  // ground, so the rail tab that opens a panel would itself be
-  // swallowed. The moment a panel opens, the lock lets go and the
-  // mouse belongs to the Window Law again; closing the panel and
-  // pressing into the bare ground asks for the lock anew.
-  useEffect(() => {
-    if (!panel && !commsOpen && !groundTurretId) return;
-    if (document.pointerLockElement === containerRef.current) document.exitPointerLock?.();
-  }, [panel, commsOpen, groundTurretId]);
+  // (Slice 6's panel-yield seam stood here — it exited pointer lock
+  // when a panel opened. The lock is gone (Nov 25 2026, the mouse
+  // is a clicker), so panels simply own the mouse, as they always
+  // should have.)
   // The device mute, mirrored for the SOUND IS OFF pill (fix-wave-2's
   // proven silent-walk cause; the ground never showed the pill, so a
   // muted walk read as "the game has no sound").
@@ -5492,9 +5487,6 @@ export default function GroundView({
     if (next) {
       setCommsOpen(false);
       setPanel(null);
-      // The rail is a control surface: like every panel, opening it
-      // takes the mouse back from the pointer lock (Slice 6 seam).
-      if (document.pointerLockElement === containerRef.current) document.exitPointerLock?.();
     }
   };
   const opticsSeatName = (seat: OpticsSeat): string =>
@@ -6392,10 +6384,6 @@ export default function GroundView({
         }
       }
     };
-    /** Under the pointer lock the click lands where the hero is
-     *  LOOKING: the crosshair's own point — the body it holds, or
-     *  the ground at the center column (designateAt reads both). */
-    const designateAtCrosshair = () => designateAt(bufW / 2, bufH / 2);
     // THE TRUE BARRIER's voice (owner law, Oct 26 2026): the model's
     // clamp seam reports every boundary contact into frameContacts;
     // the loop turns them into expanding rings on the ground —
@@ -7064,61 +7052,24 @@ export default function GroundView({
       // IS the flight stick (and the buggy's wheel): a mouse press
       // that lands on it claims it, and the drag flies her on the
       // same unified pointer path touch rides. On foot the standing
-      // law is untouched (mouse = look/fire, keys move). A stick
-      // press also skips the pointer-lock request below: the lock
-      // would hand the mouse to the look ears and the drag would
-      // die in its cradle.
+      // law is untouched (mouse = look/fire, keys move).
       const r0 = rect();
       const mouseStick =
         e.pointerType === "mouse" &&
         vehRef.current.mode !== "foot" &&
         joy.id === -1 &&
         stickHit(stickSettingsNow(), r0.width, r0.height, e.clientX - r0.left, e.clientY - r0.top);
-      // POINTER LOCK (Slice 6): the first mouse press into the ground
-      // asks for the lock; while locked, the document-level handlers
-      // below own the mouse entirely (movementX look, LMB fire), so
-      // the drag path stands down. A refused lock is no wall — the
-      // drag-look below remains the honest fallback.
-      if (e.pointerType === "mouse") {
-        if (document.pointerLockElement === container) {
-          // THE STICK OUTRANKS THE LOOK LOCK (stranded-seat fix,
-          // Nov 23 2026): under the lock the drag path stands down
-          // (onMove's first line) and the stick is dead — and the
-          // lock used to be asked by ANY mouse press in the view,
-          // the board door's own click included, so a mouse pilot
-          // lost the stick for the whole session before he ever
-          // touched it (drive-proven on glass: the throttle slider
-          // answered, the ship rolled past 100 m/s, and pitch read
-          // 0.00 under held stick drags). A seated press ON the
-          // stick leaves the lock and claims the stick below; every
-          // other locked press keeps the standing behaviour.
-          if (!mouseStick) return;
-          try {
-            document.exitPointerLock?.();
-          } catch {
-            /* the claim below stands either way */
-          }
-        } else if (!mouseStick && (e.target === canvasRef.current || e.target === container)) {
-          // THE LOCK IS THE GROUND'S (same fix): the ask belongs to
-          // a press into the ground itself — the canvas. A press on
-          // a HUD control (the board door, the seat stack, a rail
-          // button) is a control press, not a ground press, and
-          // asking there stole the mouse from every drag control
-          // that followed, the stick first of all. On the canvas
-          // the standing law is untouched: the first press asks,
-          // and while locked the document handlers own the look.
-          try {
-            const req = (
-              container as unknown as { requestPointerLock?: () => unknown }
-            ).requestPointerLock?.();
-            if (req && typeof (req as { catch?: unknown }).catch === "function") {
-              (req as Promise<void>).catch(() => {});
-            }
-          } catch {
-            /* the drag below is the fallback */
-          }
-        }
-      }
+      // THE MOUSE IS A CLICKER (owner's direct order, Nov 25 2026):
+      // there is NO pointer lock anywhere in this view — a click
+      // never captures the mouse into camera control. What used to
+      // be Slice 6's lock (first press asked for it; while locked,
+      // document ears owned movementX look and LMB fire) is cut
+      // out whole. The drag path below is now the mouse's only
+      // road, and it was always complete: press-and-drag looks
+      // (the claim split + pushLook), a held mouse drag is the
+      // trigger (the frame loop's held-mouse term), the stick
+      // claims its press, and a clean tap designates. The camera
+      // moves on deliberate input — a held drag — never on a click.
       // THE OPTICS TAP (owner's model): while the goggle is on and a
       // seat is selected, ANY press on the ground that stays a CLICK
       // is a designation — tracked here, before the claim split, so a
@@ -7208,11 +7159,6 @@ export default function GroundView({
       if (tapTrack && tapTrack.id === e.pointerId && Math.hypot(e.clientX - tapTrack.x, e.clientY - tapTrack.y) > 12) {
         tapTrack.moved = true;
       }
-      // While the lock holds, the mouse's only voice is movementX
-      // (the document ears above) — a mouse pointermove reaching this
-      // handler is the drag path trying to speak twice (its clientX
-      // under lock is a virtual position, not a second opinion).
-      if (e.pointerType === "mouse" && document.pointerLockElement === container) return;
       if (e.pointerId === joy.id) {
         const r = rect();
         const px = e.clientX - r.left;
@@ -7409,61 +7355,13 @@ export default function GroundView({
     };
     (canvas as unknown as { __gvProbe?: typeof gvProbe }).__gvProbe = gvProbe;
 
-    // POINTER LOCK'S OWN EARS (Slice 6): while THIS ground holds the
-    // lock, the mouse is the look (movementX/Y through the same
-    // pipeline as a drag) and the left button is the trigger. Esc is
-    // the browser's — it drops the lock and nothing else; leaving
-    // the ground stays with the door-gated Back, exactly as the
-    // Ground Door Law already rules. Losing the lock mid-hold drops
-    // the trigger — a gun that keeps firing after its hand is gone
-    // is a defect, not a feature.
-    const onLockMove = (e: MouseEvent) => {
-      if (document.pointerLockElement !== container) return;
-      pushLook(e.movementX, e.movementY, e.timeStamp, false);
-    };
-    const onLockDown = (e: MouseEvent) => {
-      if (document.pointerLockElement !== container) return;
-      if (e.button === 0) {
-        // THE OPTICS UNDER THE LOCK: while the goggle is on and a
-        // seat is selected, the left button is the DESIGNATION CLICK
-        // (the owner's model — the click lands where the hero is
-        // looking), not the trigger. Space and the pad still fire
-        // the hero's own gun; toggle the goggle off and the button
-        // is the trigger again, instantly.
-        const o = opticsRef.current;
-        if (o?.on && o.selectedId && fightRef.current?.phase === "fighting") {
-          designateAtCrosshair();
-          return;
-        }
-        firingRef.current = true;
-        flipAutoFire(); // AUTO FIRE: the click is a latch flip, not just a hold
-      }
-    };
-    const onLockUp = (e: MouseEvent) => {
-      if (e.button === 0) firingRef.current = false;
-    };
-    const onLockChange = () => {
-      if (document.pointerLockElement === container) {
-        // THE CHANGEOVER (Slice 6): the press that asked for the
-        // lock claimed a drag pointer before the lock engaged. That
-        // claim retires NOW, and the drag's undrained remainder goes
-        // with it — from this event on, movementX is the mouse's only
-        // voice. (Both paths pricing the same physical motion once
-        // read as a spinning view in the build drive: Δyaw 4.97 rad
-        // for a 200px drag.) If the lock never engages, none of this
-        // runs and the drag path is untouched.
-        lookPtr.id = -1;
-        lookPtr.mouse = false;
-        look.rx = 0;
-        look.ry = 0;
-      } else {
-        firingRef.current = false;
-      }
-    };
-    document.addEventListener("mousemove", onLockMove);
-    document.addEventListener("mousedown", onLockDown);
-    document.addEventListener("mouseup", onLockUp);
-    document.addEventListener("pointerlockchange", onLockChange);
+    // THE MOUSE IS A CLICKER (Nov 25 2026): Slice 6's pointer-lock
+    // ears stood here — document mousemove pricing movementX into
+    // the look, mousedown as the locked trigger, pointerlockchange
+    // retiring the drag claim. All cut with the lock itself (see
+    // onDown). The mouse speaks only through the container's own
+    // pointer ears above: drag to look, hold to fire, tap to
+    // designate — the cursor is never captured, never hidden.
 
     // THE DESIGNATION, BY KEY (keyboard map, Nov 21 2026): T names the
     // body under the crosshair; Tab walks the living enemy. Both write
@@ -13277,11 +13175,6 @@ export default function GroundView({
       container.removeEventListener("pointerup", onUp);
       container.removeEventListener("pointercancel", onUp);
       container.removeEventListener("wheel", onWheel);
-      document.removeEventListener("mousemove", onLockMove);
-      document.removeEventListener("mousedown", onLockDown);
-      document.removeEventListener("mouseup", onLockUp);
-      document.removeEventListener("pointerlockchange", onLockChange);
-      if (document.pointerLockElement === container) document.exitPointerLock?.();
       window.removeEventListener("keydown", kd);
       window.removeEventListener("keyup", ku);
     };
