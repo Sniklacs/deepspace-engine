@@ -20,10 +20,16 @@
 // The room's reads are the buggy's real parked record
 // (state.vehicleMachines): where she stands, her hull as left,
 // the feed aboard her gun. The Lab's mock pilot/stores never cross.
+import { lazy, Suspense, useRef, useState } from "react";
+import type { PointerEvent as RPointerEvent } from "react";
 import OperationsRoomShell from "../OperationsRoomShell";
 import type { GameState } from "../../game/types";
 import { BUGGY_COCKPIT_CUTS, ROOM_SHARED_ART, roomSkinResolution } from "../../game/rooms-art";
 import { WORLD_CONFIG_PUBLIC } from "../../game/world-config";
+
+/** The true 3D machine — lazy, so three.js loads only when her
+ *  cockpit opens (the Cave's pattern). */
+const ModelStage3D = lazy(() => import("../ModelStage3D"));
 
 const shadow = { textShadow: "0 2px 8px rgba(0,0,0,.95)" } as const;
 
@@ -38,6 +44,17 @@ export default function BuggyCockpitRoom({
 }) {
   const rec = state.vehicleMachines?.buggy ?? null;
   const hullPct = rec ? Math.round(((rec.hull01 ?? 1) as number) * 100) : null;
+  /** THE TRUE MODEL (Nov 26 2026): the painted Draconian buggy —
+   *  ridge, bold scales, her red alive — stands at the room's edge
+   *  where her flat cut stood, turning slowly for the eye (and the
+   *  trailer cameras); drag her to turn her yourself. Ships and
+   *  buggies carry a DIFFERENT DESIGN PER RACE (Hans's law), so the
+   *  model stands on Draconian ground only — every other race keeps
+   *  the shared cut until her own buggy is modeled. */
+  const race = (state.race ?? raceId ?? WORLD_CONFIG_PUBLIC.raceLock ?? "").trim().toLowerCase();
+  const isDraconianBuggy = race === "draconians";
+  const [buggyFacing, setBuggyFacing] = useState(24);
+  const buggyDrag = useRef<{ x: number; last: number } | null>(null);
   /** The skin this stage stands on — a "race-family" source means
    *  the race's cradle skin stands in as a holding skin for the
    *  owed cockpit painting, named on a plate (the Shipyard
@@ -80,9 +97,34 @@ export default function BuggyCockpitRoom({
       <img src={BUGGY_COCKPIT_CUTS.stick} alt="" aria-hidden="true" draggable={false}
         className="pointer-events-none absolute object-contain" style={{ left: "78%", top: "50%", width: "11%", height: "14%" }} />
 
-      {/* her cut, standing at the room's edge — the machine herself */}
-      <img src={ROOM_SHARED_ART.doomBuggy} alt="" aria-hidden="true" draggable={false}
-        className="pointer-events-none absolute object-contain" style={{ left: "2%", top: "58%", width: "26%" }} />
+      {/* the machine herself, standing at the room's edge — the true
+          3D model on Draconian ground, her flat cut everywhere else
+          (and her cut is the model's loading/failure face) */}
+      {isDraconianBuggy ? (
+        <div className="absolute touch-none select-none" style={{ left: "0%", top: "50%", width: "31%" }}
+          data-testid="buggy-room-model"
+          onPointerDown={(e: RPointerEvent<HTMLDivElement>) => { buggyDrag.current = { x: e.clientX, last: e.clientX }; (e.target as HTMLElement).setPointerCapture?.(e.pointerId); }}
+          onPointerMove={(e: RPointerEvent<HTMLDivElement>) => {
+            if (!buggyDrag.current) return;
+            const dx = e.clientX - buggyDrag.current.last; buggyDrag.current.last = e.clientX;
+            setBuggyFacing((f) => ((f + dx * 0.9) % 360 + 360) % 360);
+          }}
+          onPointerUp={() => { buggyDrag.current = null; }}>
+          <Suspense fallback={null}>
+            <ModelStage3D
+              modelUrl="/art/vehicles/draconian-buggy-3d.glb"
+              facing={buggyFacing}
+              fallbackSrc={ROOM_SHARED_ART.doomBuggy}
+              alt="The Doom Buggy — a true 3D model; drag her to turn her"
+              className="block w-full"
+              autoTurnDegPerSec={5}
+              style={{ filter: "drop-shadow(0 10px 12px rgba(0,0,0,.6))" }} />
+          </Suspense>
+        </div>
+      ) : (
+        <img src={ROOM_SHARED_ART.doomBuggy} alt="" aria-hidden="true" draggable={false}
+          className="pointer-events-none absolute object-contain" style={{ left: "2%", top: "58%", width: "26%" }} />
+      )}
 
       {/* the carved read — her real parked record, no mock pilot */}
       <div className="absolute left-[3%] top-[8%] max-w-[62%]" data-testid="buggy-room-read">

@@ -67,9 +67,13 @@
 //   · The Lab's bench fits (beam turret / armor skirts / cargo pods
 //     as abstract toggles) have no game verb as toggles; the bench
 //     carries the game's real fitting path instead — locker pieces.
-import { useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useMemo, useRef, useState } from "react";
 import type { PointerEvent as RPointerEvent } from "react";
 import OperationsRoomShell from "../OperationsRoomShell";
+
+/** The true 3D machine — lazy, so three.js loads only when the
+ *  yard opens (the Cave's pattern). */
+const ModelStage3D = lazy(() => import("../ModelStage3D"));
 import type { GameState } from "../../game/types";
 import type { Tab } from "../../game/nav-slots";
 import {
@@ -205,8 +209,14 @@ export default function ShipyardRoom({
         </p>
       ) : null}
 
-      {/* THE WINDOW — the hull herself on the cradle, touch-spin */}
-      <CradleHull art={art} name={shipName(race, cls)} cls={cls} />
+      {/* THE WINDOW — the hull herself on the cradle, touch-spin.
+          THE TRUE MODEL (Nov 26 2026): the Watcher command ship —
+          white hull, metallic gold — stands on this cradle as a real
+          3D model when the wheel rests on her frigate on Watcher
+          ground; her flat art is the model's loading/failure face,
+          and every other hull keeps the flat road. */}
+      <CradleHull art={art} name={shipName(race, cls)} cls={cls}
+        modelUrl={race === "watchers" && cls === "frigate" ? "/art/ships/watcher-command-ship-3d.glb" : null} />
 
       {/* yard plate under the glass (Lab: left 50%, top 67.1%, w 58%) */}
       <p className="absolute left-1/2 top-[65.5%] w-[72%] -translate-x-1/2 text-center text-[13px] font-semibold text-teal-50/90"
@@ -339,7 +349,7 @@ export default function ShipyardRoom({
 /** The hull on the cradle: real game ship art, touch-spin by dragging
  *  the hull herself. Past edge-on the art carries around (mirrored),
  *  the Barracks carry-around for a single-view cut. */
-function CradleHull({ art, name, cls }: { art: string | null; name: string; cls: ShipClass }) {
+function CradleHull({ art, name, cls, modelUrl }: { art: string | null; name: string; cls: ShipClass; modelUrl?: string | null }) {
   const [rot, setRot] = useState(0);
   const drag = useRef<{ x: number; rot: number } | null>(null);
   const onPointer = (kind: "down" | "move" | "up") => (e: RPointerEvent<HTMLDivElement>) => {
@@ -353,7 +363,19 @@ function CradleHull({ art, name, cls }: { art: string | null; name: string; cls:
   return (
     <div className="absolute left-[8.8%] top-[10.8%] flex h-[52%] w-[58%] touch-none flex-col items-center justify-center"
       data-testid="shipyard-cradle" onPointerDown={onPointer("down")} onPointerMove={onPointer("move")} onPointerUp={onPointer("up")}>
-      {art ? (
+      {modelUrl && art ? (
+        <div className="flex max-h-[82%] w-full items-center justify-center" data-testid="shipyard-cradle-model">
+          <Suspense fallback={null}>
+            <ModelStage3D
+              modelUrl={modelUrl}
+              facing={rot}
+              fallbackSrc={art}
+              alt={`${name} — a true 3D model; drag her to turn her`}
+              className="block w-full max-w-[520px]"
+              style={{ filter: "drop-shadow(0 14px 14px rgba(0,0,0,.65))" }} />
+          </Suspense>
+        </div>
+      ) : art ? (
         <img src={art} alt="" aria-hidden="true" draggable={false}
           className="max-h-[82%] w-auto max-w-full object-contain"
           style={{ transform: `scaleX(${(flip ? -1 : 1) * Math.max(0.12, squash)})`, filter: "drop-shadow(0 14px 14px rgba(0,0,0,.65))" }} />

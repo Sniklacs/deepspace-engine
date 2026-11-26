@@ -19,6 +19,7 @@ import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 
 export default function CaveHologram3D({
   modelUrl,
@@ -69,6 +70,15 @@ export default function CaveHologram3D({
     r.domElement.style.height = "100%";
 
     const scene = new THREE.Scene();
+    // A whisper of studio environment for the metal to reflect — the
+    // Grays Warden's dark plate read near-black under lights alone
+    // (the grade-rig lesson, Nov 26 2026). Kept at half strength so
+    // the Nephilim Warden's proven presentation barely shifts.
+    const pmrem = new THREE.PMREMGenerator(r);
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTex;
+    scene.environmentIntensity = 0.5;
+    cleanups.push(() => { envTex.dispose(); pmrem.dispose(); });
     const camera = new THREE.PerspectiveCamera(38, 3 / 4, 0.1, 60);
     camera.position.set(0, 1.12, 3.35);
     camera.lookAt(0, 0.94, 0);

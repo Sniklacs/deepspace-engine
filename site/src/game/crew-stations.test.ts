@@ -6,18 +6,15 @@ import { describe, expect, test } from "bun:test";
 import {
   applyMechSeatAwards,
   applyVehicleFit,
-  buggyCrewOf,
   ensureVehicleFits,
   fitGun,
   refitHands,
-  seatBuggyGunner,
   seatStation,
   shipEngineerRepairRate,
   stationHeroOf,
   stationOfHero,
   type VehicleFitHolder,
 } from "./vehicle-loadouts";
-import { crewChangesFor, crewSeatsFor, stageCrewPick } from "./crew-seats";
 import { createShip, stepShipInternalRepairs } from "./ground/ship-flight";
 
 function holder(): VehicleFitHolder {
@@ -78,90 +75,13 @@ describe("stations — one hero per station, one station per hero", () => {
     expect(fits.ship.logisticsId).toBeNull();
   });
 
-  test("the change door carries seat-station for the ship; the buggy's crew rides her own doors", () => {
-    // CHANGED Nov 26 2026 (owner order — the buggy gunner): this
-    // test once pinned "the buggy refuses stations in plain words"
-    // as the whole story — the refusal that fenced the buggy out of
-    // a gunner entirely. Stations still refuse on the buggy (they
-    // are the ship's shape), but the buggy now seats her gunner
-    // through her own door, seat-gunner — proven in the describe
-    // below.
+  test("the change door carries seat-station; the buggy refuses stations in plain words", () => {
     const h = holder();
     const ok = applyVehicleFit(h, "ship", { type: "seat-station", station: "gunner", heroId: "gunner-gail" }, { atBase: true });
     expect(ok.ok).toBe(true);
     const no = applyVehicleFit(h, "buggy", { type: "seat-station", station: "gunner", heroId: "gunner-gail" }, { atBase: true });
     expect(no.ok).toBe(false);
     expect(no.error).toContain("command ship");
-  });
-});
-
-describe("the buggy's gunner — the seat beside the driver (owner, Nov 26 2026)", () => {
-  test("the change door seats the gunner; the crew read names both seats", () => {
-    const h = holder();
-    expect(applyVehicleFit(h, "buggy", { type: "seat", heroId: "hero-hank" }, { atBase: true }).ok).toBe(true);
-    expect(applyVehicleFit(h, "buggy", { type: "seat-gunner", heroId: "gunner-gail" }, { atBase: true }).ok).toBe(true);
-    expect(buggyCrewOf(h)).toEqual({ driverId: "hero-hank", gunnerId: "gunner-gail" });
-  });
-
-  test("any hero may sit the gun — no trade, no specialty asked (the FREEDOM law)", () => {
-    const h = holder();
-    expect(seatBuggyGunner(h, "hero-hank").ok).toBe(true); // a hero with no gunnery standing at all
-    expect(seatBuggyGunner(h, "senna").ok).toBe(true); // the engineer, out of her trade — allowed
-    expect(buggyCrewOf(h).gunnerId).toBe("senna");
-    expect(seatBuggyGunner(h, "stranger").ok).toBe(false); // the roster is the only fence
-  });
-
-  test("one hero, one seat aboard the buggy: taking the gun leaves the wheel, and the reverse", () => {
-    const h = holder();
-    applyVehicleFit(h, "buggy", { type: "seat", heroId: "hero-hank" }, { atBase: true });
-    expect(seatBuggyGunner(h, "hero-hank").ok).toBe(true);
-    expect(buggyCrewOf(h)).toEqual({ driverId: null, gunnerId: "hero-hank" });
-    expect(applyVehicleFit(h, "buggy", { type: "seat", heroId: "hero-hank" }, { atBase: true }).ok).toBe(true);
-    expect(buggyCrewOf(h)).toEqual({ driverId: "hero-hank", gunnerId: null });
-  });
-
-  test("the gunner STAYS POSTED when the driver steps off — the seat outlives the wheel", () => {
-    const h = holder();
-    applyVehicleFit(h, "buggy", { type: "seat", heroId: "hero-hank" }, { atBase: true });
-    seatBuggyGunner(h, "gunner-gail");
-    // The driver stands down (out on foot): the gun stays manned.
-    expect(applyVehicleFit(h, "buggy", { type: "seat", heroId: null }, { atBase: true }).ok).toBe(true);
-    expect(buggyCrewOf(h)).toEqual({ driverId: null, gunnerId: "gunner-gail" });
-    // A new driver taking the wheel does not unseat him either.
-    expect(applyVehicleFit(h, "buggy", { type: "seat", heroId: "senna" }, { atBase: true }).ok).toBe(true);
-    expect(buggyCrewOf(h).gunnerId).toBe("gunner-gail");
-    // Only standing the gunner down himself empties the seat.
-    expect(seatBuggyGunner(h, null).ok).toBe(true);
-    expect(buggyCrewOf(h).gunnerId).toBeNull();
-  });
-
-  test("the ship refuses the buggy's door in plain words", () => {
-    const h = holder();
-    const no = applyVehicleFit(h, "ship", { type: "seat-gunner", heroId: "gunner-gail" }, { atBase: true });
-    expect(no.ok).toBe(false);
-    expect(no.error).toContain("command ship");
-  });
-
-  test("a pre-gunner save sanitizes to an empty gunner seat — nobody is seated by the upgrade", () => {
-    const h = holder();
-    (h as { vehicleFits?: unknown }).vehicleFits = {
-      buggy: { gunKind: null, tier: 0, rack: [], hazardDuty: null, driverId: "hero-hank", presets: {} },
-      ship: { gunKind: null, tier: 0, rack: [], hazardDuty: null, pilotId: "pilot-pete", presets: {} },
-      keeperAsks: { buggy: 0, ship: 0 },
-      keeperLog: [],
-    };
-    const fits = ensureVehicleFits(h);
-    expect(fits.buggy.driverId).toBe("hero-hank");
-    expect(fits.buggy.gunnerId).toBeNull();
-  });
-
-  test("the crew window's diff seats the buggy gunner through seat-gunner", () => {
-    expect(crewSeatsFor("buggy")).toEqual(["driver", "gunner"]);
-    const changes = crewChangesFor({ driver: "hero-hank", gunner: null }, { driver: "hero-hank", gunner: "gunner-gail" }, "buggy");
-    expect(changes).toEqual([{ type: "seat-gunner", heroId: "gunner-gail" }]);
-    // And the staged picture obeys one-hero-one-seat in the window too.
-    const staged = stageCrewPick({ driver: "hero-hank", gunner: null }, "gunner", "hero-hank");
-    expect(staged).toEqual({ driver: null, gunner: "hero-hank" });
   });
 });
 

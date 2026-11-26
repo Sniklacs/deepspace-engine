@@ -7,7 +7,7 @@
 // THE LAW OF THIS SURFACE, in the owner's words made code:
 //   · ALL SEATS AT A GLANCE — every seat the vehicle needs stands on
 //     the window at once (the ship's four stations as a 2×2 of seat
-//     cards; the buggy's driver and gunner cards). No pull-downs, no scroll
+//     cards; the buggy's one driver card). No pull-downs, no scroll
 //     lists: the assignment area carries NO scrollable region at
 //     phone size — candidates PAGE (◀ ▶), they never scroll.
 //   · TAP A SEAT → ITS BEST FITS — the candidate row under the seats

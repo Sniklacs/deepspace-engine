@@ -19,22 +19,12 @@ import type { GameState } from "../game/types";
 import type { ManeuverVector } from "../game/war/war-types";
 import {
   TROOP_TYPES,
-  emptyRoster,
   label,
   rosterCount,
   type TroopRoster,
   type TroopTier,
   type TroopType,
 } from "../game/war/troops";
-import {
-  applySquadPresetChange,
-  sanitizeSquadPresetBook,
-  squadPresetModuleLabel,
-  type SquadPresetBook,
-  type SquadPresetChange,
-  type SquadPresetResult,
-} from "../game/war/squad-presets";
-import { partFittedOn } from "../game/modifiers";
 import { eliteOrAboveCount } from "../game/war/troop-xp";
 import {
   DEPLOY_CAP,
@@ -76,11 +66,6 @@ interface SquadsPanelProps {
   now: number;
   onRenameSquad?: (vector: ManeuverVector, name: string) => void;
   onSetSquadComposition?: (vector: ManeuverVector, picks: DeploymentPick[]) => void;
-  /** SQUAD PRESETS (owner Nov 26 2026): the preset book's one door —
-   *  a standing squad saved WITH its module, stamped whole or not at
-   *  all. Optional — without it the section still reads; its verdict
-   *  names the shut door instead of posting. */
-  onSquadPreset?: (change: SquadPresetChange) => void;
   onAssignBarracksHero?: (heroId: string | null) => void;
   /** The Dream gate's second Go path: leave for the Arena, where
    *  practice runs season the Barracks hero. Optional — without it
@@ -98,16 +83,11 @@ export default function SquadsPanel({
   state,
   onRenameSquad,
   onSetSquadComposition,
-  onSquadPreset,
   onAssignBarracksHero,
   onGoToArena,
 }: SquadsPanelProps) {
   const t = useT();
   const book: SquadBook = useMemo(() => sanitizeSquadBook(state.squads), [state.squads]);
-  const presetBook: SquadPresetBook = useMemo(
-    () => sanitizeSquadPresetBook(state.squadPresets),
-    [state.squadPresets],
-  );
   const barracksRecord = useMemo(() => sanitizeBarracksHero(state.barracksHero), [state.barracksHero]);
   const barracks: BarracksView = {
     heroId: assignedEscortId(state, "barracks"),
@@ -178,8 +158,6 @@ export default function SquadsPanel({
             elsewhere={assignedElsewhere(vector)}
             onRenameSquad={onRenameSquad}
             onSetSquadComposition={onSetSquadComposition}
-            presetBook={presetBook}
-            onSquadPreset={onSquadPreset}
             onGoToArena={onGoToArena}
           />
         ))}
@@ -205,8 +183,6 @@ function SquadCard({
   elsewhere,
   onRenameSquad,
   onSetSquadComposition,
-  presetBook,
-  onSquadPreset,
   onGoToArena,
 }: {
   squad: StandingSquad;
@@ -218,8 +194,6 @@ function SquadCard({
   elsewhere: Map<string, number>;
   onRenameSquad?: (vector: ManeuverVector, name: string) => void;
   onSetSquadComposition?: (vector: ManeuverVector, picks: DeploymentPick[]) => void;
-  presetBook: SquadPresetBook;
-  onSquadPreset?: (change: SquadPresetChange) => void;
   onGoToArena?: () => void;
 }) {
   const t = useT();
@@ -228,41 +202,6 @@ function SquadCard({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<DeploymentPick[]>(squad.picks);
   const [compSaved, setCompSaved] = useState(false);
-  // Squad presets (owner Nov 26 2026): the save draft, the last
-  // verdict (rendered in place with its ledger), the row being
-  // renamed — the fitting window's furniture, at this panel's scale.
-  const [presetName, setPresetName] = useState("");
-  const [presetResult, setPresetResult] = useState<SquadPresetResult | null>(null);
-  const [renamingPreset, setRenamingPreset] = useState<string | null>(null);
-  const [presetRenameDraft, setPresetRenameDraft] = useState("");
-  const fittedPart = partFittedOn(state, { kind: "squad", ref: squad.vector });
-  const fittedModule = fittedPart
-    ? { lines: [...fittedPart.lines], remnant: fittedPart.remnant === true }
-    : null;
-
-  /** The preset door (the fitting window's law): the verb is
-   *  deterministic, so it is first proven against a clone of the
-   *  records it touches — the verdict (and its NEED / HAVE / SHORT
-   *  ledger) renders here in place, and only a passed proof posts
-   *  through the host's door. */
-  const doPreset = (change: SquadPresetChange): SquadPresetResult => {
-    if (!onSquadPreset) {
-      const r: SquadPresetResult = {
-        ok: false,
-        error: t("squadPresets.readOnly", "Presets can't move from this chair."),
-      };
-      setPresetResult(r);
-      return r;
-    }
-    const probe = structuredClone({
-      modifiers: (state as unknown as { modifiers?: unknown }).modifiers,
-      squadPresets: state.squadPresets,
-    }) as unknown as GameState;
-    const r = applySquadPresetChange(probe, structuredClone(book), change, roster ?? emptyRoster());
-    setPresetResult(r);
-    if (r.ok) onSquadPreset(change);
-    return r;
-  };
 
   // The gate judges the troops this squad would ACTUALLY field —
   // resolved live against the roster's earned ranks (troop-xp.ts).
@@ -496,174 +435,6 @@ function SquadCard({
             </div>
           </div>
         )}
-      </div>
-
-      {/* Squad presets — the Completion Law stands where the work
-          finishes: a rebuilt squad offers its save here, and the
-          book's picker stamps a saved squad onto this bus whole. */}
-      <div className="mt-4 border-t border-zinc-700/60 pt-3" data-testid={`squad-presets-${squad.vector}`}>
-        <h4 className="text-sm font-bold text-amber-100">{t("squadPresets.title", "Squad presets")}</h4>
-        {squad.picks.length > 0 ? (
-          <>
-            <p className="mt-1 text-xs text-zinc-400">
-              {t("squadPresets.savePrompt", "Save this squad — with its module — as a preset?")}
-            </p>
-            <p className="mt-1 text-xs text-zinc-500">
-              {fittedModule
-                ? t("squadPresets.moduleAboard", "Module aboard: {name}", { name: squadPresetModuleLabel(fittedModule) })
-                : t("squadPresets.noModule", "No module fitted — the preset saves the squad bare.")}
-            </p>
-            <div className="mt-2 flex flex-wrap items-stretch gap-2">
-              <label className="sr-only" htmlFor={`squad-preset-name-${squad.vector}`}>
-                {t("squadPresets.nameLabel", "Preset name")}
-              </label>
-              <input
-                id={`squad-preset-name-${squad.vector}`}
-                data-testid={`squad-preset-name-${squad.vector}`}
-                className="min-h-[44px] min-w-0 flex-1 rounded-md border border-zinc-600 bg-zinc-900 px-3 text-sm text-white placeholder:text-zinc-500"
-                placeholder={t("squadPresets.namePh", "Preset name…")}
-                value={presetName}
-                maxLength={40}
-                onChange={(e) => setPresetName(e.target.value)}
-              />
-              <button
-                type="button"
-                data-testid={`squad-preset-save-${squad.vector}`}
-                className="min-h-[44px] rounded-md border border-amber-500/60 bg-amber-500/15 px-4 text-sm font-semibold text-amber-100"
-                onClick={() => {
-                  const name = presetName.trim();
-                  if (!name) return;
-                  const r = doPreset({ type: "save-preset", vector: squad.vector, name });
-                  if (r.ok) setPresetName("");
-                }}
-              >
-                {t("squadPresets.save", "Save preset")}
-              </button>
-            </div>
-          </>
-        ) : (
-          <p className="mt-1 text-xs text-zinc-500">
-            {t("squadPresets.savePromptEmpty", "Build a composition and you can save it — with its module — as a preset.")}
-          </p>
-        )}
-
-        {Object.keys(presetBook.presets).length === 0 ? (
-          <p className="mt-2 text-xs text-zinc-500">{t("squadPresets.empty", "No squad presets yet.")}</p>
-        ) : (
-          <ul className="mt-2 space-y-1">
-            {Object.entries(presetBook.presets).map(([name, preset]) => (
-              <li key={name} className="rounded-md bg-zinc-900/60 px-2 py-1.5">
-                {renamingPreset === name ? (
-                  <span className="flex flex-wrap items-stretch gap-2">
-                    <input
-                      data-testid={`squad-preset-rename-input-${squad.vector}`}
-                      className="min-h-[44px] min-w-0 flex-1 rounded-md border border-zinc-600 bg-zinc-900 px-3 text-sm text-white"
-                      aria-label={t("squadPresets.nameLabel", "Preset name")}
-                      value={presetRenameDraft}
-                      maxLength={40}
-                      onChange={(e) => setPresetRenameDraft(e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      data-testid={`squad-preset-rename-save-${squad.vector}`}
-                      className="min-h-[44px] rounded-md border border-amber-500/60 bg-amber-500/15 px-3 text-sm font-semibold text-amber-100"
-                      onClick={() => {
-                        const to = presetRenameDraft.trim();
-                        if (to) doPreset({ type: "rename-preset", name, to });
-                        setRenamingPreset(null);
-                      }}
-                    >
-                      {t("squadPresets.renameSave", "Save name")}
-                    </button>
-                    <button
-                      type="button"
-                      data-testid={`squad-preset-rename-cancel-${squad.vector}`}
-                      className="min-h-[44px] rounded-md border border-zinc-600 px-3 text-sm text-zinc-300"
-                      onClick={() => setRenamingPreset(null)}
-                    >
-                      {t("squadPresets.cancel", "Cancel")}
-                    </button>
-                  </span>
-                ) : (
-                  <span className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm text-zinc-100">{name}</span>
-                      <span className="block truncate text-[11px] text-zinc-500">
-                        {t("squadPresets.summary", "{n} troops · {module}", {
-                          n: preset.picks.reduce((sum, p) => sum + p.count, 0),
-                          module: preset.module
-                            ? squadPresetModuleLabel(preset.module)
-                            : t("squadPresets.bare", "no module"),
-                        })}
-                      </span>
-                    </span>
-                    <span className="flex shrink-0 gap-1">
-                      <button
-                        type="button"
-                        data-testid={`squad-preset-apply-${squad.vector}-${name}`}
-                        className="min-h-[44px] rounded-md border border-amber-500/60 bg-amber-500/15 px-3 text-xs font-semibold text-amber-100"
-                        onClick={() => doPreset({ type: "apply-preset", vector: squad.vector, name })}
-                      >
-                        {t("squadPresets.apply", "Stamp")}
-                      </button>
-                      <button
-                        type="button"
-                        data-testid={`squad-preset-rename-${squad.vector}-${name}`}
-                        className="min-h-[44px] rounded-md border border-zinc-600 px-3 text-xs text-zinc-300"
-                        onClick={() => {
-                          setRenamingPreset(name);
-                          setPresetRenameDraft(name);
-                        }}
-                      >
-                        {t("squadPresets.rename", "Rename")}
-                      </button>
-                      <button
-                        type="button"
-                        data-testid={`squad-preset-delete-${squad.vector}-${name}`}
-                        className="min-h-[44px] rounded-md border border-zinc-600 px-3 text-xs text-zinc-300"
-                        onClick={() => doPreset({ type: "delete-preset", name })}
-                      >
-                        {t("squadPresets.delete", "Strike")}
-                      </button>
-                    </span>
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {/* The last verdict — refusals carry their ledger in place. */}
-        {presetResult ? (
-          <div
-            className={`mt-2 rounded-md border px-3 py-2 ${presetResult.ok ? "border-emerald-300/30 bg-emerald-400/10" : "border-red-300/30 bg-red-400/10"}`}
-            data-testid={`squad-preset-result-${squad.vector}`}
-          >
-            <p className="text-xs text-zinc-100">{presetResult.ok ? presetResult.note : presetResult.error}</p>
-            {presetResult.ledger && presetResult.ledger.length > 0 ? (
-              <table className="mt-1.5 w-full text-[11px] text-zinc-300">
-                <thead>
-                  <tr className="text-left text-zinc-500">
-                    <th className="pr-2 font-medium"></th>
-                    <th className="pr-2 font-medium">{t("squadPresets.need", "NEED")}</th>
-                    <th className="pr-2 font-medium">{t("squadPresets.have", "HAVE")}</th>
-                    <th className="font-medium">{t("squadPresets.short", "SHORT")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {presetResult.ledger.map((l, i) => (
-                    <tr key={i}>
-                      <td className="pr-2">{l.label}</td>
-                      <td className="pr-2">{l.need}</td>
-                      <td className="pr-2">{l.have}</td>
-                      <td className={l.short > 0 ? "font-semibold text-red-200" : ""}>{l.short}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : null}
-          </div>
-        ) : null}
       </div>
     </article>
   );

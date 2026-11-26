@@ -71,8 +71,6 @@ import {
   type ControllerRef,
   type TurretKind,
 } from "../game/war/beachheads";
-import { applyBunkerPresetChange, sanitizeBunkerPresetBook } from "../game/war/bunker-presets";
-import type { LedgerLine } from "../game/vehicle-loadouts";
 import {
   MARCH_FIGURE_CAP,
   SCAN_FIGURES_ZOOM,
@@ -547,14 +545,7 @@ export default function BeachheadView({
   // Turret slice 1: the depot-stocking amount — opens empty (the
   // quantity-input law: a number field never arrives pre-filled).
   const [stockAmt, setStockAmt] = useState("");
-  // BUNKER PRESETS (owner Nov 26 2026): the bench section's name
-  // draft, its inline rename, and the last dry-run verdict — the
-  // apply proof renders in place before anything posts (the
-  // preset family's dry-run law).
-  const [presetName, setPresetName] = useState("");
-  const [presetRename, setPresetRename] = useState<{ name: string; to: string } | null>(null);
-  const [presetVerdict, setPresetVerdict] = useState<{ name: string; error: string; ledger?: LedgerLine[] } | null>(null);
-  useEffect(() => { setPanelMin(false); setStockAmt(""); setPresetName(""); setPresetRename(null); setPresetVerdict(null); }, [selectedId]);
+  useEffect(() => { setPanelMin(false); setStockAmt(""); }, [selectedId]);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   /** The wide view's turret hit regions, rebuilt by every paint:
@@ -2516,27 +2507,6 @@ export default function BeachheadView({
     if (!selected) return;
     issueStockAmount(selected.id, Math.max(0, Math.trunc(Number(stockAmt) || 0)), label);
   };
-  // BUNKER PRESETS (owner Nov 26 2026): the family's four verbs ride
-  // the beachhead order — the payload's bunkerId names the selected
-  // bunker (a save snapshots it, an apply stamps it; delete and
-  // rename work the account book and ignore it server-side).
-  const issuePreset = (
-    verb: "presetSave" | "presetApply" | "presetDelete" | "presetRename",
-    name: string,
-    label: string,
-    to?: string,
-  ) => {
-    if (!bh || !selected || !token || !onAction) return;
-    onAction(
-      () => beachheadOrderFn({
-        data: {
-          token, beachheadId: bh.id, bunkerId: selected.id, verb, troops: ZERO_COUNTS,
-          presetName: name, ...(to !== undefined ? { presetNameTo: to } : {}),
-        },
-      }),
-      label,
-    );
-  };
   // DEFENSES (Oct 31 2026): the dismantle verbs — one per turret
   // family, both landing on the same card. Kit: the beachhead order
   // (the server clears the mount and credits the pack). Fielded:
@@ -3040,171 +3010,6 @@ export default function BeachheadView({
           ) : Math.floor(res.supplies) < 1 ? (
             <p className="mt-1 text-[11px] font-medium text-rose-200">{t("beachhead.stockNoSupplies", "No supplies in home stores.")}</p>
           ) : null}
-        </div>
-      </div>
-    );
-  })() : null;
-
-  // ---- BUNKER PRESETS (owner Nov 26 2026) ---------------------------
-  // The bench carries the preset family's bunker door: an EMPTY held
-  // bunker is offered the stamp (the completion prompt — "this
-  // bunker stands empty, stamp a saved setup?"), and any held bunker
-  // offers its standing setup to the book. Apply is DRY-RUN first
-  // against a clone of the records the verb touches (the account
-  // book, this beachhead, home stores) through the same
-  // applyBunkerPresetChange the server runs — the verdict and its
-  // NEED / HAVE / SHORT ledger render here, and only a passed proof
-  // posts. The standing guns a swap takes down come back as packs
-  // server-side (the dismantle split).
-  const panelPresets = canBuild && selected && bh && token && onAction ? (() => {
-    const book = sanitizeBunkerPresetBook(state.bunkerPresets);
-    const names = Object.keys(book.presets);
-    const res = state.resources;
-    const mountsEmpty =
-      (selected.emplaced ?? []).length === 0 &&
-      fieldedKitAt(selected, packState.fielded, now).length === 0;
-    const kindLabel = (kind: string) =>
-      kind in TURRETS ? t(`beachhead.turret.${kind}`, TURRETS[kind as TurretKind].name) : kind;
-    const summaryOf = (kinds: readonly string[]) =>
-      kinds.length === 0
-        ? t("bunkerPresets.bareSummary", "No guns — strips the bunker bare")
-        : kinds.map(kindLabel).join(" · ");
-    const dryRunApply = (name: string) => {
-      const holder = { bunkerPresets: structuredClone(state.bunkerPresets) } as unknown as GameState;
-      const bhClone = structuredClone(bh);
-      const storesClone = { supplies: res.supplies, warplate: res.warplate, plasma: res.plasma };
-      return applyBunkerPresetChange(holder, bhClone, viewer, { type: "apply-preset", bunkerId: selected.id, name }, storesClone);
-    };
-    const stamp = (name: string) => {
-      const proof = dryRunApply(name);
-      if (!proof.ok) {
-        setPresetVerdict({ name, error: proof.error, ledger: proof.ledger });
-        return;
-      }
-      setPresetVerdict(null);
-      issuePreset("presetApply", name, t("bunkerPresets.stamp", "Stamp “{name}”", { name }));
-    };
-    return (
-      <div className="mt-3 border-t border-line pt-3" data-testid="beachhead-bunker-presets">
-        <p className="text-xs font-semibold uppercase tracking-wider text-text-1">
-          {t("bunkerPresets.title", "Bunker setups")}
-        </p>
-        {mountsEmpty && names.length > 0 && (
-          <p className="mt-1 text-xs font-medium text-amber-200">
-            {t("bunkerPresets.emptyPrompt", "This bunker stands empty — stamp a saved setup?")}
-          </p>
-        )}
-        {names.length === 0 ? (
-          <p className="mt-1 text-[11px] text-text-3">
-            {t("bunkerPresets.none", "No saved setups yet — save this bunker's setup below and it stamps onto the next empty bunker in one tap.")}
-          </p>
-        ) : (
-          <div className="mt-2 space-y-1.5">
-            {names.map((name) => {
-              const preset = book.presets[name];
-              const verdict = presetVerdict?.name === name ? presetVerdict : null;
-              const renaming = presetRename?.name === name;
-              return (
-                <div key={name} className="rounded-lg border border-line bg-surf-2 px-2.5 py-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-xs font-semibold text-text-1">{name}</span>
-                      <span className="block truncate text-[11px] text-text-3">{summaryOf(preset.kinds)}</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => stamp(name)}
-                      data-testid={`bunker-preset-stamp-${name}`}
-                      className="min-h-[44px] flex-none rounded-lg border border-amber-400/40 bg-black/60 px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-amber-200 hover:bg-black/80"
-                    >
-                      {t("bunkerPresets.stampBtn", "Stamp")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPresetRename(renaming ? null : { name, to: name })}
-                      aria-expanded={!!renaming}
-                      className="min-h-[44px] flex-none rounded-lg border border-line bg-black/40 px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-text-2 hover:bg-black/60"
-                    >
-                      {t("bunkerPresets.renameBtn", "Rename")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { setPresetVerdict(null); issuePreset("presetDelete", name, t("bunkerPresets.strike", "Strike “{name}”", { name })); }}
-                      className="min-h-[44px] flex-none rounded-lg border border-rose-400/40 bg-black/40 px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-rose-200 hover:bg-black/60"
-                    >
-                      {t("bunkerPresets.strikeBtn", "Strike")}
-                    </button>
-                  </div>
-                  {renaming && (
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <input
-                        type="text"
-                        value={presetRename.to}
-                        maxLength={40}
-                        onChange={(e) => setPresetRename({ name, to: e.target.value })}
-                        aria-label={t("bunkerPresets.renameBtn", "Rename")}
-                        className="min-w-0 flex-1 rounded border border-line bg-black/40 px-2 py-2 text-sm text-text-1"
-                      />
-                      <button
-                        type="button"
-                        disabled={presetRename.to.trim().length === 0}
-                        onClick={() => { issuePreset("presetRename", name, t("bunkerPresets.rename", "Rename “{name}”", { name }), presetRename.to.trim()); setPresetRename(null); }}
-                        className="min-h-[44px] flex-none rounded-lg border border-amber-400/40 bg-black/60 px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-amber-200 hover:bg-black/80 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        {t("bunkerPresets.renameSave", "Save name")}
-                      </button>
-                    </div>
-                  )}
-                  {verdict && (
-                    <div className="mt-2" role="alert">
-                      <p className="text-[11px] font-medium text-rose-200">{verdict.error}</p>
-                      {verdict.ledger && verdict.ledger.length > 0 && (
-                        <table className="mt-1 w-full text-[11px] text-text-2">
-                          <thead>
-                            <tr className="text-left text-text-3">
-                              <th className="pr-2 font-medium">{t("bunkerPresets.needCol", "Need")}</th>
-                              <th className="pr-2 font-medium">{t("bunkerPresets.haveCol", "Have")}</th>
-                              <th className="font-medium">{t("bunkerPresets.shortCol", "Short")}</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {verdict.ledger.map((l) => (
-                              <tr key={l.label}>
-                                <td className="pr-2">{l.label} {l.need}</td>
-                                <td className="pr-2">{l.have}</td>
-                                <td className={l.short > 0 ? "font-semibold text-rose-200" : ""}>{l.short}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <input
-            type="text"
-            value={presetName}
-            maxLength={40}
-            onChange={(e) => setPresetName(e.target.value)}
-            placeholder={t("bunkerPresets.namePlaceholder", "Name this setup")}
-            aria-label={t("bunkerPresets.namePlaceholder", "Name this setup")}
-            data-testid="bunker-preset-name"
-            className="min-w-0 flex-1 rounded border border-line bg-black/40 px-2 py-2 text-sm text-text-1"
-          />
-          <button
-            type="button"
-            disabled={presetName.trim().length === 0}
-            onClick={() => { issuePreset("presetSave", presetName.trim(), t("bunkerPresets.save", "Save setup “{name}”", { name: presetName.trim() })); setPresetName(""); }}
-            data-testid="bunker-preset-save"
-            className="min-h-[44px] flex-none rounded-lg border border-amber-400/40 bg-black/60 px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-amber-200 hover:bg-black/80 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {t("bunkerPresets.saveBtn", "Save this setup")}
-          </button>
         </div>
       </div>
     );
@@ -4754,7 +4559,6 @@ export default function BeachheadView({
                   <div className="max-h-[46dvh] overflow-y-auto p-2.5">
                     {panelStatus}
                     {panelSupply}
-                    {panelPresets}
                     {panelPlacing}
                     {panelOrders}
                   </div>

@@ -18,13 +18,11 @@
 //     seat-station) and proves the whole sequence against a clone
 //     BEFORE anything posts — the verbs' own one-hero-one-seat law
 //     (clearShipStations) makes any order safe, swaps included.
-// The buggy's seats ride the same pattern: the driver's line is
-// the mech line (the read the window has always shown for him) and
-// his gift read is the engineer station's (his work IS the
-// machine's keeping — the refit-hands gate stands on the same
-// fact); the GUNNER (owner, Nov 26 2026 — the seat beside the
-// driver) reads on the gunner line and the gunner station's gift,
-// exactly as the ship's gunner does.
+// The buggy's one seat (her driver) rides the same pattern: his line
+// is the mech line (the read the window has always shown for the
+// driver) and his gift read is the engineer station's (his work IS
+// the machine's keeping — the refit-hands gate stands on the same
+// fact).
 // ============================================================================
 
 import type { GameState } from "./types";
@@ -46,12 +44,12 @@ import {
 } from "./vehicle-loadouts";
 
 /** A seat the crew window fills: the ship's four stations, or the
- *  buggy's two seats — driver and gunner. */
+ *  buggy's driver. */
 export type CrewSeatId = ShipStation | "driver";
 
 /** The seats a vehicle asks the window to fill, in standing order. */
 export function crewSeatsFor(vehicle: VehicleId): CrewSeatId[] {
-  return vehicle === "ship" ? [...SHIP_STATIONS] : ["driver", "gunner"];
+  return vehicle === "ship" ? [...SHIP_STATIONS] : ["driver"];
 }
 
 /** The station whose aptitude read speaks for a seat (the driver's
@@ -68,7 +66,7 @@ export type CrewAssignment = Partial<Record<CrewSeatId, string | null>>;
  *  spoke) already reads. */
 export function savedCrewAssignment(state: GameState, vehicle: VehicleId): CrewAssignment {
   const fits = ensureVehicleFits(state);
-  if (vehicle === "buggy") return { driver: fits.buggy.driverId, gunner: fits.buggy.gunnerId };
+  if (vehicle === "buggy") return { driver: fits.buggy.driverId };
   return {
     pilot: fits.ship.pilotId,
     engineer: fits.ship.engineerId,
@@ -153,17 +151,14 @@ export function crewAssignmentDirty(saved: CrewAssignment, staged: CrewAssignmen
 }
 
 /** The diff as standing fit changes, in seat order — the SAVE's post
- *  list. Pilot and the buggy's driver ride the plain seat verb; the
- *  buggy's gunner rides seat-gunner; the ship's officers ride
+ *  list. Pilot rides the plain seat verb; the officers ride
  *  seat-station (the server schema's own split, matched exactly). */
 export function crewChangesFor(saved: CrewAssignment, staged: CrewAssignment, vehicle: VehicleId): VehicleFitChange[] {
   const changes: VehicleFitChange[] = [];
   for (const seat of crewSeatsFor(vehicle)) {
     const want = staged[seat] ?? null;
     if (want === (saved[seat] ?? null)) continue;
-    if (vehicle === "buggy" && seat === "gunner") {
-      changes.push({ type: "seat-gunner", heroId: want });
-    } else if (vehicle === "buggy" || seat === "pilot" || seat === "driver") {
+    if (vehicle === "buggy" || seat === "pilot" || seat === "driver") {
       changes.push({ type: "seat", heroId: want });
     } else {
       changes.push({ type: "seat-station", station: seat, heroId: want });

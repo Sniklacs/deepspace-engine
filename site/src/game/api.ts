@@ -337,7 +337,6 @@ import {
   type ControllerRef,
   type TroopCounts,
 } from "./war/beachheads";
-import { applyBunkerPresetChange } from "./war/bunker-presets";
 import { turretPackStateOf } from "./turret-packs";
 import {
   loadAccountSaves,
@@ -3469,17 +3468,15 @@ const vehicleFitChangeSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("load-rack"), item: z.object({ type: z.enum(["pack", "resource"]), id: z.string() }), qty: z.number() }),
   z.object({ type: z.literal("unload-rack"), item: z.object({ type: z.enum(["pack", "resource"]), id: z.string() }), qty: z.number() }),
   z.object({ type: z.literal("seat"), heroId: z.string().nullable() }),
-  z.object({ type: z.literal("seat-gunner"), heroId: z.string().nullable() }),
   z.object({
     type: z.literal("seat-station"),
     station: z.enum(["engineer", "gunner", "logistics"]),
     heroId: z.string().nullable(),
   }),
   z.object({ type: z.literal("hazard-duty"), duty: z.enum(["radiation"]).nullable() }),
-  z.object({ type: z.literal("save-preset"), name: z.string().max(40) }),
-  z.object({ type: z.literal("apply-preset"), name: z.string().max(40) }),
-  z.object({ type: z.literal("delete-preset"), name: z.string().max(40) }),
-  z.object({ type: z.literal("rename-preset"), name: z.string().max(40), to: z.string().max(40) }),
+  z.object({ type: z.literal("save-preset"), name: z.string() }),
+  z.object({ type: z.literal("apply-preset"), name: z.string() }),
+  z.object({ type: z.literal("delete-preset"), name: z.string() }),
 ]);
 
 const applyVehicleFitFn = createServerFn({ method: "POST" }).validator(
@@ -7284,30 +7281,6 @@ const setSquadCompositionFn = createServerFn({ method: "POST" }).validator(
   }),
 );
 
-// SQUAD PRESETS (owner Nov 26 2026; game/war/squad-presets.ts): one
-// change door for the squad preset book — a standing squad saved
-// WITH its module, applied whole or not at all (the engine judges
-// the whole; its refusal names the short in plain words).
-const squadPresetChangeSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("save-preset"), vector: squadVectorSchema, name: z.string().max(40) }),
-  z.object({ type: z.literal("apply-preset"), vector: squadVectorSchema, name: z.string().max(40) }),
-  z.object({ type: z.literal("delete-preset"), name: z.string().max(40) }),
-  z.object({ type: z.literal("rename-preset"), name: z.string().max(40), to: z.string().max(40) }),
-]);
-
-const squadPresetFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    change: squadPresetChangeSchema,
-  })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st) => {
-    const r = engine.squadPreset(st, data.change as import("./war/squad-presets").SquadPresetChange);
-    if (!r.ok) return { ok: false, error: r.error ?? "That preset couldn't move." };
-    return { ok: true, value: "preset" };
-  }),
-);
-
 // ---------------------------------------------------------------------------
 // ALLIANCE DOCTRINES (owner 2026-10-11) — the war band's way of war.
 // Alliance-scoped, never global: doctrines ride the canonical alliance
@@ -7715,7 +7688,7 @@ const beachheadOrderFn = createServerFn({ method: "POST" }).validator(
     token: z.string(),
     beachheadId: z.string().min(1).max(64),
     bunkerId: z.string().min(1).max(96),
-    verb: z.enum(["garrison", "assault", "relieve", "withdraw", "emplace", "stock", "dismantle", "reposition", "bombard", "clearWreck", "turretDown", "presetSave", "presetApply", "presetDelete", "presetRename"]),
+    verb: z.enum(["garrison", "assault", "relieve", "withdraw", "emplace", "stock", "dismantle", "reposition", "bombard", "clearWreck", "turretDown"]),
     /** MOVE YOUR MEN (Nov 1 2026): for `reposition`, the bunker the
      *  men march FROM (the payload's bunkerId names the destination). */
     fromBunkerId: z.string().min(1).max(96).optional(),
@@ -7743,13 +7716,6 @@ const beachheadOrderFn = createServerFn({ method: "POST" }).validator(
     gunIndex: z.number().int().min(0).max(64).optional(),
     targetBunkerId: z.string().min(1).max(96).optional(),
     targetIndex: z.number().int().min(0).max(64).optional(),
-    /** BUNKER PRESETS (owner Nov 26 2026): for the preset verbs, the
-     *  preset's name (and its new name for presetRename). The book
-     *  itself lives on the account record — the bunkerId in the
-     *  payload names the bunker a save snapshots / an apply stamps;
-     *  delete and rename ignore it. */
-    presetName: z.string().min(1).max(40).optional(),
-    presetNameTo: z.string().min(1).max(40).optional(),
   })
 ).handler(async ({ data }): Promise<GameResult> =>
   withColony(data.token, async (st, ctx) => {
@@ -7866,37 +7832,6 @@ const beachheadOrderFn = createServerFn({ method: "POST" }).validator(
       const sres = stampKitWreck(bh, data.bunkerId, data.emplacedIndex ?? -1);
       if (!sres.ok) return { ok: false, error: sres.error ?? "Order refused." };
       if (sres.note) engine.log(st, `🏖️ ${sres.note}`);
-      return { ok: true };
-    }
-    // BUNKER PRESETS (owner Nov 26 2026): the preset family's bunker
-    // book — judged whole in war/bunker-presets.ts; the handler only
-    // routes and, on an apply, credits the packs the swap took down
-    // (the dismantle split: the model names them, the credit lives
-    // here). The book rides the account record, never the beachhead.
-    if (
-      data.verb === "presetSave" ||
-      data.verb === "presetApply" ||
-      data.verb === "presetDelete" ||
-      data.verb === "presetRename"
-    ) {
-      const change: import("./war/bunker-presets").BunkerPresetChange =
-        data.verb === "presetSave"
-          ? { type: "save-preset", bunkerId: data.bunkerId, name: data.presetName ?? "" }
-          : data.verb === "presetApply"
-            ? { type: "apply-preset", bunkerId: data.bunkerId, name: data.presetName ?? "" }
-            : data.verb === "presetDelete"
-              ? { type: "delete-preset", name: data.presetName ?? "" }
-              : { type: "rename-preset", name: data.presetName ?? "", to: data.presetNameTo ?? "" };
-      const pres = applyBunkerPresetChange(st, bh, actor, change, st.resources);
-      if (!pres.ok) return { ok: false, error: pres.error ?? "Order refused." };
-      if (pres.packsBack && pres.packsBack.length > 0) {
-        const packsNow = turretPackStateOf(st);
-        for (const kind of pres.packsBack) {
-          packsNow.packs[kind] = (packsNow.packs[kind] ?? 0) + 1;
-        }
-        st.turretPacks = packsNow;
-      }
-      if (pres.note) engine.log(st, `🏖️ ${pres.note}`);
       return { ok: true };
     }
     // Turret slice 1: emplace draws its build cost from home stores
@@ -9383,7 +9318,6 @@ export {
   warRoomSetLockFn,
   renameSquadFn,
   setSquadCompositionFn,
-  squadPresetFn,
   assignBarracksHeroFn,
   recordBarracksPracticeFn,
   assignSanctuaryKeeperFn,

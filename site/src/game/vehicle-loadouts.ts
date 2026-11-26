@@ -118,33 +118,14 @@ export const SHIP_CREW = 3;
 export const KEEPER_LOG_CAP = 50;
 
 /** Gear resources a rack can carry (ids are GameState.resources keys;
- *  labels are the stores' own names for them). EVERYTHING LOADABLE
- *  (owner law, Nov 26 2026): the full flat resource set — the same
- *  family crates.ts names CRATE_RESOURCE_IDS. crates.ts imports THIS
- *  module, so the list is declared here; the two lists must move
- *  together (a test pins them equal). A curated whitelist here once
- *  silently barred supplies from every rack in the game. */
-export const RACK_RESOURCE_IDS = [
-  "embers", "chipsets", "supplies", "hazmat", "shots", "alloys",
-  "medkit", "mechkit", "armorkit", "skmech", "gas", "battery",
-  "plasma", "warplate",
-] as const;
+ *  labels are the stores' own names for them). */
+export const RACK_RESOURCE_IDS = ["hazmat", "mechkit", "skmech", "armorkit"] as const;
 export type RackResourceId = (typeof RACK_RESOURCE_IDS)[number];
 export const RACK_RESOURCE_LABELS: Record<RackResourceId, string> = {
-  embers: "Embers",
-  chipsets: "Chipsets",
-  supplies: "Supplies",
   hazmat: "Hazmat suits",
-  shots: "Radiation shots",
-  alloys: "Alloys",
-  medkit: "Medical kit",
   mechkit: "Mechanics kit",
-  armorkit: "Armor kit",
   skmech: "Skilled mechanics",
-  gas: "Fuel",
-  battery: "Battery packs",
-  plasma: "Plasma",
-  warplate: "Warplate",
+  armorkit: "Armor kit",
 };
 
 // ---- state -------------------------------------------------------------------
@@ -199,22 +180,6 @@ export interface BuggyFit extends VehicleFitCore {
   /** The appointed driver — the buggy's keeper, and the hands the
    *  field-refit gate reads. */
   driverId: string | null;
-  /** THE GUNNER (owner, Nov 26 2026 — a repeat order from days ago:
-   *  "I want a gunner on the buggy"; the line-113 note above said
-   *  "the buggy runs a driver + gunner" while the stations build
-   *  fenced the seat out). The gunner works the cage gun — the
-   *  pintle traverses the full circle (ground/vehicles.ts
-   *  buggyGunTarget: "the gunner is not the driver, and the mount
-   *  turns where the driver can't look"). He STAYS POSTED when the
-   *  driver steps off: nothing in the seat verbs unseats him when
-   *  the driver stands down — the gun stays manned and live while
-   *  the driver is out on foot. Any hero may sit the seat (the
-   *  FREEDOM law: no role-locking); one hero, one seat aboard the
-   *  buggy — seating him at either seat stands him down from the
-   *  other (seatBuggyGunner / seatPerson judge it). His line is the
-   *  gunner line (gunner-skills.ts: the buggy kill share). Like
-   *  every seat, he never rides a preset — people are not cargo. */
-  gunnerId: string | null;
   presets: Record<string, VehicleFitCore>;
 }
 
@@ -276,7 +241,7 @@ function emptyCore(): VehicleFitCore {
 
 export function emptyVehicleLoadouts(): VehicleLoadoutsState {
   return {
-    buggy: { ...emptyCore(), driverId: null, gunnerId: null, presets: {} },
+    buggy: { ...emptyCore(), driverId: null, presets: {} },
     ship: { ...emptyCore(), pilotId: null, engineerId: null, gunnerId: null, logisticsId: null, toolKind: null, toolInstance: null, presets: {} },
     keeperAsks: { buggy: 0, ship: 0 },
     keeperLog: [],
@@ -290,20 +255,11 @@ export function emptyVehicleLoadouts(): VehicleLoadoutsState {
 export interface VehicleFitHolder {
   vehicleFits?: VehicleLoadoutsState;
   resources: {
-    embers?: number;
-    chipsets?: number;
-    supplies?: number;
     hazmat?: number;
-    shots?: number;
-    alloys?: number;
-    medkit?: number;
     mechkit?: number;
-    armorkit?: number;
     skmech?: number;
-    gas?: number;
-    battery?: number;
-    plasma?: number;
-    warplate?: number;
+    armorkit?: number;
+    supplies?: number;
   };
   turretPacks?: TurretPackState | Partial<TurretPackState> | null;
   /** The modifier parts ledger (modifiers.ts) — read for rack lines. */
@@ -390,10 +346,6 @@ function sanitizePresets(raw: Record<string, Partial<VehicleFitCore>> | undefine
   const out: Record<string, VehicleFitCore> = {};
   if (!raw || typeof raw !== "object") return out;
   for (const [name, core] of Object.entries(raw)) {
-    // The book's discipline holds on the read too: an over-long name
-    // or a book past its cap sheds its tail, first-kept in order.
-    if (name.length > PRESET_NAME_MAX) continue;
-    if (Object.keys(out).length >= PRESET_CAP) break;
     const clean = sanitizeCore(core);
     // A preset never carries a locker instance (savePreset refuses
     // to record one) — a bent legacy record reads instance-free.
@@ -419,7 +371,7 @@ export function ensureVehicleFits(holder: VehicleFitHolder): VehicleLoadoutsStat
   }
   if (sanitizedFits.has(raw)) return raw;
   const fits = emptyVehicleLoadouts();
-  fits.buggy = { ...sanitizeCore(raw.buggy), driverId: typeof raw.buggy?.driverId === "string" ? raw.buggy.driverId : null, gunnerId: typeof raw.buggy?.gunnerId === "string" ? raw.buggy.gunnerId : null, presets: sanitizePresets(raw.buggy?.presets) };
+  fits.buggy = { ...sanitizeCore(raw.buggy), driverId: typeof raw.buggy?.driverId === "string" ? raw.buggy.driverId : null, presets: sanitizePresets(raw.buggy?.presets) };
   const shipToolInstance = saneSalvageItem(raw.ship?.toolInstance);
   fits.ship = {
     ...sanitizeCore(raw.ship),
@@ -1060,13 +1012,7 @@ export function seatPerson(holder: VehicleFitHolder, vehicle: VehicleId, heroId:
   if (heroId !== null && !vehiclePersonOf(holder, heroId)) {
     return { ok: false, error: "That hero is not among your standing heroes." };
   }
-  if (vehicle === "buggy") {
-    const bf = fit as BuggyFit;
-    // One hero, one seat aboard the buggy: appointing the seated
-    // gunner as driver stands him down from the gun.
-    if (heroId !== null && bf.gunnerId === heroId) bf.gunnerId = null;
-    bf.driverId = heroId;
-  }
+  if (vehicle === "buggy") (fit as BuggyFit).driverId = heroId;
   else {
     // The pilot's seat is one of the ship's four stations: seating
     // him there stands him down from any other station he held
@@ -1123,29 +1069,6 @@ export function seatStation(holder: VehicleFitHolder, station: ShipStation, hero
   return { ok: true, note: heroId === null ? "Station emptied." : "Stationed." };
 }
 
-/** The buggy's crew, by the fit record's own truth. */
-export function buggyCrewOf(holder: VehicleFitHolder): { driverId: string | null; gunnerId: string | null } {
-  const fit = fitOf(holder, "buggy") as BuggyFit;
-  return { driverId: fit.driverId, gunnerId: fit.gunnerId };
-}
-
-/** SEAT THE BUGGY'S GUNNER (owner, Nov 26 2026): any standing hero
- *  may work the cage gun — no role-lock (the FREEDOM law). One hero,
- *  one seat aboard the buggy: seating the driver at the gun stands
- *  him down from the wheel (seatPerson judges the reverse). Standing
- *  the gunner down is free, and NOTHING else unseats him — least of
- *  all the driver stepping off: the seat is the posted truth the
- *  ground layer reads while the driver is out on foot. */
-export function seatBuggyGunner(holder: VehicleFitHolder, heroId: string | null): FitResult {
-  if (heroId !== null && !vehiclePersonOf(holder, heroId)) {
-    return { ok: false, error: "That hero is not among your standing heroes." };
-  }
-  const fit = fitOf(holder, "buggy") as BuggyFit;
-  if (heroId !== null && fit.driverId === heroId) fit.driverId = null;
-  fit.gunnerId = heroId;
-  return { ok: true, note: heroId === null ? "Gunner stood down." : "Gunner seated." };
-}
-
 /** Set the vehicle's hazard duty — the site/scene builds own the
  *  call in play; the window carries the switch so a commander can
  *  ready a machine for the ground it's headed to. */
@@ -1156,24 +1079,12 @@ export function setHazardDuty(holder: VehicleFitHolder, vehicle: VehicleId, duty
 
 // ---- presets -------------------------------------------------------------------------------------
 
-/** Preset discipline — the formation book's own law, mirrored (the war
- *  room caps names at 40 and the book at 25): a preset name runs to 40
- *  characters, and a machine's book holds 25 presets. */
-export const PRESET_NAME_MAX = 40;
-export const PRESET_CAP = 25;
-
 /** SAVE A PRESET: the whole fit — gun, tiers, rack — under a name.
  *  People are not cargo: the seated pilot/driver is NOT in a preset. */
 export function savePreset(holder: VehicleFitHolder, vehicle: VehicleId, name: string): FitResult {
   const fit = fitOf(holder, vehicle);
   const clean = name.trim();
   if (!clean) return { ok: false, error: "Name the preset first." };
-  if (clean.length > PRESET_NAME_MAX) {
-    return { ok: false, error: `Preset names run to ${PRESET_NAME_MAX} characters.` };
-  }
-  if (!fit.presets[clean] && Object.keys(fit.presets).length >= PRESET_CAP) {
-    return { ok: false, error: `Her book holds ${PRESET_CAP} presets — strike one to save another.` };
-  }
   // A preset is a paper fit — gun kind, tiers, rack. A locker
   // INSTANCE is a physical piece; a preset cannot hold it (the
   // same piece would stand in two fits at once).
@@ -1198,26 +1109,6 @@ export function deletePreset(holder: VehicleFitHolder, vehicle: VehicleId, name:
   if (!fit.presets[name]) return { ok: false, error: "No preset by that name." };
   delete fit.presets[name];
   return { ok: true, note: `Preset “${name}” struck.` };
-}
-
-/** RENAME A PRESET: the fit doesn't move — only its name in the book.
- *  The book's order stands (the renamed preset keeps its place), and a
- *  name another preset already carries is refused, never merged. */
-export function renamePreset(holder: VehicleFitHolder, vehicle: VehicleId, name: string, to: string): FitResult {
-  const fit = fitOf(holder, vehicle);
-  const preset = fit.presets[name];
-  if (!preset) return { ok: false, error: "No preset by that name." };
-  const clean = to.trim();
-  if (!clean) return { ok: false, error: "Name the preset first." };
-  if (clean.length > PRESET_NAME_MAX) {
-    return { ok: false, error: `Preset names run to ${PRESET_NAME_MAX} characters.` };
-  }
-  if (clean === name) return { ok: true, note: `Preset “${name}” — same name, nothing moved.` };
-  if (fit.presets[clean]) return { ok: false, error: `A preset named “${clean}” already stands in her book.` };
-  const rebuilt: Record<string, VehicleFitCore> = {};
-  for (const [k, v] of Object.entries(fit.presets)) rebuilt[k === name ? clean : k] = v;
-  fit.presets = rebuilt;
-  return { ok: true, note: `Preset “${name}” is now “${clean}”.` };
 }
 
 /** APPLY A PRESET — AT BASE ONLY, and all-or-nothing: the whole fit
@@ -1292,13 +1183,11 @@ export type VehicleFitChange =
   | { type: "load-rack"; item: { type: "pack" | "resource"; id: string }; qty: number }
   | { type: "unload-rack"; item: { type: "pack" | "resource"; id: string }; qty: number }
   | { type: "seat"; heroId: string | null }
-  | { type: "seat-gunner"; heroId: string | null }
   | { type: "seat-station"; station: Exclude<ShipStation, "pilot">; heroId: string | null }
   | { type: "hazard-duty"; duty: "radiation" | null }
   | { type: "save-preset"; name: string }
   | { type: "apply-preset"; name: string }
-  | { type: "delete-preset"; name: string }
-  | { type: "rename-preset"; name: string; to: string };
+  | { type: "delete-preset"; name: string };
 
 export function applyVehicleFit(
   holder: VehicleFitHolder,
@@ -1324,26 +1213,16 @@ export function applyVehicleFit(
     case "load-rack": return loadRack(holder, vehicle, change.item, change.qty);
     case "unload-rack": return unloadRack(holder, vehicle, change.item, change.qty);
     case "seat": return seatPerson(holder, vehicle, change.heroId);
-    case "seat-gunner":
-      // The buggy's own seat verb (the driver's "seat" pattern, not
-      // a ship station): the ship stations HER gunner through
-      // seat-station, and this door says so in plain words.
-      return vehicle === "buggy"
-        ? seatBuggyGunner(holder, change.heroId)
-        : { ok: false, error: "The buggy's gunner seat is hers alone — the command ship stations her gunner." };
     case "seat-station":
       // Stations live on the ship alone; a buggy "station" change is
-      // a malformed call, refused in plain words. The buggy's crew
-      // rides her own doors: "seat" for the driver, "seat-gunner"
-      // for the gun.
+      // a malformed call, refused in plain words.
       return vehicle === "ship"
         ? seatStation(holder, change.station, change.heroId)
-        : { ok: false, error: "Stations are the command ship's crew — the buggy seats a driver and a gunner." };
+        : { ok: false, error: "Stations are the command ship's crew — the buggy runs a driver." };
     case "hazard-duty": return setHazardDuty(holder, vehicle, change.duty);
     case "save-preset": return savePreset(holder, vehicle, change.name);
     case "apply-preset": return applyPreset(holder, vehicle, change.name, ctx);
     case "delete-preset": return deletePreset(holder, vehicle, change.name);
-    case "rename-preset": return renamePreset(holder, vehicle, change.name, change.to);
   }
 }
 
