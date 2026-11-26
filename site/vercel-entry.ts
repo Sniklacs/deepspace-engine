@@ -560,6 +560,17 @@ export default async function vercelHandler(
           const rows = await sql`SELECT COUNT(*) as count FROM accounts`;
           playerCount = Number((rows as any)[0]?.count ?? 0);
         } catch {}
+        // WORLD SINCE (server information page, Nov 26 2026): the world's
+        // first account — the truest "online since" the record holds (no
+        // launch stamp exists in config or data). The page derives DAYS
+        // ONLINE from it. Carried only when a first account stands; a
+        // world with no accounts yet serves no stamp, never a fake one.
+        let worldSince: number | undefined;
+        try {
+          const rows = await sql`SELECT MIN(created_at) as since FROM accounts`;
+          const since = Number((rows as any)[0]?.since ?? 0);
+          if (Number.isFinite(since) && since > 0) worldSince = since;
+        } catch {}
         // Portal contract (Oct 13 2026): `accepting` is the balance lever —
         // an operator kill-switch (WORLD_ACCEPTING=0) or the world's player
         // cap (WORLD_MAX_PLAYERS, default 1000) closes the gate; no cap is
@@ -579,6 +590,7 @@ export default async function vercelHandler(
           reverb: agg.reverb,
           accepting,
           war: agg.war,
+          ...(worldSince !== undefined ? { worldSince } : {}),
           serverBuild: serverBuildSha(),
           timestamp: new Date().toISOString(),
         }));

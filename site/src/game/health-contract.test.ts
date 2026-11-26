@@ -47,6 +47,11 @@ describe("portal health contract (2026-10-13)", () => {
     expect(entry).toMatch(/isPortalWorldId/);
   });
 
+  test("up payload carries worldSince — the first account, for days online (Nov 26 2026)", () => {
+    expect(healthBlock).toMatch(/MIN\(created_at\) as since FROM accounts/);
+    expect(healthBlock).toMatch(/worldSince/);
+  });
+
   test("StarMap polls the portal monitor — the null war stub is retired", () => {
     const starMap = readFileSync(join(SITE_ROOT, "src", "components", "StarMap.tsx"), "utf-8");
     expect(starMap).not.toMatch(/fetchWarState/);

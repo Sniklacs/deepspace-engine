@@ -197,6 +197,9 @@ import SettingsSheet from "../components/shell/SettingsSheet";
 import MailboxSheet from "../components/Mailbox";
 import OracleHallOverlay from "../components/OracleHallOverlay";
 import { RacePickBrowse, RacePickFlow } from "../components/race-pick/RacePickFlow";
+import ServerInfoPage from "../components/ServerInfoPage";
+import { unboundStanding } from "../game/race-pick";
+import { isHomeServer } from "../game/server-info";
 import UnboundPageOverlay from "../components/race-pick/UnboundPage";
 import RaidAlarmOverlay from "../components/RaidAlarmOverlay";
 import { DebriefWindow } from "../components/DebriefWindow";
@@ -1618,6 +1621,14 @@ function PlayPage() {
   };
 
   const [showServerSelect, setShowServerSelect] = useState(false);
+  // THE RETURNING DOOR (owner, Nov 26 2026): an explicit LOGIN by a
+  // player who already founded stands the server planet pick first —
+  // tap a planet → the SERVER INFORMATION PAGE → the ENTER door. No
+  // claim framing anywhere on this path. A session RESTORE (reload)
+  // is not a login and keeps the straight-back-in road. infoServer is
+  // the planet whose information page stands (either path's pick).
+  const [worldGate, setWorldGate] = useState(false);
+  const [infoServer, setInfoServer] = useState<KnownServer | null>(null);
   // THE RACE PICK (owner, Nov 26 2026): a fresh signup meets the pick hub
   // BEFORE the server page — pick hub → details → choose → server page,
   // the chosen race carried onto the map.
@@ -1666,6 +1677,10 @@ function PlayPage() {
       setToken(res.token);
       setSignedIn(true);
       setState(null);
+      // The returning door stands at this login (see worldGate above);
+      // the render gate only opens it once the account's colonies are
+      // read — an account with none falls through to founding.
+      setWorldGate(true);
       return null;
     }
     return res.error || t("play.auth.loginFailed", "Log in failed.");
@@ -1976,6 +1991,12 @@ function PlayPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, signedIn]);
 
+  // The returning door falls on its own for an account with no
+  // colonies (a login is not always a return) — founding takes the road.
+  useEffect(() => {
+    if (worldGate && games && games.length === 0) setWorldGate(false);
+  }, [worldGate, games]);
+
   // Not yet resolved a persisted session.
   if (signedIn === null) {
     return (
@@ -2014,6 +2035,78 @@ function PlayPage() {
     );
   }
 
+  // THE RETURNING DOOR (owner, Nov 26 2026): this login belongs to a
+  // founder coming back. He lands on the server planet pick — the same
+  // StarMap, its planets already burning where wars stand — taps his
+  // world, reads its SERVER INFORMATION PAGE, and walks the ENTER door.
+  // Nothing on this path asks him to claim what is already his. The
+  // skip door stands for a founder who wants his colonies directly
+  // (a convenience, never a fence the other way either).
+  if (worldGate && !games) {
+    return (
+      <div className="min-h-screen bg-[#070910] text-gray-200 flex items-center justify-center">
+        <div className="animate-pulse text-xl">{t("play.app.waking", "Waking the Cradle…")}</div>
+      </div>
+    );
+  }
+  if (worldGate && games && games.length > 0) {
+    if (infoServer) {
+      const home = isHomeServer(infoServer);
+      const theServer = infoServer;
+      return (
+        <div className="min-h-screen bg-[#070910] text-gray-200">
+          <ServerInfoPage
+            server={theServer}
+            standing={state ? unboundStanding(state) : null}
+            standingPending={!state}
+            colonies={home ? games : null}
+            activeGameId={activeGameId}
+            onBack={() => setInfoServer(null)}
+            onEnter={() => {
+              if (home) {
+                setInfoServer(null);
+                setWorldGate(false);
+                return;
+              }
+              // Away world: the crossing, the same road the pick
+              // always took (the claim and language ride the URL).
+              window.location.href = buildDoorArrivalUrl(theServer, deviceSnapshot().lang);
+            }}
+            onPlayColony={(gameId) => {
+              void (async () => {
+                const err = await doSwitch(gameId);
+                if (err) {
+                  flash(err);
+                  return;
+                }
+                setInfoServer(null);
+                setWorldGate(false);
+              })();
+            }}
+          />
+          {toast && <div className="pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-50 rounded-lg bg-black/85 border border-amber-400/40 px-4 py-2 text-sm text-amber-100 max-w-md shadow-lg">{toast}</div>}
+        </div>
+      );
+    }
+    return (
+      <div className="min-h-screen bg-[#070910] text-gray-200">
+        <div className="relative z-10 flex flex-wrap items-center justify-center gap-3 bg-[#070910] px-4 pb-1 pt-4 text-center">
+          <p className="text-sm text-gray-200">{t("serverinfo.welcomeBack", "Welcome back. Pick your world.")}</p>
+          <button
+            type="button"
+            data-testid="world-gate-skip"
+            onClick={() => setWorldGate(false)}
+            className="min-h-[44px] rounded-full bg-black/55 px-4 text-sm font-semibold text-amber-100 ring-1 ring-white/20 transition hover:bg-black/80"
+          >
+            {t("serverinfo.gateSkip", "Straight to your colonies →")}
+          </button>
+        </div>
+        <StarMap onSelect={(server) => setInfoServer(server)} />
+        {toast && <div className="pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-50 rounded-lg bg-black/85 border border-amber-400/40 px-4 py-2 text-sm text-amber-100 max-w-md shadow-lg">{toast}</div>}
+      </div>
+    );
+  }
+
   // Signed in but has no active game:
   //  - fresh signup → server select (pick a world = pick a race)
   //  - no colonies at all  → first-run "Found a Colony" (race select)
@@ -2048,6 +2141,37 @@ function PlayPage() {
         // the claim and language riding the URL, never on its landing.
         window.location.href = buildDoorArrivalUrl(server, deviceSnapshot().lang);
       };
+      // THE SERVER INFORMATION PAGE (owner, Nov 26 2026): a tap on the
+      // map no longer crosses blind — the world's page stands first
+      // (its standing, its Oracle, its war), and the ENTER door makes
+      // the crossing the tap used to make. A fresh account has no
+      // standing anywhere yet: the Oracle block reads unmet, truly.
+      if (infoServer) {
+        const theServer = infoServer;
+        return (
+          <div className="min-h-screen bg-[#070910] text-gray-200">
+            <ServerInfoPage
+              server={theServer}
+              standing={null}
+              standingPending={false}
+              colonies={isHomeServer(theServer) ? (games ?? []) : null}
+              activeGameId={activeGameId}
+              onBack={() => setInfoServer(null)}
+              onEnter={() => {
+                setInfoServer(null);
+                handleServerPick(theServer);
+              }}
+              onPlayColony={(gameId) => {
+                void (async () => {
+                  const err = await doSwitch(gameId);
+                  if (err) flash(err);
+                  else setInfoServer(null);
+                })();
+              }}
+            />
+          </div>
+        );
+      }
       return (
         <div className="min-h-screen bg-[#070910] text-gray-200">
           {pickedRace && (
@@ -2070,7 +2194,7 @@ function PlayPage() {
               </button>
             </div>
           )}
-          <StarMap onSelect={handleServerPick} />
+          <StarMap onSelect={(server) => setInfoServer(server)} />
         </div>
       );
     }

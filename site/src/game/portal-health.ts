@@ -40,6 +40,10 @@ export interface ServerHealthPayload {
   war?: HealthWar | null;
   serverBuild?: string;
   timestamp?: string;
+  /** Epoch ms of the world's first account (its "online since" — the
+   *  server information page's days-online derivation, Nov 26 2026).
+   *  Absent on older builds: readers show no age, never a guess. */
+  worldSince?: number;
 }
 
 function asFiniteNumber(v: unknown): number | undefined {
@@ -86,6 +90,7 @@ export function parseHealthPayload(json: unknown): ServerHealthPayload | null {
     war: d.war === undefined ? undefined : war,
     serverBuild: asString(d.serverBuild),
     timestamp: asString(d.timestamp),
+    worldSince: asFiniteNumber(d.worldSince),
   };
 }
 

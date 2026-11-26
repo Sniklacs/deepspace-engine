@@ -31,6 +31,7 @@ import * as engine from "./engine";
 import { claimHeroFromDeed, claimHeroVouch, grantAdjutantPosting } from "./hero-earn";
 import { attemptHack, haulCrate, lockCrate, openCrate, packCrate, unloadCrate, vaultCrate } from "./crates";
 import { alignedRefusal, appointDiplomat, clearDiplomat, isDiplomacyStance, setStance } from "./diplomacy";
+import { mySubColonies } from "./subcolonies";
 // ORACLE STANDING (owner 2026-10-22, design/oracle-standing.md): the
 // Hall's three doors into the favor engine — petitioning an audience,
 // carrying Codices, seeking cleansing. oracles.ts stays the ONLY writer
@@ -545,6 +546,11 @@ export interface GameSummary {
   createdAt: number;
   summary: string;
   activeContent: boolean; // has in-flight expeditions/studies → extra reset guard
+  /** The player's OWN active sub-colonies under this colony, by the name
+   *  the Cradle page itself shows (the husk's former holder). Personal
+   *  information, shipped only to the owner — the server information
+   *  page's home-world block reads it (Nov 26 2026). */
+  subColonies: string[];
 }
 
 export interface GameResult {
@@ -573,7 +579,8 @@ function summaryOf(st: GameState): GameSummary | null {
   const summary =
     `${domains} deployed AI · ${st.completedExpeditions} exploration${st.completedExpeditions === 1 ? "" : "s"} · ` +
     `${Math.floor(st.resources.embers)} embers · ${Math.floor(st.resources.supplies)} supplies`;
-  return { gameId: st.gameId, name: st.playerName, race: st.race, createdAt: st.createdAt, summary, activeContent };
+  const subColonies = mySubColonies(st).map((c) => c.ownerName || c.id);
+  return { gameId: st.gameId, name: st.playerName, race: st.race, createdAt: st.createdAt, summary, activeContent, subColonies };
 }
 
 function allSummaries(saves: AccountSaves): GameSummary[] {

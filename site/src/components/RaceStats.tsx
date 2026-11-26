@@ -7,8 +7,8 @@ import { useT } from "./i18n/I18n";
 // Renders ALL SEVEN rows from raceStatRows() — same order, same format for
 // every race, baseline values included — so cards compare side by side.
 // Values come from the race's live engine mods; this is display only.
-// Inline styles on purpose: the founding screen is Tailwind, ServerSelect is
-// inline-styled, and the block must read identically in both.
+// Inline styles on purpose: the block stands on surfaces styled more than
+// one way, and it must read identically on all of them.
 
 const GOOD = "#4ade80";
 const BAD = "#f87171";
