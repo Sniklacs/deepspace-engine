@@ -81,7 +81,7 @@ import { gunClassAllowed } from "./weapons";
 // the logistics line + its one bends read, painted fire control, and
 // EW jamming — the command ship's stations, built on the pilot
 // line's shape (never a fork of the curve).
-import { applyBuggyGunnerKillShare, applyGunnerKillShare } from "./gunner-skills";
+import { applyGunnerKillShare } from "./gunner-skills";
 import { awardLogisticsXp, logisticsBendsOf } from "./logistics-skills";
 import { placePaint } from "./target-paint";
 import { placeJam } from "./ew";
@@ -3468,7 +3468,6 @@ const vehicleFitChangeSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("load-rack"), item: z.object({ type: z.enum(["pack", "resource"]), id: z.string() }), qty: z.number() }),
   z.object({ type: z.literal("unload-rack"), item: z.object({ type: z.enum(["pack", "resource"]), id: z.string() }), qty: z.number() }),
   z.object({ type: z.literal("seat"), heroId: z.string().nullable() }),
-  z.object({ type: z.literal("seat-gunner"), heroId: z.string().nullable() }),
   z.object({
     type: z.literal("seat-station"),
     station: z.enum(["engineer", "gunner", "logistics"]),
@@ -3993,9 +3992,9 @@ const awardPilotXpFn = createServerFn({ method: "POST" }).validator(
     token: z.string(),
     heroId: z.string().min(1),
     awards: z.array(z.object({
-      source: z.enum(["flightMinute", "shipKill", "touchdown", "buggyKill"]),
+      source: z.enum(["flightMinute", "shipKill", "touchdown"]),
       times: z.number(),
-    })).min(0).max(4),
+    })).min(0).max(3),
     downs: z.array(z.object({
       downId: z.string().min(1).max(160),
       killerHeroId: z.string().min(1),
@@ -4028,21 +4027,9 @@ const awardPilotXpFn = createServerFn({ method: "POST" }).validator(
     // reach the gunner's line).
     const fits = ensureVehicleFits(st);
     applyGunnerKillShare(st, { pilotId: fits.ship.pilotId, gunnerId: fits.ship.gunnerId }, data.awards as PilotXpAward[]);
-    // THE BUGGY'S SPLIT (ground-gunner build, Nov 26 2026): the
-    // same batch's buggy kills pay the buggy's seated GUNNER his
-    // share — judged off the batch that just landed for the
-    // appointed driver, the server's own fit record for both seats
-    // (gunner-skills' applyBuggyGunnerKillShare: both seats manned
-    // by DIFFERENT heroes, or nothing pays; flight deeds never
-    // reach the buggy gunner's line).
-    applyBuggyGunnerKillShare(st, { driverId: fits.buggy.driverId, gunnerId: fits.buggy.gunnerId }, data.awards as PilotXpAward[]);
-    // FIRSTS (Nov 9 2026): the flight sources are flight deeds —
-    // the first landed flight award is the first flight. A buggy
-    // gun deed is not a flight; a batch of nothing but buggy kills
-    // must not mint the flight first.
-    if ((data.awards as PilotXpAward[]).some((a) => a.source !== "buggyKill")) {
-      noteFirst(st, "flight");
-    }
+    // FIRSTS (Nov 9 2026): every award source is a flight deed — the
+    // first landed award is the first flight.
+    noteFirst(st, "flight");
   }
   if (downs.length > 0) {
     // DOWN ACCRUAL (small wires, Nov 9 2026): the same heartbeat

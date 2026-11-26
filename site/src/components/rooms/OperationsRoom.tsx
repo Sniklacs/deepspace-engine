@@ -62,7 +62,6 @@ import OperationsRoomShell from "../OperationsRoomShell";
 import type { GameState, Zone } from "../../game/types";
 import type { Tab } from "../../game/nav-slots";
 import { generateAtlas, type AtlasNode } from "../../game/map";
-import { expeditionStands, standsByZone } from "../../game/ops-expedition-stands";
 import { islandPos } from "../../game/circuit-island-map";
 import { getZone, zoneFlavor, ZONES } from "../../game/zones";
 import { warplateOffering } from "../../game/forge";
@@ -304,10 +303,6 @@ export default function OperationsRoom({
   const incoming = (state.worldMap?.incomingRaids ?? []).filter((a) => !a.resolved);
   const liveRaid = incoming[0] ?? null;
   const expsOut = state.expeditions.filter((e) => e.status === "out");
-  // THE TEAMS AT THEIR SITES (owner, Nov 26 2026 — the graphic
-  // command overview): the stands the tear plants at each site,
-  // derived purely (game/ops-expedition-stands).
-  const expStandsByZone = standsByZone(expeditionStands(expsOut, now));
   const maxSci = Math.max(1, state.scientists);
   const sci = Math.min(scientists, maxSci);
 
@@ -646,34 +641,6 @@ export default function OperationsRoom({
               {node.zoneId && rallies.some((r) => r.target.zoneId === node.zoneId) && (
                 <span aria-hidden="true" className="absolute -left-2 bottom-0 text-lg" style={{ filter: "drop-shadow(0 0 6px rgba(255,217,168,.8))" }}>⚑</span>
               )}
-              {/* THE TEAMS AT THEIR SITES (owner, Nov 26 2026):
-                  every expedition out stands here on its own
-                  ground — label, strength, and the road home as a
-                  filling bar — watched live in the tear, never a
-                  line in a list. Tapping a team selects its site;
-                  the site's facts (this expedition among them)
-                  carve in the officer's panel. */}
-              {(node.zoneId ? (expStandsByZone.get(node.zoneId) ?? []) : []).map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  data-testid={`ops-expedition-${s.id}`}
-                  aria-label={`${s.label} — team out at ${node.name}, back in ${fmtLeft(s.leftMs)}`}
-                  onClick={() => { setSelId(node.id); setOfficerLine(null); setSatNote(null); }}
-                  className="relative z-[5] mx-auto mt-0.5 block w-[135%] touch-manipulation rounded bg-black/55 px-1 py-0.5"
-                  style={{ transform: "translateX(-13%)" }}
-                >
-                  <span className="block truncate text-center text-[9px] font-semibold leading-tight text-sky-100 md:text-[10px]">
-                    🔭 {s.label} · {s.scientists} sci
-                  </span>
-                  <span className="mt-0.5 block h-1 overflow-hidden rounded bg-white/20">
-                    <span className="block h-full bg-sky-300" style={{ width: `${Math.round(s.progress01 * 100)}%` }} />
-                  </span>
-                  <span className="block text-center text-[8px] leading-tight text-sky-200/80">
-                    back in {fmtLeft(s.leftMs)}
-                  </span>
-                </button>
-              ))}
             </div>
           );
         })}
@@ -1192,7 +1159,7 @@ export default function OperationsRoom({
             )}
             {expsOut.length > 0 && (
               <p className={`mt-1 text-[11px] leading-snug ${CARVE_DIM}`}>
-                Teams out: {expsOut.length} — standing in the tear at their sites, watched live.
+                Teams out: {expsOut.map((e) => `${e.label} (${fmtLeft(e.startedAt + e.durationMs - now)})`).join(" · ")}
               </p>
             )}
           </div>

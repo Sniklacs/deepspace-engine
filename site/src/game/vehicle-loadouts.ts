@@ -180,22 +180,6 @@ export interface BuggyFit extends VehicleFitCore {
   /** The appointed driver — the buggy's keeper, and the hands the
    *  field-refit gate reads. */
   driverId: string | null;
-  /** THE GUNNER (owner, Nov 26 2026 — a repeat order from days ago:
-   *  "I want a gunner on the buggy"; the line-113 note above said
-   *  "the buggy runs a driver + gunner" while the stations build
-   *  fenced the seat out). The gunner works the cage gun — the
-   *  pintle traverses the full circle (ground/vehicles.ts
-   *  buggyGunTarget: "the gunner is not the driver, and the mount
-   *  turns where the driver can't look"). He STAYS POSTED when the
-   *  driver steps off: nothing in the seat verbs unseats him when
-   *  the driver stands down — the gun stays manned and live while
-   *  the driver is out on foot. Any hero may sit the seat (the
-   *  FREEDOM law: no role-locking); one hero, one seat aboard the
-   *  buggy — seating him at either seat stands him down from the
-   *  other (seatBuggyGunner / seatPerson judge it). His line is the
-   *  gunner line (gunner-skills.ts: the buggy kill share). Like
-   *  every seat, he never rides a preset — people are not cargo. */
-  gunnerId: string | null;
   presets: Record<string, VehicleFitCore>;
 }
 
@@ -257,7 +241,7 @@ function emptyCore(): VehicleFitCore {
 
 export function emptyVehicleLoadouts(): VehicleLoadoutsState {
   return {
-    buggy: { ...emptyCore(), driverId: null, gunnerId: null, presets: {} },
+    buggy: { ...emptyCore(), driverId: null, presets: {} },
     ship: { ...emptyCore(), pilotId: null, engineerId: null, gunnerId: null, logisticsId: null, toolKind: null, toolInstance: null, presets: {} },
     keeperAsks: { buggy: 0, ship: 0 },
     keeperLog: [],
@@ -387,7 +371,7 @@ export function ensureVehicleFits(holder: VehicleFitHolder): VehicleLoadoutsStat
   }
   if (sanitizedFits.has(raw)) return raw;
   const fits = emptyVehicleLoadouts();
-  fits.buggy = { ...sanitizeCore(raw.buggy), driverId: typeof raw.buggy?.driverId === "string" ? raw.buggy.driverId : null, gunnerId: typeof raw.buggy?.gunnerId === "string" ? raw.buggy.gunnerId : null, presets: sanitizePresets(raw.buggy?.presets) };
+  fits.buggy = { ...sanitizeCore(raw.buggy), driverId: typeof raw.buggy?.driverId === "string" ? raw.buggy.driverId : null, presets: sanitizePresets(raw.buggy?.presets) };
   const shipToolInstance = saneSalvageItem(raw.ship?.toolInstance);
   fits.ship = {
     ...sanitizeCore(raw.ship),
@@ -1028,13 +1012,7 @@ export function seatPerson(holder: VehicleFitHolder, vehicle: VehicleId, heroId:
   if (heroId !== null && !vehiclePersonOf(holder, heroId)) {
     return { ok: false, error: "That hero is not among your standing heroes." };
   }
-  if (vehicle === "buggy") {
-    const bf = fit as BuggyFit;
-    // One hero, one seat aboard the buggy: appointing the seated
-    // gunner as driver stands him down from the gun.
-    if (heroId !== null && bf.gunnerId === heroId) bf.gunnerId = null;
-    bf.driverId = heroId;
-  }
+  if (vehicle === "buggy") (fit as BuggyFit).driverId = heroId;
   else {
     // The pilot's seat is one of the ship's four stations: seating
     // him there stands him down from any other station he held
@@ -1089,29 +1067,6 @@ export function seatStation(holder: VehicleFitHolder, station: ShipStation, hero
   else if (station === "gunner") fit.gunnerId = heroId;
   else fit.logisticsId = heroId;
   return { ok: true, note: heroId === null ? "Station emptied." : "Stationed." };
-}
-
-/** The buggy's crew, by the fit record's own truth. */
-export function buggyCrewOf(holder: VehicleFitHolder): { driverId: string | null; gunnerId: string | null } {
-  const fit = fitOf(holder, "buggy") as BuggyFit;
-  return { driverId: fit.driverId, gunnerId: fit.gunnerId };
-}
-
-/** SEAT THE BUGGY'S GUNNER (owner, Nov 26 2026): any standing hero
- *  may work the cage gun — no role-lock (the FREEDOM law). One hero,
- *  one seat aboard the buggy: seating the driver at the gun stands
- *  him down from the wheel (seatPerson judges the reverse). Standing
- *  the gunner down is free, and NOTHING else unseats him — least of
- *  all the driver stepping off: the seat is the posted truth the
- *  ground layer reads while the driver is out on foot. */
-export function seatBuggyGunner(holder: VehicleFitHolder, heroId: string | null): FitResult {
-  if (heroId !== null && !vehiclePersonOf(holder, heroId)) {
-    return { ok: false, error: "That hero is not among your standing heroes." };
-  }
-  const fit = fitOf(holder, "buggy") as BuggyFit;
-  if (heroId !== null && fit.driverId === heroId) fit.driverId = null;
-  fit.gunnerId = heroId;
-  return { ok: true, note: heroId === null ? "Gunner stood down." : "Gunner seated." };
 }
 
 /** Set the vehicle's hazard duty — the site/scene builds own the
@@ -1228,7 +1183,6 @@ export type VehicleFitChange =
   | { type: "load-rack"; item: { type: "pack" | "resource"; id: string }; qty: number }
   | { type: "unload-rack"; item: { type: "pack" | "resource"; id: string }; qty: number }
   | { type: "seat"; heroId: string | null }
-  | { type: "seat-gunner"; heroId: string | null }
   | { type: "seat-station"; station: Exclude<ShipStation, "pilot">; heroId: string | null }
   | { type: "hazard-duty"; duty: "radiation" | null }
   | { type: "save-preset"; name: string }
@@ -1259,21 +1213,12 @@ export function applyVehicleFit(
     case "load-rack": return loadRack(holder, vehicle, change.item, change.qty);
     case "unload-rack": return unloadRack(holder, vehicle, change.item, change.qty);
     case "seat": return seatPerson(holder, vehicle, change.heroId);
-    case "seat-gunner":
-      // The buggy's own seat verb (the driver's "seat" pattern, not
-      // a ship station): the ship stations HER gunner through
-      // seat-station, and this door says so in plain words.
-      return vehicle === "buggy"
-        ? seatBuggyGunner(holder, change.heroId)
-        : { ok: false, error: "The buggy's gunner seat is hers alone — the command ship stations her gunner." };
     case "seat-station":
       // Stations live on the ship alone; a buggy "station" change is
-      // a malformed call, refused in plain words. The buggy's crew
-      // rides her own doors: "seat" for the driver, "seat-gunner"
-      // for the gun.
+      // a malformed call, refused in plain words.
       return vehicle === "ship"
         ? seatStation(holder, change.station, change.heroId)
-        : { ok: false, error: "Stations are the command ship's crew — the buggy seats a driver and a gunner." };
+        : { ok: false, error: "Stations are the command ship's crew — the buggy runs a driver." };
     case "hazard-duty": return setHazardDuty(holder, vehicle, change.duty);
     case "save-preset": return savePreset(holder, vehicle, change.name);
     case "apply-preset": return applyPreset(holder, vehicle, change.name, ctx);
@@ -1657,44 +1602,26 @@ export const PILOT_XP_CALL_CAPS: Record<PilotXpSource, number> = {
   flightMinute: 30,
   shipKill: 40,
   touchdown: 10,
-  buggyKill: 40,
 };
 
 /** THE PILOT XP GATE (Nov 6 2026): the server-side judge of the
  *  view's flight-deed batches (api.ts awardPilotXpFn). The one rule
- *  that matters: XP lands ONLY on the hero the fit seats — judged
- *  against THIS holder's own record, never the caller's claim. No
- *  seat, or a different name, refuses the whole batch (the helm
- *  escort fallback never earns; the seat is the earner). Each
+ *  that matters: XP lands ONLY on the hero the ship fit seats —
+ *  judged against THIS holder's own record, never the caller's
+ *  claim. No seat, or a different name, refuses the whole batch (the
+ *  helm escort fallback never earns; the seat is the earner). Each
  *  award's count clamps to its per-call cap before awardPilotXp
  *  pays it. This is the verb the flight surface was missing: deeds
- *  the view witnessed, paid to the pilot who flew them.
- *
- *  THE BUGGY DOOR (ground-gunner build, Nov 26 2026): a batch may
- *  also carry buggyKill deeds — the buggy gun's kills. Those judge
- *  against the BUGGY's own seat: the appointed DRIVER is their
- *  earner, under the identical law (no seat, or a different name,
- *  refuses the whole batch). The two families judge independently —
- *  a batch with only buggy deeds never needs a ship pilot, and a
- *  hero who holds both seats settles both families in one batch. */
+ *  the view witnessed, paid to the pilot who flew them. */
 export function applyPilotXpAwards(
   holder: VehicleFitHolder & PilotSkillHolder,
   heroId: string,
   awards: readonly PilotXpAward[],
 ): { ok: boolean; error?: string; xp?: number; level?: number; leveledUp?: boolean } {
+  const fit = fitOf(holder, "ship") as ShipFit;
+  if (!fit.pilotId) return { ok: false, error: "No pilot sits in the ship's seat — flight deeds earn for the seated pilot alone." };
+  if (heroId !== fit.pilotId) return { ok: false, error: "Those deeds belong to the seated pilot — the seat is the earner." };
   if (!awards || awards.length === 0) return { ok: false, error: "No flight deeds to pay." };
-  const hasShipDeeds = awards.some((a) => a.source !== "buggyKill");
-  const hasBuggyDeeds = awards.some((a) => a.source === "buggyKill");
-  if (hasShipDeeds) {
-    const fit = fitOf(holder, "ship") as ShipFit;
-    if (!fit.pilotId) return { ok: false, error: "No pilot sits in the ship's seat — flight deeds earn for the seated pilot alone." };
-    if (heroId !== fit.pilotId) return { ok: false, error: "Those deeds belong to the seated pilot — the seat is the earner." };
-  }
-  if (hasBuggyDeeds) {
-    const fit = fitOf(holder, "buggy") as BuggyFit;
-    if (!fit.driverId) return { ok: false, error: "No driver is appointed to the buggy — gun deeds earn for the appointed driver alone." };
-    if (heroId !== fit.driverId) return { ok: false, error: "Those deeds belong to the appointed driver — the seat is the earner." };
-  }
   let last: { xp: number; level: number; leveledUp: boolean } | null = null;
   let any = false;
   for (const a of awards) {

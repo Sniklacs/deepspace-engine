@@ -778,7 +778,6 @@ export default function GroundRadarDisc({
   onClose,
   onGuide,
   onGlassLongPress,
-  onGlassTap,
   mini,
   onMiniTap,
   onMarkTap,
@@ -801,13 +800,6 @@ export default function GroundRadarDisc({
    *  inverts it to the ground. Standing full disc only — the mini
    *  and the chip carry no such door. */
   onGlassLongPress?: (pt: { x: number; y: number }) => void;
-  /** THE GLASS TAP, POINTED (patrol clip, Nov 26 2026): while the
-   *  host is collecting points on the glass (a patrol draft), a tap
-   *  on empty glass reports its disc point here INSTEAD of asking
-   *  for the way home — the host owns the tap for the draft's life,
-   *  and the guide returns the moment this is no longer handed in.
-   *  Marks still take their own taps first (onMarkTap). */
-  onGlassTap?: (pt: { x: number; y: number }) => void;
   /** THE HOT SWITCH'S SURVIVOR (owner, Nov 6 2026): the mini disc —
    *  small in the corner, still live, and its tap restores the HUD
    *  (it never opens the map in this dress). */
@@ -860,7 +852,7 @@ export default function GroundRadarDisc({
   // so the way-home tap never fires on the back of an offer.
   const pressRef = useRef<{ x: number; y: number; timer: number } | null>(null);
   const swallowClickRef = useRef(false);
-  const glassPointOf = (e: React.PointerEvent | React.MouseEvent): { x: number; y: number } => {
+  const glassPointOf = (e: React.PointerEvent): { x: number; y: number } => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     return {
       x: ((e.clientX - r.left) / Math.max(1, r.width)) * 2.18 - 1.09,
@@ -953,13 +945,9 @@ export default function GroundRadarDisc({
         type="button"
         data-testid="ground-radar-disc"
         aria-label={t("ground.radarDisc.showWayHome", "Show the way home — the door")}
-        onClick={(e) => {
+        onClick={() => {
           if (swallowClickRef.current) {
             swallowClickRef.current = false;
-            return;
-          }
-          if (onGlassTap) {
-            onGlassTap(glassPointOf(e));
             return;
           }
           onGuide();

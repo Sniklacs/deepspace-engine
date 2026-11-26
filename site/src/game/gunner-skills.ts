@@ -25,10 +25,6 @@
 //     station's standing and the split are its v1 pay. A future
 //     gunner bend (a rate-of-fire or lock term) is the owner's
 //     pencil, named in the crew checkpoint — not built silently.
-//   · THE BUGGY'S GUNNER (owner, Nov 26 2026): the same line serves
-//     the buggy's gunner seat — applyBuggyGunnerKillShare at the
-//     foot of this file judges his share of the cage gun's kills on
-//     the identical doubled-pool law, seats { driverId, gunnerId }.
 //   · APTITUDE (the Aptitude Law): where a future percentage is paid
 //     on this line, it rides stationAptitude(holder, hero, "gunner")
 //     (game/station-aptitude.ts) — the one read.
@@ -47,12 +43,6 @@ export const GUNNER_XP_SOURCES = {
    *  worked them — his half of the DOUBLED pool (the pilot's line
    *  pays the same 8: pool 16, split 8 / 8). */
   shipKill: 8,
-  /** A target killed by the BUGGY's cage gun while this hero worked
-   *  it (owner, Nov 26 2026 — the buggy gunner's share): the same
-   *  doubled-pool shape as the ship's — the deed's pool doubles and
-   *  halves back, a full share to the gunner, judged by
-   *  applyBuggyGunnerKillShare below. */
-  buggyKill: 8,
 } as const;
 
 export type GunnerXpSource = keyof typeof GUNNER_XP_SOURCES;
@@ -162,52 +152,5 @@ export function applyGunnerKillShare(
   kills = Math.min(kills, GUNNER_KILL_SHARE_CAP);
   if (kills <= 0) return { paid: 0 };
   const res = awardGunnerXp(holder, gunnerId, "shipKill", kills);
-  return { paid: kills, xp: res.xp, level: res.level, leveledUp: res.leveledUp };
-}
-
-// ---- the buggy gunner's share (owner, Nov 26 2026) ---------------------------
-
-/** The buggy seats half of the share's truth: who drives, who guns.
- *  Read off the buggy fit by the caller (the fit record is the
- *  truth), so this judge stays a pure function of seats + deeds —
- *  the ship judge's shape, one deck down. */
-export interface BuggySeatIds {
-  driverId: string | null;
-  gunnerId: string | null;
-}
-
-/**
- * THE BUGGY SPLIT, JUDGED (owner, Nov 26 2026): the buggy's gunner
- * stands beside the driver the way the ship's gunner stands beside
- * the pilot — a kill the cage gun judges pays the seated gunner his
- * share of the doubled pool. The law's edges mirror the ship's:
- *   · both seats manned by HEROES, or no doubling: a driver alone
- *     keeps the deed whole and this pays nothing;
- *   · the gunner must be a different man than the driver (one hero,
- *     one seat aboard the buggy — vehicle-loadouts judges it at the
- *     seat verbs, and this judge refuses the fiction too);
- *   · the count clamps to the same per-call cap as the ship's
- *     share, so the split cannot out-mint its own deed.
- * The caller is the ground-kill award flush, when it lands: it
- * passes { source: "buggyKill", times } awards it has ALREADY
- * landed for the driver, with the seats read off the server's own
- * fit record — exactly as awardPilotXpFn calls the ship judge.
- * Returns what was paid (0 when the law pays nothing).
- */
-export function applyBuggyGunnerKillShare(
-  holder: GunnerSkillHolder,
-  seats: BuggySeatIds,
-  driverAwards: readonly { source: string; times: number }[],
-): { paid: number; xp?: number; level?: number; leveledUp?: boolean } {
-  const { driverId, gunnerId } = seats;
-  if (!driverId || !gunnerId || gunnerId === driverId) return { paid: 0 };
-  let kills = 0;
-  for (const a of driverAwards) {
-    if (a.source !== "buggyKill") continue;
-    kills += Math.max(0, Math.floor(a.times) || 0);
-  }
-  kills = Math.min(kills, GUNNER_KILL_SHARE_CAP);
-  if (kills <= 0) return { paid: 0 };
-  const res = awardGunnerXp(holder, gunnerId, "buggyKill", kills);
   return { paid: kills, xp: res.xp, level: res.level, leveledUp: res.leveledUp };
 }
