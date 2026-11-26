@@ -368,7 +368,6 @@ import {
   routeMusteredToBin,
   type MusteredOrder,
 } from "./war/reinforcement-bin";
-import { judgeRaidAttackerCompensation } from "./war/compensation";
 import {
   admitPatients,
   currentKeeperXp,
@@ -7288,25 +7287,6 @@ export function advanceRaids(state: GameState, now: number): void {
       raid.attackerLosses = result.attackerLosses;
       raid.defenderLosses = result.defenderLosses;
       raid.lootTaken = result.lootTaken;
-
-      // COMPENSATION (owner Nov 26 2026, door 1): a weak attacker
-      // wiped by a far stronger defender is answered in the
-      // attacker's own save — judged here, once, where the fight's
-      // own numbers stand (deployment heads vs the grounding card).
-      judgeRaidAttackerCompensation(state, {
-        raidId: raid.id,
-        targetLabel: `${raid.targetOwnerName}'s colony`,
-        attackerCommitted: raid.deployment
-          ? Object.values(raid.deployment).reduce(
-              (n, byType) => n + Object.values(byType ?? {}).reduce((m, c) => m + (c ?? 0), 0),
-              0,
-            )
-          : 0,
-        defenderCommitted: defenderTroops,
-        attackerLosses: Object.values(result.attackerLosses).reduce((n, c) => n + (c ?? 0), 0),
-        attackerWon: result.won,
-        now,
-      });
 
       // The defender's real garrison bleeds DEFENDER-side, when the
       // verdict is applied to their save (raid-resolution.ts) — nothing

@@ -278,30 +278,6 @@ export interface BinFillRecord {
   at: number;
 }
 
-/** BATTLE / LOSS COMPENSATION (owner Nov 26 2026): the three doors a
- *  judged loss can be answered through — mismatch (a one-sided wipe,
- *  anywhere), war (cross-server + beachhead theaters, both sides),
- *  defense (a colony defender wiped with everything at risk). See
- *  war/compensation.ts. */
-export type CompensationDoor = "mismatch" | "war" | "defense";
-
-/** One compensation granted in this battle (war/compensation.ts's
- *  judge, inside advanceBattles). Public ledger — the war board reads
- *  it, and the per-colony line is the judge's own idempotency book
- *  (a colony is never judged twice for the same battle). */
-export interface CompensationRecord {
-  colonyId: string;
-  colonyName: string;
-  door: CompensationDoor;
-  /** Real judged troops this colony lost in the battle. */
-  losses: number;
-  supplies: number;
-  codices: number;
-  /** The claimable mail package this line paid into. */
-  packageId: string;
-  at: number;
-}
-
 /** The battle entity — a persistent timeline, resolved lazily like everything
  *  else in this game (offline-safe; `advanceBattles` in battle-engine.ts). */
 export interface Battle {
@@ -342,9 +318,6 @@ export interface Battle {
   /** Bin fills that marched in this battle (public ledger — the
    *  war board's reinforcement postings read it). */
   binFills?: BinFillRecord[];
-  /** Compensation granted in this battle (public ledger — see
-   *  CompensationRecord). */
-  compensation?: CompensationRecord[];
   /** Rally battles: which alliance's war band marched (alliances.md §2). The
    *  memorial plaques read this + the per-pledger roster segments. */
   allianceId?: string;
@@ -372,14 +345,6 @@ export interface Battle {
    *  B3/B11/B12) so this slice already owns the strip seam. */
   internal: {
     committedAt: number;
-    /** COMPENSATION (owner Nov 26 2026): the commit-time strengths —
-     *  folded powers + headcounts as createBattle stamped them, before
-     *  any mid-battle arrival/fill/entry could drift the live figures.
-     *  The mismatch judge reads the fight-start truth from here.
-     *  Absent on battles created before the stamp existed; the judge
-     *  falls back to segment committed weight, then live power. */
-    startPower?: { attacker: number; defender: number };
-    startTroops?: { attacker: number; defender: number };
     /** Roster-commit SEGMENTS (war/roster-commit.ts): every detachment of REAL
      *  troops locked out of a roster for this battle — the initial force,
      *  mid-battle reinforcements, aid arrivals, maneuver entries. Absent/empty

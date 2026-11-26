@@ -58,7 +58,6 @@ import { currentSeason } from "../seasons";
 import { planComposition, planWeight, maneuverWeight, surpriseMult, validateBattlePlan, type BattlePlan } from "./maneuvers";
 import { commitRosterWeight, segmentsFor, stampRosterSegment } from "./roster-commit";
 import { binSupplyFor, ensureReinforcementBin, squadsLost } from "./reinforcement-bin";
-import { settleBattleCompensation } from "./compensation";
 import {
   BATTLES_CONFIG,
   type AidCall,
@@ -316,15 +315,6 @@ export function createBattle(input: CreateBattleInput, now: number): Battle {
     battle.durationMs = battleDurationMs(battle.forcePower.attacker, battle.forcePower.defender);
     battle.windows = buildWindows(battle.forcePower.attacker, battle.forcePower.defender, now, battle.durationMs);
   }
-  // COMPENSATION (owner Nov 26 2026): stamp the fight-start strengths
-  // (folded powers + headcounts) before any mid-battle arrival, fill,
-  // or entry can drift the live figures — the mismatch judge reads
-  // the committed truth from this stamp (war/compensation.ts).
-  battle.internal.startPower = { attacker: battle.forcePower.attacker, defender: battle.forcePower.defender };
-  battle.internal.startTroops = {
-    attacker: Math.max(0, Math.trunc(att.troops) || 0),
-    defender: Math.max(0, Math.trunc(def.troops) || 0),
-  };
   return battle;
 }
 
@@ -556,12 +546,6 @@ export function advanceBattles(state: GameState, now: number): number {
     if (now < battleEndAt(b)) continue;
     resolveScheduled(b);
     appendReportOnce(state, b);
-    // COMPENSATION (owner Nov 26 2026): judge this colony's losses in
-    // the just-resolved battle through the three doors (war /
-    // defense / mismatch) — idempotent via the battle's public
-    // compensation ledger, offline like everything here
-    // (war/compensation.ts).
-    settleBattleCompensation(state, b, now);
     logBattle(state, b);
     // MEMORIALS (owner 2026-09-30): a resolved battle with 1,000+ total
     // casualties earns a permanent plaque — the game's history layer.

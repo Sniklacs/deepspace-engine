@@ -2316,11 +2316,6 @@ export interface BeachheadOrderResult {
   error?: string;
   /** What happened, in the war layer's voice — the caller logs it. */
   note?: string;
-  /** COMPENSATION (owner Nov 26 2026): the assault's judged fight
-   *  facts — set by assaultBunker only, so the caller can run the
-   *  loss-compensation judge on the actor's real losses
-   *  (war/compensation.ts, war-theater door). */
-  fight?: { attackerLosses: number; defenderLosses: number; targetOwner: ControllerRef };
 }
 
 function findBunker(bh: Beachhead, bunkerId: string): Bunker | undefined {
@@ -2703,11 +2698,6 @@ export function assaultBunker(
     return {
       ok: true,
       note: `Assault on ${b.id} repelled — ${forceCount(strike) - forceCount(survivors)} attackers lost; the position holds.${turretNote}${wreckNote}`,
-      fight: {
-        attackerLosses: forceCount(strike) - forceCount(survivors),
-        defenderLosses: forceCount(target) - forceCount(tolled),
-        targetOwner: target.owner,
-      },
     };
   }
 
@@ -2746,17 +2736,12 @@ export function assaultBunker(
         (overflowHome > 0 ? ` ${overflowHome} survivors over the bunker's ${bunkerCapacity(b)} capacity marched home.` : "") +
         turretNote +
         wreckNote,
-      fight: { attackerLosses: forceCount(strike) - forceCount(survivors), defenderLosses: forceCount(target), targetOwner: target.owner },
     };
   }
   if (targetKind === "defenderForce" && b.conversion) {
     b.conversion.defenderForce = null;
     mergeInto(b.conversion.crew, survivors);
-    return {
-      ok: true,
-      note: `Re-entry at ${b.id} cleared — the conversion clock runs again.`,
-      fight: { attackerLosses: forceCount(strike) - forceCount(survivors), defenderLosses: forceCount(target), targetOwner: target.owner },
-    };
+    return { ok: true, note: `Re-entry at ${b.id} cleared — the conversion clock runs again.` };
   }
   // targetKind === "crew": the defender retook their ground mid-conversion.
   if (b.conversion) {
@@ -2764,11 +2749,7 @@ export function assaultBunker(
   }
   b.garrison = survivors;
   b.controller = actor;
-  return {
-    ok: true,
-    note: `${actor.colonyName} retook ${b.id} — the conversion is undone and the position is held again.`,
-    fight: { attackerLosses: forceCount(strike) - forceCount(survivors), defenderLosses: forceCount(target), targetOwner: target.owner },
-  };
+  return { ok: true, note: `${actor.colonyName} retook ${b.id} — the conversion is undone and the position is held again.` };
 }
 
 /**

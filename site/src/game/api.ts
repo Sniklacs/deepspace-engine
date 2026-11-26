@@ -286,7 +286,6 @@ import {
   stampBinSupplyChoice,
   type BinDestination,
 } from "./war/reinforcement-bin";
-import { claimCompensation, judgeBeachheadAssaultCompensation } from "./war/compensation";
 import { squadDisplayName, squadOf } from "./war/squads";
 import {
   addMusterPledge,
@@ -972,17 +971,6 @@ async function flushRaidResultDeliveries(
       stoodDown: raid.stoodDown === true,
       attackerLosses,
       defenderLosses: raid.defenderLosses ?? 0,
-      // COMPENSATION (owner Nov 26 2026): the fight-start committed
-      // headcounts, from this server's own judged records (the raid's
-      // deployment + the grounding card), so the defender's mismatch
-      // judge reads numbers, not claims.
-      attackerCommitted: raid.deployment
-        ? Object.values(raid.deployment as Record<string, Record<string, number>>).reduce(
-            (n, byType) => n + Object.values(byType ?? {}).reduce((m, c) => m + (c ?? 0), 0),
-            0,
-          )
-        : undefined,
-      defenderCommitted: raid.defenderGrounding?.garrisonCount,
       lootTaken: raid.lootTaken ?? {},
       // Sub-colony fights carry the place's record (kitty draw per
       // gun, the dry round, the fall facts) so the defender's server
@@ -5567,24 +5555,6 @@ const toggleMailSavedFn = createServerFn({ method: "POST" }).validator(
   return { ok: res.ok, error: res.error, state: res.state ? publicState(res.state) : undefined };
 });
 
-// COMPENSATION (owner Nov 26 2026): the claim door on a compensation
-// letter — credits the package's supplies + codices to the real
-// balances, once (war/compensation.ts's claimCompensation owns the
-// judge; this door only routes).
-const claimCompensationFn = createServerFn({ method: "POST" }).validator(
-  z.object({ token: z.string(), packageId: z.string() })
-).handler(async ({ data }): Promise<GameResult> => {
-  const accountId = await accountForToken(data.token);
-  if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const st = await loadActiveState(accountId);
-  if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const res = claimCompensation(st, data.packageId, Date.now());
-  if (!res.ok) return { ok: false, error: res.error };
-  const saved = await saveActiveState(accountId, st);
-  if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
-  return { ok: true, state: publicState(st) };
-});
-
 // Gleaning: field a party bound for a husk in the player's own known
 // book (owner Nov 13 2026). The party then loads and launches through
 // the standing raid fns — same machinery, purpose "glean".
@@ -7996,18 +7966,6 @@ const beachheadOrderFn = createServerFn({ method: "POST" }).validator(
               const packsNow = turretPackStateOf(st);
               const r = assaultBunker(bh, data.bunkerId, actor, roster, counts, ctx.now, packsNow.fielded);
               if (r.ok) st.turretPacks = packsNow;
-              // COMPENSATION (owner Nov 26 2026): a beachhead assault
-              // is a war-theater fight — the actor's own real losses
-              // are judged for a compensation package in this save
-              // (the beachhead lives here; the actor's roster paid).
-              if (r.ok && r.fight) {
-                judgeBeachheadAssaultCompensation(st, {
-                  fightId: `bh-${bh.id}-${data.bunkerId}-${ctx.now}`,
-                  bunkerLabel: `${bh.name} — bunker ${data.bunkerId}`,
-                  actorLosses: r.fight.attackerLosses,
-                  now: ctx.now,
-                });
-              }
               return r;
             })()
           : data.verb === "withdraw"
@@ -9364,7 +9322,6 @@ export {
   markAllMailReadFn,
   deleteMailFn,
   toggleMailSavedFn,
-  claimCompensationFn,
   createRaidFn,
   createGleanFn,
   setRaidTargetFn,
