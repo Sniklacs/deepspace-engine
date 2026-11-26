@@ -32,7 +32,7 @@ import { EXCHANGE_TICK_S } from "./ground/ground-fight";
 const DAMAGE_KINDS = TURRET_KINDS.filter((k) => TURRETS[k].power > 0);
 const ZERO_DAMAGE_KINDS = TURRET_KINDS.filter((k) => TURRETS[k].power <= 0);
 const PREP_KINDS = ["emp-turret", "graviton-turret", "aegis-interceptor", "flak-turret", "longeye-post"];
-const SERVICE_KINDS = ["supply-turret", "targeting-array", "radar-tower", "small-radar"];
+const SERVICE_KINDS = ["supply-turret", "targeting-array", "radar-tower"];
 
 describe("feed factoring — damage basis", () => {
   test("every kind's damage cites the combat spec's power, all 14 covered", () => {
@@ -42,7 +42,7 @@ describe("feed factoring — damage basis", () => {
     }
   });
 
-  test("the roster splits as the book says: six guns deal damage, nine deal none", () => {
+  test("the roster splits as the book says: six guns deal damage, eight deal none", () => {
     expect([...DAMAGE_KINDS].sort()).toEqual(
       ["chaingun", "plasma-lance", "rocket-turret", "thunder-turret", "trebuchet", "beam-turret"].sort(),
     );
@@ -54,7 +54,6 @@ describe("feed factoring — damage basis", () => {
         "graviton-turret",
         "longeye-post",
         "radar-tower",
-        "small-radar",
         "supply-turret",
         "targeting-array",
       ].sort(),
@@ -155,7 +154,7 @@ describe("feed factoring — the per-shot table follows magnitude", () => {
     }
   });
 
-  test("only the service kinds eat 0 per shot — supply, array, radars", () => {
+  test("only the service kinds eat 0 per shot — supply, array, radar", () => {
     for (const k of SERVICE_KINDS) {
       expect(TURRET_FEED_PER_SHOT[k]).toBe(0);
     }

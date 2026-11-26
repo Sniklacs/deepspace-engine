@@ -90,7 +90,7 @@ export function turretClassOf(spec: TurretSpec): { id: TurretClassId; label: str
     case "direct":
       return { id: "line-of-sight", label: "LINE OF SIGHT", gloss: "Needs a clear, straight lane to the target." };
     case "field":
-      if (spec.kind === "radar-tower" || spec.kind === "small-radar") {
+      if (spec.kind === "radar-tower") {
         return { id: "field-detection", label: "FIELD — DETECTION", gloss: "A sweep, not a sightline — it aims nothing, it announces." };
       }
       return { id: "radius", label: "RADIUS", gloss: "Its field covers everything inside it — walls and hills do not block it." };
@@ -112,7 +112,6 @@ const BLURB: Record<TurretKind, string> = {
   "rocket-turret": "A rack of rockets. Not a marksman — the rack empties onto a patch of ground.",
   "targeting-array": "A fire-control node. It aims nothing itself — it sharpens everything it touches.",
   "radar-tower": "The beachhead's own early-warning ear. It kills surprise.",
-  "small-radar": "A sensor-core on a post — the young colony's first ear. Half the tower's reach, all of its honesty.",
   "graviton-turret": "A field projector that pulls protection apart. It has never killed anything.",
   trebuchet: "The longest gun on the roster — one huge shell, three miles out.",
   "beam-turret": "Coils and a glowing lens — a held ray of light that burns deeper the longer it holds.",
@@ -131,7 +130,6 @@ const OPTIMUM: Record<TurretKind, string> = {
   "rocket-turret": "Aim it at ground troops must cross — rockets reap movement and crowds in the open. Dug-in armor is the Thunder's job, and it cannot drop rockets on its own doorstep.",
   "targeting-array": "Stand it on your biggest gun line and keep it fed — every other gun here hits harder; unfed, the whole line goes clumsy.",
   "radar-tower": "Stand it high on ground your side holds — it reads movement five miles out, but hills blind it, and it is the first thing raiders kill.",
-  "small-radar": "Stand it on ground your side holds, early — it reads movement two and a half miles out. When the tower comes, the tower's eye takes over.",
   "graviton-turret": "Throw it at a shielded, armored push — it tears their protection down so the guns behind it feast on bare men.",
   trebuchet: "Feed it, paint for it, and be patient — one shell a minute means the Longeye's paint and a full depot decide what it kills.",
   "beam-turret": "Give it one target and an unbroken line — the ray deepens the longer it holds, and anything that breaks the hold starts it cold. Ablative armor eats the burn first; keep it on bare hulls.",
@@ -192,11 +190,6 @@ function effectRow(spec: TurretSpec): TurretInfoRow | null {
         label: "READS",
         value: "Presence, heading, and a true count of numbers — a satellite never counts",
       };
-    case "small-radar":
-      return {
-        label: "READS",
-        value: "Presence, heading, and a true count — inside half the tower's eye",
-      };
     case "flak-turret":
       return {
         label: "SHOOTS AT",
@@ -216,7 +209,7 @@ export function turretInfo(kind: TurretKind): TurretInfo {
   // their own bunker; the Radar's reach is what it SEES.
   if (spec.rangeM > 0) {
     rows.push({
-      label: kind === "radar-tower" || kind === "small-radar" ? "SEES OUT TO" : "RANGE",
+      label: kind === "radar-tower" ? "SEES OUT TO" : "RANGE",
       value: fmtM(spec.rangeM),
     });
   } else {

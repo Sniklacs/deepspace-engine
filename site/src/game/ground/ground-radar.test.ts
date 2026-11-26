@@ -2,7 +2,7 @@
 // no tower on held ground → no contacts, ever; tower → ground-truth
 // contacts from the fight's real member set, nearest first.
 import { describe, expect, test } from "bun:test";
-import { radarContacts, radarGrade, radarRead, radarTowerHeld, RADAR_EYE_M, SMALL_RADAR_EYE_M } from "./ground-radar";
+import { radarContacts, radarRead, radarTowerHeld, RADAR_EYE_M } from "./ground-radar";
 import type { Beachhead, Bunker } from "../war/beachheads";
 import type { ChorusMember } from "./ground-fight";
 
@@ -79,47 +79,11 @@ describe("radarTowerHeld — the gate", () => {
   });
 });
 
-describe("radarRead — no tower: the counting sense stays dark, the fight plots", () => {
-  // Hans, Nov 26 2026 (his own first-fight defect): without a tower the
-  // disc still plots the enemies in the fight you're in — the sight
-  // doctrine the nameplates serve (inside SIGHT_RANGE_M, or engaged).
-  // Unengaged contacts beyond sight stay the tower's alone.
-  test("a foe inside sight range plots red without a tower", () => {
+describe("radarRead — no tower, no counts", () => {
+  test("contacts are empty without the tower even with foes on the field", () => {
     const bh = beachhead([bunker({ id: "b1", controller: ME })]);
     const read = radarRead(bh, VIEWER, HERO, [member({ id: "m1", x: 5, z: 5 })]);
     expect(read.tower).toBe(false);
-    expect(read.contacts.map((c) => c.id)).toEqual(["m1"]);
-  });
-
-  test("a foe beyond sight but ENGAGED (fired within the window) plots", () => {
-    const bh = beachhead([bunker({ id: "b1", controller: ME })]);
-    const read = radarRead(bh, VIEWER, HERO, [
-      member({ id: "shooter", x: 300, z: 0, sinceShot: 0.5 }),
-      member({ id: "hit", x: -300, z: 0, sinceHit: 1.0 }),
-    ]);
-    expect(read.tower).toBe(false);
-    expect(read.contacts.map((c) => c.id).sort()).toEqual(["hit", "shooter"]);
-  });
-
-  test("a foe beyond sight and unengaged stays dark without the tower", () => {
-    const bh = beachhead([bunker({ id: "b1", controller: ME })]);
-    const read = radarRead(bh, VIEWER, HERO, [member({ id: "far", x: 300, z: 0 })]);
-    expect(read.tower).toBe(false);
-    expect(read.contacts).toEqual([]);
-  });
-
-  test("no tower and no fight reads no contacts at all", () => {
-    const bh = beachhead([bunker({ id: "b1", controller: ME })]);
-    const read = radarRead(bh, VIEWER, HERO, []);
-    expect(read.tower).toBe(false);
-    expect(read.contacts).toEqual([]);
-  });
-
-  test("the dead never plot, tower or not", () => {
-    const bh = beachhead([bunker({ id: "b1", controller: ME })]);
-    const read = radarRead(bh, VIEWER, HERO, [
-      member({ id: "dead", x: 5, z: 5, state: "dead", hp01: 0 }),
-    ]);
     expect(read.contacts).toEqual([]);
   });
 
@@ -144,52 +108,5 @@ describe("radarRead — no tower: the counting sense stays dark, the fight plots
   test("beyond the eye reads nothing", () => {
     const out = radarContacts(HERO, [member({ id: "m", x: RADAR_EYE_M + 100, z: 0 })]);
     expect(out).toEqual([]);
-  });
-});
-
-describe("radar grades — the Small Radar (Hans, Nov 26 2026)", () => {
-  const smallBh = () =>
-    beachhead([bunker({ id: "b1", controller: ME, emplaced: [{ kind: "small-radar" } as never] })]);
-
-  test("the small eye is half the tower's (the struck pencil)", () => {
-    expect(SMALL_RADAR_EYE_M).toBe(Math.round(RADAR_EYE_M / 2));
-  });
-
-  test("small radar held: contacts inside its reach read, beyond it stay dark", () => {
-    const read = radarRead(smallBh(), VIEWER, HERO, [
-      member({ id: "inside", x: SMALL_RADAR_EYE_M - 100, z: 0 }),
-      member({ id: "beyond", x: SMALL_RADAR_EYE_M + 500, z: 0 }),
-    ]);
-    expect(read.tower).toBe(true);
-    expect(read.grade).toBe("small");
-    expect(read.contacts.map((c) => c.id)).toEqual(["inside"]);
-  });
-
-  test("grade reads: small only → small; tower only → big; none → null", () => {
-    expect(radarGrade(smallBh(), VIEWER)).toBe("small");
-    const bigBh = beachhead([
-      bunker({ id: "b1", controller: ME, emplaced: [{ kind: "radar-tower" } as never] }),
-    ]);
-    expect(radarGrade(bigBh, VIEWER)).toBe("big");
-    expect(radarGrade(beachhead([bunker({ id: "b1", controller: ME })]), VIEWER)).toBeNull();
-  });
-
-  test("a small radar on SOMEONE ELSE'S bunker is not my sense", () => {
-    const bh = beachhead([
-      bunker({ id: "b1", controller: FOE, emplaced: [{ kind: "small-radar" } as never] }),
-    ]);
-    expect(radarGrade(bh, VIEWER)).toBeNull();
-  });
-
-  test("BOTH held: the big tower's reach governs", () => {
-    const bh = beachhead([
-      bunker({ id: "b1", controller: ME, emplaced: [{ kind: "small-radar" } as never] }),
-      bunker({ id: "b2", controller: ME, emplaced: [{ kind: "radar-tower" } as never] }),
-    ]);
-    const read = radarRead(bh, VIEWER, HERO, [
-      member({ id: "far", x: SMALL_RADAR_EYE_M + 500, z: 0 }), // beyond small, inside big
-    ]);
-    expect(read.grade).toBe("big");
-    expect(read.contacts.map((c) => c.id)).toEqual(["far"]);
   });
 });

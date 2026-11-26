@@ -4971,8 +4971,7 @@ export default function GroundView({
   // THE DISC'S TICK: while the glass stands (full or chip), rebuild
   // its picture from the live refs — the hero's pose, the scene's
   // standing turrets, the beachhead's holders, the forward bases, the
-  // radarRead contacts (the tower's counting read, or — no tower —
-  // the fight read: sight / engagement, Hans Nov 26 2026)
+  // tower-gated contacts (radarRead's own gate — no tower, no dots)
   // and the optics' selected gun. Four reads a second: the cone
   // tracks a turn, a capture recolors a blip, a selected Trebuchet
   // draws its ring — without a render storm.
@@ -4997,11 +4996,7 @@ export default function GroundView({
       // fact today — no hero-class kind fights on the ground yet —
       // so every contact below is a troop, exactly as before.
       const heroObservations: HeroPresenceObservation[] = [];
-      // radarRead hands back only lawful contacts: the tower's full
-      // read, or the fight read when no tower stands (the enemies in
-      // the fight you're in plot red — Hans, Nov 26 2026). Hero
-      // OBSERVATIONS below stay tower-gated by the presence law.
-      const troopContacts = gated.contacts.filter((c) => !HERO_CONTACT_KINDS.has(c.kind));
+      const troopContacts = gated.tower ? gated.contacts.filter((c) => !HERO_CONTACT_KINDS.has(c.kind)) : [];
       if (gated.tower) {
         for (const c of gated.contacts) {
           if (!HERO_CONTACT_KINDS.has(c.kind)) continue;

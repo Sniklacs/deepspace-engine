@@ -617,10 +617,6 @@ export type TurretKind =
   | "rocket-turret"
   | "targeting-array"
   | "radar-tower"
-  // The Small Radar (Hans, Nov 26 2026): the level-1 ear — a cheap
-  // sensor-core post whose eye is half the tower's, so a young colony
-  // has radar long before Defense Systems 4. Same family, shorter reach.
-  | "small-radar"
   | "graviton-turret"
   | "trebuchet"
   // The Beam Turret (owner, Nov 23 2026): "put the beam turret in —
@@ -641,7 +637,6 @@ export const TURRET_KINDS: readonly TurretKind[] = [
   "rocket-turret",
   "targeting-array",
   "radar-tower",
-  "small-radar",
   "graviton-turret",
   "trebuchet",
   "beam-turret",
@@ -996,33 +991,6 @@ export const TURRETS: Record<TurretKind, TurretSpec> = {
     rangeM: 8047,
     cycleS: 0,
     buildMinutes: 10,
-  },
-  // The Small Radar (Hans, Nov 26 2026): the level-1 ear. It never
-  // shoots — power 0 — and its watch is the ground read's small grade
-  // (ground/ground-radar.ts radarGrade): contacts inside HALF the
-  // tower's eye (4,024 m — the fraction is a PENCIL, Hans's ~half
-  // intent). Cheap because it is only a sensor-core on a post: a
-  // colony's first warning, not its perimeter.
-  "small-radar": {
-    kind: "small-radar",
-    name: "Small Radar",
-    build: { supplies: 20, warplate: 0, plasma: 0 },
-    feedPerFight: 1,
-    power: 0,
-    prey: { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 },
-    weapon: false,
-    minSize: null,
-    sight: "field",
-    capBonusFrac: 0,
-    refillMultOwn: 0,
-    refillMultLinked: 0,
-    // Grid (§12, PENCIL): SENSOR detection — 4,024 m, half the
-    // tower's eye (see ground-radar.ts SMALL_RADAR_EYE_M; the two
-    // numbers are one pencil written in two places, like the
-    // tower's 8,047 above).
-    rangeM: 4024,
-    cycleS: 0,
-    buildMinutes: 3,
   },
   // Wave 2 (§2.12): the protection-eater. It has NEVER killed anything
   // — power 0, prey 0 — and what it DOES lives in resolveEmpField: a
