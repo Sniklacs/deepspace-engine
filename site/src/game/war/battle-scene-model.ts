@@ -86,6 +86,14 @@ export interface SceneUnit {
    *  buildSquads reads it: a named squad is addressed by its name
    *  everywhere (roster, receipts, voice). Absent = default label. */
   squadName?: string;
+  /** The standing squad commands this unit fights under (Hans,
+   *  Nov 25 2026 — war/squad-commands.ts): designed onto its plan
+   *  group in the Formation Room and stamped at scene construction,
+   *  or given live by the commander (the voice/tap dispatch stamps
+   *  the same field). The scene's combat tick reads TARGET off the
+   *  unit itself; the standing-advance block reads PRESSURE / PUSH
+   *  off the squad's living members. Absent = no standing command. */
+  commands?: import("./squad-commands").SquadCommand[];
   /** XP ladder level (troop-ranks.ts) when the unit's record carries
    *  one. The ladder's accrual is not built yet — absent resolves to
    *  the first rung wherever ranks are read. */

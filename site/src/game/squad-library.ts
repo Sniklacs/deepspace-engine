@@ -17,6 +17,7 @@ import type { ManeuverVector } from "./war/war-types";
 import {
   DUTY_ACTIONS,
   type DutyActionId,
+  type DutyKinds,
   type SquadCategoryId,
   type SquadCustomList,
 } from "./formations";
@@ -31,6 +32,10 @@ export interface SavedSquad {
   role: ManeuverVector;
   category?: SquadCategoryId;
   duties: DutyActionId[];
+  /** The troop-kind objects of the target/pressure duties — a saved
+   *  squad carries its designed commands whole ("Target Wardens"
+   *  rides into the library with the squad, formations.ts dutyKinds). */
+  dutyKinds?: DutyKinds;
   customLists: SquadCustomList[];
   savedAt: number;
 }
@@ -49,6 +54,27 @@ function cleanActions(raw: unknown): DutyActionId[] {
     }
   }
   return out;
+}
+
+/** Heal a saved squad's duty kinds the way the plan sanitizer heals
+ *  a group's (formations.ts): real troop types only, kinds pruned to
+ *  the duties that stand, and an object duty whose kind does not
+ *  stand is struck from the duties it rode in with. Mutates the
+ *  duties array it is handed (the caller's fresh copy). */
+function cleanDutyKinds(raw: unknown, duties: DutyActionId[]): DutyKinds | undefined {
+  const kinds: DutyKinds = {};
+  if (raw && typeof raw === "object") {
+    for (const verb of ["target", "pressure"] as const) {
+      const k = (raw as Record<string, unknown>)[verb];
+      if (typeof k === "string" && LIBRARY_TYPES.includes(k as TroopType)) kinds[verb] = k as TroopType;
+    }
+  }
+  for (const verb of ["target", "pressure"] as const) {
+    const i = duties.indexOf(verb);
+    if (i >= 0 && !kinds[verb]) duties.splice(i, 1);
+    if (!duties.includes(verb)) delete kinds[verb];
+  }
+  return kinds.target || kinds.pressure ? kinds : undefined;
 }
 
 function cleanLists(raw: unknown): SquadCustomList[] {
@@ -88,6 +114,8 @@ export function sanitizeSquadLibrary(raw: unknown): SavedSquad[] {
     if (!LIBRARY_ROLES.includes(r.role as ManeuverVector)) continue;
     const name = typeof r.name === "string" ? r.name.trim().slice(0, 32) : "";
     if (!name) continue;
+    const duties = cleanActions(r.duties);
+    const dutyKinds = cleanDutyKinds(r.dutyKinds, duties);
     out.push({
       id: typeof r.id === "string" && r.id ? r.id.slice(0, 40) : `squad-${out.length + 1}`,
       name: distinctLibraryName(out, name),
@@ -95,7 +123,8 @@ export function sanitizeSquadLibrary(raw: unknown): SavedSquad[] {
       count: Math.max(1, Math.min(99, Math.trunc(Number(r.count) || 1))),
       role: r.role as ManeuverVector,
       ...(r.category === "reserve" ? { category: "reserve" as SquadCategoryId } : {}),
-      duties: cleanActions(r.duties),
+      duties,
+      ...(dutyKinds ? { dutyKinds } : {}),
       customLists: cleanLists(r.customLists),
       savedAt: Math.max(0, Math.trunc(Number(r.savedAt) || 0)),
     });

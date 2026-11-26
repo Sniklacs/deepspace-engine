@@ -29,6 +29,7 @@ import {
 import type { BattleSide, ManeuverVector } from "./war-types";
 import { troopReverb } from "../formations";
 import { placedUnitsFromPlan } from "../formation-entry";
+import type { SquadCommand } from "./squad-commands";
 import { stampDreamSquads } from "./dream-squad";
 import {
   bookHasComposition,
@@ -120,6 +121,13 @@ export interface PlacedUnit {
   /** On-call reserve: waits for the raid leader's commit when driving
    *  manually (hot drop); on auto it enters at enterAtS. */
   onCall?: boolean;
+  /** The standing squad commands the player designed onto this unit's
+   *  plan group (Hans, Nov 25 2026 — war/squad-commands.ts): TARGET /
+   *  PRESSURE with their troop-kind objects, PUSH. Stamped from the
+   *  saved plan by formation-entry's placedUnitsFromPlan; absent for
+   *  doctrine-staged units (no design, no commands — the system never
+   *  assigns them on its own). */
+  commands?: SquadCommand[];
 }
 
 /** Doctrine vector assignment for Hans's force. */
@@ -211,6 +219,7 @@ export function stageUnits(
       squadName: nameFor?.(p.vector),
       rank: p.rank,
       onCall: p.onCall === true ? true : undefined,
+      commands: p.commands?.length ? p.commands.map((c) => ({ ...c })) : undefined,
       x: clampWorldX(laneJitter()),
       y: Math.max(0.04, Math.min(WORLD_H - 0.04, backY + (rnd() - 0.5) * 0.06)),
       tx: clampWorldX(laneJitter()),

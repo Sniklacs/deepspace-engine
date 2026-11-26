@@ -33,6 +33,7 @@ import { doctrineEnterAtS } from "./formation-plan";
 import { TROOP_TYPES, type TroopType } from "./war/troops";
 import { WORLD_H } from "./war/battle-scene-model";
 import type { DeploymentPick, PlacedUnit } from "./war/deploy-loadout";
+import { squadCommandsForGroup } from "./war/squad-commands";
 import { WOUNDED_ENTRY_HEALTH01 } from "./war/wounds";
 
 /** The muster line: where every group starts, on the player's own south
@@ -114,12 +115,17 @@ export function placedUnitsFromPlan(plan: FormationPlan, picks: DeploymentPick[]
   for (const g of plan.groups ?? []) {
     const want = Math.max(0, Math.trunc(g.count) || 0);
     if (want === 0) continue;
+    // The group's designed commands (Hans, Nov 25 2026) ride onto
+    // every unit the group fields: "Target Wardens" saved in the
+    // Formation Room is the order the squad fights under.
+    const commands = squadCommandsForGroup(g);
     for (const i of take(g.type, want)) {
       placed.push({
         ...pool[i],
         vector: g.role,
         enterAtS: groupLiveAtS(g),
         ...(g.role === "RESERVE" ? { onCall: true } : {}),
+        ...(commands.length ? { commands } : {}),
       });
     }
   }

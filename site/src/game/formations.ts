@@ -136,6 +136,12 @@ export interface FormationPlanGroup {
   /** Duties the player PICKED for this squad (DUTY_ACTIONS ids),
    *  standing alongside the category's defaults. */
   duties?: DutyActionId[];
+  /** The troop-kind OBJECTS of the object duties (Hans, Nov 25 2026):
+   *  duty "target" + dutyKinds.target = "warden" IS the designed
+   *  command "Target Wardens". A target/pressure duty whose kind does
+   *  not stand is struck by the sanitizer — the verb without its
+   *  object is not an order. Push takes no object. */
+  dutyKinds?: DutyKinds;
   /** Action lists the player created and named for this squad. */
   customLists?: SquadCustomList[];
 }
@@ -179,8 +185,32 @@ export const DUTY_ACTIONS = [
   { id: "follow", label: "Follow the enemy" },
   { id: "advanceFire", label: "Advance and fire" },
   { id: "charge", label: "Charge" },
+  // TARGET / PRESSURE / PUSH (Hans, Nov 25 2026): the kind-object
+  // commands — "Target Wardens" (shoot that kind first), "Pressure
+  // the Bulwarks" (advance on that kind and keep them engaged), and
+  // Push (drive forward). Their objects ride dutyKinds on the group;
+  // their execution lives in war/squad-commands.ts + the battle
+  // scene's combat and standing-advance blocks.
+  { id: "target", label: "Target a troop kind" },
+  { id: "pressure", label: "Pressure a troop kind" },
+  { id: "push", label: "Push" },
 ] as const;
 export type DutyActionId = (typeof DUTY_ACTIONS)[number]["id"];
+
+/** The troop-kind objects of the object duties, keyed by duty id. */
+export type DutyKinds = Partial<Record<"target" | "pressure", TroopType>>;
+
+/** The display line for one picked duty — an object duty names its
+ *  kind ("Target Wardens"), so a duty never reads as a bare verb
+ *  whose object is hidden. Plain duties read by their label. */
+export function dutyActionLabel(id: DutyActionId, dutyKinds?: DutyKinds): string {
+  if (id === "target" || id === "pressure") {
+    const kind = dutyKinds?.[id];
+    if (kind) return `${id === "target" ? "Target" : "Pressure"} ${kind.charAt(0).toUpperCase()}${kind.slice(1)}s`;
+    return DUTY_ACTIONS.find((x) => x.id === id)?.label ?? id;
+  }
+  return DUTY_ACTIONS.find((x) => x.id === id)?.label ?? id;
+}
 
 export type SquadCategoryId = "reserve";
 
@@ -273,6 +303,24 @@ export function sanitizeFormationPlan(raw: unknown, now: number): FormationPlan 
           if (duties.length >= 8) break;
         }
       }
+      // The object duties' kinds, healed like everything else on the
+      // group: a kind stands only if it names a real troop type, and
+      // a target/pressure duty whose kind does not stand is STRUCK —
+      // "Target" with nobody named is not an order the field can
+      // execute, and the record must not pretend otherwise.
+      const dutyKinds: DutyKinds = {};
+      if (r.dutyKinds && typeof r.dutyKinds === "object") {
+        for (const verb of ["target", "pressure"] as const) {
+          const k = (r.dutyKinds as Record<string, unknown>)[verb];
+          if (typeof k === "string" && PLAN_TYPES.includes(k as TroopType)) dutyKinds[verb] = k as TroopType;
+        }
+      }
+      for (const verb of ["target", "pressure"] as const) {
+        if (duties.includes(verb) && !dutyKinds[verb]) {
+          duties.splice(duties.indexOf(verb), 1);
+        }
+        if (!duties.includes(verb)) delete dutyKinds[verb];
+      }
       const customLists: SquadCustomList[] = [];
       if (Array.isArray(r.customLists)) {
         for (const l of r.customLists) {
@@ -294,6 +342,7 @@ export function sanitizeFormationPlan(raw: unknown, now: number): FormationPlan 
         ...(category ? { category } : {}),
         ...(name ? { name } : {}),
         ...(duties.length ? { duties } : {}),
+        ...(duties.length && (dutyKinds.target || dutyKinds.pressure) ? { dutyKinds } : {}),
         ...(customLists.length ? { customLists } : {}),
       });
     }

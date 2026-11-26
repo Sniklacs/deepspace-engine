@@ -154,6 +154,12 @@ import {
   vecShort,
 } from "../../game/war/scene-orders";
 import {
+  nearestEnemyOfKind,
+  squadCommandLabel,
+  squadCommandOf,
+  type SquadCommand,
+} from "../../game/war/squad-commands";
+import {
   commsFor,
   dismissBubble,
   pushBubble,
@@ -1451,6 +1457,10 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
   // FOLLOW (owner 2026-11-11): per-squad pursuit re-stamp throttle,
   // riding the cover seam's shape.
   const followStampRef = useRef<Map<string, { x: number; y: number; atS: number }>>(new Map());
+  // PRESSURE / PUSH (Hans 2026-11-25): per-squad standing-advance
+  // re-stamp throttle, the same shape — the advance block re-stamps
+  // only when the quarry has genuinely moved on.
+  const advanceStampRef = useRef<Map<string, { x: number; y: number; atS: number }>>(new Map());
   // RETURN FIRE (owner 2026-11-11): squadId → sim-second it last took
   // direct fire. A squad on the "return" discipline answers only while
   // this stamp is fresh (RETURN_FIRE_WINDOW_S).
@@ -1664,6 +1674,8 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       clockFailRef.current = false;
       reserveAnnouncedRef.current = new Set();
       coverFollowRef.current = new Map();
+      followStampRef.current = new Map();
+      advanceStampRef.current = new Map();
       breachRef.current = null;
       // Directional-sprite tracking restarts with the battle (positions
       // teleport on retry/re-challenge — stale velocities would spin units).
