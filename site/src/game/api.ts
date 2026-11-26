@@ -436,6 +436,17 @@ import {
   type ShipSalvageSnapshot,
 } from "./salvage";
 import { clearOfficerCourse, dropOfficerCourseStep, setOfficerCourse } from "./officer-course";
+import {
+  clearExplorationQueue,
+  clearResearchQueue,
+  clearTroopQueue,
+  dropExplorationQueueItem,
+  dropResearchQueueItem,
+  dropTroopQueueItem,
+  queueExploration,
+  queueResearch,
+  queueTroops,
+} from "./queues";
 import { shipToolOf } from "./ship-tool-seam";
 import type { ShipClass } from "./worldmap";
 import {
@@ -4869,6 +4880,58 @@ const officerCourseFn = createServerFn({ method: "POST" }).validator(
   return { ok: true, state: publicState(state) };
 });
 
+// THE PLAYER'S QUEUES (Hans, Nov 26 2026; game/queues.ts): one door for
+// the troop build line, the research stack, and the exploration line —
+// add / drop / clear per queue. The keeper judges the clock and the
+// shape; the engine's drivers (advance) work the lines. After an add,
+// the matching driver is nudged so a first item can start in the same
+// breath, the officerCourseFn pattern.
+const queuesFn = createServerFn({ method: "POST" }).validator(
+  z.object({
+token: z.string(),
+    queue: z.enum(["troops", "research", "exploration"]),
+    op: z.enum(["add", "drop", "clear"]),
+    type: z.string().optional(),
+    count: z.number().int().positive().max(2000).optional(),
+    tier: z.number().int().min(1).max(4).optional(),
+    techId: z.string().optional(),
+    zoneId: z.string().optional(),
+    scientists: z.number().int().min(1).max(99).optional(),
+    itemId: z.string().optional(),
+  })
+).handler(async ({ data }): Promise<GameResult> => {
+  const accountId = await accountForToken(data.token);
+  if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
+  const st = await loadActiveState(accountId);
+  if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
+  const now = Date.now();
+  const state = engine.advance(st, now);
+  if (!state.race) return { ok: false, error: "Found your colony first." };
+  let res: { ok: boolean; error?: string };
+  if (data.queue === "troops") {
+    res =
+      data.op === "add" ? queueTroops(state, { type: data.type ?? "", count: data.count ?? 0, tier: data.tier }, now)
+      : data.op === "drop" ? dropTroopQueueItem(state, data.itemId ?? "")
+      : clearTroopQueue(state);
+    if (res.ok && data.op === "add") engine.driveTroopQueue(state, now);
+  } else if (data.queue === "research") {
+    res =
+      data.op === "add" ? queueResearch(state, data.techId ?? "", now)
+      : data.op === "drop" ? dropResearchQueueItem(state, data.techId ?? "")
+      : clearResearchQueue(state);
+    if (res.ok && data.op === "add") engine.driveResearchQueue(state, now);
+  } else {
+    res =
+      data.op === "add" ? queueExploration(state, { zoneId: data.zoneId ?? "", scientists: data.scientists }, now)
+      : data.op === "drop" ? dropExplorationQueueItem(state, data.itemId ?? "")
+      : clearExplorationQueue(state);
+    if (res.ok && data.op === "add") engine.driveExplorationQueue(state, now);
+  }
+  const saved = await saveActiveState(accountId, state);
+  if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
+  return { ok: res.ok, error: res.error, state: publicState(state) };
+});
+
 // Crates (owner 2026-11-08): pack / lock / open / hack / haul / unload /
 // vault (the unlock vault — a hauled foreign locked crate, 24h to open).
 // One door, verb-dispatched to game/crates.ts. Unlike the engine verbs
@@ -9136,6 +9199,7 @@ export {
   unequipHeroGearFn,
   beginResearchFn,
   officerCourseFn,
+  queuesFn,
   crateVerbFn,
   recoveryVerbFn,
   groundCrateSnatchFn,

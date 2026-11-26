@@ -266,6 +266,102 @@ export function defenseSystemsLevel(techsResearched: readonly string[]): number 
   return level;
 }
 
+// ---- the Bunker Works line (section bunker capacity, Hans Nov 26 2026) ----
+// Hans: "Bunkers are a defense" — the section's bunker allowance starts
+// at TEN and grows by research: FIVE steps, divided equally up the tree,
+// +2 bunkers each, max TWENTY per section. A standalone sequential line
+// on the Defense shape (own ids, no domain, no specialty — only the
+// Leader's research attribute shortens the work); completions land in
+// techsResearched like every other line.
+//
+// THE STATE the beachhead reads:
+//   sectionBunkerAllowanceFor(state.techsResearched) — the section's
+//   effective allowance (base 10 + 2 per completed step). The flat
+//   BEACHHEAD_CONFIG.sectionBunkerAllowance on the resupply branch is
+//   the BASE; at merge its reads re-point here (see QUEUES-CHECKPOINT).
+//
+// COST/DURATION — PENCIL: the Defense ladder verbatim (4/8/15/25/40
+// Codices at 40s/70s/120s/180s/300s). Hans's pen settles them.
+export interface BunkerTech {
+  id: string;
+  icon: string;
+  name: string;
+  description: string;
+  effect: string;
+  codicesCost: number;
+  durationMs: number;
+  /** The capacity step this node grants (1..5); each grants +2. */
+  unlocksStep: number;
+}
+
+/** Every section's founding bunker allowance, before research. */
+export const BUNKER_BASE_ALLOWANCE = 10;
+/** Bunkers each Bunker Works step adds to a section's allowance. */
+export const BUNKER_STEP_BONUS = 2;
+/** The line's length — five steps, +2 each, 10 → 20. */
+export const BUNKER_MAX_STEPS = 5;
+
+const BUNKER_LADDER: ReadonlyArray<{ codicesCost: number; durationMs: number }> = [
+  { codicesCost: 4, durationMs: 40_000 },
+  { codicesCost: 8, durationMs: 70_000 },
+  { codicesCost: 15, durationMs: 120_000 },
+  { codicesCost: 25, durationMs: 180_000 },
+  { codicesCost: 40, durationMs: 300_000 },
+];
+
+const BUNKER_NAMES: ReadonlyArray<{ name: string; description: string }> = [
+  { name: "Bunker Works I — Staked Ground", description: "Surveyors learn the section's true edges: ground that was waste becomes ground that can hold a bunker." },
+  { name: "Bunker Works II — Surveyed Lines", description: "Every approach paced and sighted: two more strongpoints fit the section without crowding its guns." },
+  { name: "Bunker Works III — Deep Foundations", description: "Footings sunk to bedrock on broken country: slopes and rubble that refused a bunker now take one." },
+  { name: "Bunker Works IV — The Held Mile", description: "The section run as one fortress: supply paths and fire lanes laid so two more bunkers strengthen the whole." },
+  { name: "Bunker Works V — The Full Section", description: "The last ground given over: the section stands at its full twenty, every yard of it working." },
+];
+
+export const BUNKER_TREE: BunkerTech[] = BUNKER_LADDER.map((rung, i) => {
+  const step = i + 1;
+  const allowance = BUNKER_BASE_ALLOWANCE + BUNKER_STEP_BONUS * step;
+  return {
+    id: `bunker_${step}`,
+    icon: "🏰",
+    name: BUNKER_NAMES[i].name,
+    description: BUNKER_NAMES[i].description,
+    effect: `Section bunker allowance ${allowance} (was ${allowance - BUNKER_STEP_BONUS})`,
+    codicesCost: rung.codicesCost,
+    durationMs: rung.durationMs,
+    unlocksStep: step,
+  };
+});
+
+export function getBunkerTech(id: string): BunkerTech {
+  return BUNKER_TREE.find((t) => t.id === id)!;
+}
+export function isBunkerTech(techId: string): boolean {
+  return BUNKER_TREE.some((t) => t.id === techId);
+}
+
+/** Bunker Works steps completed (0..5) — the highest sequential prefix
+ *  of the line; techsResearched IS the state. */
+export function bunkerStepsCompleted(techsResearched: readonly string[]): number {
+  let steps = 0;
+  for (const node of BUNKER_TREE) {
+    if (!techsResearched.includes(node.id)) break;
+    steps = node.unlocksStep;
+  }
+  return steps;
+}
+
+/** THE allowance seam: extra bunkers per section earned by research —
+ *  2 × completed Bunker Works steps (0..10). */
+export function bunkerAllowanceBonus(techsResearched: readonly string[]): number {
+  return BUNKER_STEP_BONUS * bunkerStepsCompleted(techsResearched);
+}
+
+/** A section's effective bunker allowance: the founding 10 plus the
+ *  researched bonus. The one number beachhead placement reads. */
+export function sectionBunkerAllowanceFor(techsResearched: readonly string[]): number {
+  return BUNKER_BASE_ALLOWANCE + bunkerAllowanceBonus(techsResearched);
+}
+
 // ---- the Extraction line (Site Build, Hans Nov 6 2026) ----
 // Hans's doctrine: extraction research makes the site extractor better in
 // THREE named ways — it runs MORE EFFICIENT (more hours per battery pack),

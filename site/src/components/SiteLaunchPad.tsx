@@ -14,6 +14,7 @@ import type { CraftKind } from "../game/engine";
 import { sound } from "../game/sound";
 import { useT } from "./i18n/I18n";
 import RiskModal from "./RiskModal";
+import { explorationQueueLedger } from "../game/queues";
 import { CommitShortageModal, useCommitFlow } from "./commit-supplies";
 import SiteYieldLine from "./SiteYieldLine";
 import SiteStabilityRead from "./SiteStabilityRead";
@@ -38,12 +39,21 @@ export default function SiteLaunchPad({
   onPrepare,
   onBuySupplies,
   onCraft,
+  onQueueRun,
+  onDropQueuedRun,
+  onClearExplorationQueue,
 }: {
   state: GameState;
   zone: Zone;
   /** The EXISTING launch path (the page's launchFn through act()) —
    *  the pad adds no second way to spend supplies. */
   onLaunch: (zoneId: string, scientists: number) => void;
+  /** THE EXPLORATION QUEUE (Hans, Nov 26 2026) — line this run up
+   *  behind the teams in the field; it launches itself when a slot
+   *  frees, inside the 24-hour queue clock. Unwired = no queue door. */
+  onQueueRun?: (zoneId: string, scientists: number) => void;
+  onDropQueuedRun?: (itemId: string) => void;
+  onClearExplorationQueue?: () => void;
   /** The host's craft verb (craftFn through act()) — the shortage
    *  pop-up's BUILD step (Nov 25 2026). Unwired = the pop-up offers
    *  the bench door instead of building in place. */
@@ -252,6 +262,18 @@ export default function SiteLaunchPad({
           {note}
         </p>
       )}
+      {onQueueRun && (
+        <ExplorationQueueBlock
+          state={state}
+          onQueueRun={() => {
+            sound.click();
+            setNote(t("pad.queued", "Lined up — {zone} launches itself when a team comes home.", { zone: zone.name }));
+            onQueueRun(zone.id, sci);
+          }}
+          onDropQueuedRun={onDropQueuedRun}
+          onClearExplorationQueue={onClearExplorationQueue}
+        />
+      )}
       {flow.modalOpen && (
         <CommitShortageModal
           state={state}
@@ -300,6 +322,69 @@ export default function SiteLaunchPad({
           onCancel={() => { setRiskOpen(false); sound.click(); }}
         />
       )}
+    </div>
+  );
+}
+
+/* ============================================================================
+   THE EXPLORATION QUEUE (Hans, Nov 26 2026) — the pad's line-up door.
+   Runs lined up here launch themselves, in order, as teams come home;
+   the line holds at most a rolling 24 hours of runs (game/queues.ts).
+   A head that can't launch holds with the launch verb's own refusal.
+   ========================================================================== */
+function ExplorationQueueBlock({
+  state,
+  onQueueRun,
+  onDropQueuedRun,
+  onClearExplorationQueue,
+}: {
+  state: GameState;
+  onQueueRun: () => void;
+  onDropQueuedRun?: (itemId: string) => void;
+  onClearExplorationQueue?: () => void;
+}) {
+  const t = useT();
+  const ledger = explorationQueueLedger(state, Date.now());
+  return (
+    <div className="mt-3 rounded-xl border border-sky-400/20 bg-sky-400/5 p-3" data-testid="exploration-queue-block">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-sky-200">{t("pad.queueTitle", "🧭 Exploration Queue")}</span>
+        <span className="text-[11px] text-sky-200/80">{t("pad.queueClock", "Lined up {work} · room {room} (24h clock)", { work: ledger.workSpan, room: ledger.roomSpan })}</span>
+      </div>
+      {ledger.items.length > 0 ? (
+        <ol className="mt-2 space-y-1">
+          {ledger.items.map((item, idx) => (
+            <li key={item.id} className="flex items-center gap-2 rounded-lg border border-white/10 bg-black/30 px-2 py-1.5 text-xs text-gray-200">
+              <span className="text-sky-300">{idx + 1}.</span>
+              <span className="font-medium text-white">{item.zoneName}</span>
+              <span className="text-gray-400">{item.scientists} 🧑‍🔬 · {item.span}</span>
+              {onDropQueuedRun && (
+                <button type="button" aria-label={t("pad.queueDrop", "Drop from queue")} onClick={() => { sound.click(); onDropQueuedRun(item.id); }} className="ms-auto rounded border border-white/15 px-1.5 py-0.5 text-gray-300 hover:bg-white/10">✕</button>
+              )}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="mt-1 text-[11px] text-gray-400">{t("pad.queueEmpty", "No runs lined up. Queue the day's exploring now and let the teams roll.")}</p>
+      )}
+      {ledger.waitingReason && (
+        <p className="mt-2 text-[11px] font-medium text-amber-200" data-testid="exploration-queue-waiting">⏸ {ledger.waitingReason}</p>
+      )}
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button
+          type="button"
+          data-testid="exploration-queue-add"
+          onClick={onQueueRun}
+          className="min-h-[36px] rounded-lg border border-sky-300/50 bg-sky-400/15 px-3 py-1.5 text-xs font-semibold text-sky-100 hover:bg-sky-400/25"
+        >
+          {t("pad.queueAdd", "＋ Line up this run")}
+        </button>
+        {ledger.items.length > 0 && onClearExplorationQueue && (
+          <button type="button" onClick={() => { sound.click(); onClearExplorationQueue(); }} className="min-h-[36px] rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs text-gray-300">
+            {t("pad.queueClear", "Clear")}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

@@ -29,6 +29,7 @@
 
 import {
   ARMORY_TREE,
+  BUNKER_TREE,
   DEFENSE_SYSTEMS_TREE,
   EXTRACTION_TREE,
   GRAVIMETRIC_TREE,
@@ -60,6 +61,7 @@ export interface OfficerCourse {
 const LADDERS: ReadonlyArray<ReadonlyArray<{ id: string }>> = [
   MUSTER_TIER_TREE,
   DEFENSE_SYSTEMS_TREE,
+  BUNKER_TREE,
   EXTRACTION_TREE,
   SPY_TREE,
   SPACE_TRAINING_TREE,

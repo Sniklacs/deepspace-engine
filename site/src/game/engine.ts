@@ -18,6 +18,9 @@ import {
   DEFENSE_SYSTEMS_TREE,
   getDefenseTech,
   isDefenseTech,
+  BUNKER_TREE,
+  getBunkerTech,
+  isBunkerTech,
   EXTRACTION_TREE,
   getExtractionTech,
   isExtractionTech,
@@ -37,6 +40,7 @@ import {
   isOrbitalTech,
 } from "./research";
 import { courseNextStep } from "./officer-course";
+import { ensureQueues } from "./queues";
 import {
   DAILY_XP_CAP,
   SPECIALIZATION_MILESTONE,
@@ -130,6 +134,7 @@ import {
   reconcileOracleRite,
   riteCombatEffects,
   riteDropMult,
+  riteTrainingMult,
   riteYieldMult,
 } from "./oracle-rite";
 import { ensureAscension } from "./oracle-ascension";
@@ -181,6 +186,7 @@ import { allianceOf, broadcastRaidAlarm, ensureAlliances, guestsAt, logAllianceA
 import {
   armoryTierExtraSlots,
   armoryTierFx,
+  barracksTierFx,
   buildingTier as tierOf,
   BUILDING_NAMES,
   CRADLE_TIERS,
@@ -219,6 +225,9 @@ import {
   availableWeight,
   backfillTiers,
   emptyTroopHome,
+  enqueueMuster,
+  homeGarrisonCap,
+  musterCost,
   addCohort,
   isTroopType,
   label as troopLabel,
@@ -1906,9 +1915,15 @@ function techsByDomainOf(domain: DomainId) {
   return TECH_TREE.filter((t) => t.domain === domain).sort((a, b) => a.index - b.index);
 }
 
-/** Does this Leader's specialty match the given tech's domain? */
+/** Does this Leader's specialty match the given tech's domain?
+ *  TOTAL (Nov 26 2026, the queues build): standalone lines (Muster,
+ *  Defense, Bunker Works, …) have no domain — getTech returns
+ *  undefined for their ids, and the old body threw on `.domain`,
+ *  inside advance, for any driver that asked. No domain = no
+ *  alignment; the research attribute alone shortens those lines. */
 export function specialtyAligns(leader: Leader, techId: string): boolean {
-  return SPECIALTY_DOMAIN[leader.specialty] === getTech(techId).domain;
+  const tech = TECH_TREE.find((t) => t.id === techId);
+  return tech ? SPECIALTY_DOMAIN[leader.specialty] === tech.domain : false;
 }
 
 /** Research duration for a tech given the appointed Leader (specialty + research attr + Scholar path). */
@@ -3108,6 +3123,10 @@ export function advance(state: GameState, now = Date.now()): GameState {
     }
   }
 
+  // THE PLAYER'S QUEUES (Hans, Nov 26 2026): with this pass's research
+  // resolved, the player's own research stack takes the bench first —
+  // then the officer's course, if the bench is still free.
+  driveResearchQueue(state, now);
   // THE OFFICER'S COURSE (owner, Nov 22 2026): with this pass's
   // research resolved, the officer starts the course's next step if
   // the bench is free — the queue works itself, in order.
@@ -3160,6 +3179,11 @@ export function advance(state: GameState, now = Date.now()): GameState {
       awardScaledReward(state, REWARD_EXPLORATION_EMBERS, "exploration", 1, "ordinary", now);
     }
   }
+
+  // THE EXPLORATION QUEUE (Hans, Nov 26 2026): with this pass's runs
+  // resolved, the next lined-up expedition launches if a field slot
+  // is free — the line works itself while the player is away.
+  driveExplorationQueue(state, now);
 
   // Resolve a finished domain deployment (RE-TIME: `deployProgram` runs on a
   // timer — the level moves HERE, never in the action).
@@ -3361,6 +3385,11 @@ export function advance(state: GameState, now = Date.now()): GameState {
     if (musteredNow > 0) accrueBarracksTrainingXp(state, "muster", musteredNow);
   }
 
+  // THE TROOP BUILD QUEUE (Hans, Nov 26 2026): with this pass's muster
+  // orders resolved, waiting orders start on the lines that freed —
+  // the Barracks works the player's line while he is away.
+  driveTroopQueue(state, now);
+
   // FORWARD BASES (design/forward-base.md §5): each beachhead advances its
   // own TroopHome off its RAIDED stockpile — the same hunger math, foreign
   // soil. Deserters land in the SHARED server pool (serverBands), not in any
@@ -3442,6 +3471,10 @@ function resolveResearch(state: GameState, j: ResearchJob, now: number) {
   }
   if (isMusterTech(j.techId)) {
     resolveMusterTech(state, j, now);
+    return;
+  }
+  if (isBunkerTech(j.techId)) {
+    resolveBunkerTech(state, j, now);
     return;
   }
   if (isDefenseTech(j.techId)) {
@@ -4518,6 +4551,11 @@ export function deployProgram(
 let officerCourseDriveActive = false;
 export function driveOfficerCourse(state: GameState, now = Date.now()): void {
   if (officerCourseDriveActive) return;
+  // THE PLAYER'S QUEUES (Nov 26 2026): while a queue driver is mid-call
+  // (inside beginResearch's own nested advance), the course defers —
+  // the player's stack takes the bench first, and the course's turn
+  // comes when the bench next frees.
+  if (queueDriveActive) return;
   const course = state.officerCourse;
   if (!course || course.steps.length === 0) return;
   // SCAR GUARD (Nov 23 2026, patch composition): a drifted save can
@@ -4551,6 +4589,169 @@ export function driveOfficerCourse(state: GameState, now = Date.now()): void {
   }
 }
 
+// ------- THE PLAYER'S QUEUES (Hans, Nov 26 2026; the record and the
+// clock live in game/queues.ts) -------
+// Three drivers, one per queue, each called from advance() beside its
+// own resolver. The begin/launch/muster verbs remain the only truth:
+// a refusal is recorded verbatim as the queue's waiting reason (the
+// HOLD law — nothing silently skipped, nothing silently dropped).
+// beginResearch and launchExpedition advance the state themselves, so
+// one shared guard keeps the nested advance from driving twice.
+let queueDriveActive = false;
+
+/** The research stack: prune satisfied head steps as DONE, then start
+ *  the head when the bench is free. Runs BEFORE the officer's course
+ *  in advance — the player's own appointments win the bench (the
+ *  course header's own law); the course simply waits its turn. */
+export function driveResearchQueue(state: GameState, now = Date.now()): void {
+  if (queueDriveActive) return;
+  const q = ensureQueues(state);
+  // The queue-started job landed (or vanished): its clock room frees.
+  if (
+    q.research.activeTechId &&
+    !state.researchJobs.some((j) => !!j && typeof j === "object" && j.techId === q.research.activeTechId && j.status === "researching")
+  ) {
+    q.research.activeTechId = undefined;
+  }
+  // DONE pruning: a step the colony already holds (researched by hand
+  // while it waited, or landed from this very stack) leaves the head —
+  // derived truth, the course ledger's rule, not a silent drop.
+  while (q.research.items.length > 0 && state.techsResearched.includes(q.research.items[0])) {
+    q.research.items.shift();
+  }
+  if (q.research.items.length === 0) {
+    if (q.research.waitingReason) q.research.waitingReason = undefined;
+    return;
+  }
+  if (state.researchJobs.some((j) => !!j && typeof j === "object" && j.status === "researching")) return;
+  const next = q.research.items[0];
+  const free = state.leaders.filter((l) => !!l && typeof l === "object" && l.status === "active" && !l.assignment);
+  if (free.length === 0) {
+    q.research.waitingReason = "No Leader is free to take the bench.";
+    return;
+  }
+  const leader = free.find((l) => specialtyAligns(l, next)) ?? free[0];
+  queueDriveActive = true;
+  try {
+    const r = beginResearch(state, next, leader.id, now);
+    if (r.ok) {
+      // beginResearch may have advanced the state; re-read the record.
+      // The head is still `next` — the nested advance's drivers are
+      // guarded off, and duplicates can never be stacked.
+      const q2 = ensureQueues(state);
+      if (q2.research.items[0] === next) q2.research.items.shift();
+      q2.research.activeTechId = next;
+      q2.research.waitingReason = undefined;
+    } else {
+      q.research.waitingReason = r.error ?? "The bench is not ready.";
+    }
+  } catch (err) {
+    // SETTLE ISOLATION (the course driver's discipline): a scarred
+    // record on the bench's path must never abort the advance.
+    console.error(`[advance] research queue step ${next} failed to start; the stack holds:`, (err as Error)?.message || err);
+    q.research.waitingReason = "The bench could not take the next step — the Cradle's books couldn't reckon it.";
+  } finally {
+    queueDriveActive = false;
+  }
+}
+
+/** The exploration line: launch the head when a field slot is free.
+ *  Costs are launchExpedition's own, charged at launch; a refusal
+ *  holds the head with the verb's words. */
+export function driveExplorationQueue(state: GameState, now = Date.now()): void {
+  if (queueDriveActive) return;
+  const q = ensureQueues(state);
+  if (
+    q.exploration.activeExpeditionId &&
+    !state.expeditions.some((e) => !!e && typeof e === "object" && e.id === q.exploration.activeExpeditionId && e.status === "out")
+  ) {
+    q.exploration.activeExpeditionId = undefined;
+  }
+  if (q.exploration.items.length === 0) {
+    if (q.exploration.waitingReason) q.exploration.waitingReason = undefined;
+    return;
+  }
+  const out = state.expeditions.filter((e) => !!e && typeof e === "object" && e.status === "out").length;
+  if (out >= maxConcurrentExpeditionsState(state)) return; // field full — not its turn yet
+  const head = q.exploration.items[0];
+  queueDriveActive = true;
+  try {
+    const r = launchExpedition(state, head.zoneId, head.scientists, now);
+    if (r.ok) {
+      const q2 = ensureQueues(state);
+      if (q2.exploration.items[0]?.id === head.id) q2.exploration.items.shift();
+      const launched = [...state.expeditions].reverse().find((e) => !!e && typeof e === "object" && e.zoneId === head.zoneId && e.status === "out");
+      q2.exploration.activeExpeditionId = launched?.id;
+      q2.exploration.waitingReason = undefined;
+    } else {
+      q.exploration.waitingReason = r.error ?? "The run could not launch.";
+    }
+  } catch (err) {
+    console.error(`[advance] exploration queue run ${head.zoneId} failed to launch; the line holds:`, (err as Error)?.message || err);
+    q.exploration.waitingReason = "The launch could not be reckoned — the Cradle's books stumbled. The line holds.";
+  } finally {
+    queueDriveActive = false;
+  }
+}
+
+/** The troop build line: start waiting muster orders whose type line
+ *  is free, in per-type order (types run in parallel — the muster law
+ *  as it stands). Supplies are charged at START, judged by the same
+ *  enqueueMuster the hand verb uses, with the Barracks' house numbers.
+ *  A held item blocks only its own type; the first hold's reason, in
+ *  NEED / HAVE / SHORT words, stands on the ledger. */
+export function driveTroopQueue(state: GameState, now = Date.now()): void {
+  const q = ensureQueues(state);
+  if (q.troops.length === 0) {
+    if (q.troopsWaitingReason) q.troopsWaitingReason = undefined;
+    return;
+  }
+  ensureTroops(state, now);
+  const home = state.troops!.home;
+  const bfx = barracksTierFx(state);
+  const cap = homeGarrisonCap(cradleTier(state));
+  const blockedTypes = new Set<string>();
+  let firstHold: string | undefined;
+  let i = 0;
+  while (i < q.troops.length) {
+    const item = q.troops[i];
+    if (blockedTypes.has(item.type)) {
+      i++;
+      continue;
+    }
+    const runningOfType = home.musterQueue.filter((o) => !!o && typeof o === "object" && o.type === item.type).length;
+    if (runningOfType >= Math.max(1, Math.trunc(bfx.musterLines))) {
+      blockedTypes.add(item.type);
+      i++;
+      continue;
+    }
+    const cost = musterCost(item.type, item.count, item.tier);
+    if (state.resources.supplies < cost) {
+      firstHold ??= `NEED ${cost} supplies to muster ${item.count} ${troopLabel(item.type)} — HAVE ${Math.floor(state.resources.supplies)}. The line holds.`;
+      blockedTypes.add(item.type);
+      i++;
+      continue;
+    }
+    const enq = enqueueMuster(home.roster, home.musterQueue, item.type, item.count, now, home.seq, cap, item.tier, state.techsResearched, {
+      lines: bfx.musterLines,
+      maxOrders: bfx.ordersHeld,
+      timeMult: bfx.musterTimeMult * riteTrainingMult(state, now),
+    });
+    if (!enq.ok || !enq.order) {
+      firstHold ??= enq.error ?? "Muster refused.";
+      blockedTypes.add(item.type);
+      i++;
+      continue;
+    }
+    state.resources.supplies -= cost;
+    home.musterQueue.push(enq.order);
+    home.seq++;
+    log(state, `⚒ The build queue starts a muster: ${item.count} ${troopLabel(item.type)} (Tier ${item.tier}) — ${cost} supplies.`);
+    q.troops.splice(i, 1); // started — the next item slides into place
+  }
+  q.troopsWaitingReason = firstHold;
+}
+
 export function beginResearch(state: GameState, techId: string, leaderId: string, now = Date.now()): { ok: boolean; error?: string; state: GameState } {
   advance(state, now);
   if (!state.race) return fail("Choose a race first.");
@@ -4560,6 +4761,7 @@ export function beginResearch(state: GameState, techId: string, leaderId: string
   if (isArmoryTech(techId)) return beginArmoryResearch(state, techId, leaderId, now);
   if (isMusterTech(techId)) return beginMusterResearch(state, techId, leaderId, now);
   if (isDefenseTech(techId)) return beginDefenseResearch(state, techId, leaderId, now);
+  if (isBunkerTech(techId)) return beginBunkerResearch(state, techId, leaderId, now);
   if (isExtractionTech(techId)) return beginExtractionResearch(state, techId, leaderId, now);
   if (isGravimetricTech(techId)) return beginGravimetricResearch(state, techId, leaderId, now);
   if (isSpyTech(techId)) return beginSpyResearch(state, techId, leaderId, now);
@@ -4627,6 +4829,7 @@ function getTechSafe(techId: string): string {
   if (isArmoryTech(techId)) return getArmoryTech(techId).name;
   if (isMusterTech(techId)) return getMusterTech(techId).name;
   if (isDefenseTech(techId)) return getDefenseTech(techId).name;
+  if (isBunkerTech(techId)) return getBunkerTech(techId).name;
   if (isSpyTech(techId)) return getSpyTech(techId).name;
   if (isSpaceTech(techId)) return getSpaceTech(techId).name;
   if (isSatelliteTech(techId)) {
@@ -4749,6 +4952,86 @@ function resolveMusterTech(state: GameState, j: ResearchJob, now: number) {
   if (leader) {
     leader.assignment = null;
     leader.history.push(`Researched ${node.name} (muster tiers)`);
+  }
+  if (!state.techsResearched.includes(j.techId)) state.techsResearched.push(j.techId);
+  log(state, `📜 ${leader ? leader.name : "A leader"} researched ${node.icon} ${node.name}. ${node.effect}.`);
+  if (leader) researchXp(state, leader, false, now);
+  noteDailyEvent(state, "research_complete", now);
+}
+
+// ── Bunker Works — the section-capacity line (Hans Nov 26 2026) ────────────
+// Five sequential steps, +2 section bunker allowance each (10 → 20). The
+// allowance itself is read off techsResearched through research.ts's
+// sectionBunkerAllowanceFor — this line only lands completions there,
+// exactly like every other standalone line.
+
+/** True for the Bunker Works ids (bunker_1..bunker_5). */
+export function isBunkerTechId(techId: string): boolean {
+  return isBunkerTech(techId);
+}
+
+export function bunkerTechInProgress(state: GameState, techId: string): boolean {
+  return state.researchJobs.some((j) => !!j && typeof j === "object" && j.techId === techId && j.status === "researching");
+}
+
+/** Sequential availability, the Muster shape:
+ *  bunker_1 is always open; bunker_n needs bunker_(n-1) researched. */
+export function bunkerTechAvailable(state: GameState, techId: string): boolean {
+  if (!isBunkerTech(techId)) return false;
+  if (state.techsResearched.includes(techId)) return false;
+  const idx = BUNKER_TREE.findIndex((t) => t.id === techId);
+  if (idx <= 0) return true;
+  const prev = BUNKER_TREE[idx - 1];
+  return state.techsResearched.includes(prev.id) && !bunkerTechInProgress(state, prev.id);
+}
+
+/** Research duration for a Bunker Works node (the Muster shape: only the
+ *  Leader's research attribute shortens it — no specialty domain). */
+export function bunkerResearchDurationMs(state: GameState, techId: string, leader: Leader): number {
+  const base = getBunkerTech(techId).durationMs;
+  const skill = 1 - leader.attributes.research * 0.04;
+  return timerFloor(base, base * skill * studySpeedMult(state));
+}
+
+/** Appoint a Leader to research a Bunker Works node. Costs Codices;
+ *  flows through the same job shape as the tree, resolving into
+ *  techsResearched via resolveBunkerTech. */
+export function beginBunkerResearch(state: GameState, techId: string, leaderId: string, now = Date.now()): { ok: boolean; error?: string; state: GameState } {
+  const node = getBunkerTech(techId);
+  if (!node) return fail("Unknown research project.");
+  if (state.techsResearched.includes(techId)) return fail(`${node.name} is already researched.`);
+  if (bunkerTechInProgress(state, techId)) return fail(`${node.name} is already being researched.`);
+  if (!bunkerTechAvailable(state, techId)) {
+    const idx = BUNKER_TREE.findIndex((t) => t.id === techId);
+    const prev = idx > 0 ? getBunkerTech(BUNKER_TREE[idx - 1].id).name : null;
+    return fail(prev ? `Research ${prev} first — the steps unlock in order.` : `${node.name} is not available yet.`);
+  }
+  if (state.codices < node.codicesCost) return fail(`${node.name} needs ${node.codicesCost} 📜 Codices. You have ${state.codices} — earn more through clean recoveries and deeds.`);
+  const leader = state.leaders.find((l) => l.id === leaderId);
+  if (!leader) return fail("That Leader isn't in your Council.");
+  if (leader.status !== "active") return fail(leader.status === "lost" ? `${leader.name} is lost.` : `${leader.name} is recovering and cannot oversee works.`);
+  if (leader.assignment) return fail(`${leader.name} is already overseeing ${getTechSafe(leader.assignment)}.`);
+  const durationMs = bunkerResearchDurationMs(state, techId, leader);
+  state.codices -= node.codicesCost;
+  const id = "rs-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
+  state.researchJobs.push({ id, techId, leaderId, startedAt: now, durationMs, status: "researching" });
+  leader.assignment = techId;
+  leader.history.push(`Appointed to research ${node.name}`);
+  log(state, `📜 ${leader.name} appointed to research ${node.icon} ${node.name} (${node.codicesCost} 📜).`);
+  pruneCompleted(state);
+  return { ok: true, state };
+}
+
+/** Resolve a completed Bunker Works job: the step lands in
+ *  techsResearched (the allowance reads it from there), the Leader is
+ *  freed, the standard research XP is awarded. No breakthrough roll —
+ *  the line has no specialty to align (the Muster carve-out). */
+function resolveBunkerTech(state: GameState, j: ResearchJob, now: number) {
+  const node = getBunkerTech(j.techId);
+  const leader = state.leaders.find((l) => l.id === j.leaderId)!;
+  if (leader) {
+    leader.assignment = null;
+    leader.history.push(`Researched ${node.name} (bunker works)`);
   }
   if (!state.techsResearched.includes(j.techId)) state.techsResearched.push(j.techId);
   log(state, `📜 ${leader ? leader.name : "A leader"} researched ${node.icon} ${node.name}. ${node.effect}.`);

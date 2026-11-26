@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import {
   getState, createGameFn, switchGameFn, resetGameFn, deleteGameFn, trashAccountFn,
   cancelAccountDeletionFn, accountDeletionStatusFn,
-  launchFn, studyFn, deployFn, purifyFn, craftFn, beginResearchFn, officerCourseFn, crateVerbFn, chooseRevelationFn,
+  launchFn, studyFn, deployFn, purifyFn, craftFn, beginResearchFn, officerCourseFn, queuesFn, crateVerbFn, chooseRevelationFn,
   buildProbeFn, launchProbeFn, launchProbePairFn, collectProbeFn,
   soloFlightFn,
   startBuildingTierFn,
@@ -2205,7 +2205,7 @@ function PlayPage() {
         </StageBoundary>
       ) : tab === "room-barracks" ? (
         <StageBoundary stage="room-barracks" onBack={() => switchTab("camp")} backLabel="Camp">
-        <BarracksRoom state={state} now={now} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onOpenMailbox={() => { setMailboxOpen(true); sound.click(); }} onAssignField={(field, heroId) => act(() => assignFieldHeroFn({ data: { token: token!, field, heroId } }), "escort")} onSaveFormationPlan={(formationId, plan) => act(() => saveFormationPlanFn({ data: { token: token!, formationId, plan } }), "save formation plan")} onMuster={(type, count, tier) => act(() => musterTroopsFn({ data: { token: token!, type, count, tier: tier ?? 1 } }), "muster")} />
+        <BarracksRoom state={state} now={now} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onOpenMailbox={() => { setMailboxOpen(true); sound.click(); }} onAssignField={(field, heroId) => act(() => assignFieldHeroFn({ data: { token: token!, field, heroId } }), "escort")} onSaveFormationPlan={(formationId, plan) => act(() => saveFormationPlanFn({ data: { token: token!, formationId, plan } }), "save formation plan")} onMuster={(type, count, tier) => act(() => musterTroopsFn({ data: { token: token!, type, count, tier: tier ?? 1 } }), "muster")} onQueueTroops={(type, count, tier) => act(() => queuesFn({ data: { token: token!, queue: "troops", op: "add", type, count, tier: tier ?? 1 } }), "queue muster")} onDropQueuedTroops={(itemId) => act(() => queuesFn({ data: { token: token!, queue: "troops", op: "drop", itemId } }), "drop queued muster")} onClearTroopQueue={() => act(() => queuesFn({ data: { token: token!, queue: "troops", op: "clear" } }), "clear build queue")} />
         </StageBoundary>
       ) : tab === "room-forge" ? (
         <StageBoundary stage="room-forge" onBack={() => switchTab("camp")} backLabel="Camp">
@@ -2328,6 +2328,12 @@ function PlayPage() {
           // and its alert surface rallies the defense through the SAME
           // respond flow the klaxon overlay uses.
           onLaunchExpedition={(z, s) => act(() => launchFn({ data: { token: token!, zoneId: z, scientists: s } }), "launch")}
+          // THE EXPLORATION QUEUE (Hans, Nov 26 2026): the pad's line-up
+          // door posts through queuesFn — runs launch themselves, in
+          // order, as teams come home.
+          onQueueExpedition={(z, s) => act(() => queuesFn({ data: { token: token!, queue: "exploration", op: "add", zoneId: z, scientists: s } }), "queue run")}
+          onDropQueuedRun={(itemId) => act(() => queuesFn({ data: { token: token!, queue: "exploration", op: "drop", itemId } }), "drop queued run")}
+          onClearExplorationQueue={() => act(() => queuesFn({ data: { token: token!, queue: "exploration", op: "clear" } }), "clear exploration queue")}
           onCraft={(k, n) => act(() => craftFn({ data: { token: token!, kind: k, count: n, eventId: `sitebox-${Date.now()}` } }), "success")}
           onPrepareExpedition={goPrepareAtBench}
           sheetZoneId={circuitSheetZoneId}
@@ -5000,7 +5006,7 @@ function LabTab({ state, now, onStudy, onDeploy, onBeginResearch, onAllocatePoin
         <Tooltip content={tipT(t, "lab", "scientists", LAB_TIPS.scientists)}><span className="rounded-lg bg-white/5 border border-white/10 px-3 py-1.5 text-gray-300">{t("play.lab.scientists", "Scientists: {n}", { n: state.scientists })} <span className="text-text-3">{t("play.lab.scientistsBusy", "({busy} busy / {cap} cap)", { busy: studying.length, cap: engineHelpers.scientistCap(state) })}</span></span></Tooltip>
       </div>
 
-      {view === "research" && <ResearchTreeView state={state} now={now} onBeginResearch={onBeginResearch} onBuildProbe={onBuildProbe} onLaunchProbe={onLaunchProbe} onCollectProbe={onCollectProbe} />}
+      {view === "research" && <ResearchTreeView state={state} now={now} onBeginResearch={onBeginResearch} onBuildProbe={onBuildProbe} onLaunchProbe={onLaunchProbe} onCollectProbe={onCollectProbe} onQueueResearch={(techId) => act(() => queuesFn({ data: { token: token!, queue: "research", op: "add", techId } }), "queue research")} onDropQueuedResearch={(techId) => act(() => queuesFn({ data: { token: token!, queue: "research", op: "drop", techId } }), "drop queued research")} onClearResearchQueue={() => act(() => queuesFn({ data: { token: token!, queue: "research", op: "clear" } }), "clear research queue")} />}
       {engineHelpers.hasRevelation(state, "rv3") && !state.revelationAnswered && <RevelationChoiceModal onPick={onChooseRevelation} />}
       {view === "leaders" && <LeadersView state={state} now={now} onAllocatePoint={onAllocatePoint} onChooseSpec={onChooseSpec} />}
 

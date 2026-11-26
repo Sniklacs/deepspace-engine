@@ -596,6 +596,12 @@ export interface GameState {
    *  driver. Server-true like every real record: it survives reload.
    *  Absent/null = no course laid in. */
   officerCourse?: import("./officer-course").OfficerCourse | null;
+  /** THE PLAYER'S QUEUES (Hans, Nov 26 2026; game/queues.ts): the
+   *  troop build line, the research stack, and the exploration line —
+   *  each holding at most a rolling 24 hours of work, worked by the
+   *  advance loop's drivers in engine.ts. Server-true like every real
+   *  record: it survives reload. Absent/null = nothing lined up. */
+  queues?: import("./queues").ColonyQueues | null;
   /** Fields whose first-entry assignment pop-up the player deferred —
    *  the pop-up does not nag twice; the field's surface keeps its own
    *  standing assign door. Work done while deferred seasons nobody. */

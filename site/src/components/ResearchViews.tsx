@@ -22,7 +22,9 @@ import { sound } from "../game/sound";
 import { Tooltip } from "./Tooltip";
 import { tipT, LAB_TIPS } from "../game/tooltips";
 import type { GameState, Leader } from "../game/types";
-import { TECH_TREE, SPECIALTY_LABEL, SPECIALTY_DOMAIN, DOMAIN_SPECIALTY, REVELATION_TREE, DEFENSE_SYSTEMS_TREE, defenseSystemsLevel, defenseKindsUnlockedAt, EXTRACTION_TREE, EXTRACTION_MAX_LEVEL, extractionLevel, SPY_TREE, HACKING_MAX_LEVEL, hackingLevel, SPACE_TRAINING_TREE, SPACE_TRAINING_WAKES_SEASON, spaceTrainingLevel, techText, specialtyLabel, leaderName, ORBITAL_TREE, ORBITAL_MAX_LEVEL, orbitalLevel, GRAVIMETRIC_TREE, GRAVIMETRIC_MAX_LEVEL, GRAVIMETRIC_WORMHOLE_LEVEL, gravimetricLevel } from "../game/research";
+import { TECH_TREE, SPECIALTY_LABEL, SPECIALTY_DOMAIN, DOMAIN_SPECIALTY, REVELATION_TREE, DEFENSE_SYSTEMS_TREE, defenseSystemsLevel, defenseKindsUnlockedAt, EXTRACTION_TREE, EXTRACTION_MAX_LEVEL, extractionLevel, SPY_TREE, HACKING_MAX_LEVEL, hackingLevel, SPACE_TRAINING_TREE, SPACE_TRAINING_WAKES_SEASON, spaceTrainingLevel, techText, specialtyLabel, leaderName, ORBITAL_TREE, ORBITAL_MAX_LEVEL, orbitalLevel, GRAVIMETRIC_TREE, GRAVIMETRIC_MAX_LEVEL, GRAVIMETRIC_WORMHOLE_LEVEL, gravimetricLevel, ARMORY_TREE, MUSTER_TIER_TREE, BUNKER_TREE, BUNKER_MAX_STEPS, bunkerStepsCompleted, sectionBunkerAllowanceFor } from "../game/research";
+import { isQueueableResearch, researchQueueLedger } from "../game/queues";
+import { techDisplayName } from "../game/officer-course";
 import { SCAN_RANGE_TABLE } from "../game/ground/sector-scan";
 import { hackingGainsAt } from "../game/hacking";
 import { EXTRACTION_GAINS, extractorHopperUnits } from "../game/site-extractors";
@@ -130,7 +132,7 @@ function SuppliesLedgerLine({ held, cost }: { held: number; cost: number }) {
   );
 }
 
-export function ResearchTreeView({ state, now, onBeginResearch, onBuildProbe, onLaunchProbe, onCollectProbe }: { state: GameState; now: number; onBeginResearch: (techId: string, leaderId: string) => void; onBuildProbe: () => void; onLaunchProbe: (serverId: string) => void; onCollectProbe: (probeId: string) => void }) {
+export function ResearchTreeView({ state, now, onBeginResearch, onBuildProbe, onLaunchProbe, onCollectProbe, onQueueResearch, onDropQueuedResearch, onClearResearchQueue }: { state: GameState; now: number; onBeginResearch: (techId: string, leaderId: string) => void; onBuildProbe: () => void; onLaunchProbe: (serverId: string) => void; onCollectProbe: (probeId: string) => void; onQueueResearch?: (techId: string) => void; onDropQueuedResearch?: (techId: string) => void; onClearResearchQueue?: () => void }) {
   const t = useT();
   const freeLeaders = state.leaders.filter((l) => l.status === "active" && !l.assignment);
   return (
@@ -142,6 +144,9 @@ export function ResearchTreeView({ state, now, onBeginResearch, onBuildProbe, on
           </Tooltip>
           <span className="text-xs text-purple-200">{t("rviews.codicesEarned", "📜 Codices: {n} earned", { n: state.codices })}</span>
         </div>
+        {onQueueResearch && (
+          <ResearchQueueSection state={state} now={now} onQueueResearch={onQueueResearch} onDropQueuedResearch={onDropQueuedResearch} onClearResearchQueue={onClearResearchQueue} />
+        )}
         <p className="mt-1 text-xs text-gray-400">{t("rviews.introA", "Research costs 📜 Codices + real time, run by an appointed Leader. A Leader whose ")}<b className="text-purple-300">{t("rviews.introSpecialty", "specialty")}</b>{t("rviews.introB", " matches the line works faster and can trigger a ")}<b className="text-amber-300">{t("rviews.introBreakthrough", "surprise breakthrough")}</b>{t("rviews.introC", " at completion. A ")}<b className="text-purple-300">{t("rviews.introScholar", "Scholar")}</b>{t("rviews.introD", " runs their projects 15% faster and breaks through 5% more often.")}</p>
 
         <div className="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-5">
@@ -272,6 +277,10 @@ export function ResearchTreeView({ state, now, onBeginResearch, onBuildProbe, on
             This section is that surface — the level's numbers read
             straight off the shared contract (defense-systems.ts). */}
         <DefenseSystemsSection state={state} now={now} freeLeaders={freeLeaders} onBeginResearch={onBeginResearch} />
+        {/* BUNKER WORKS (Hans Nov 26 2026) — the section-capacity line:
+            five steps, +2 bunkers per section each, 10 → 20. Bunkers
+            are a defense; the line stands with the Defense Systems. */}
+        <BunkerWorksSection state={state} now={now} freeLeaders={freeLeaders} onBeginResearch={onBeginResearch} />
         {/* EXTRACTION (Site Build) — the extractor line as a Now→Next
             ladder: efficiency, pull rate, hopper capacity — Hans's
             three gains, read off site-extractors' one gains table. */}
@@ -338,6 +347,152 @@ export function ResearchTreeView({ state, now, onBeginResearch, onBuildProbe, on
         </ul>
       </div>
     </>
+  );
+}
+
+/* ============================================================================
+   THE RESEARCH QUEUE (Hans, Nov 26 2026) — the player's own stack.
+   "Set up a bunch of research all in one shot" — pick projects here
+   and the bench works them in order, offline included, each starting
+   as the last lands. The stack holds at most a rolling 24 hours of
+   work (the queue clock, game/queues.ts); when the head can't run it
+   HOLDS and the bench's own refusal stands on the card, in its words.
+   ========================================================================== */
+function ResearchQueueSection({ state, now, onQueueResearch, onDropQueuedResearch, onClearResearchQueue }: {
+  state: GameState; now: number;
+  onQueueResearch: (techId: string) => void;
+  onDropQueuedResearch?: (techId: string) => void;
+  onClearResearchQueue?: () => void;
+}) {
+  const t = useT();
+  const [pick, setPick] = useState("");
+  const ledger = researchQueueLedger(state, now);
+  const stacked = new Set(ledger.items.map((i) => i.techId));
+  const options = [...TECH_TREE, ...ARMORY_TREE, ...MUSTER_TIER_TREE, ...DEFENSE_SYSTEMS_TREE, ...BUNKER_TREE, ...EXTRACTION_TREE, ...SPY_TREE, ...SPACE_TRAINING_TREE, ...ORBITAL_TREE, ...GRAVIMETRIC_TREE]
+    .filter((n) => isQueueableResearch(n.id) && !(state.techsResearched ?? []).includes(n.id) && !stacked.has(n.id));
+  return (
+    <div id="lab-research-queue" className="mt-4 rounded-xl border border-purple-400/25 bg-purple-400/5 p-3" data-testid="research-queue-section">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-sm font-semibold text-purple-200">{t("rqueue.title", "📚 Research Queue")} <span className="text-xs font-normal text-gray-400">{t("rqueue.sub", "— stack it once; the bench works it in order")}</span></h4>
+        <span className="text-[11px] text-purple-200" data-testid="research-queue-clock">{t("rqueue.clock", "Lined up {work} · room for {room} more (24h clock)", { work: ledger.workSpan, room: ledger.roomSpan })}</span>
+      </div>
+      {ledger.items.length > 0 ? (
+        <ol className="mt-2 space-y-1">
+          {ledger.items.map((item, idx) => (
+            <li key={item.techId} className="flex items-center gap-2 rounded-lg border border-white/10 bg-black/30 px-2 py-1.5 text-xs text-gray-200">
+              <span className="text-purple-300">{idx + 1}.</span>
+              <span className="font-medium text-white">{techDisplayName(item.techId)}</span>
+              <span className="text-gray-400">{item.span}</span>
+              {item.running && <span className="text-amber-300">{t("rqueue.running", "on the bench")}</span>}
+              {onDropQueuedResearch && (
+                <button type="button" aria-label={t("rqueue.drop", "Drop from queue")} onClick={() => { sound.click(); onDropQueuedResearch(item.techId); }} className="ms-auto rounded border border-white/15 px-1.5 py-0.5 text-gray-300 hover:bg-white/10">✕</button>
+              )}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="mt-1 text-[11px] text-gray-400">{t("rqueue.empty", "Nothing stacked. Lay in the whole path now and stop feeding the bench by hand.")}</p>
+      )}
+      {ledger.waitingReason && (
+        <p className="mt-2 text-[11px] font-medium text-amber-200" data-testid="research-queue-waiting">⏸ {ledger.waitingReason}</p>
+      )}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <select value={pick} onChange={(e) => setPick(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-white/15 bg-black/40 px-2 py-1.5 text-xs text-gray-100" data-testid="research-queue-pick">
+          <option value="">{t("rqueue.pick", "Pick a project to stack…")}</option>
+          {options.map((n) => (
+            <option key={n.id} value={n.id}>{n.icon} {n.name}</option>
+          ))}
+        </select>
+        <button
+          type="button"
+          disabled={!pick}
+          data-testid="research-queue-add"
+          onClick={() => { if (!pick) return; sound.click(); onQueueResearch(pick); setPick(""); }}
+          className={`${BTN_SECONDARY} border-purple-300/60 bg-purple-400/20 text-purple-100 hover:bg-purple-400/30 disabled:opacity-40`}
+        >
+          {t("rqueue.add", "＋ Stack it")}
+        </button>
+        {ledger.items.length > 0 && onClearResearchQueue && (
+          <button type="button" onClick={() => { sound.click(); onClearResearchQueue(); }} className={`${BTN_SECONDARY} border-white/15 bg-white/5 text-gray-300`}>
+            {t("rqueue.clear", "Clear")}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================================
+   BUNKER WORKS — the section-capacity line as a Now→Next ladder
+   (Hans, Nov 26 2026). Five steps, +2 bunkers per section each:
+   allowance 10 → 20. The numbers read off research.ts's one reader
+   (sectionBunkerAllowanceFor) — the same number beachhead placement
+   obeys at merge. Cost/duration are pencils on the Defense ladder.
+   ========================================================================== */
+function BunkerWorksSection({ state, now, freeLeaders, onBeginResearch }: {
+  state: GameState; now: number; freeLeaders: Leader[]; onBeginResearch: (techId: string, leaderId: string) => void;
+}) {
+  const t = useT();
+  const [hint, setHint] = useState<"codices" | "leaders" | null>(null);
+  const steps = bunkerStepsCompleted(state.techsResearched ?? []);
+  const nextNode = BUNKER_TREE.find((n) => n.unlocksStep === steps + 1) ?? null;
+  const job = nextNode ? state.researchJobs.find((j) => j.techId === nextNode.id && j.status === "researching") ?? null : null;
+  const leaderOnIt = job ? state.leaders.find((l) => l.id === job.leaderId) ?? null : null;
+  const allowance = sectionBunkerAllowanceFor(state.techsResearched ?? []);
+  const rows: NowNextRow[] = [
+    { labelKey: "bunkerworks.attr.allowance", label: "Bunkers per section", format: "count", tone: "up", now: allowance, next: nextNode ? allowance + 2 : null },
+  ];
+  return (
+    <div id="lab-bunker-research" className="mt-4 rounded-xl border border-sky-400/20 bg-sky-400/5 p-3" data-testid="bunker-works-section">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-sm font-semibold text-sky-200">{t("bunkerworks.title", "🏰 Bunker Works")} <span className="text-xs font-normal text-gray-400">{t("bunkerworks.sub", "— the section grows: more ground that can hold a bunker")}</span></h4>
+        <span className="text-[11px] font-semibold text-sky-100" data-testid="bunker-works-level">{t("bunkerworks.level", "Step {n} of {max}", { n: steps, max: BUNKER_MAX_STEPS })}</span>
+      </div>
+      <p className="mt-1 text-[11px] leading-relaxed text-gray-400">{t("bunkerworks.intro", "Every section starts with room for ten bunkers. Each Bunker Works step surveys and founds ground for two more — twenty at the top. Researched like any Lab line: Codices + a Leader's time.")}</p>
+      <NowNextTable rows={rows} maxed={!nextNode} testId="nownext-bunkerworks" />
+      {nextNode && (
+        <p className="mt-1.5 text-[11px] font-medium text-sky-100">{nextNode.icon} {nextNode.name} — {nextNode.description}</p>
+      )}
+      {job ? (
+        <div className="mt-2">
+          <ResearchProgress job={job} now={now} leaderLabel={leaderOnIt ? <>🫂 {leaderName(t, leaderOnIt)}</> : undefined} />
+        </div>
+      ) : nextNode ? (
+        <div className="mt-2">
+          <CodicesLedgerLine held={state.codices} cost={nextNode.codicesCost} />
+          <button
+            type="button"
+            data-testid="bunkerworks-appoint"
+            onClick={() => {
+              sound.click();
+              if (state.codices < nextNode.codicesCost) {
+                setHint("codices");
+              } else if (freeLeaders.length === 0) {
+                setHint("leaders");
+              } else {
+                setHint(null);
+                onBeginResearch(nextNode.id, freeLeaders[0].id);
+              }
+            }}
+            className={`${BTN_SECONDARY} w-full border-sky-300/60 bg-sky-400/20 text-sky-100 hover:bg-sky-400/30`}
+          >
+            {t("bunkerworks.appoint", "Appoint {name} — research Step {n} ({cost} 📜)", { name: freeLeaders[0]?.name ?? t("rviews.satALeader", "a Leader"), n: steps + 1, cost: nextNode.codicesCost })}
+          </button>
+          {hint === "codices" && (
+            <p className="mt-1 text-[11px] text-amber-200">
+              {t("rviews.hintCodices", "Out of Codices — you need {cost} 📜 but have {have}. Earn more through clean recoveries and deeds.", { cost: nextNode.codicesCost, have: state.codices })}
+            </p>
+          )}
+          {hint === "leaders" && (
+            <p className="mt-1 text-[11px] text-amber-200">
+              {t("rviews.hintLeaders", "No free Leader right now — free one up in the Lab, then appoint them here.")}
+            </p>
+          )}
+        </div>
+      ) : (
+        <p className="mt-2 text-[11px] font-medium text-sky-100">{t("bunkerworks.maxed", "The section stands at its full twenty — every yard of it working.")}</p>
+      )}
+    </div>
   );
 }
 
