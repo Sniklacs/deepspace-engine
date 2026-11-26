@@ -2121,7 +2121,7 @@ export const REVELATION_STAGE1_CLEAN = 12;
 export const REVELATION_STAGE1_ZERO = 15;
 export const REVELATION_STAGE2_DEEP = 6;
 export const REVELATION_STAGE3_DEPTH = 5;
-export const REVELATION_STAGE3_DEED_CODICES = 10;
+export const REVELATION_STAGE3_DEED_CODICES = 20;
 
 // ---- Owner amendment (2026-09-05, §8): "acknowledged by the world" gate ----
 // rv3 requires the colony to have been acknowledged ONCE for its contribution,
