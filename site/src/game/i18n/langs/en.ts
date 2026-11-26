@@ -5023,6 +5023,7 @@ export const en: Catalogue = {
   "escort.field.sanctuary": "the Samitra Sanctuary",
   "escort.field.lab": "the Lab",
   "escort.field.beachhead": "the Beachhead",
+  "escort.field.ground": "the Ground",
   "escort.unassigned": "No Escort posted",
   "escort.currentEscort": "Escort of {field}: {name}",
   "escort.pickHero": "Pick a hero…",

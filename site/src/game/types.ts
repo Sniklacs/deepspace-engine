@@ -444,7 +444,7 @@ export interface GameState {
   // Escort who drives under AUTO); "exploration" rides the exploration
   // teams. Managed at the desk (Loadout page) or caught by the field's
   // first-entry pop-up. Optional + lazily read: absent = nobody assigned.
-  escortAssignments?: Partial<Record<"helm" | "exploration" | "barracks" | "sanctuary" | "lab" | "beachhead", string | null>>;
+  escortAssignments?: Partial<Record<"helm" | "exploration" | "barracks" | "sanctuary" | "lab" | "beachhead" | "ground", string | null>>;
   /** SHIP SKILLS — the piloting line (owner Nov 5 2026, the PILOT
    *  CLAUSE): per-hero pilot XP records (game/pilot-skills.ts).
    *  Optional + lazily read: absent = the hero has never flown and
@@ -599,7 +599,7 @@ export interface GameState {
   /** Fields whose first-entry assignment pop-up the player deferred —
    *  the pop-up does not nag twice; the field's surface keeps its own
    *  standing assign door. Work done while deferred seasons nobody. */
-  escortAssignDeferred?: Partial<Record<"helm" | "exploration" | "barracks" | "sanctuary" | "lab" | "beachhead", boolean>>;
+  escortAssignDeferred?: Partial<Record<"helm" | "exploration" | "barracks" | "sanctuary" | "lab" | "beachhead" | "ground", boolean>>;
   // ---- THE DAILY DEBRIEF (owner 2026-10-22, game/debrief.ts) ----
   // One record per colony, rolled inside advance() beside the daily
   // devotion roll, on the game's own UTC day. Holds the day's window
@@ -609,6 +609,16 @@ export interface GameState {
   // migration: pre-debrief saves initialize via ensureDebrief.
   debrief?: import("./debrief").DebriefState;
   heroXpCaps?: Record<string, number>;
+  /** THE FIRST-FIGHT LADDER (owner Nov 26 2026; game/ground/ground-ladder.ts)
+   *  — the colony's standing on the ladder the First Fight button climbs,
+   *  and the ladder's OWN XP ledger: the slice of hero/cohort XP the
+   *  ladder itself paid, banked apart so the ladder RESET (the comeback)
+   *  can take 90% of exactly its own gains and never a point earned
+   *  anywhere else. Codices/warplates the ladder pays are NOT in this
+   *  ledger — they are kept even on a reset; only their lifetime totals
+   *  ride here, as information. Optional for migration: lazily ensured
+   *  by ground-ladder.ts on first read. */
+  groundLadder?: import("./ground/ground-ladder").GroundLadderState;
   heroDeedProgress?: import("./heroes-data").HeroDeedProgress;
   heroBattleGrants?: Record<string, true>;
   /** Idempotency stamps for non-battle war events folded via noteWarEvent. */

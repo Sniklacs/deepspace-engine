@@ -70,9 +70,15 @@ import { gearBendsAt, gearDef, type GearBendKey } from "./hero-gear";
  *  one. The BEACHHEAD became the sixth field by owner ruling the
  *  same night (2026-10-23): "make it happen, make it so" — the
  *  landing takes a commander like the houses take keepers, with
- *  the same parity and the same no-bend rule. */
-export type EscortFieldId = "helm" | "exploration" | "barracks" | "sanctuary" | "lab" | "beachhead";
-export const ESCORT_FIELDS: readonly EscortFieldId[] = ["helm", "exploration", "barracks", "sanctuary", "lab", "beachhead"];
+ *  the same parity and the same no-bend rule. The GROUND became
+ *  the seventh field by owner ruling (2026-11-26): "you need a
+ *  hero to jump into to go to the ground — we have to be able to
+ *  appoint that." The ground hero is the body the commander
+ *  stands in on the home ground (GroundView's hero), appointed
+ *  like every other post; until he is appointed the home ground
+ *  keeps its standing default, the helm's hero. */
+export type EscortFieldId = "helm" | "exploration" | "barracks" | "sanctuary" | "lab" | "beachhead" | "ground";
+export const ESCORT_FIELDS: readonly EscortFieldId[] = ["helm", "exploration", "barracks", "sanctuary", "lab", "beachhead", "ground"];
 
 /** The per-activity seasoning lines. Battle accrues from real hero-XP
  *  battle grants (hero-earn); exploration from completed assigned runs. */

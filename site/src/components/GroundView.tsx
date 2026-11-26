@@ -189,7 +189,8 @@ import { BurstFlickTracker } from "../game/ground/burst-gesture";
 import { FLAG_STRIPES, flagStripeOffset, flagStripeSrc } from "../game/ground/flag-wave";
 import { trimPalette } from "../game/cosmetic-art";
 import { renderScale } from "../game/graphics-quality";
-import { awardMechSeatXpFn, beltLivesSyncFn, beltUnloadFn, jamTargetFn, jumpShipFn, machineRefuelFn, paintTargetFn, rallyMusterArriveFn, salvageReadFn, shipPositionPostFn, shipScanFn, sweepFn, workFieldFn, workWreckFn, wormholePassFn, wormholePocketSyncFn, wormholeReadFn } from "../game/api";
+import { awardGroundFightFn, awardMechSeatXpFn, beltLivesSyncFn, beltUnloadFn, jamTargetFn, jumpShipFn, machineRefuelFn, paintTargetFn, rallyMusterArriveFn, resetGroundLadderFn, salvageReadFn, shipPositionPostFn, shipScanFn, sweepFn, workFieldFn, workWreckFn, wormholePassFn, wormholePocketSyncFn, wormholeReadFn } from "../game/api";
+import { LADDER_RESET_KEEP, ladderOrdinalWord } from "../game/ground/ground-ladder";
 import { GROUND_SALVAGE_MAX_ALT_M, GROUND_SALVAGE_RANGE_M, type FieldGearRecord, type WreckRecord } from "../game/salvage";
 import { shipToolOf } from "../game/ship-tool-seam";
 import type { BeltLedgerRead } from "../game/belt-ledger";
@@ -2308,6 +2309,9 @@ export default function GroundView({
   onForwardBaseDoor,
   onExit,
   heroId,
+  ladderLevel,
+  ladderHeroLedgerXp,
+  ladderTroopLedgerXp,
   downVenue,
   homeSupplies,
   homeGas,
@@ -2409,6 +2413,17 @@ export default function GroundView({
    *  back, hero-skins.ts) stands on the figure seam when he has one;
    *  a hero without body art keeps the procedural figure. */
   heroId?: string | null;
+  /** THE FIRST-FIGHT LADDER (owner Nov 26 2026; game/ground/
+   *  ground-ladder.ts): the level the ladder offers on this colony
+   *  (highestCleared + 1, read by the host off the server record) —
+   *  the fight button's name and the fight's composition both read
+   *  it. Absent = 1, the First Fight, exactly as before the ladder. */
+  ladderLevel?: number;
+  /** The ladder's banked XP behind the stood-in hero and behind the
+   *  troops (the host's reads of the ladder ledger) — the reset
+   *  door's cost line speaks from these, never from a guess. */
+  ladderHeroLedgerXp?: number;
+  ladderTroopLedgerXp?: number;
   /** DOWN ACCRUAL (Nov 9 2026): the venue this ground's judged falls
    *  are reported under. Only a beachhead can ever pay a kill rank
    *  (the kill-ranks location lock), so only the Beachhead host names
@@ -4317,6 +4332,38 @@ export default function GroundView({
   const heroSkinRef = useRef<{ back: FigureSkin; front: FigureSkin } | null>(null);
   const heroIdRef = useRef<string | null>(heroId ?? null);
   heroIdRef.current = heroId ?? null;
+  // THE LADDER (owner Nov 26 2026): the level this ground's fight
+  // button offers. The host's prop is the server truth; a local
+  // advance rides between a judged victory and the host's next state
+  // refresh so Fight Again climbs at once — the server verb remains
+  // the only judge (a claim it refuses pays nothing, and the prop's
+  // next refresh re-seats the button on the truth).
+  const [ladderUiLevel, setLadderUiLevel] = useState<number | null>(null);
+  useEffect(() => { setLadderUiLevel(null); }, [ladderLevel]);
+  const offeredLadderLevel = Math.max(1, Math.trunc(ladderUiLevel ?? ladderLevel ?? 1) || 1);
+  const offeredLadderRef = useRef(1);
+  offeredLadderRef.current = offeredLadderLevel;
+  const foughtLadderRef = useRef(0);
+  const ladderAwardSentRef = useRef(false);
+  const [ladderResetArmed, setLadderResetArmed] = useState(false);
+  // THE VICTORY'S REPORT HOME: when the fight is won, the ladder's
+  // award rides to the server once — the hero stood in, the level
+  // fought, the party's living headcount per kind as witnessed here.
+  // No token or no appointed hero = a session ground: nothing to pay.
+  useEffect(() => {
+    if (phase !== "won") return;
+    if (ladderAwardSentRef.current) return;
+    const hero = heroIdRef.current;
+    const lvl = foughtLadderRef.current;
+    if (!beltToken || !hero || lvl < 1) return;
+    ladderAwardSentRef.current = true;
+    const squads = (partyRef.current?.squads ?? [])
+      .map((s) => ({ kind: s.kind, survivors: s.members.filter((m) => m.hp01 > 0).length }))
+      .filter((s) => s.survivors > 0);
+    void awardGroundFightFn({ data: { token: beltToken, heroId: hero, level: lvl, squads } })
+      .then((res) => { if (res?.ok) setLadderUiLevel(lvl + 1); })
+      .catch(() => {});
+  }, [phase, beltToken]);
   // DOWN ACCRUAL (Nov 9 2026): the venue mirror (the frame loop reads
   // refs, not props) and this stand's own run mark — a fall's downId
   // carries it, so the same member falling in two stands of the same

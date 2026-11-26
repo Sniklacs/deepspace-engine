@@ -341,6 +341,54 @@ export function accrueBattleXpToRoster(
   return gains;
 }
 
+/**
+ * GROUND-FIGHT ACCRUAL (owner Nov 26 2026 — the First Fight ladder,
+ * game/ground/ground-ladder.ts): the troops standing on the ground
+ * with the hero earn from the ladder fight they survived. The ground
+ * party is a session force — its dead are never billed to the roster
+ * (standing ground truth), so there is no casualty walk to mirror:
+ * `survivorsByKind` is the living headcount per kind at the victory,
+ * credited to that kind's cohorts NEWEST FIRST (this module's own
+ * field-force order — the newest cohorts are the field force), and
+ * every cohort that supplied at least one survivor is stamped
+ * uniformly, exactly as the war accrual stamps it. Mutates cohort xp
+ * only — never counts. The caller ledgers the stamped cohorts
+ * (the ladder's own bank) from the returned gains.
+ */
+export function accrueGroundFightXpToRoster(
+  roster: TroopRoster,
+  survivorsByKind: Partial<Record<TroopType, number>>,
+  xpEach: number,
+): CohortXpGain[] {
+  const gains: CohortXpGain[] = [];
+  const per = Math.max(0, Math.floor(xpEach) || 0);
+  if (per <= 0) return gains;
+  for (const kind of Object.keys(survivorsByKind) as TroopType[]) {
+    let left = Math.max(0, Math.trunc(survivorsByKind[kind] ?? 0) || 0);
+    if (left <= 0) continue;
+    const ordered = [...roster.cohorts]
+      .filter((c) => c.count > 0 && c.type === kind)
+      .sort((a, b) => b.musteredAt - a.musteredAt);
+    for (const c of ordered) {
+      if (left <= 0) break;
+      const fought = Math.min(c.count, left);
+      left -= fought;
+      if (fought <= 0) continue;
+      const rankBefore = cohortRank(c);
+      c.xp = cohortXp(c) + per;
+      gains.push({
+        cohortId: c.id,
+        type: c.type,
+        survivors: fought,
+        xpEach: per,
+        rankBefore,
+        rankAfter: cohortRank(c),
+      });
+    }
+  }
+  return gains;
+}
+
 // ---------------------------------------------------------------------------
 // READING RANKS BACK — spreads and the deploy resolver
 // ---------------------------------------------------------------------------

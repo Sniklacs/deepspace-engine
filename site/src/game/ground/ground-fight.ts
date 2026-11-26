@@ -166,6 +166,38 @@ export const CHORUS_SQUAD: ReadonlyArray<{ kind: TroopType; standoff: number }> 
   { kind: "longeye", standoff: 34 },
 ];
 
+/** THE LADDER (owner Nov 26 2026): the First Fight button climbs —
+ *  every level up, the Chorus fields ONE MORE member and grows
+ *  stronger. PENCIL curve (the owner's pen): extra members cycle the
+ *  doctrine kinds below with standoffs cycling the base squad's own
+ *  band; member tier — the judge's strength knob, scaling both their
+ *  damage and their toughness — rises one every four levels. Level 1
+ *  is exactly CHORUS_SQUAD at tier 1: the first fight never changes. */
+export const LADDER_EXTRA_CYCLE: ReadonlyArray<{ kind: TroopType; standoff: number }> = [
+  { kind: "reaver", standoff: 21 },
+  { kind: "bulwark", standoff: 17 },
+  { kind: "longeye", standoff: 29 },
+  { kind: "thunder", standoff: 25 },
+  { kind: "warden", standoff: 33 },
+];
+
+/** The Chorus squad a ladder level fields: the base five plus one
+ *  more member per level climbed. */
+export function ladderSquadFor(level: number): { kind: TroopType; standoff: number }[] {
+  const l = Math.max(1, Math.trunc(level) || 1);
+  const specs = CHORUS_SQUAD.map((s) => ({ ...s }));
+  for (let i = 0; i < l - 1; i++) {
+    specs.push({ ...LADDER_EXTRA_CYCLE[i % LADDER_EXTRA_CYCLE.length] });
+  }
+  return specs;
+}
+
+/** The member tier a ladder level fields (PENCIL: +1 per four levels). */
+export function ladderTierFor(level: number): number {
+  const l = Math.max(1, Math.trunc(level) || 1);
+  return 1 + Math.floor((l - 1) / 4);
+}
+
 /** Figure metrics per kind (meters) — the view draws bodies at these. */
 export const FIGURE_METRICS: Record<string, { height: number; width: number }> = {
   bulwark: { height: 1.98, width: 0.86 },
@@ -596,10 +628,13 @@ export function createFight(
   fightIndex = 0,
   turrets: FightTurret[] = [],
   vehicles: FightVehicle[] = [],
+  ladderLevel = 1,
 ): FightState {
   const hero = scene.spawn;
-  const members: ChorusMember[] = CHORUS_SQUAD.map((spec, i) => {
-    const spread = (i - (CHORUS_SQUAD.length - 1) / 2) * 13;
+  const squad = ladderSquadFor(ladderLevel);
+  const memberTier = ladderTierFor(ladderLevel);
+  const members: ChorusMember[] = squad.map((spec, i) => {
+    const spread = (i - (squad.length - 1) / 2) * 13;
     const jitterX = (hash01(`${seedKey}:fight${fightIndex}:${i}:x`) - 0.5) * 10;
     const depthJitter = hash01(`${seedKey}:fight${fightIndex}:${i}:d`) * 14;
     const x = Math.max(-FIELD_W / 2 + 8, Math.min(FIELD_W / 2 - 8, hero.x + spread + jitterX));
@@ -609,7 +644,7 @@ export function createFight(
     return {
       id: `chorus-${i}`,
       kind: spec.kind,
-      tier: 1,
+      tier: memberTier,
       x,
       z,
       hp01: 1,

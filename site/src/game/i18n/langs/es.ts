@@ -4929,6 +4929,7 @@ export const es: Catalogue = {
   "escort.field.sanctuary": "el Santuario Samitra",
   "escort.field.lab": "el Laboratorio",
   "escort.field.beachhead": "la Cabeza de Playa",
+  "escort.field.ground": "el Terreno",
   "escort.unassigned": "Sin Escolta asignado",
   "escort.currentEscort": "Escolta de {field}: {name}",
   "escort.pickHero": "Elige un héroe…",

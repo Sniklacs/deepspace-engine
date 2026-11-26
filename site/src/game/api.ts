@@ -62,6 +62,7 @@ import { fetchOracleStanding } from "./raid-delivery";
 import { serverRegistry } from "./server-registry";
 import { WORLD_CONFIG_PUBLIC } from "./world-config";
 import { assignFieldHero, deferFieldAssignment, type EscortFieldId } from "./escort";
+import { applyLadderReset, applyLadderVictory } from "./ground/ground-ladder";
 import {
   applyMechSeatAwards,
   applyPilotXpAwards,
@@ -3440,7 +3441,7 @@ const oracleWorldStandingFn = createServerFn({ method: "POST" }).validator(
 // player manually changes it. Eligibility is re-validated server-side
 // against the earned roster; a hero holds at most one field.
 const assignFieldHeroFn = createServerFn({ method: "POST" }).validator(
-  z.object({ token: z.string(), field: z.enum(["helm", "exploration", "barracks", "sanctuary", "lab", "beachhead"]), heroId: z.string().nullable() })
+  z.object({ token: z.string(), field: z.enum(["helm", "exploration", "barracks", "sanctuary", "lab", "beachhead", "ground"]), heroId: z.string().nullable() })
 ).handler(async ({ data }): Promise<GameResult> => {
   const accountId = await accountForToken(data.token);
   if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
@@ -4054,6 +4055,60 @@ const awardPilotXpFn = createServerFn({ method: "POST" }).validator(
       seatedShipPilotId: shipFit.pilotId ?? null,
     });
   }
+  const saved = await saveActiveState(accountId, st);
+  if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
+  return { ok: true, state: publicState(st) };
+});
+
+// THE FIRST-FIGHT LADDER (owner Nov 26 2026; game/ground/ground-ladder.ts):
+// the ground's victory report — the client names the hero it stood in,
+// the ladder level it fought, and the party's living headcount per kind;
+// applyLadderVictory judges all three against the server's own records
+// (the hero must hold a ground-family post; the level must be the one
+// the ladder is offering) and pays through the game's own paths: hero
+// XP via grantHeroXpTo under its caps, troop XP onto the roster's
+// cohorts, codices + warplates into the real balances. Every XP point
+// is banked in the ladder's own ledger — the reset's only prey.
+const awardGroundFightFn = createServerFn({ method: "POST" }).validator(
+  z.object({
+    token: z.string(),
+    heroId: z.string().min(1),
+    level: z.number().int().min(1).max(999),
+    squads: z.array(z.object({
+      kind: z.enum(["bulwark", "reaver", "longeye", "thunder", "warden"]),
+      survivors: z.number().int().min(0).max(3),
+    })).max(8),
+  })
+).handler(async ({ data }): Promise<GameResult> => {
+  const accountId = await accountForToken(data.token);
+  if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
+  const st = await loadActiveState(accountId);
+  if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
+  const survivorsByKind: Partial<Record<TroopType, number>> = {};
+  for (const s of data.squads) {
+    survivorsByKind[s.kind] = (survivorsByKind[s.kind] ?? 0) + s.survivors;
+  }
+  const res = applyLadderVictory(st, data.heroId, data.level, survivorsByKind, Date.now());
+  if (!res.ok) return { ok: false, error: res.error };
+  const saved = await saveActiveState(accountId, st);
+  if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
+  return { ok: true, state: publicState(st) };
+});
+
+// THE LADDER RESET — THE COMEBACK (owner Nov 26 2026): the player
+// sends his ladder back to the First Fight and pays the struck price —
+// 90% of the XP the ladder itself banked (hero + troops), computed
+// server-side from the ledger alone. Codices and warplates the ladder
+// paid are kept; nothing earned anywhere else is touched.
+const resetGroundLadderFn = createServerFn({ method: "POST" }).validator(
+  z.object({ token: z.string() })
+).handler(async ({ data }): Promise<GameResult> => {
+  const accountId = await accountForToken(data.token);
+  if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
+  const st = await loadActiveState(accountId);
+  if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
+  const res = applyLadderReset(st);
+  if (!res.ok) return { ok: false, error: res.error };
   const saved = await saveActiveState(accountId, st);
   if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
   return { ok: true, state: publicState(st) };
@@ -9275,6 +9330,8 @@ export {
   oracleWorldStandingFn,
   assignFieldHeroFn,
   deferFieldAssignmentFn,
+  awardGroundFightFn,
+  resetGroundLadderFn,
   applyVehicleFitFn,
   keeperAttendFn,
   vehicleMachinesSyncFn,

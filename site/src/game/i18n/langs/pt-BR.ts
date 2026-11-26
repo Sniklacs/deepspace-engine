@@ -4914,6 +4914,7 @@ export const ptBR: Catalogue = {
   "escort.field.sanctuary": "o Santuário Samitra",
   "escort.field.lab": "o Laboratório",
   "escort.field.beachhead": "a Cabeça de Praia",
+  "escort.field.ground": "o Terreno",
   "escort.unassigned": "Nenhum Escolta fixado",
   "escort.currentEscort": "Escolta de {field}: {name}",
   "escort.pickHero": "Escolha um herói…",

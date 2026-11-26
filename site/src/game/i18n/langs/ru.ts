@@ -4923,6 +4923,7 @@ export const ru: Catalogue = {
   "escort.field.sanctuary": "Святилище Самитры",
   "escort.field.lab": "Лаборатория",
   "escort.field.beachhead": "Плацдарм",
+  "escort.field.ground": "Земля",
   "escort.unassigned": "Эскорт не назначен",
   "escort.currentEscort": "Эскорт поля {field}: {name}",
   "escort.pickHero": "Выберите героя…",

@@ -4951,6 +4951,7 @@ export const fa: Catalogue = {
   "escort.field.sanctuary": "زیارتگاه سامیترا",
   "escort.field.lab": "آزمایشگاه",
   "escort.field.beachhead": "سرپل",
+  "escort.field.ground": "زمین",
   "escort.unassigned": "اسکورتی منصوب نشده است",
   "escort.currentEscort": "اسکورتِ {field}: {name}",
   "escort.pickHero": "قهرمانی را برگزینید…",
