@@ -239,7 +239,6 @@ export const TEX_TURRET_WRECK_BY_KIND: Record<string, number> = {
   "rocket-turret": TEX.turretRocketWreck,
   "targeting-array": TEX.turretArrayWreck,
   "radar-tower": TEX.turretRadarWreck,
-  "small-radar": TEX.turretRadarWreck,
   "graviton-turret": TEX.turretGravitonWreck,
   "trebuchet": TEX.turretTrebuchetWreck,
   "beam-turret": TEX.turretBeamWreck,
@@ -266,7 +265,6 @@ export const TEX_TURRET_BY_KIND: Record<string, number> = {
   "rocket-turret": TEX.turretRocket,
   "targeting-array": TEX.turretArray,
   "radar-tower": TEX.turretRadar,
-  "small-radar": TEX.turretRadar,
   "graviton-turret": TEX.turretGraviton,
   "trebuchet": TEX.turretTrebuchet,
   "beam-turret": TEX.turretBeam,
@@ -970,17 +968,15 @@ export function compassDeg(yaw: number): number {
 
 // ---- cameras (owner amendment, Oct 24 2026 14:38 EDT: BOTH skins) ------------
 //
-// The ground serves three cameras over ONE body and ONE set of controls:
+// The ground serves two cameras over ONE body and ONE set of controls:
 //   FIRST — in the hero's eyes (eye height, head-bob).
 //   THIRD — behind/above the hero, who stands visible on the ground.
-//   OVERLAND — the survey vantage (owner, Nov 26 2026): risen above
-//   the hero's stand, pitched down over his own land (below).
 // The joystick and the look-drag drive the same yaw in both; the switch
 // is a view change, never a control change. These helpers stay pure so
 // the seam the sequels build on (Chorus bodies on this ground, a weapon
 // in the hero's hands, the first fight) is math, not component glue.
 
-export type CameraMode = "first" | "third" | "overland";
+export type CameraMode = "first" | "third";
 
 export interface CameraPose {
   x: number;
@@ -1051,49 +1047,6 @@ export function thirdPersonCamera(pose: Pose, boxes: GroundBox[], boomScale = 1,
     height: cy,
     yaw: pose.yaw,
     pitch: Math.max(-PITCH_MAX, Math.min(PITCH_MAX, lookPitch + pose.pitch)),
-  };
-}
-
-/** THE OVERLAND STAND (owner, Nov 26 2026): the third camera — a
- *  vantage over the hero's own stand. He stays where he stands; the
- *  camera rises OVERLAND_HEIGHT_M above him and pulls
- *  OVERLAND_BACK_M back along his facing, pitched down over the
- *  land: his section reads whole — plots, guns, the door, the shore
- *  — inside the renderer's own haze (FAR 300 m; the shore stands
- *  ~290 m from the rear-center vantage). His yaw is the survey:
- *  look-drag turns the stand a full 360°. His look pitch tilts
- *  inside the survey band only (OVERLAND_PITCH_MIN..MAX, both
- *  downward — an overland stand never reads sky): level pitch reads
- *  the band's heart, the full look range sweeps it end to end.
- *  Height comes back hero-relative like the third-person rig's —
- *  the view loop stands it on the hero's terrain, unchanged. No
- *  box march: at this height nothing on the field can swallow the
- *  camera, and a vantage that dodges behind concrete would lie
- *  about where it stands. */
-export const OVERLAND_HEIGHT_M = 46;
-export const OVERLAND_BACK_M = 18;
-export const OVERLAND_PITCH_MIN = -1.15; // steepest read: ~66° down
-export const OVERLAND_PITCH_MAX = -0.18; // shallowest read: ~10° down
-export const OVERLAND_PITCH_BASE = -0.62; // the band's heart: ~36° down
-
-export function overlandCamera(pose: Pose): CameraPose {
-  const fx = Math.sin(pose.yaw);
-  const fz = Math.cos(pose.yaw);
-  // The hero's own look pitch (clamped ±PITCH_LIMIT by the look
-  // controls, ±~1.4 rad) sweeps the survey band: normalise it to
-  // 0..1 over ±PITCH_MAX*4 so ordinary look angles land mid-band
-  // and only a deliberate full tilt reaches the ends.
-  const sweep = Math.max(-1, Math.min(1, pose.pitch / (PITCH_MAX * 4)));
-  const pitch =
-    sweep >= 0
-      ? OVERLAND_PITCH_BASE + sweep * (OVERLAND_PITCH_MAX - OVERLAND_PITCH_BASE)
-      : OVERLAND_PITCH_BASE + sweep * (OVERLAND_PITCH_BASE - OVERLAND_PITCH_MIN);
-  return {
-    x: pose.x - fx * OVERLAND_BACK_M,
-    z: pose.z - fz * OVERLAND_BACK_M,
-    height: OVERLAND_HEIGHT_M,
-    yaw: pose.yaw,
-    pitch,
   };
 }
 

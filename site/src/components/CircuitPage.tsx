@@ -136,10 +136,6 @@ export interface CircuitPageProps {
   /** SITE LAUNCH PAD (owner 2026-10-16): node sheets commit exploration
    *  launches in place, through the same launchFn the hangar uses. */
   onLaunchExpedition?: (zoneId: string, scientists: number) => void;
-  /** THE EXPLORATION QUEUE (Hans, Nov 26 2026): the pad's line-up door. */
-  onQueueExpedition?: (zoneId: string, scientists: number) => void;
-  onDropQueuedRun?: (itemId: string) => void;
-  onClearExplorationQueue?: () => void;
   /** The pad's shortage pop-up BUILD step — the page's craft verb. */
   onCraft?: (kind: import("../game/engine").CraftKind, count: number) => Promise<unknown> | unknown;
   /** PREPARE WALKS (owner 2026-10-24): the pad's Prepare door — the host
@@ -185,9 +181,6 @@ export function CircuitPage({
   now,
   onBeginResearch,
   onLaunchExpedition,
-  onQueueExpedition,
-  onDropQueuedRun,
-  onClearExplorationQueue,
   onCraft,
   onPrepareExpedition,
   sheetZoneId,
@@ -1080,7 +1073,7 @@ export function CircuitPage({
       </Sheet>
 
       {/* node Sheet — the territory's story + published ground data (no war state) */}
-      <NodeSheet node={selNode} state={state} now={now} satCovered={satCovered} onOpenLab={onOpenLab} onBeginResearch={onBeginResearch} onLaunchExpedition={onLaunchExpedition} onQueueExpedition={onQueueExpedition} onDropQueuedRun={onDropQueuedRun} onClearExplorationQueue={onClearExplorationQueue} onCraft={onCraft} onPrepareExpedition={onPrepareExpedition} onBuySupplies={onLedger} onRespondToRaid={onRespondToRaid} onEnterSite={(zone) => { setSiteGroundZone(zone); setSel(null); }} onClose={() => { setSel(null); }} />
+      <NodeSheet node={selNode} state={state} now={now} satCovered={satCovered} onOpenLab={onOpenLab} onBeginResearch={onBeginResearch} onLaunchExpedition={onLaunchExpedition} onCraft={onCraft} onPrepareExpedition={onPrepareExpedition} onBuySupplies={onLedger} onRespondToRaid={onRespondToRaid} onEnterSite={(zone) => { setSiteGroundZone(zone); setSel(null); }} onClose={() => { setSel(null); }} />
 
       {/* THE SITE BUILD: the site's own ground, walked in person. */}
       {siteGroundZone && (
@@ -1557,7 +1550,7 @@ function CircuitAlertStrip({ raid, nodeName, now, onRespond, onOpenNode }: {
 }
 
 /* ---------------- node Sheet (the territory's story — no war state) ---------------- */
-function NodeSheet({ node, state, now, satCovered, onOpenLab, onBeginResearch, onLaunchExpedition, onQueueExpedition, onDropQueuedRun, onClearExplorationQueue, onCraft, onPrepareExpedition, onBuySupplies, onRespondToRaid, onEnterSite, onClose }: {
+function NodeSheet({ node, state, now, satCovered, onOpenLab, onBeginResearch, onLaunchExpedition, onCraft, onPrepareExpedition, onBuySupplies, onRespondToRaid, onEnterSite, onClose }: {
   node?: AtlasNode;
   state: GameState;
   now?: number;
@@ -1565,9 +1558,6 @@ function NodeSheet({ node, state, now, satCovered, onOpenLab, onBeginResearch, o
   onOpenLab?: () => void;
   onBeginResearch?: (techId: string, leaderId: string) => void;
   onLaunchExpedition?: (zoneId: string, scientists: number) => void;
-  onQueueExpedition?: (zoneId: string, scientists: number) => void;
-  onDropQueuedRun?: (itemId: string) => void;
-  onClearExplorationQueue?: () => void;
   /** The pad's shortage pop-up BUILD step — the page's craft verb. */
   onCraft?: (kind: import("../game/engine").CraftKind, count: number) => Promise<unknown> | unknown;
   /** PREPARE WALKS (owner 2026-10-24): the pad's Prepare door, hosted. */
@@ -1728,9 +1718,6 @@ function NodeSheet({ node, state, now, satCovered, onOpenLab, onBeginResearch, o
                 state={state}
                 zone={padZone}
                 onLaunch={onLaunchExpedition}
-                onQueueRun={onQueueExpedition}
-                onDropQueuedRun={onDropQueuedRun}
-                onClearExplorationQueue={onClearExplorationQueue}
                 onCraft={onCraft}
                 onPrepare={onPrepareExpedition ? (zone, sci) => onPrepareExpedition(zone.id, sci) : undefined}
                 onBuySupplies={onBuySupplies}

@@ -45,7 +45,7 @@ describe("turret info — class comes from the roster's sight ledger", () => {
       const label = turretClassOf(spec).label;
       if (spec.sight === "arcing") expect(label).toBe("ARTILLERY");
       else if (spec.sight === "direct") expect(label).toBe("LINE OF SIGHT");
-      else if (spec.sight === "field" && kind !== "radar-tower" && kind !== "small-radar") expect(label).toBe("RADIUS");
+      else if (spec.sight === "field" && kind !== "radar-tower") expect(label).toBe("RADIUS");
       else if (spec.sight === null) expect(label).toBe("SUPPORT");
     }
   });
@@ -71,7 +71,7 @@ describe("turret info — numbers are the living constants, re-derived", () => {
     for (const kind of TURRET_KINDS) {
       const spec = TURRETS[kind];
       if (spec.rangeM > 0) {
-        const label = kind === "radar-tower" || kind === "small-radar" ? "SEES OUT TO" : "RANGE";
+        const label = kind === "radar-tower" ? "SEES OUT TO" : "RANGE";
         expect(row(kind, label)).toBe(`${spec.rangeM.toLocaleString("en-US")} m`);
       } else {
         expect(row(kind, "WORKS ON")).toBe("This bunker only");

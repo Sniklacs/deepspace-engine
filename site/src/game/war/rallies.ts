@@ -668,11 +668,6 @@ export function launchRallyBattle(
   state: GameState,
   r: Rally,
   now: number,
-  /** THE REINFORCEMENT BIN (owner Nov 26 2026): the launching
-   *  colony's supply choice, stamped on the battle for its own
-   *  squads (the toggle on the rally door). Other pledgers' sides
-   *  read their own standing defaults. */
-  binSupplyChoice?: { colonyId: string; enabled: boolean },
 ): { ok: true; battle: Battle } | { ok: false; error: string } {
   const force = rallyForce(r);
   const attacker: CommittedForce = {
@@ -694,15 +689,7 @@ export function launchRallyBattle(
     fobStage: 0,
   };
   const battle = createBattle(
-    {
-      zoneId: r.target.zoneId,
-      zoneName: r.target.label,
-      attacker,
-      defender,
-      binSupply: binSupplyChoice
-        ? [{ side: "attacker", colonyId: binSupplyChoice.colonyId, enabled: binSupplyChoice.enabled }]
-        : undefined,
-    },
+    { zoneId: r.target.zoneId, zoneName: r.target.label, attacker, defender },
     now,
   );
   // One rally segment per pledger: casualties bill the right bodies.
@@ -752,10 +739,6 @@ export function launchRally(
   rallyId: string,
   actorId: string,
   now: number,
-  /** THE REINFORCEMENT BIN (owner Nov 26 2026): the launcher's
-   *  supply toggle from the rally door. Absent = unstamped (the
-   *  launcher's standing bin default rules his squads). */
-  binSupply?: boolean,
 ): AllianceResult<Battle> {
   const r = rallyOf(state, rallyId);
   if (!r) return { ok: false, error: "That rally doesn't exist." };
@@ -770,12 +753,7 @@ export function launchRally(
   if (force.troops <= 0 && force.heroes.length === 0) {
     return { ok: false, error: "An empty rally marches nowhere — wait for pledges." };
   }
-  const built = launchRallyBattle(
-    state,
-    r,
-    now,
-    binSupply !== undefined ? { colonyId: actorId, enabled: binSupply } : undefined,
-  );
+  const built = launchRallyBattle(state, r, now);
   if (!built.ok) return { ok: false, error: built.error };
   const battle = built.battle;
   r.state = "launched";

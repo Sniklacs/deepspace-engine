@@ -170,7 +170,6 @@ function GlobeSection({ state }: { state: GameState }) {
         onLearn={() => {}}
         onHall={() => {}}
         onOracle={() => {}}
-        onUnbound={() => {}}
         onReports={() => {}}
         onMailbox={() => {}}
         onOpenStores={() => {}}

@@ -724,7 +724,7 @@ export function resolveGleanRun(
 }
 
 /** Scout probe research cost (codices) and duration. Tunable. */
-export const SCOUT_TECH_CODICES = 5;
+export const SCOUT_TECH_CODICES = 10;
 export const SCOUT_TECH_DURATION_MS = 60_000;
 
 /* ── Jump ships (design/abandoned-colonies-world-map.md §10) ── */

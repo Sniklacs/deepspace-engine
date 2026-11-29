@@ -78,7 +78,6 @@ import {
 } from "../../game/war/troop-xp";
 import { cradleTier } from "../../game/engine";
 import { getMusterTech } from "../../game/research";
-import { troopQueueLedger } from "../../game/queues";
 import { raceFamilies, weaponStats, modelName, type WeaponType, type WeaponTier } from "../../game/armory";
 import { ESCORT_FIELDS, assignedEscortId, type EscortFieldId } from "../../game/escort";
 import { HERO_BY_ID } from "../../game/heroes-data";
@@ -165,7 +164,6 @@ const FIELD_LABEL: Record<EscortFieldId, string> = {
 
 export default function BarracksRoom({
   state, now, raceId, onLeave, onNavigate, onOpenMailbox, onAssignField, onSaveFormationPlan, onMuster,
-  onQueueTroops, onDropQueuedTroops, onClearTroopQueue,
 }: {
   state: GameState;
   now: number;
@@ -178,12 +176,6 @@ export default function BarracksRoom({
   /** The game's real muster verb — play.tsx wires musterTroopsFn,
    *  the same door the Troops tab fires. */
   onMuster: (type: TroopType, count: number, tier?: TroopTier) => void;
-  /** THE BUILD QUEUE (Hans, Nov 26 2026) — play.tsx wires queuesFn:
-   *  line a muster up behind the running lines; it starts (and is
-   *  charged) when its line frees, inside the 24-hour queue clock. */
-  onQueueTroops?: (type: TroopType, count: number, tier?: TroopTier) => void;
-  onDropQueuedTroops?: (itemId: string) => void;
-  onClearTroopQueue?: () => void;
 }) {
   const [face, setFace] = useState<"cave" | "quarters">("cave");
   const labPainting = roomHasLabPainting("barracks", raceId);
@@ -202,7 +194,7 @@ export default function BarracksRoom({
           className="pointer-events-none absolute inset-0 h-full w-full object-cover" />
       ) : null}
       {face === "cave"
-        ? <Cave state={state} now={now} onMuster={onMuster} onQueueTroops={onQueueTroops} onDropQueuedTroops={onDropQueuedTroops} onClearTroopQueue={onClearTroopQueue} onToQuarters={() => setFace("quarters")} />
+        ? <Cave state={state} now={now} onMuster={onMuster} onToQuarters={() => setFace("quarters")} />
         : <Quarters state={state} onToCave={() => setFace("cave")} onNavigate={onNavigate}
             onOpenMailbox={onOpenMailbox} onAssignField={onAssignField} onSaveFormationPlan={onSaveFormationPlan} />}
       {/* HOLDING SKIN PLATE — stands only where the race's troops
@@ -234,13 +226,10 @@ function fmtSpan(ms: number): string {
   return `${Math.floor(h / 24)}d ${h % 24}h`;
 }
 
-function Cave({ state, now, onMuster, onQueueTroops, onDropQueuedTroops, onClearTroopQueue, onToQuarters }: {
+function Cave({ state, now, onMuster, onToQuarters }: {
   state: GameState;
   now: number;
   onMuster: (type: TroopType, count: number, tier?: TroopTier) => void;
-  onQueueTroops?: (type: TroopType, count: number, tier?: TroopTier) => void;
-  onDropQueuedTroops?: (itemId: string) => void;
-  onClearTroopQueue?: () => void;
   onToQuarters: () => void;
 }) {
   const [idx, setIdx] = useState(0);
@@ -402,22 +391,6 @@ function Cave({ state, now, onMuster, onQueueTroops, onDropQueuedTroops, onClear
     setNote(`Mustering — ${mCount} ${label(kind)} at Tier ${mTier} take their places in ${fmtSpan(mMs)}. They join as Runts; their levels are earned in battle.`);
     onMuster(kind, mCount, mTier);
   };
-
-  /** THE LINE-UP stone (Hans, Nov 26 2026) — the same pick, queued:
-   *  the order stands in the build line and starts when its kind's
-   *  line frees; supplies are charged when it STARTS, never now, so
-   *  a short purse lines up anyway and the line holds with its reason
-   *  carved on the ledger until the purse fills. */
-  const fireQueue = () => {
-    if (!onQueueTroops) return;
-    if (!tierOpen) {
-      setNote(`Tier ${mTier} is locked — research «${gateName ?? gateTechId}» in the Lab to open it.`);
-      return;
-    }
-    setNote(`Lined up — ${mCount} ${label(kind)} at Tier ${mTier} stand in the build queue. They start when the line frees; the queue's clock holds ${queueLedger.workSpan} of work, room for ${queueLedger.roomSpan} more.`);
-    onQueueTroops(kind, mCount, mTier);
-  };
-  const queueLedger = troopQueueLedger(state, now);
 
   return (
     <>
@@ -761,43 +734,6 @@ function Cave({ state, now, onMuster, onQueueTroops, onDropQueuedTroops, onClear
           }}>
           ⚒ Muster {mCount} {label(kind)} · T{mTier}
         </button>
-        {onQueueTroops ? (
-          <button type="button" data-testid="cave-muster-queue-fire" onClick={fireQueue}
-            className="mt-1 w-full touch-manipulation py-1.5 text-center text-[12px] font-black uppercase tracking-widest text-sky-100 active:translate-y-0.5"
-            style={{
-              borderRadius: "46% 54% 52% 48% / 58% 44% 56% 42%",
-              background: "radial-gradient(ellipse at 50% 30%, rgba(80,170,255,.25), rgba(8,10,16,.88) 74%)",
-              boxShadow: "inset 0 0 14px rgba(0,0,0,.8), 0 0 14px rgba(90,170,255,.20)",
-              textShadow: "0 2px 8px rgba(0,0,0,.95)",
-            }}>
-            📚 Line up {mCount} {label(kind)} · T{mTier}
-          </button>
-        ) : null}
-        {queueLedger.items.length > 0 ? (
-          <div className="mt-1 text-right text-[12px] leading-snug text-white/85" data-testid="cave-build-queue"
-            style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
-            <p className="font-bold uppercase tracking-widest text-sky-100/85 text-[11px]">Build queue — {queueLedger.workSpan} lined up · room {queueLedger.roomSpan}</p>
-            {queueLedger.items.map((item) => (
-              <p key={item.id} className="flex items-baseline justify-end gap-2">
-                <span>{item.count} × {item.label} T{item.tier} · {item.span}</span>
-                {onDropQueuedTroops ? (
-                  <button type="button" aria-label={`Drop ${item.count} ${item.label} from the build queue`}
-                    onClick={() => onDropQueuedTroops(item.id)}
-                    className="touch-manipulation bg-transparent px-1 font-black text-white/60">✕</button>
-                ) : null}
-              </p>
-            ))}
-            {queueLedger.waitingReason ? (
-              <p className="font-semibold text-amber-200/95">⏸ {queueLedger.waitingReason}</p>
-            ) : null}
-            {onClearTroopQueue ? (
-              <button type="button" onClick={onClearTroopQueue}
-                className="touch-manipulation bg-transparent text-[11px] font-bold uppercase tracking-widest text-white/55">
-                Clear the line
-              </button>
-            ) : null}
-          </div>
-        ) : null}
         {note ? (
           <p role="status" data-testid="cave-muster-note" className="mt-1 text-right text-[12px] leading-snug text-amber-100/95"
             style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>{note}</p>

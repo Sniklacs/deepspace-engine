@@ -331,13 +331,36 @@ export function troopAnimSheet(
   let p = animSheetCache.get(def.src);
   if (!p) {
     p = (async () => {
+      // ANIMPROBE (freeze-hunt, TEMPORARY): second-level loader
+      // events, recorded only when GroundView's probe armed the
+      // window.__animSheetEvents array (?animprobe=1); inert otherwise.
+      const sheetEvent = (stage: string, extra?: Record<string, unknown>): void => {
+        try {
+          const w = window as unknown as { __animSheetEvents?: unknown[] };
+          if (Array.isArray(w.__animSheetEvents) && w.__animSheetEvents.length < 300) {
+            w.__animSheetEvents.push({ src: def.src, stage, ...extra });
+          }
+        } catch { /* probe must never break the loader */ }
+      };
+      sheetEvent("start");
       const img = await loadImage(def.src);
-      if (!img || !img.naturalWidth || !img.naturalHeight) return null;
+      if (!img) {
+        sheetEvent("img-null");
+        return null;
+      }
+      if (!img.naturalWidth || !img.naturalHeight) {
+        sheetEvent("img-zero", { w: img.naturalWidth, h: img.naturalHeight });
+        return null;
+      }
       const canvas = document.createElement("canvas");
       canvas.width = Math.round(img.naturalWidth * TROOP_ANIM_LOAD_SCALE);
       canvas.height = Math.round(img.naturalHeight * TROOP_ANIM_LOAD_SCALE);
       const g = canvas.getContext("2d");
-      if (!g) return null;
+      if (!g) {
+        sheetEvent("ctx-null");
+        return null;
+      }
+      sheetEvent("ok", { w: img.naturalWidth, h: img.naturalHeight });
       g.drawImage(img, 0, 0, canvas.width, canvas.height);
       const frameW = def.frameW * TROOP_ANIM_LOAD_SCALE;
       const frameH = def.frameH * TROOP_ANIM_LOAD_SCALE;

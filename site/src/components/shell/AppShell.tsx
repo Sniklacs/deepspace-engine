@@ -76,7 +76,6 @@ export default function AppShell({
   onLearn,
   onHall,
   onOracle,
-  onUnbound,
   onReports,
   onMailbox,
   onOpenStores,
@@ -106,8 +105,6 @@ export default function AppShell({
   onHall: () => void;
   /** THE ORACLE HALL DOOR (owner 2026-10-22) — opens the Oracle Hall overlay */
   onOracle: () => void;
-  /** THE UNBOUND PAGE DOOR (owner 2026-11-26) — opens the Unbound Page overlay */
-  onUnbound: () => void;
   onReports: () => void;
   /** opens the mailbox sheet (owner 2026-10-03) */
   onMailbox: () => void;
@@ -220,7 +217,6 @@ export default function AppShell({
         onLearn={onLearn}
         onHall={onHall}
         onOracle={onOracle}
-        onUnbound={onUnbound}
         onReports={onReports}
         onMailbox={onMailbox}
         onOpenStores={onOpenStores}

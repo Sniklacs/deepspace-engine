@@ -116,10 +116,6 @@ const EXTRA_NAMES: Record<string, string> = {
 /** The turrets.md §0 build ladder, minutes per kind (cap 10 — law). */
 export const TURRET_BUILD_MINUTES: Record<string, number> = {
   chaingun: 2,
-  // The Small Radar (Hans, Nov 26 2026): its pack cost reads from the
-  // TURRETS spec (supplies 20) via turretPackSpec — only the clock
-  // lives here, on the longeye-post's rung.
-  "small-radar": 3,
   "longeye-post": 3,
   "supply-turret": 3,
   "plasma-lance": 4,

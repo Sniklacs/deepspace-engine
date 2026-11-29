@@ -251,14 +251,6 @@ const SUPPORT: readonly WeaponDef[] = [
     bill: { warplate: 6, embers: 2, chipsets: 3, plasma: 1 },
   },
   {
-    id: "small-radar", name: "Small Radar", family: "radar", cls: "support", kind: "kinetic",
-    damage: 0, ratePerMin: 0, rangeM: 0, arcDeg: 0, deadZoneM: 0,
-    seats: ["emplaced"],
-    effect: "The first sensor. Half the tower's eye — sees early, so a young colony is never blind.",
-    counter: { note: "Short reach is its honesty: what stands beyond two and a half miles, it never claimed to see." },
-    bill: { chipsets: 3, plasma: 1 },
-  },
-  {
     id: "aegis-interceptor", name: "Aegis Interceptor", family: "aegis", cls: "support", kind: "kinetic",
     damage: 0, ratePerMin: 0, rangeM: 0, arcDeg: 0, deadZoneM: 0,
     seats: ["emplaced"],

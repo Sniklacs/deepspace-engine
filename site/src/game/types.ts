@@ -472,13 +472,6 @@ export interface GameState {
    *  them locally — plus any friendly paints delivered into this
    *  book. One standing paint per painter; expiry judged at read. */
   targetPaints?: import("./target-paint").PaintRecord[];
-  /** SHIPBOARD PAINTS (ship-fire-control.ts, Nov 26 2026): the
-   *  gunner's painted list for THIS colony's command ship — plural
-   *  marks laid from the logistics rundown, standing between the
-   *  Logistics and Gunner stations. Same PaintRecord shape and word
-   *  as targetPaints; that book keeps its one-mark turret
-   *  designation law, this one is the ship's own fire control. */
-  shipPaints?: import("./target-paint").PaintRecord[];
   /** JAMS (ew.ts, crew-lines build Nov 9 2026): marks standing on
    *  heroes this colony fields — a jammed hero's presence readings
    *  degrade through applyJamToReading wherever this book is the
@@ -603,12 +596,6 @@ export interface GameState {
    *  driver. Server-true like every real record: it survives reload.
    *  Absent/null = no course laid in. */
   officerCourse?: import("./officer-course").OfficerCourse | null;
-  /** THE PLAYER'S QUEUES (Hans, Nov 26 2026; game/queues.ts): the
-   *  troop build line, the research stack, and the exploration line —
-   *  each holding at most a rolling 24 hours of work, worked by the
-   *  advance loop's drivers in engine.ts. Server-true like every real
-   *  record: it survives reload. Absent/null = nothing lined up. */
-  queues?: import("./queues").ColonyQueues | null;
   /** Fields whose first-entry assignment pop-up the player deferred —
    *  the pop-up does not nag twice; the field's surface keeps its own
    *  standing assign door. Work done while deferred seasons nobody. */
@@ -991,16 +978,6 @@ export interface GameState {
    *  beachhead — contested ground changes hands, the book doesn't.
    *  Optional for migration: initialized by ensureBunkerPresets. */
   bunkerPresets?: import("./war/bunker-presets").BunkerPresetBook;
-  /** THE REINFORCEMENT BIN (owner Nov 26 2026) — the held pool of
-   *  squads earmarked as battle reinforcements, the finished-troop
-   *  routing default, and the muster waypoint (war/reinforcement-
-   *  bin.ts). Optional for migration: initialized by
-   *  ensureReinforcementBin on first advance. */
-  reinforcementBin?: import("./war/reinforcement-bin").ReinforcementBin;
-  /** BATTLE / LOSS COMPENSATION (owner Nov 26 2026) — the package book
-   *  + daily-cap ledger for war/compensation.ts's three-door judge.
-   *  Optional for migration: initialized by ensureCompensation. */
-  compensation?: import("./war/compensation").CompensationState;
   /** THE BARRACKS HERO (owner revision 2026-10-22) — the hero
    *  assigned to the Barracks: the military training arm, with
    *  per-hero locked-in training experience (war/barracks-hero.ts).

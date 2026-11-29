@@ -62,8 +62,6 @@ export const TURRET_PAINTINGS: Record<TurretKind, string> = {
   "targeting-array": "/art/turrets/targeting-array.webp",
   "aegis-interceptor": "/art/turrets/aegis-interceptor.webp",
   "radar-tower": "/art/turrets/radar-tower.webp",
-  // ART GAP (Hans, Nov 26 2026): the Small Radar wears the tower's art family until its own painting is drawn.
-  "small-radar": "/art/turrets/small-radar.webp", // the tower's painting, copied — its own face is owed (art gap, checkpoint)
   "graviton-turret": "/art/turrets/graviton-turret.webp",
   "trebuchet": "/art/turrets/trebuchet.webp",
   "beam-turret": "/art/turrets/beam-turret.webp",
@@ -82,7 +80,6 @@ export const TURRET_SPRITES: Record<TurretKind, string> = {
   "targeting-array": "/art/turrets/sprites/targeting-array.webp",
   "aegis-interceptor": "/art/turrets/sprites/aegis-interceptor.webp",
   "radar-tower": "/art/turrets/sprites/radar-tower.webp",
-  "small-radar": "/art/turrets/sprites/small-radar.webp",
   "graviton-turret": "/art/turrets/sprites/graviton-turret.webp",
   "trebuchet": "/art/turrets/sprites/trebuchet.webp",
   "beam-turret": "/art/turrets/sprites/beam-turret.webp",
@@ -101,7 +98,6 @@ export const TURRET_WRECK_PAINTINGS: Record<TurretKind, string> = {
   "targeting-array": "/art/turrets/wrecks/targeting-array-wreck.webp",
   "aegis-interceptor": "/art/turrets/wrecks/aegis-interceptor-wreck.webp",
   "radar-tower": "/art/turrets/wrecks/radar-tower-wreck.webp",
-  "small-radar": "/art/turrets/wrecks/small-radar-wreck.webp",
   "graviton-turret": "/art/turrets/wrecks/graviton-turret-wreck.webp",
   "trebuchet": "/art/turrets/wrecks/trebuchet-wreck.webp",
   "beam-turret": "/art/turrets/wrecks/beam-turret-wreck.webp",
@@ -120,7 +116,6 @@ export const TURRET_WRECK_SPRITES: Record<TurretKind, string> = {
   "targeting-array": "/art/turrets/wrecks/sprites/targeting-array-wreck.webp",
   "aegis-interceptor": "/art/turrets/wrecks/sprites/aegis-interceptor-wreck.webp",
   "radar-tower": "/art/turrets/wrecks/sprites/radar-tower-wreck.webp",
-  "small-radar": "/art/turrets/wrecks/sprites/small-radar-wreck.webp",
   "graviton-turret": "/art/turrets/wrecks/sprites/graviton-turret-wreck.webp",
   "trebuchet": "/art/turrets/wrecks/sprites/trebuchet-wreck.webp",
   "beam-turret": "/art/turrets/wrecks/sprites/beam-turret-wreck.webp",

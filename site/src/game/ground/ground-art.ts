@@ -1850,12 +1850,9 @@ export function bakeTurretTexture(kind: string): BakedPixels {
       }
       break;
     }
-    case "small-radar":
     case "radar-tower": {
       // The local ear: a tall mast, a sweep bar, and the ghost arcs of
       // its own ping walking off the panel — it announces itself.
-      // (The Small Radar shares the bake until its own art is drawn —
-      // art gap named in turret-art.ts, Hans Nov 26 2026.)
       p.rect(44, 6, 52, 92, [62, 64, 70]);
       p.rect(44, 6, 46, 92, [96, 98, 106]);
       p.seg(20, 88, 48, 40, 2.2, [84, 86, 94]);

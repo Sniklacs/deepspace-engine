@@ -3,10 +3,7 @@
 // The landing/solar-system page is a standalone PORTAL + STATUS page: it
 // belongs to no single server. It pings every known server's /api/health
 // about every 10 seconds and renders REAL status per planet — up/down,
-// reverb, war state, accepting/not-accepting. (Player totals are NOT
-// status: they are probe information, Hans Nov 26 2026 — the payload
-// carries no count and this parser drops one if a stale deployment
-// still sends it.)
+// player count, reverb, war state, accepting/not-accepting.
 //
 // This module is the pure core of that monitor: the health payload shape,
 // a defensive parser, the per-server freshness reducer (fresh / stale /
@@ -19,12 +16,6 @@
 // presented as fresh. War fires paint ONLY from fresh, live payloads.
 
 import type { KnownServer } from "./servers";
-import {
-  RELATIONS_ALLIANCE_CAP,
-  RELATIONS_PAIR_CAP,
-  type PortalRelations,
-  type RelationPair,
-} from "./portal-relations";
 
 /** War summary as carried by ONE world's /api/health: this world is under
  *  attack (or has raids inbound) when non-null. Attackers are world ids
@@ -37,21 +28,16 @@ export interface HealthWar {
   nextLandingAt?: number;
 }
 
-/** The /api/health payload (public status data — CORS-open by design).
- *  PROBE LAW (Hans, Nov 26 2026): no playerCount field exists here —
- *  player totals are earned by a probe, never published. */
+/** The /api/health payload (public status data — CORS-open by design). */
 export interface ServerHealthPayload {
   status: "up" | "down";
   worldId?: string;
   worldName?: string;
   raceLock?: string;
+  playerCount?: number;
   reverb?: number;
   accepting?: boolean;
   war?: HealthWar | null;
-  /** Public diplomatic facts for the server information page (Hans,
-   *  Nov 26 2026): declared wars + standing pacts + alliance names.
-   *  Null = the world stands quiet. Absent on older deployments. */
-  relations?: PortalRelations | null;
   serverBuild?: string;
   timestamp?: string;
 }
@@ -80,30 +66,6 @@ function parseWar(v: unknown): HealthWar | null | undefined {
   };
 }
 
-function parsePairs(v: unknown): RelationPair[] {
-  if (!Array.isArray(v)) return [];
-  const out: RelationPair[] = [];
-  for (const raw of v) {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-    const a = asString((raw as Record<string, unknown>).a);
-    const b = asString((raw as Record<string, unknown>).b);
-    if (a && b && a !== b) out.push({ a, b });
-    if (out.length >= RELATIONS_PAIR_CAP) break;
-  }
-  return out;
-}
-
-function parseRelations(v: unknown): PortalRelations | null | undefined {
-  if (v === null) return null;
-  if (typeof v !== "object" || Array.isArray(v)) return undefined;
-  const r = v as Record<string, unknown>;
-  const alliancesRaw = Array.isArray(r.alliances) ? r.alliances : [];
-  const alliances = alliancesRaw
-    .filter((a): a is string => typeof a === "string" && a.length > 0)
-    .slice(0, RELATIONS_ALLIANCE_CAP);
-  return { wars: parsePairs(r.wars), pacts: parsePairs(r.pacts), alliances };
-}
-
 /** Defensively parse an /api/health body. Returns null when the body is
  *  not a health payload at all (HTML error page, garbage, wrong shape) —
  *  the caller treats that as a failed ping. Older deployments (no
@@ -118,10 +80,10 @@ export function parseHealthPayload(json: unknown): ServerHealthPayload | null {
     worldId: asString(d.worldId),
     worldName: asString(d.worldName),
     raceLock: asString(d.raceLock),
+    playerCount: asFiniteNumber(d.playerCount),
     reverb: asFiniteNumber(d.reverb),
     accepting: typeof d.accepting === "boolean" ? d.accepting : undefined,
     war: d.war === undefined ? undefined : war,
-    relations: d.relations === undefined ? undefined : parseRelations(d.relations),
     serverBuild: asString(d.serverBuild),
     timestamp: asString(d.timestamp),
   };

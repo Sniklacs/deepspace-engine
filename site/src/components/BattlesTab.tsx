@@ -19,8 +19,6 @@ import type { GameState } from "../game/types";
 import type { Battle, BattleReport, BattleSide, CommittedForce, ManeuverVector } from "../game/war/war-types";
 import { BATTLES_CONFIG } from "../game/war/war-types";
 import { battleMoment, battleEndAt } from "../game/war/battle-engine";
-import { warBoardPostings } from "../game/war/war-board";
-import { WarBoard } from "./WarBoard";
 import BattleReplay from "./BattleReplay";
 import { BattleScene } from "./BattleScene/BattleScene";
 import { BattleSceneFullscreen } from "./BattleScene/BattleSceneFullscreen";
@@ -32,8 +30,7 @@ import { buildCommsHost } from "./comms-host";
 import type { SceneBattle } from "../game/war/battle-scene-model";
 import { availableWeight } from "../game/war/troops";
 import { afterActionReportsOf, type AfterActionReport } from "../game/after-action";
-import { battleIssueFn, battleRespondFn, battleScreenFn, reinforcementBinFn } from "../game/api";
-import { binSupplyFor, sanitizeReinforcementBin } from "../game/war/reinforcement-bin";
+import { battleIssueFn, battleRespondFn, battleScreenFn } from "../game/api";
 import type { GameResult } from "../game/api";
 import {
   aidMarchLineT,
@@ -393,7 +390,7 @@ function battleRaces(state: GameState, battle: Battle): { attackerRace: string |
 }
 
 /** The live list + detail for ongoing battles. */
-function ActiveBattles({ state, now, token, onDecision, onAction, tutorialEnabled, muted = false, onOpenArena }: {
+function ActiveBattles({ state, now, token, onDecision, onAction, tutorialEnabled, muted = false }: {
   state: GameState;
   now: number;
   token?: string;
@@ -403,9 +400,6 @@ function ActiveBattles({ state, now, token, onDecision, onAction, tutorialEnable
   onAction?: (fn: () => Promise<unknown>, label: string) => void;
   tutorialEnabled?: boolean;
   muted?: boolean;
-  /** THE WAR BOARD's arena door (owner, Nov 26 2026) — the host's
-   *  tab switch, threaded down. Absent = the board paints no door. */
-  onOpenArena?: () => void;
 }) {
   const t = useT();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -551,33 +545,10 @@ function ActiveBattles({ state, now, token, onDecision, onAction, tutorialEnable
     </div>
   ) : null;
 
-  // THE WAR BOARD (owner, Nov 26 2026): the page's head — one
-  // glance, every fight/rally with its matchup, percentages and
-  // balance, the calls, the reinforcements, lately, and the arena
-  // door. Each posting selects its battle below (a recent fight
-  // opens its filed report card instead — the detail list holds
-  // only live battles). The board stands in the quiet state too:
-  // lately + the arena door are the page's head either way.
-  const warBoardEl = (
-    <WarBoard
-      postings={warBoardPostings(state.battles ?? [], state.gameId ?? "", now)}
-      now={now}
-      onSelect={(id) => setSelectedId(id)}
-      onSelectRecent={(id) => {
-        const b = (state.battles ?? []).find((x) => x.id === id);
-        if (!b) return;
-        const report = afterActionReportsOf(state).find((r) => r.kind === "battle" && r.opId === id) ?? null;
-        setResolvedCard({ battle: b, report });
-      }}
-      onOpenArena={onOpenArena}
-    />
-  );
-
   if (active.length === 0) {
     return (
       <div className="space-y-3">
         {resolvedCardEl}
-        {warBoardEl}
         <div className="relative overflow-hidden rounded-xl border border-line">
           <img
             src="/art/battles/battle-siege.webp"
@@ -613,7 +584,6 @@ function ActiveBattles({ state, now, token, onDecision, onAction, tutorialEnable
   return (
     <div className="grid gap-3 lg:grid-cols-[280px_1fr]">
       {resolvedCardEl && <div className="lg:col-span-2">{resolvedCardEl}</div>}
-      <div className="lg:col-span-2">{warBoardEl}</div>
       <div className="space-y-2">
         {active.map((b) => {
           const m = battleMoment(b, now);
@@ -666,7 +636,7 @@ function ActiveBattles({ state, now, token, onDecision, onAction, tutorialEnable
             ))}
           </div>
           {view === "detail" ? (
-            <BattleDetail state={state} battle={selected} now={now} token={token} onDecision={onDecision} tutorialEnabled={tutorialEnabled} muted={muted} onBinToggle={token && onAction ? (enabled) => onAction(() => reinforcementBinFn({ data: { token, verb: "battleToggle", battleId: selected.id, enabled } }), "bin supply") : undefined} />
+            <BattleDetail state={state} battle={selected} now={now} token={token} onDecision={onDecision} tutorialEnabled={tutorialEnabled} muted={muted} />
           ) : (
             <BattleScene
               scene={sceneFromBattle(selected)}
@@ -1288,7 +1258,7 @@ function ScreenPanel({ state, battle, side, token }: {
   );
 }
 
-function BattleDetail({ state, battle, now, token, onDecision, tutorialEnabled = true, muted = false, onBinToggle }: {
+function BattleDetail({ state, battle, now, token, onDecision, tutorialEnabled = true, muted = false }: {
   state: GameState;
   battle: Battle;
   now: number;
@@ -1297,9 +1267,6 @@ function BattleDetail({ state, battle, now, token, onDecision, tutorialEnabled =
   tutorialEnabled?: boolean;
   /** The sound layer's mute (the Cradle sheet's Sound row). */
   muted?: boolean;
-  /** THE REINFORCEMENT BIN (owner Nov 26 2026): stamp my supply
-   *  choice on this battle — the toggle at the battle's start. */
-  onBinToggle?: (enabled: boolean) => void;
 }) {
   const t = useT();
   const m = battleMoment(battle, now);
@@ -1355,35 +1322,6 @@ function BattleDetail({ state, battle, now, token, onDecision, tutorialEnabled =
           <ArenaModeBanner mode={battle.arena.stakes ? "stakes" : "bloodless"} compact />
         </div>
       )}
-
-      {/* THE REINFORCEMENT BIN toggle (owner Nov 26 2026): at the
-          battle's start — does my bin supply my side? Plus the fills
-          that already marched, read off the battle's own ledger. */}
-      {side !== null && battle.status === "active" && (() => {
-        const supplying = binSupplyFor(battle, side, me.colonyId, sanitizeReinforcementBin(state.reinforcementBin));
-        const myFills = (battle.binFills ?? []).filter((f) => f.colonyId === me.colonyId);
-        return (
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2">
-            <div>
-              <p className="text-sm font-semibold text-text-1">🧺 {t("bin.battleToggle", "Reinforcements from the bin")}</p>
-              {myFills.map((f, i) => (
-                <p key={`${f.at}-${i}`} className="text-xs text-text-2">
-                  {t("bin.filled", "🧺 {name} marched in from the bin (+{troops})", { name: f.squadName, troops: f.troops })}
-                </p>
-              ))}
-            </div>
-            {onBinToggle && (
-              <button
-                className={`min-h-[44px] rounded px-3 py-2 text-xs font-semibold ${supplying ? "bg-acc text-white" : "border border-line text-text-2"}`}
-                onClick={() => onBinToggle(!supplying)}
-                aria-pressed={supplying}
-              >
-                {supplying ? t("bin.battleOn", "Supplying") : t("bin.battleOff", "Held back")}
-              </button>
-            )}
-          </div>
-        );
-      })()}
 
       {/* The narrator, the Leaders and the heroes speak here (§12.4). */}
       {(tutorial.cue || tutorial.showControls) && (
@@ -1510,7 +1448,7 @@ function BattleLog({ reports }: { reports: BattleReport[] }) {
 }
 
 /** The Battles tab root: live list + detail, then the report log below. */
-export default function BattlesTab({ state, now, token, onDecision, tutorial, muted = false, onAction, onEnterBeachhead, onOpenArena }: {
+export default function BattlesTab({ state, now, token, onDecision, tutorial, muted = false, onAction, onEnterBeachhead }: {
   state: GameState;
   now: number;
   token?: string;
@@ -1520,9 +1458,6 @@ export default function BattlesTab({ state, now, token, onDecision, tutorial, mu
    *  a compact summary door that navigates there. Unwired = counts only,
    *  no dead button. */
   onEnterBeachhead?: () => void;
-  /** THE WAR BOARD's arena door (owner, Nov 26 2026): the host's
-   *  tab switch to the arena. Unwired = the board paints no door. */
-  onOpenArena?: () => void;
   /** The Act I guided narration (§12) — on by default, skippable in the view. */
   tutorial?: boolean;
   /** The sound layer's mute (the Cradle sheet's Sound row) — the voice gate. */
@@ -1593,7 +1528,7 @@ export default function BattlesTab({ state, now, token, onDecision, tutorial, mu
       {(state.beachheads ?? []).length > 0 && (
         <BeachheadDoor state={state} onEnter={onEnterBeachhead} />
       )}
-      <ActiveBattles state={state} now={now} token={token} onDecision={onDecision} onAction={onAction} tutorialEnabled={tutorial ?? true} muted={muted} onOpenArena={onOpenArena} />
+      <ActiveBattles state={state} now={now} token={token} onDecision={onDecision} onAction={onAction} tutorialEnabled={tutorial ?? true} muted={muted} />
       <div className="rounded-xl border border-line bg-surf-2/40 dial-plate">
         <h3 className="mb-2 text-sm font-semibold text-text-1">{t("battles.battleLogTitle", "Battle log")}</h3>
         <BattleLog reports={state.battleReports ?? []} />

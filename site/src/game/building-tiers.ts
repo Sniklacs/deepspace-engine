@@ -104,25 +104,20 @@ export interface TierStepCost {
 const H = 3600_000;
 const M = 60_000;
 
-/** Base step prices (doc §3) — the curve does the rest.
- *  CODEX REBALANCE (owner strike 2026-11-25): base codices HALVED at this
- *  table, rounding UP (ceil(base/2)), so every step on the curve follows —
- *  Cradle 8/20/48/112 → 4/10/24/56; all-buildings tier total ≈3,056 → 1,553.
- *  (For odd bases — Sanctuary 15→8, Arena 5→3 — upper steps land a hair
- *  above a per-step halving; the source table is what was struck.) */
+/** Base step prices (doc §3) — the curve does the rest. */
 export const BUILDING_BASE_COST: Record<BuildingId, TierStepCost> = {
-  cradle: { supplies: 400, warplate: 30, codices: 4, timeMs: 2 * H },
-  lab: { supplies: 250, warplate: 10, codices: 10, timeMs: 1 * H },
-  barracks: { supplies: 300, warplate: 20, codices: 3, timeMs: 1 * H },
-  forge: { supplies: 300, warplate: 25, codices: 4, timeMs: 1 * H },
-  armory: { supplies: 350, warplate: 30, codices: 4, timeMs: 1.5 * H },
-  exploration: { supplies: 250, warplate: 15, codices: 5, timeMs: 1 * H },
-  logistics: { supplies: 250, warplate: 15, codices: 4, timeMs: 1 * H },
-  sanctuary: { supplies: 300, warplate: 10, codices: 8, timeMs: 1 * H },
-  arena: { supplies: 300, warplate: 25, codices: 3, timeMs: 1 * H },
-  probes: { supplies: 200, warplate: 15, codices: 6, timeMs: 45 * M },
-  "alliance-hall": { supplies: 1000, warplate: 80, codices: 10, timeMs: 4 * H },
-  "ship-factory": { supplies: 600, warplate: 60, codices: 5, timeMs: 2 * H },
+  cradle: { supplies: 400, warplate: 30, codices: 8, timeMs: 2 * H },
+  lab: { supplies: 250, warplate: 10, codices: 20, timeMs: 1 * H },
+  barracks: { supplies: 300, warplate: 20, codices: 6, timeMs: 1 * H },
+  forge: { supplies: 300, warplate: 25, codices: 8, timeMs: 1 * H },
+  armory: { supplies: 350, warplate: 30, codices: 8, timeMs: 1.5 * H },
+  exploration: { supplies: 250, warplate: 15, codices: 10, timeMs: 1 * H },
+  logistics: { supplies: 250, warplate: 15, codices: 8, timeMs: 1 * H },
+  sanctuary: { supplies: 300, warplate: 10, codices: 15, timeMs: 1 * H },
+  arena: { supplies: 300, warplate: 25, codices: 5, timeMs: 1 * H },
+  probes: { supplies: 200, warplate: 15, codices: 12, timeMs: 45 * M },
+  "alliance-hall": { supplies: 1000, warplate: 80, codices: 20, timeMs: 4 * H },
+  "ship-factory": { supplies: 600, warplate: 60, codices: 10, timeMs: 2 * H },
 };
 
 /** Plain names for engine prose (Chronicle lines, refusal sentences).

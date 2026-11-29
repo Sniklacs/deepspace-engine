@@ -81,10 +81,9 @@ import { gunClassAllowed } from "./weapons";
 // the logistics line + its one bends read, painted fire control, and
 // EW jamming — the command ship's stations, built on the pilot
 // line's shape (never a fork of the curve).
-import { applyBuggyGunnerKillShare, applyGunnerKillShare } from "./gunner-skills";
+import { applyGunnerKillShare } from "./gunner-skills";
 import { awardLogisticsXp, logisticsBendsOf } from "./logistics-skills";
 import { placePaint } from "./target-paint";
-import { paintShipTarget, unpaintShipTarget } from "./ship-fire-control";
 import { placeJam } from "./ew";
 // DOWN ACCRUAL (small wires, Nov 9 2026; game/down-accrual.ts): the
 // ground's judges report the falls they ruled through the same
@@ -277,19 +276,6 @@ import {
   type RallyCrossWorldTarget,
 } from "./war/rallies";
 import {
-  ensureReinforcementBin,
-  moveGatheredToBin,
-  pullSquadFromBin,
-  setBinDestination,
-  setBinSupplyDefault,
-  setBinWaypoint,
-  stageSquadInBin,
-  stampBinSupplyChoice,
-  type BinDestination,
-} from "./war/reinforcement-bin";
-import { claimCompensation, judgeBeachheadAssaultCompensation } from "./war/compensation";
-import { squadDisplayName, squadOf } from "./war/squads";
-import {
   addMusterPledge,
   addMusterRejoin,
   arriveMuster,
@@ -474,17 +460,6 @@ import {
   type ShipSalvageSnapshot,
 } from "./salvage";
 import { clearOfficerCourse, dropOfficerCourseStep, setOfficerCourse } from "./officer-course";
-import {
-  clearExplorationQueue,
-  clearResearchQueue,
-  clearTroopQueue,
-  dropExplorationQueueItem,
-  dropResearchQueueItem,
-  dropTroopQueueItem,
-  queueExploration,
-  queueResearch,
-  queueTroops,
-} from "./queues";
 import { shipToolOf } from "./ship-tool-seam";
 import type { ShipClass } from "./worldmap";
 import {
@@ -1008,17 +983,6 @@ async function flushRaidResultDeliveries(
       stoodDown: raid.stoodDown === true,
       attackerLosses,
       defenderLosses: raid.defenderLosses ?? 0,
-      // COMPENSATION (owner Nov 26 2026): the fight-start committed
-      // headcounts, from this server's own judged records (the raid's
-      // deployment + the grounding card), so the defender's mismatch
-      // judge reads numbers, not claims.
-      attackerCommitted: raid.deployment
-        ? Object.values(raid.deployment as Record<string, Record<string, number>>).reduce(
-            (n, byType) => n + Object.values(byType ?? {}).reduce((m, c) => m + (c ?? 0), 0),
-            0,
-          )
-        : undefined,
-      defenderCommitted: raid.defenderGrounding?.garrisonCount,
       lootTaken: raid.lootTaken ?? {},
       // Sub-colony fights carry the place's record (kitty draw per
       // gun, the dry round, the fall facts) so the defender's server
@@ -3227,7 +3191,7 @@ const purifyFn = createServerFn({ method: "POST" }).validator(
 // rolled list is current when claim resolves.
 const claimDailyRewardFn = createServerFn({ method: "POST" }).validator(
   z.object({ token: z.string() })
-).handler(async ({ data }): Promise<GameResult & { granted?: { scrip: number; devotion: number; bonus: boolean; supplies: number; codices: number; timeTokens: Record<string, number> } }> => {
+).handler(async ({ data }): Promise<GameResult & { granted?: { scrip: number; devotion: number; bonus: boolean; supplies: number; timeTokens: Record<string, number> } }> => {
   const accountId = await accountForToken(data.token);
   if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
   const st = await loadActiveState(accountId);
@@ -4054,9 +4018,9 @@ const awardPilotXpFn = createServerFn({ method: "POST" }).validator(
     token: z.string(),
     heroId: z.string().min(1),
     awards: z.array(z.object({
-      source: z.enum(["flightMinute", "shipKill", "touchdown", "buggyKill"]),
+      source: z.enum(["flightMinute", "shipKill", "touchdown"]),
       times: z.number(),
-    })).min(0).max(4),
+    })).min(0).max(3),
     downs: z.array(z.object({
       downId: z.string().min(1).max(160),
       killerHeroId: z.string().min(1),
@@ -4089,21 +4053,9 @@ const awardPilotXpFn = createServerFn({ method: "POST" }).validator(
     // reach the gunner's line).
     const fits = ensureVehicleFits(st);
     applyGunnerKillShare(st, { pilotId: fits.ship.pilotId, gunnerId: fits.ship.gunnerId }, data.awards as PilotXpAward[]);
-    // THE BUGGY'S SPLIT (ground-gunner build, Nov 26 2026): the
-    // same batch's buggy kills pay the buggy's seated GUNNER his
-    // share — judged off the batch that just landed for the
-    // appointed driver, the server's own fit record for both seats
-    // (gunner-skills' applyBuggyGunnerKillShare: both seats manned
-    // by DIFFERENT heroes, or nothing pays; flight deeds never
-    // reach the buggy gunner's line).
-    applyBuggyGunnerKillShare(st, { driverId: fits.buggy.driverId, gunnerId: fits.buggy.gunnerId }, data.awards as PilotXpAward[]);
-    // FIRSTS (Nov 9 2026): the flight sources are flight deeds —
-    // the first landed flight award is the first flight. A buggy
-    // gun deed is not a flight; a batch of nothing but buggy kills
-    // must not mint the flight first.
-    if ((data.awards as PilotXpAward[]).some((a) => a.source !== "buggyKill")) {
-      noteFirst(st, "flight");
-    }
+    // FIRSTS (Nov 9 2026): every award source is a flight deed — the
+    // first landed award is the first flight.
+    noteFirst(st, "flight");
   }
   if (downs.length > 0) {
     // DOWN ACCRUAL (small wires, Nov 9 2026): the same heartbeat
@@ -4174,58 +4126,6 @@ const paintTargetFn = createServerFn({ method: "POST" }).validator(
   });
   if (!res.ok) return { ok: false, error: res.error };
   if (fits.ship.logisticsId) awardLogisticsXp(st, fits.ship.logisticsId, "paintPlaced", 1);
-  const saved = await saveActiveState(accountId, st);
-  if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
-  return { ok: true, state: publicState(st) };
-});
-
-// SHIPBOARD PAINTING (ship fire control, Nov 26 2026 — owner
-// ~15:44 EST: "hit Logistics, paint these targets down, go to
-// Gunner"): the rundown's paint/unpaint verb, server-judged on the
-// paintTargetFn pattern — the painter is THIS colony, the ship's
-// position is read off her own machine record, the seated logistics
-// officer's bends stretch reach and life, and the placement judge
-// (ship-fire-control.ts, on target-paint.ts's own constants) refuses
-// an unreachable mark in words. The book is the ship's OWN
-// (GameState.shipPaints): plural marks for the gunner's priority
-// list — the designation book above keeps its one-mark turret law,
-// untouched. Same TRUST SEAM as the designation paint: the target's
-// position is client-reported in v1 and the reach judge bounds what
-// a lie can buy. A landed paint seasons the seated officer's
-// logistics line (paintPlaced) — PENCIL FLAGGED in the checkpoint:
-// the deed pays per landed shipboard paint, as the designation verb
-// pays per placement; the owner's pen settles plural paints.
-const shipPaintFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    mode: z.enum(["paint", "unpaint"]),
-    target: z.object({ id: z.string(), x: z.number(), z: z.number() }),
-  })
-).handler(async ({ data }): Promise<GameResult> => {
-  const accountId = await accountForToken(data.token);
-  if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const st = await loadActiveState(accountId);
-  if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const fits = ensureVehicleFits(st);
-  const ship = ensureVehicleMachines(st).ship;
-  if (!ship) return { ok: false, error: "Your command ship has no standing position on record — bring her to ground first." };
-  const bends = logisticsBendsOf(st, fits.ship.logisticsId);
-  st.shipPaints ??= [];
-  const painterColonyId = typeof st.gameId === "string" ? st.gameId : "";
-  if (data.mode === "unpaint") {
-    unpaintShipTarget(st.shipPaints, painterColonyId, data.target.id, Date.now());
-  } else {
-    const res = paintShipTarget(st.shipPaints, {
-      painterColonyId,
-      paintedByHeroId: fits.ship.logisticsId ?? null,
-      painterPos: { x: ship.x, z: ship.z },
-      target: data.target,
-      now: Date.now(),
-      bends,
-    });
-    if (!res.ok) return { ok: false, error: res.error };
-    if (fits.ship.logisticsId) awardLogisticsXp(st, fits.ship.logisticsId, "paintPlaced", 1);
-  }
   const saved = await saveActiveState(accountId, st);
   if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
   return { ok: true, state: publicState(st) };
@@ -4995,58 +4895,6 @@ const officerCourseFn = createServerFn({ method: "POST" }).validator(
   return { ok: true, state: publicState(state) };
 });
 
-// THE PLAYER'S QUEUES (Hans, Nov 26 2026; game/queues.ts): one door for
-// the troop build line, the research stack, and the exploration line —
-// add / drop / clear per queue. The keeper judges the clock and the
-// shape; the engine's drivers (advance) work the lines. After an add,
-// the matching driver is nudged so a first item can start in the same
-// breath, the officerCourseFn pattern.
-const queuesFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-token: z.string(),
-    queue: z.enum(["troops", "research", "exploration"]),
-    op: z.enum(["add", "drop", "clear"]),
-    type: z.string().optional(),
-    count: z.number().int().positive().max(2000).optional(),
-    tier: z.number().int().min(1).max(4).optional(),
-    techId: z.string().optional(),
-    zoneId: z.string().optional(),
-    scientists: z.number().int().min(1).max(99).optional(),
-    itemId: z.string().optional(),
-  })
-).handler(async ({ data }): Promise<GameResult> => {
-  const accountId = await accountForToken(data.token);
-  if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const st = await loadActiveState(accountId);
-  if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const now = Date.now();
-  const state = engine.advance(st, now);
-  if (!state.race) return { ok: false, error: "Found your colony first." };
-  let res: { ok: boolean; error?: string };
-  if (data.queue === "troops") {
-    res =
-      data.op === "add" ? queueTroops(state, { type: data.type ?? "", count: data.count ?? 0, tier: data.tier }, now)
-      : data.op === "drop" ? dropTroopQueueItem(state, data.itemId ?? "")
-      : clearTroopQueue(state);
-    if (res.ok && data.op === "add") engine.driveTroopQueue(state, now);
-  } else if (data.queue === "research") {
-    res =
-      data.op === "add" ? queueResearch(state, data.techId ?? "", now)
-      : data.op === "drop" ? dropResearchQueueItem(state, data.techId ?? "")
-      : clearResearchQueue(state);
-    if (res.ok && data.op === "add") engine.driveResearchQueue(state, now);
-  } else {
-    res =
-      data.op === "add" ? queueExploration(state, { zoneId: data.zoneId ?? "", scientists: data.scientists }, now)
-      : data.op === "drop" ? dropExplorationQueueItem(state, data.itemId ?? "")
-      : clearExplorationQueue(state);
-    if (res.ok && data.op === "add") engine.driveExplorationQueue(state, now);
-  }
-  const saved = await saveActiveState(accountId, state);
-  if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
-  return { ok: res.ok, error: res.error, state: publicState(state) };
-});
-
 // Crates (owner 2026-11-08): pack / lock / open / hack / haul / unload /
 // vault (the unlock vault — a hauled foreign locked crate, 24h to open).
 // One door, verb-dispatched to game/crates.ts. Unlike the engine verbs
@@ -5719,24 +5567,6 @@ const toggleMailSavedFn = createServerFn({ method: "POST" }).validator(
     if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
   }
   return { ok: res.ok, error: res.error, state: res.state ? publicState(res.state) : undefined };
-});
-
-// COMPENSATION (owner Nov 26 2026): the claim door on a compensation
-// letter — credits the package's supplies + codices to the real
-// balances, once (war/compensation.ts's claimCompensation owns the
-// judge; this door only routes).
-const claimCompensationFn = createServerFn({ method: "POST" }).validator(
-  z.object({ token: z.string(), packageId: z.string() })
-).handler(async ({ data }): Promise<GameResult> => {
-  const accountId = await accountForToken(data.token);
-  if (!accountId) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const st = await loadActiveState(accountId);
-  if (!st) return { ok: false, signedOut: true, error: "Start a colony first." };
-  const res = claimCompensation(st, data.packageId, Date.now());
-  if (!res.ok) return { ok: false, error: res.error };
-  const saved = await saveActiveState(accountId, st);
-  if (!saved) return { ok: false, error: "Couldn't save your progress — please try again." };
-  return { ok: true, state: publicState(st) };
 });
 
 // Gleaning: field a party bound for a husk in the player's own known
@@ -7502,102 +7332,6 @@ const squadPresetFn = createServerFn({ method: "POST" }).validator(
 );
 
 // ---------------------------------------------------------------------------
-// THE REINFORCEMENT BIN (owner 2026-11-26) — the held pool of
-// reinforcement squads (war/reinforcement-bin.ts). One verb family:
-// stage a standing squad or a hand-picked composition, pull a squad
-// back, set the standing defaults (supply toggle + finished-troop
-// destination), mark/clear the muster waypoint, move the gathered
-// pool in, and stamp the per-battle supply toggle (the battle door).
-// ---------------------------------------------------------------------------
-
-const binPickSchema = z.object({
-  type: z.string().max(16),
-  tier: z.number().int().min(1).max(4),
-  count: z.number().int().min(0).max(10_000),
-  rank: z.number().int().min(0).max(11).optional(),
-});
-
-const reinforcementBinFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    verb: z.enum(["stageSquad", "stage", "pull", "settings", "waypoint", "gatherToBin", "battleToggle"]),
-    vector: squadVectorSchema.optional(),
-    name: z.string().max(64).optional(),
-    picks: z.array(binPickSchema).max(64).optional(),
-    squadId: z.string().max(64).optional(),
-    supplyByDefault: z.boolean().optional(),
-    defaultDestination: z.enum(["garrison", "bin", "waypoint"]).optional(),
-    waypoint: z.object({ x: z.number().min(-10_000).max(10_000), z: z.number().min(-10_000).max(10_000) }).nullable().optional(),
-    battleId: z.string().max(128).optional(),
-    enabled: z.boolean().optional(),
-  })
-).handler(async ({ data }): Promise<GameResult> =>
-  withColony(data.token, async (st, ctx) => {
-    const now = ctx.now;
-    switch (data.verb) {
-      case "stageSquad": {
-        if (!data.vector) return { ok: false, error: "Which squad?" };
-        const squad = squadOf(engine.ensureSquads(st), data.vector);
-        if (!squad.picks || squad.picks.length === 0) {
-          return { ok: false, error: "That squad has no assigned troops — build its composition first, or stage a hand-picked squad." };
-        }
-        const r = stageSquadInBin(st, { name: squadDisplayName(squad), picks: squad.picks }, now);
-        if (!r.ok) return { ok: false, error: r.error };
-        return { ok: true, value: r.note ?? "staged" };
-      }
-      case "stage": {
-        const r = stageSquadInBin(st, { name: data.name, picks: data.picks ?? [] }, now);
-        if (!r.ok) return { ok: false, error: r.error };
-        return { ok: true, value: r.note ?? "staged" };
-      }
-      case "pull": {
-        if (!data.squadId) return { ok: false, error: "Which squad?" };
-        const r = pullSquadFromBin(st, data.squadId);
-        if (!r.ok) return { ok: false, error: r.error };
-        return { ok: true, value: "pulled" };
-      }
-      case "settings": {
-        if (data.supplyByDefault !== undefined) setBinSupplyDefault(st, data.supplyByDefault);
-        if (data.defaultDestination !== undefined) setBinDestination(st, data.defaultDestination as BinDestination);
-        return { ok: true, value: "saved" };
-      }
-      case "waypoint": {
-        setBinWaypoint(st, data.waypoint ?? null);
-        return { ok: true, value: data.waypoint ? "marked" : "cleared" };
-      }
-      case "gatherToBin": {
-        const r = moveGatheredToBin(st, now);
-        if (r.moved <= 0) return { ok: false, error: "Nothing at the waypoint could stage — the garrison may be fully committed." };
-        return { ok: true, value: r.notes[0] ?? "moved" };
-      }
-      case "battleToggle": {
-        if (!data.battleId || data.enabled === undefined) return { ok: false, error: "Which battle?" };
-        const battle = (st.battles ?? []).find((b) => b && typeof b === "object" && b.id === data.battleId);
-        if (!battle) return { ok: false, error: "That battle isn't on your board." };
-        if (battle.status !== "active") return { ok: false, error: "That battle is already decided." };
-        ensureReinforcementBin(st);
-        // Stamp MY entry on every side my own troops fight on: the
-        // side I own outright, or a rally side carrying my segments.
-        let stamped = 0;
-        for (const side of ["attacker", "defender"] as const) {
-          const rc = battle.internal.rosterCommits?.[side];
-          const segs = Array.isArray(rc) ? rc : rc ? [rc] : [];
-          const mine =
-            battle[side].colonyId === ctx.colonyId ||
-            segs.some((s) => s && typeof s === "object" && s.colonyId === ctx.colonyId);
-          if (!mine) continue;
-          stampBinSupplyChoice(battle, side, ctx.colonyId, data.enabled);
-          stamped += 1;
-        }
-        if (stamped === 0) return { ok: false, error: "Your troops aren't fighting in that battle." };
-        return { ok: true, value: data.enabled ? "supplying" : "held" };
-      }
-    }
-    return { ok: false, error: "Unknown bin verb." };
-  }),
-);
-
-// ---------------------------------------------------------------------------
 // ALLIANCE DOCTRINES (owner 2026-10-11) — the war band's way of war.
 // Alliance-scoped, never global: doctrines ride the canonical alliance
 // record (canonicalAllianceTx) and fan out with sync-alliance. Any member
@@ -8284,18 +8018,6 @@ const beachheadOrderFn = createServerFn({ method: "POST" }).validator(
               const packsNow = turretPackStateOf(st);
               const r = assaultBunker(bh, data.bunkerId, actor, roster, counts, ctx.now, packsNow.fielded);
               if (r.ok) st.turretPacks = packsNow;
-              // COMPENSATION (owner Nov 26 2026): a beachhead assault
-              // is a war-theater fight — the actor's own real losses
-              // are judged for a compensation package in this save
-              // (the beachhead lives here; the actor's roster paid).
-              if (r.ok && r.fight) {
-                judgeBeachheadAssaultCompensation(st, {
-                  fightId: `bh-${bh.id}-${data.bunkerId}-${ctx.now}`,
-                  bunkerLabel: `${bh.name} — bunker ${data.bunkerId}`,
-                  actorLosses: r.fight.attackerLosses,
-                  now: ctx.now,
-                });
-              }
               return r;
             })()
           : data.verb === "withdraw"
@@ -9392,16 +9114,10 @@ const rallyPlanFn = createServerFn({ method: "POST" }).validator(
 );
 
 const rallyLaunchFn = createServerFn({ method: "POST" }).validator(
-  z.object({
-    token: z.string(),
-    rallyId: z.string(),
-    /** THE REINFORCEMENT BIN (owner 2026-11-26): the launcher's
-     *  supply toggle from the rally door. Absent = unstamped. */
-    binSupply: z.boolean().optional(),
-  })
+  z.object({ token: z.string(), rallyId: z.string() })
 ).handler(async ({ data }): Promise<GameResult> =>
   withColony(data.token, async (st, ctx) =>
-    canonicalRallyTx(st, data.rallyId, (fst) => launchRally(fst, data.rallyId, ctx.colonyId, ctx.now, data.binSupply)),
+    canonicalRallyTx(st, data.rallyId, (fst) => launchRally(fst, data.rallyId, ctx.colonyId, ctx.now)),
   ),
 );
 
@@ -9719,7 +9435,6 @@ export {
   unequipHeroGearFn,
   beginResearchFn,
   officerCourseFn,
-  queuesFn,
   crateVerbFn,
   recoveryVerbFn,
   groundCrateSnatchFn,
@@ -9792,7 +9507,6 @@ export {
   markAllMailReadFn,
   deleteMailFn,
   toggleMailSavedFn,
-  claimCompensationFn,
   createRaidFn,
   createGleanFn,
   setRaidTargetFn,
@@ -9864,7 +9578,6 @@ export {
   awardPilotXpFn,
   awardMechSeatXpFn,
   paintTargetFn,
-  shipPaintFn,
   jamTargetFn,
   sweepFn,
   debriefActFn,
@@ -9905,7 +9618,6 @@ export {
   renameSquadFn,
   setSquadCompositionFn,
   squadPresetFn,
-  reinforcementBinFn,
   assignBarracksHeroFn,
   recordBarracksPracticeFn,
   assignSanctuaryKeeperFn,

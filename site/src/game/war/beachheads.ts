@@ -671,10 +671,6 @@ export type TurretKind =
   | "rocket-turret"
   | "targeting-array"
   | "radar-tower"
-  // The Small Radar (Hans, Nov 26 2026): the level-1 ear — a cheap
-  // sensor-core post whose eye is half the tower's, so a young colony
-  // has radar long before Defense Systems 4. Same family, shorter reach.
-  | "small-radar"
   | "graviton-turret"
   | "trebuchet"
   // The Beam Turret (owner, Nov 23 2026): "put the beam turret in —
@@ -695,7 +691,6 @@ export const TURRET_KINDS: readonly TurretKind[] = [
   "rocket-turret",
   "targeting-array",
   "radar-tower",
-  "small-radar",
   "graviton-turret",
   "trebuchet",
   "beam-turret",
@@ -1050,33 +1045,6 @@ export const TURRETS: Record<TurretKind, TurretSpec> = {
     rangeM: 8047,
     cycleS: 0,
     buildMinutes: 10,
-  },
-  // The Small Radar (Hans, Nov 26 2026): the level-1 ear. It never
-  // shoots — power 0 — and its watch is the ground read's small grade
-  // (ground/ground-radar.ts radarGrade): contacts inside HALF the
-  // tower's eye (4,024 m — the fraction is a PENCIL, Hans's ~half
-  // intent). Cheap because it is only a sensor-core on a post: a
-  // colony's first warning, not its perimeter.
-  "small-radar": {
-    kind: "small-radar",
-    name: "Small Radar",
-    build: { supplies: 20, warplate: 0, plasma: 0 },
-    feedPerFight: 1,
-    power: 0,
-    prey: { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 },
-    weapon: false,
-    minSize: null,
-    sight: "field",
-    capBonusFrac: 0,
-    refillMultOwn: 0,
-    refillMultLinked: 0,
-    // Grid (§12, PENCIL): SENSOR detection — 4,024 m, half the
-    // tower's eye (see ground-radar.ts SMALL_RADAR_EYE_M; the two
-    // numbers are one pencil written in two places, like the
-    // tower's 8,047 above).
-    rangeM: 4024,
-    cycleS: 0,
-    buildMinutes: 3,
   },
   // Wave 2 (§2.12): the protection-eater. It has NEVER killed anything
   // — power 0, prey 0 — and what it DOES lives in resolveEmpField: a
@@ -2413,11 +2381,6 @@ export interface BeachheadOrderResult {
   error?: string;
   /** What happened, in the war layer's voice — the caller logs it. */
   note?: string;
-  /** COMPENSATION (owner Nov 26 2026): the assault's judged fight
-   *  facts — set by assaultBunker only, so the caller can run the
-   *  loss-compensation judge on the actor's real losses
-   *  (war/compensation.ts, war-theater door). */
-  fight?: { attackerLosses: number; defenderLosses: number; targetOwner: ControllerRef };
 }
 
 function findBunker(bh: Beachhead, bunkerId: string): Bunker | undefined {
@@ -2800,11 +2763,6 @@ export function assaultBunker(
     return {
       ok: true,
       note: `Assault on ${b.id} repelled — ${forceCount(strike) - forceCount(survivors)} attackers lost; the position holds.${turretNote}${wreckNote}`,
-      fight: {
-        attackerLosses: forceCount(strike) - forceCount(survivors),
-        defenderLosses: forceCount(target) - forceCount(tolled),
-        targetOwner: target.owner,
-      },
     };
   }
 
@@ -2854,17 +2812,12 @@ export function assaultBunker(
         turretNote +
         wreckNote +
         cutNote,
-      fight: { attackerLosses: forceCount(strike) - forceCount(survivors), defenderLosses: forceCount(target), targetOwner: target.owner },
     };
   }
   if (targetKind === "defenderForce" && b.conversion) {
     b.conversion.defenderForce = null;
     mergeInto(b.conversion.crew, survivors);
-    return {
-      ok: true,
-      note: `Re-entry at ${b.id} cleared — the conversion clock runs again.`,
-      fight: { attackerLosses: forceCount(strike) - forceCount(survivors), defenderLosses: forceCount(target), targetOwner: target.owner },
-    };
+    return { ok: true, note: `Re-entry at ${b.id} cleared — the conversion clock runs again.` };
   }
   // targetKind === "crew": the defender retook their ground mid-conversion.
   if (b.conversion) {
@@ -2884,7 +2837,6 @@ export function assaultBunker(
       (severed.length > 0
         ? ` The ground retaken severs ${severed.length} supply line${severed.length === 1 ? "" : "s"} that ran across it.`
         : ""),
-    fight: { attackerLosses: forceCount(strike) - forceCount(survivors), defenderLosses: forceCount(target), targetOwner: target.owner },
   };
 }
 

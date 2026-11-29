@@ -27,7 +27,6 @@ import { LedgerButton } from "../LedgerButton";
 import LearnDoorButton from "../tutorial/LearnDoorButton";
 import GameHallDoorButton from "../GameHallDoorButton";
 import OracleHallDoorButton from "../OracleHallDoorButton";
-import UnboundDoorButton from "../UnboundDoorButton";
 import { ResourcePill } from "../ui/ResourcePill";
 import { Tooltip } from "../Tooltip";
 import type { GameState } from "../../game/types";
@@ -47,7 +46,6 @@ export default function Ribbon({
   onLearn,
   onHall,
   onOracle,
-  onUnbound,
   onReports,
   onMailbox,
   onOpenStores,
@@ -74,9 +72,6 @@ export default function Ribbon({
    *  pinned beside the Game Hall so a player can check their standing —
    *  the overall goal — one tap from every shelled surface */
   onOracle: () => void;
-  /** THE UNBOUND PAGE DOOR (owner 2026-11-26): the hub in play — the six
-   *  trusts and the book filling in — pinned beside the Oracle door */
-  onUnbound: () => void;
   onReports: () => void;
   /** opens the mailbox sheet (owner 2026-10-03) */
   onMailbox: () => void;
@@ -191,7 +186,6 @@ export default function Ribbon({
           <LearnDoorButton onClick={onLearn} />
           <GameHallDoorButton onClick={onHall} />
           <OracleHallDoorButton onClick={onOracle} />
-          <UnboundDoorButton onClick={onUnbound} />
           <LedgerButton
             scrip={state.currency.scrip}
             votives={state.currency.votives}

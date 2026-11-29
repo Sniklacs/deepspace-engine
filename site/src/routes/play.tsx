@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import {
   getState, createGameFn, switchGameFn, resetGameFn, deleteGameFn, trashAccountFn,
   cancelAccountDeletionFn, accountDeletionStatusFn,
-  launchFn, studyFn, deployFn, purifyFn, craftFn, beginResearchFn, officerCourseFn, queuesFn, crateVerbFn, chooseRevelationFn,
+  launchFn, studyFn, deployFn, purifyFn, craftFn, beginResearchFn, officerCourseFn, crateVerbFn, chooseRevelationFn,
   buildProbeFn, launchProbeFn, launchProbePairFn, collectProbeFn,
   soloFlightFn,
   startBuildingTierFn,
@@ -36,7 +36,6 @@ import {
   renameSquadFn,
   setSquadCompositionFn,
   squadPresetFn,
-  reinforcementBinFn,
   assignBarracksHeroFn,
   saveFormationPlanFn,
   createFormationFn,
@@ -113,6 +112,7 @@ import {
   FOUNDING_WAIT_IDLE,
   foundingWaitCanRetry,
   foundingWaitIsOpen,
+  foundingWaitLine,
   foundingWaitReducer,
   newFoundingKey,
   type FoundingWaitEvent,
@@ -175,6 +175,7 @@ import { siteArtSpec } from "../game/site-art";
 import SiteStabilityRead from "../components/SiteStabilityRead";
 import CircuitDetailsButton from "../components/CircuitDetailsButton";
 import { siteYieldLines } from "../game/site-yields";
+import RaceStats from "../components/RaceStats";
 import {
   raceFamilies, ARMORY_FAMILY_TECH, weaponStats, weaponCost, weaponTimeMs, modelName, STAT_LABELS,
   ARMORY_CONFIG, ARMORY_BUILD_SLOTS, tierWord, TIER_LANGUAGES,
@@ -198,8 +199,6 @@ import { openMaterialSheet, type MaterialSheetId } from "../game/material-sheet"
 import SettingsSheet from "../components/shell/SettingsSheet";
 import MailboxSheet from "../components/Mailbox";
 import OracleHallOverlay from "../components/OracleHallOverlay";
-import { RacePickBrowse, RacePickFlow } from "../components/race-pick/RacePickFlow";
-import UnboundPageOverlay from "../components/race-pick/UnboundPage";
 import RaidAlarmOverlay from "../components/RaidAlarmOverlay";
 import { DebriefWindow } from "../components/DebriefWindow";
 
@@ -271,7 +270,7 @@ import TroopsTab from "../components/TroopsTab";
 import SanctuaryTab from "../components/SanctuaryTab";
 import TradingPostTab from "../components/TradingPostTab";
 import type { MarketView } from "../game/market";
-import { weaponThumbUrl } from "../components/HeroCard";
+import { HeroCard, weaponThumbUrl } from "../components/HeroCard";
 import { diffResolvedEventsT, type ReportEvent } from "../game/report-events";
 import { planAnnouncement } from "../game/announce";
 import { rewardDingDue } from "../game/reward-presence";
@@ -521,7 +520,7 @@ function PlayPage() {
   // THE FOUNDING WAIT (Nov 22 2026): the founding arc as a state machine
   // (game/founding-wait.ts). doFound opens an arc; the arc — not the raw
   // server promise — owns the founding screen until a verdict lands.
-  // Past the threshold the race pick stands the "Taking a while — tap
+  // Past the threshold the RaceSelect stands the "Taking a while — tap
   // to check again" panel, and the exit stands from the first second.
   // The attempt ref carries the arc's identity (name, race, founding
   // key): an answer that arrives after the arc closed is dropped, never
@@ -604,7 +603,6 @@ function PlayPage() {
   // sheet — standing is the overall goal, so its door rides the ribbon's
   // pinned cluster like Learn and the Game Hall.
   const [oracleOpen, setOracleOpen] = useState(false);
-  const [unboundOpen, setUnboundOpen] = useState(false);
   const prevStateRef = useRef<GameState | null>(null);
   const reportIdRef = useRef(0);
   const reportOpenRef = useRef(false);
@@ -1620,11 +1618,6 @@ function PlayPage() {
   };
 
   const [showServerSelect, setShowServerSelect] = useState(false);
-  // THE RACE PICK (owner, Nov 26 2026): a fresh signup meets the pick hub
-  // BEFORE the server page — pick hub → details → choose → server page,
-  // the chosen race carried onto the map.
-  const [showPick, setShowPick] = useState(false);
-  const [pickedRace, setPickedRace] = useState<RaceId | null>(null);
   const doSignup = async (username: string, password: string, email?: string): Promise<string | null> => {
     const res = await signupFn({ data: { username, password, email } });
     if (res.ok && res.token) {
@@ -1652,9 +1645,7 @@ function PlayPage() {
         clearDoorStash();
         setShowServerSelect(false);
       } else {
-        // The race pick stands first (owner, Nov 26 2026); the server
-        // page follows the choose.
-        setShowPick(true);
+        setShowServerSelect(true);
       }
       return null;
     }
@@ -1735,7 +1726,7 @@ function PlayPage() {
     return null;
   };
 
-  // Founding-flow entry point (owner P0 2026-10-05): the race pick "Found The
+  // Founding-flow entry point (owner P0 2026-10-05): the RaceSelect "Found The
   // Cradle" button must NEVER silently do nothing. Previously the inline
   // onStart wrapper discarded doCreate's error string (and silently returned
   // when the token wasn't ready), so a server-side refusal — e.g. the race
@@ -2021,21 +2012,8 @@ function PlayPage() {
   //  - no colonies at all  → first-run "Found a Colony" (race select)
   //  - colonies exist but none active → colony picker screen
   if (!state) {
-    if (showPick) {
-      return (
-        <RacePickBrowse
-          onChoose={(race) => {
-            setPickedRace(race);
-            setShowPick(false);
-            setShowServerSelect(true);
-          }}
-          onExit={doExitFounding}
-        />
-      );
-    }
     if (showServerSelect) {
       const handleServerPick = (server: KnownServer) => {
-        setPickedRace(null);
         // Same origin = this server: dismiss and continue to colony founding.
         // Different origin = navigate there (separate deployment + database).
         try {
@@ -2052,26 +2030,6 @@ function PlayPage() {
       };
       return (
         <div className="min-h-screen bg-[#070910] text-gray-200">
-          {pickedRace && (
-            <div className="relative z-10 flex flex-wrap items-center justify-center gap-3 bg-[#070910] px-4 pb-1 pt-4 text-center">
-              <p className="text-sm text-gray-200">
-                {t("racepick.chosenLine", "You chose the {race} — their world stands in the map. Tap it to cross.", {
-                  race: getRace(pickedRace).name.replace(/^The /, ""),
-                })}
-              </p>
-              <button
-                type="button"
-                data-testid="pick-change-race"
-                onClick={() => {
-                  setShowServerSelect(false);
-                  setShowPick(true);
-                }}
-                className="min-h-[44px] rounded-full bg-black/55 px-4 text-sm font-semibold text-amber-100 ring-1 ring-white/20 transition hover:bg-black/80"
-              >
-                ← {t("racepick.changeRace", "Change race")}
-              </button>
-            </div>
-          )}
           <StarMap onSelect={handleServerPick} />
         </div>
       );
@@ -2079,7 +2037,7 @@ function PlayPage() {
     if (!games || games.length === 0) {
       return (
         <div className="min-h-screen bg-[#070910] text-gray-200">
-          <RacePickFlow busy={busy} onStart={(name, race) => { void doFound(name, race); }}
+          <RaceSelect busy={busy} onStart={(name, race) => { void doFound(name, race); }}
             wait={foundWait}
             onCheck={() => { void doCheckFounding(); }}
             onRetry={() => { void doRetryFound(); }}
@@ -2124,7 +2082,7 @@ function PlayPage() {
       <div className="min-h-screen bg-[#070910] text-gray-200">
         {/* Spec D8′: the reset re-founding screen is a founding screen —
             no FirstRunNudge over it either. */}
-        <RacePickFlow busy={busy} resetNote
+        <RaceSelect busy={busy} resetNote
           onStart={(name, race) => { void doFound(name, race); }}
           wait={foundWait}
           onCheck={() => { void doCheckFounding(); }}
@@ -2248,7 +2206,7 @@ function PlayPage() {
         </StageBoundary>
       ) : tab === "room-barracks" ? (
         <StageBoundary stage="room-barracks" onBack={() => switchTab("camp")} backLabel="Camp">
-        <BarracksRoom state={state} now={now} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onOpenMailbox={() => { setMailboxOpen(true); sound.click(); }} onAssignField={(field, heroId) => act(() => assignFieldHeroFn({ data: { token: token!, field, heroId } }), "escort")} onSaveFormationPlan={(formationId, plan) => act(() => saveFormationPlanFn({ data: { token: token!, formationId, plan } }), "save formation plan")} onMuster={(type, count, tier) => act(() => musterTroopsFn({ data: { token: token!, type, count, tier: tier ?? 1 } }), "muster")} onQueueTroops={(type, count, tier) => act(() => queuesFn({ data: { token: token!, queue: "troops", op: "add", type, count, tier: tier ?? 1 } }), "queue muster")} onDropQueuedTroops={(itemId) => act(() => queuesFn({ data: { token: token!, queue: "troops", op: "drop", itemId } }), "drop queued muster")} onClearTroopQueue={() => act(() => queuesFn({ data: { token: token!, queue: "troops", op: "clear" } }), "clear build queue")} />
+        <BarracksRoom state={state} now={now} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onOpenMailbox={() => { setMailboxOpen(true); sound.click(); }} onAssignField={(field, heroId) => act(() => assignFieldHeroFn({ data: { token: token!, field, heroId } }), "escort")} onSaveFormationPlan={(formationId, plan) => act(() => saveFormationPlanFn({ data: { token: token!, formationId, plan } }), "save formation plan")} onMuster={(type, count, tier) => act(() => musterTroopsFn({ data: { token: token!, type, count, tier: tier ?? 1 } }), "muster")} />
         </StageBoundary>
       ) : tab === "room-forge" ? (
         <StageBoundary stage="room-forge" onBack={() => switchTab("camp")} backLabel="Camp">
@@ -2322,7 +2280,7 @@ function PlayPage() {
         </StageBoundary>
       ) : tab === "room-radar" ? (
         <StageBoundary stage="room-radar" onBack={() => switchTab("camp")} backLabel="Camp">
-        <RadarRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onEmplaceRadar={(beachheadId, bunkerId, kind) => act(() => beachheadOrderFn({ data: { token: token!, beachheadId, bunkerId, verb: "emplace", troops: { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 }, turret: kind } }), "emplace")} onWaypoints={(groundId, book) => { waypointsSyncFn({ data: { token: token!, groundId, book } }).catch(() => {}); }} />
+        <RadarRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onEmplaceRadar={(beachheadId, bunkerId) => act(() => beachheadOrderFn({ data: { token: token!, beachheadId, bunkerId, verb: "emplace", troops: { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 }, turret: "radar-tower" } }), "emplace")} onWaypoints={(groundId, book) => { waypointsSyncFn({ data: { token: token!, groundId, book } }).catch(() => {}); }} />
         </StageBoundary>
       ) : tab === "room-beachhead" ? (
         <StageBoundary stage="room-beachhead" onBack={() => switchTab("camp")} backLabel="Camp">
@@ -2371,12 +2329,6 @@ function PlayPage() {
           // and its alert surface rallies the defense through the SAME
           // respond flow the klaxon overlay uses.
           onLaunchExpedition={(z, s) => act(() => launchFn({ data: { token: token!, zoneId: z, scientists: s } }), "launch")}
-          // THE EXPLORATION QUEUE (Hans, Nov 26 2026): the pad's line-up
-          // door posts through queuesFn — runs launch themselves, in
-          // order, as teams come home.
-          onQueueExpedition={(z, s) => act(() => queuesFn({ data: { token: token!, queue: "exploration", op: "add", zoneId: z, scientists: s } }), "queue run")}
-          onDropQueuedRun={(itemId) => act(() => queuesFn({ data: { token: token!, queue: "exploration", op: "drop", itemId } }), "drop queued run")}
-          onClearExplorationQueue={() => act(() => queuesFn({ data: { token: token!, queue: "exploration", op: "clear" } }), "clear exploration queue")}
           onCraft={(k, n) => act(() => craftFn({ data: { token: token!, kind: k, count: n, eventId: `sitebox-${Date.now()}` } }), "success")}
           onPrepareExpedition={goPrepareAtBench}
           sheetZoneId={circuitSheetZoneId}
@@ -2410,7 +2362,6 @@ function PlayPage() {
         onLearn={() => { openLearn(); sound.click(); }}
         onHall={() => { openGameHall(); sound.click(); }}
         onOracle={() => { setOracleOpen(true); sound.click(); }}
-        onUnbound={() => { setUnboundOpen(true); sound.click(); }}
         onReports={() => { reportsSeenRef.current = reports.length; setReportsSeen(reports.length); setReportOpen(true); sound.click(); }}
         onMailbox={() => { setMailboxOpen(true); sound.click(); }}
         onOpenStores={() => { setCradleOpen(true); sound.click(); }}
@@ -2553,7 +2504,7 @@ function PlayPage() {
         />
       )}
       {/* BARRACKS (owner 2026-10-04): the dedicated troop-building page — one module, one page. */}
-      {tab === "troops" && <TroopsTab state={state} now={now} onMuster={(type, count, tier) => act(() => musterTroopsFn({ data: { token: token!, type, count, tier: tier ?? 1 } }), "muster")} onGoToResearch={() => goToLabAnchor("lab-muster-research")} onRenameSquad={(vector, name) => act(() => renameSquadFn({ data: { token: token!, vector, name } }), "rename squad")} onSetSquadComposition={(vector, picks) => act(() => setSquadCompositionFn({ data: { token: token!, vector, picks } }), "rebuild squad")} onSquadPreset={(change) => act(() => squadPresetFn({ data: { token: token!, change } }), "squad preset")} onAssignBarracksHero={(heroId) => act(() => assignBarracksHeroFn({ data: { token: token!, heroId } }), "assign barracks hero")} onGoToArena={() => switchTab("arena")} onOpenWarRoom={() => goToWarRoom(switchTab)} onBuildTier={(id) => act(() => startBuildingTierFn({ data: { token: token!, buildingId: id } }), "build")} onGoCradle={() => switchTab("colony")} onBinStageSquad={(vector) => act(() => reinforcementBinFn({ data: { token: token!, verb: "stageSquad", vector } }), "stage in bin")} onBinPullSquad={(squadId) => act(() => reinforcementBinFn({ data: { token: token!, verb: "pull", squadId } }), "pull from bin")} onBinSetSupplyDefault={(enabled) => act(() => reinforcementBinFn({ data: { token: token!, verb: "settings", supplyByDefault: enabled } }), "bin order")} onBinSetDestination={(destination) => act(() => reinforcementBinFn({ data: { token: token!, verb: "settings", defaultDestination: destination } }), "bin destination")} onBinSetWaypoint={(point) => act(() => reinforcementBinFn({ data: { token: token!, verb: "waypoint", waypoint: point } }), "bin waypoint")} onBinGatherToBin={() => act(() => reinforcementBinFn({ data: { token: token!, verb: "gatherToBin" } }), "gather to bin")} />}
+      {tab === "troops" && <TroopsTab state={state} now={now} onMuster={(type, count, tier) => act(() => musterTroopsFn({ data: { token: token!, type, count, tier: tier ?? 1 } }), "muster")} onGoToResearch={() => goToLabAnchor("lab-muster-research")} onRenameSquad={(vector, name) => act(() => renameSquadFn({ data: { token: token!, vector, name } }), "rename squad")} onSetSquadComposition={(vector, picks) => act(() => setSquadCompositionFn({ data: { token: token!, vector, picks } }), "rebuild squad")} onSquadPreset={(change) => act(() => squadPresetFn({ data: { token: token!, change } }), "squad preset")} onAssignBarracksHero={(heroId) => act(() => assignBarracksHeroFn({ data: { token: token!, heroId } }), "assign barracks hero")} onGoToArena={() => switchTab("arena")} onOpenWarRoom={() => goToWarRoom(switchTab)} onBuildTier={(id) => act(() => startBuildingTierFn({ data: { token: token!, buildingId: id } }), "build")} onGoCradle={() => switchTab("colony")} />}
       {/* HEROES & LEADERS HALL (owner 2026-10-12): one module, one page — the
           roster, attributes, deed tiers and the level ladder. Heroes are
           earned, never bought, and nothing here SELLS anything — but held
@@ -2730,7 +2681,6 @@ function PlayPage() {
           onDecision={() => { void refresh(); }}
           onAction={(fn, label) => act(fn, label)}
           onEnterBeachhead={() => switchTab("beachhead")}
-          onOpenArena={() => switchTab("arena")}
           muted={muted}
         />
       )}
@@ -2802,17 +2752,6 @@ function PlayPage() {
           onAction={(fn, label) => act(fn, label)}
           onClose={() => { setOracleOpen(false); sound.click(); }}
           onGoTo={(tab) => { setOracleOpen(false); switchTab(tab); }}
-        />
-      )}
-      {unboundOpen && state && (
-        <UnboundPageOverlay
-          state={state}
-          onClose={() => { setUnboundOpen(false); sound.click(); }}
-          onOpenOracle={() => {
-            setUnboundOpen(false);
-            setOracleOpen(true);
-            sound.click();
-          }}
         />
       )}
       {/* SATELLITE KLAXON (owner 2026-10-03): full-screen raid alarm. Renders
@@ -3242,8 +3181,231 @@ function FeedbackModal({ token, colonyName, onClose, flash }: {
   );
 }
 
-/* ---------------- Race selection: the hub family (components/race-pick) ---------------- */
+/* ---------------- Race selection (first colony / full-screen) ---------------- */
 
+function RaceSelect({ busy, onStart, resetNote, wait, onCheck, onRetry, onExit }: {
+  busy: boolean;
+  onStart: (name: string, race: RaceId) => void;
+  resetNote?: boolean;
+  // THE FOUNDING WAIT (Nov 22 2026): the arc's standing state, its
+  // check-again read, its proven-safe retry, and the exit that stands
+  // in every state — a founding screen with no exit IS a freeze.
+  wait: FoundingWaitState;
+  onCheck: () => void;
+  onRetry: () => void;
+  onExit: () => void;
+}) {
+  const t = useT();
+  // Owner 2026-10-01: NO pre-filled default — every player must name their own
+  // Cradle. The Found button stays disabled until a real name is typed.
+  const [name, setName] = useState("");
+  const nameOk = name.trim().length > 0;
+  const [selected, setSelected] = useState<RaceId>(worldAllowedRaces()[0] ?? "watchers");
+  const race = getRace(selected);
+  return (
+    <div className="min-h-screen bg-[#070910] text-gray-200">
+      <div className="mx-auto max-w-5xl px-6 py-10">
+        <div className="mb-4">
+          <button
+            type="button"
+            data-testid="races-back"
+            onClick={onExit}
+            className="flex min-h-[52px] items-center rounded-full border border-white/25 bg-black/60 px-5 text-sm font-semibold text-gray-100 hover:bg-black"
+          >
+            ← {t("founding.wait.back", "Back to sign in")}
+          </button>
+        </div>
+        <p className="text-center text-xs uppercase tracking-[0.3em] text-amber-300/80">{resetNote ? t("play.races.kickerReborn", "A Colony Reborn") : t("play.races.kickerFound", "Founding a Colony")}</p>
+        <h1 className="mt-2 text-center text-3xl md:text-4xl font-bold text-white">{t("play.races.title", "Choose Your Legend")}</h1>
+        {resetNote && (
+          <div className="mx-auto mt-3 max-w-2xl rounded-lg border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-center text-sm text-amber-100">
+            {t("play.races.resetTitle", "This colony was ")}<b>{t("play.races.resetBold", "Reset")}</b>{t("play.races.resetBodyA", ". Its progress is gone forever. Found it anew with a ")}<b className="text-amber-200">{t("play.races.resetFresh", "fresh legend ")}<em>{t("play.races.resetAnd", "and")}</em>{t("play.races.resetFreshName", " a fresh name")}</b>{t("play.races.resetBodyB", " — or close the browser to leave the slot empty.")}
+          </div>
+        )}
+        <p className="mx-auto mt-3 max-w-2xl text-center text-gray-400 text-sm">
+          {t("play.races.introA", "Seven races are told around the ember-fires of the Shatterlands. These are ")}<span className="text-amber-200">{t("play.races.introLegends", "legends the colonies believe")}</span>{t("play.races.introB", " about the world that burned — not records of fact. Each race is incomplete alone; to become whole, you will venture into the others' territories and salvage ")}<em>{t("play.races.introTheir", "their")}</em>{t("play.races.introC", " AI.")}
+        </p>
+
+        <div className="mt-2 rounded-lg border border-white/10 bg-black/40 px-4 py-2 text-center text-xs text-gray-400">
+          {t("play.races.codexFiction", "Codex fiction — in-game mythology only. Nothing here refers to any real-world group, religion, nationality, or person.")}
+        </div>
+
+        <div className="mt-3 text-center">
+          <button
+            type="button"
+            data-testid="races-learn-founding"
+            onClick={() => startTutorialAct("founding")}
+            className="min-h-[44px] rounded-lg border border-amber-300/50 bg-amber-400/10 px-4 text-sm font-semibold text-amber-100 hover:bg-amber-400/20"
+          >
+            {t("play.races.learnFounding", "🖍️ First time? The founding lessons explain the choice — purpose first, two minutes")}
+          </button>
+        </div>
+
+        {WORLD_CONFIG_PUBLIC.raceLock && (
+          <div className="mx-auto mt-4 max-w-2xl rounded-xl border border-purple-400/40 bg-purple-400/10 px-4 py-3 text-center">
+            <p className="text-sm font-semibold text-white">
+              🌍 {WORLD_CONFIG_PUBLIC.worldName}
+              {WORLD_CONFIG_PUBLIC.debugWorld && (
+                <span className="ms-2 rounded bg-purple-400/20 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-purple-200">{t("play.races.betaTestWorld", "Beta Test World")}</span>
+              )}
+            </p>
+            <p className="mt-1 text-xs text-purple-100/80">{WORLD_CONFIG_PUBLIC.tagline}</p>
+          </div>
+        )}
+
+        <div className="mt-8 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+          {worldAllowedRaces().map((rid) => {
+            const r = getRace(rid);
+            return (
+            <button
+              key={r.id}
+              onClick={() => setSelected(r.id)}
+              className={`text-start rounded-xl border p-4 transition ${
+                selected === r.id ? "border-amber-400 bg-amber-400/10" : "border-white/10 bg-white/5 hover:border-white/30"
+              }`}
+            >
+              <div className="flex items-start gap-3">
+                <HeroCard heroId={rid} size="sm" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="font-bold text-white">{r.name}</span>
+                    <span className="text-xs text-gray-400">{r.title}</span>
+                  </div>
+                  <p className="mt-1 text-sm text-gray-300">{r.blurb}</p>
+                  <RaceStats race={r} compact />
+                </div>
+              </div>
+            </button>
+          );
+          })}
+          {/* locked Unbound preview */}
+          <div className="rounded-xl border border-white/10 bg-white/5 p-4 opacity-70">
+            <div className="flex items-start gap-3">
+              <HeroCard heroId="unbound" size="sm" />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="font-bold text-amber-200">{t("play.races.unboundName", "The Unbound")}</span>
+                  <span className="rounded bg-amber-400/20 px-2 py-0.5 text-[11px] font-semibold uppercase text-amber-200">{t("play.races.unboundEarned", "Earned")}</span>
+                </div>
+                <p className="mt-1 text-sm text-gray-300">{UNBOUND_LEGEND.blurb}</p>
+                <p className="mt-2 text-xs text-text-3">
+                  {t("play.races.unboundBlurb", "Not pickable at start. The Unbound are a rare, ascended inner circle earned only through a long track of special missions and badges of honor — the proof that a colony can rebuild without being rebuilt by what it used.")}
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* selected race detail */}
+        <div className="mt-8 rounded-2xl border border-white/10 bg-black/40 p-6">
+          <div className="flex flex-col gap-5 sm:flex-row">
+            <HeroCard heroId={selected} size="lg" lazy={false} />
+            <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-baseline gap-3">
+            <h2 className="text-2xl font-bold text-white">{race.name}</h2>
+            <span className="text-sm text-gray-400">{race.title}</span>
+            <span className="ms-auto text-xs text-text-3">{t("play.races.homeRegion", "Home region: ")}<span className="text-gray-300">{race.homeRegion}</span></span>
+          </div>
+          <p className="mt-3 leading-relaxed text-gray-300 text-sm">{race.lore}</p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {race.attributes.map((a) => (
+              <span key={a.label} className={`rounded-full px-3 py-1 text-xs font-medium ${
+                a.kind === "strength" ? "bg-ember/10 text-ember-soft border border-ember/30"
+                : a.kind === "weakness" ? "bg-red-400/10 text-red-300 border border-red-400/30"
+                : a.kind === "future" ? "bg-sky-400/10 text-sky-300 border border-dashed border-sky-400/40"
+                : "bg-purple-400/10 text-purple-300 border border-purple-400/30"
+              }`}>
+                {a.label}
+              </span>
+            ))}
+          </div>
+          <div className="mt-4">
+            <RaceStats race={race} />
+            <p className="mt-2 text-[11px] text-text-3">
+              {t("play.races.pillsNote", "Sky-blue dashed pills (e.g. warfare, stealth, defense, diplomacy) arrive with the combat & survival layer — they are not playable in this beta build yet.")}
+            </p>
+          </div>
+          <blockquote className="mt-4 border-s-2 border-amber-400/60 ps-4 text-amber-200/90 italic">{race.flavorQuote}</blockquote>
+
+          <div className="mt-6 flex flex-col gap-3 md:flex-row md:items-end">
+            <label className="flex-1">
+              <span className="block text-xs text-gray-400 mb-1">{t("play.races.nameColony", "Name your colony (The Cradle)")}</span>
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={40}
+                placeholder={t("play.races.namePlaceholder", "Give your Cradle its name")}
+                className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-white outline-none focus:border-amber-400"
+              />
+              {!nameOk && (
+                <p className="mt-1 text-xs text-amber-200/80">{t("play.races.nameRequired", "A Cradle needs a name before it can be founded.")}</p>
+              )}
+            </label>
+            <button
+              onClick={() => onStart(name.trim(), selected)}
+              disabled={busy || !nameOk}
+              className="rounded-lg bg-ember px-6 py-2.5 font-semibold text-black hover:brightness-110 disabled:opacity-40"
+            >
+              {t("play.races.foundCradle", "Found The Cradle")}
+            </button>
+          </div>
+
+          {/* THE FOUNDING WAIT PANEL (Nov 22 2026): while an arc stands
+              open the wait has a state and a door — never a silent
+              spinner. Past the threshold the panel stands "Taking a
+              while" with the check-again read (and the retry, only in
+              the machine's proven-safe state). The exit at the top of
+              this screen stands the whole time. */}
+          {wait.phase !== "idle" && (
+            <div data-testid="founding-wait" className="mt-4 rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3">
+              {wait.phase === "waiting" ? (
+                <p className="animate-pulse text-sm text-amber-100">{t("founding.wait.waitingLine", "Founding your colony — one moment.")}</p>
+              ) : (
+                <>
+                  <p className="text-sm font-semibold text-amber-100">{t("founding.wait.title", "Taking a while")}</p>
+                  <p className="mt-1 text-sm text-amber-100/80">
+                    {foundingWaitLine(wait) === "unreachable"
+                      ? t("founding.wait.unreachableLine", "We couldn't reach the server. Your colony may already stand — tap to check before founding again.")
+                      : foundingWaitLine(wait) === "still-pending"
+                        ? t("founding.wait.stillPendingLine", "No colony stands yet — the founding hasn't landed.")
+                        : foundingWaitLine(wait) === "check-failed"
+                          ? t("founding.wait.checkFailedLine", "Still can't reach the server. Your session is safe — check again when you have signal.")
+                          : t("founding.wait.slowLine", "Your founding is taking longer than it should. It may already stand — check before you do anything else.")}
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      data-testid="founding-check"
+                      onClick={onCheck}
+                      disabled={wait.phase === "checking"}
+                      className="flex min-h-[52px] items-center rounded-lg bg-ember px-5 font-semibold text-black hover:brightness-110 disabled:opacity-40"
+                    >
+                      {wait.phase === "checking"
+                        ? t("founding.wait.checkingButton", "Checking…")
+                        : t("founding.wait.checkButton", "Tap to check again")}
+                    </button>
+                    {foundingWaitCanRetry(wait) && (
+                      <button
+                        type="button"
+                        data-testid="founding-retry"
+                        onClick={onRetry}
+                        className="flex min-h-[52px] items-center rounded-lg border border-amber-300/60 px-5 font-semibold text-amber-100 hover:bg-amber-400/10"
+                      >
+                        {t("play.races.foundCradle", "Found The Cradle")}
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /* ---------------- the frame ----------------
    The old web <header> (identity block, five emoji resource chips, the mute /
@@ -4839,7 +5001,7 @@ function LabTab({ state, now, onStudy, onDeploy, onBeginResearch, onAllocatePoin
         <Tooltip content={tipT(t, "lab", "scientists", LAB_TIPS.scientists)}><span className="rounded-lg bg-white/5 border border-white/10 px-3 py-1.5 text-gray-300">{t("play.lab.scientists", "Scientists: {n}", { n: state.scientists })} <span className="text-text-3">{t("play.lab.scientistsBusy", "({busy} busy / {cap} cap)", { busy: studying.length, cap: engineHelpers.scientistCap(state) })}</span></span></Tooltip>
       </div>
 
-      {view === "research" && <ResearchTreeView state={state} now={now} onBeginResearch={onBeginResearch} onBuildProbe={onBuildProbe} onLaunchProbe={onLaunchProbe} onCollectProbe={onCollectProbe} onQueueResearch={(techId) => act(() => queuesFn({ data: { token: token!, queue: "research", op: "add", techId } }), "queue research")} onDropQueuedResearch={(techId) => act(() => queuesFn({ data: { token: token!, queue: "research", op: "drop", techId } }), "drop queued research")} onClearResearchQueue={() => act(() => queuesFn({ data: { token: token!, queue: "research", op: "clear" } }), "clear research queue")} />}
+      {view === "research" && <ResearchTreeView state={state} now={now} onBeginResearch={onBeginResearch} onBuildProbe={onBuildProbe} onLaunchProbe={onLaunchProbe} onCollectProbe={onCollectProbe} />}
       {engineHelpers.hasRevelation(state, "rv3") && !state.revelationAnswered && <RevelationChoiceModal onPick={onChooseRevelation} />}
       {view === "leaders" && <LeadersView state={state} now={now} onAllocatePoint={onAllocatePoint} onChooseSpec={onChooseSpec} />}
 

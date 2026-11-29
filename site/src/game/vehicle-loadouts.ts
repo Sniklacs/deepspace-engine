@@ -1723,44 +1723,26 @@ export const PILOT_XP_CALL_CAPS: Record<PilotXpSource, number> = {
   flightMinute: 30,
   shipKill: 40,
   touchdown: 10,
-  buggyKill: 40,
 };
 
 /** THE PILOT XP GATE (Nov 6 2026): the server-side judge of the
  *  view's flight-deed batches (api.ts awardPilotXpFn). The one rule
- *  that matters: XP lands ONLY on the hero the fit seats — judged
- *  against THIS holder's own record, never the caller's claim. No
- *  seat, or a different name, refuses the whole batch (the helm
- *  escort fallback never earns; the seat is the earner). Each
+ *  that matters: XP lands ONLY on the hero the ship fit seats —
+ *  judged against THIS holder's own record, never the caller's
+ *  claim. No seat, or a different name, refuses the whole batch (the
+ *  helm escort fallback never earns; the seat is the earner). Each
  *  award's count clamps to its per-call cap before awardPilotXp
  *  pays it. This is the verb the flight surface was missing: deeds
- *  the view witnessed, paid to the pilot who flew them.
- *
- *  THE BUGGY DOOR (ground-gunner build, Nov 26 2026): a batch may
- *  also carry buggyKill deeds — the buggy gun's kills. Those judge
- *  against the BUGGY's own seat: the appointed DRIVER is their
- *  earner, under the identical law (no seat, or a different name,
- *  refuses the whole batch). The two families judge independently —
- *  a batch with only buggy deeds never needs a ship pilot, and a
- *  hero who holds both seats settles both families in one batch. */
+ *  the view witnessed, paid to the pilot who flew them. */
 export function applyPilotXpAwards(
   holder: VehicleFitHolder & PilotSkillHolder,
   heroId: string,
   awards: readonly PilotXpAward[],
 ): { ok: boolean; error?: string; xp?: number; level?: number; leveledUp?: boolean } {
+  const fit = fitOf(holder, "ship") as ShipFit;
+  if (!fit.pilotId) return { ok: false, error: "No pilot sits in the ship's seat — flight deeds earn for the seated pilot alone." };
+  if (heroId !== fit.pilotId) return { ok: false, error: "Those deeds belong to the seated pilot — the seat is the earner." };
   if (!awards || awards.length === 0) return { ok: false, error: "No flight deeds to pay." };
-  const hasShipDeeds = awards.some((a) => a.source !== "buggyKill");
-  const hasBuggyDeeds = awards.some((a) => a.source === "buggyKill");
-  if (hasShipDeeds) {
-    const fit = fitOf(holder, "ship") as ShipFit;
-    if (!fit.pilotId) return { ok: false, error: "No pilot sits in the ship's seat — flight deeds earn for the seated pilot alone." };
-    if (heroId !== fit.pilotId) return { ok: false, error: "Those deeds belong to the seated pilot — the seat is the earner." };
-  }
-  if (hasBuggyDeeds) {
-    const fit = fitOf(holder, "buggy") as BuggyFit;
-    if (!fit.driverId) return { ok: false, error: "No driver is appointed to the buggy — gun deeds earn for the appointed driver alone." };
-    if (heroId !== fit.driverId) return { ok: false, error: "Those deeds belong to the appointed driver — the seat is the earner." };
-  }
   let last: { xp: number; level: number; leveledUp: boolean } | null = null;
   let any = false;
   for (const a of awards) {

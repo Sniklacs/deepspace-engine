@@ -41,9 +41,9 @@ export const PILOT_HANDLING_PER_LEVEL = 0.04;
 export const PILOT_GUNNERY_PER_LEVEL = 0.05;
 export const PILOT_SPEED_PER_LEVEL = 0.02;
 
-/** XP sources — flight deeds, plus the buggy gun deed below (PENCIL
- *  amounts). Awarded by the flight/ground surface at the moment the
- *  deed happens; nothing else in the game mints pilot XP. */
+/** XP sources — flight deeds only (PENCIL amounts). Awarded by the
+ *  flight surface at the moment the deed happens; nothing else in the
+ *  game mints pilot XP. */
 export const PILOT_XP_SOURCES = {
   /** Per full minute at the stick, airborne. */
   flightMinute: 2,
@@ -52,16 +52,6 @@ export const PILOT_XP_SOURCES = {
   /** A completed telegraphed touchdown (the landing was flown, not
    *  skipped — the descent was given its full warning). */
   touchdown: 3,
-  /** A target killed by the BUGGY's cage gun (owner, Nov 26 2026 —
-   *  the ground-gunner build): the appointed DRIVER's share of the
-   *  doubled pool, the ship law one deck down — the same 8 the
-   *  pilot's line pays for a ship kill, because the pool (16) halves
-   *  back to a full share each. The seated gunner's share rides the
-   *  gunner line (gunner-skills' buggyKill, judged by
-   *  applyBuggyGunnerKillShare off this award once it lands). The
-   *  seat gate for this source is the buggy's DRIVER seat, judged in
-   *  vehicle-loadouts' applyPilotXpAwards — no seat, no deed. */
-  buggyKill: 8,
 } as const;
 
 export type PilotXpSource = keyof typeof PILOT_XP_SOURCES;
@@ -197,7 +187,7 @@ export function observeFlightMinutes(
   if (seatedPilotId) accrue(ledger, seatedPilotId, "flightMinute", fresh);
 }
 
-/** A one-shot deed (shipKill / touchdown / buggyKill) under a seat.
+/** A one-shot flight deed (shipKill / touchdown) under a seat.
  *  No seat, no deed — the escort fallback is never paid. */
 export function recordFlightDeed(
   ledger: PilotDeedLedger,

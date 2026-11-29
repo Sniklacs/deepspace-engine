@@ -33,7 +33,6 @@ import { getMusterTech } from "../game/research";
 import PageBanner from "./PageBanner";
 import { BuildingTierCard } from "./BuildingTierCard";
 import SquadsPanel from "./SquadsPanel";
-import ReinforcementBinPanel from "./ReinforcementBinPanel";
 import { useT } from "./i18n/I18n";
 
 function fmtLeft(ms: number): string {
@@ -156,15 +155,6 @@ interface TroopsTabProps {
   /** SQUAD PRESETS (owner Nov 26 2026): the preset book's door,
    *  forwarded to the Squads panel like the other squad saves. */
   onSquadPreset?: (change: import("../game/war/squad-presets").SquadPresetChange) => void;
-  /** THE REINFORCEMENT BIN (owner Nov 26 2026): the held pool's
-   *  doors, wired in play.tsx to reinforcementBinFn. Optional —
-   *  without them the bin panel still reads. */
-  onBinStageSquad?: (vector: import("../game/war/war-types").ManeuverVector) => void;
-  onBinPullSquad?: (squadId: string) => void;
-  onBinSetSupplyDefault?: (enabled: boolean) => void;
-  onBinSetDestination?: (destination: import("../game/war/reinforcement-bin").BinDestination) => void;
-  onBinSetWaypoint?: (point: { x: number; z: number } | null) => void;
-  onBinGatherToBin?: () => void;
   onAssignBarracksHero?: (heroId: string | null) => void;
   /** BUILDING TIERS: raise the Barracks' tier; the gate's Go walks to the Cradle. */
   onBuildTier?: (id: import("../game/building-tiers").ColonyBuildingId) => void;
@@ -190,7 +180,7 @@ const INITIAL_TIERS: Record<TroopType, TroopTier> = {
   bulwark: 1, reaver: 1, longeye: 1, thunder: 1, warden: 1,
 };
 
-export default function TroopsTab({ state, now, onMuster, onGoToResearch, onRenameSquad, onSetSquadComposition, onSquadPreset, onAssignBarracksHero, onGoToArena, onOpenWarRoom, onBuildTier, onGoCradle, onBinStageSquad, onBinPullSquad, onBinSetSupplyDefault, onBinSetDestination, onBinSetWaypoint, onBinGatherToBin }: TroopsTabProps) {
+export default function TroopsTab({ state, now, onMuster, onGoToResearch, onRenameSquad, onSetSquadComposition, onSquadPreset, onAssignBarracksHero, onGoToArena, onOpenWarRoom, onBuildTier, onGoCradle }: TroopsTabProps) {
   const t = useT();
   const home = state.troops?.home ?? null;
   const roster = home?.roster ?? null;
@@ -347,9 +337,6 @@ export default function TroopsTab({ state, now, onMuster, onGoToResearch, onRena
 
       {/* Standing squads — names, compositions, development (owner Oct 22 2026) */}
       <SquadsPanel state={state} now={now} onRenameSquad={onRenameSquad} onSetSquadComposition={onSetSquadComposition} onSquadPreset={onSquadPreset} onAssignBarracksHero={onAssignBarracksHero} onGoToArena={onGoToArena} />
-
-      {/* THE REINFORCEMENT BIN — the held pool + standing orders (owner Nov 26 2026) */}
-      <ReinforcementBinPanel state={state} now={now} onStageSquad={onBinStageSquad} onPullSquad={onBinPullSquad} onSetSupplyDefault={onBinSetSupplyDefault} onSetDestination={onBinSetDestination} onSetWaypoint={onBinSetWaypoint} onGatherToBin={onBinGatherToBin} />
 
       {/* Muster queues */}
       <section className="rounded-xl border border-zinc-700/60 bg-zinc-900/60 dial-plate" aria-label={t("troops.training", "Training")}>

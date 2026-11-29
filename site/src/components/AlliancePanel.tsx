@@ -15,7 +15,6 @@ import type { BattlePlan, PlannedManeuver } from "../game/war/maneuvers";
 import type { Rally } from "../game/war/rallies";
 import { rallyForce } from "../game/war/rallies";
 import { availableWeight } from "../game/war/troops";
-import { sanitizeReinforcementBin } from "../game/war/reinforcement-bin";
 import {
   allianceAnswerFn,
   allianceApplyFn,
@@ -543,7 +542,7 @@ export function AllianceHome({
       {isOfficer && alliance.applications.length > 0 && (
         <Applications alliance={alliance} token={token} onAction={onAction} />
       )}
-      <RallyBoard now={now} me={me} isOfficer={isOfficer} rallies={rallies} token={token} onAction={onAction} binDefault={sanitizeReinforcementBin(state.reinforcementBin).supplyByDefault} />
+      <RallyBoard now={now} me={me} isOfficer={isOfficer} rallies={rallies} token={token} onAction={onAction} />
       <RallyMusterPanel state={state} now={now} me={me} alliance={alliance} token={token} onAction={onAction} />
       <Reinforcements state={state} me={me} alliance={alliance} token={token} onAction={onAction} />
       <HelpBoard state={state} now={now} me={me} alliance={alliance} token={token} onAction={onAction} />
@@ -689,17 +688,13 @@ function Applications({ alliance, token, onAction }: { alliance: Alliance; token
 }
 
 // ---------------------------------------------------------------------------
-function RallyBoard({ now, me, isOfficer, rallies, token, onAction, binDefault = true }: {
+function RallyBoard({ now, me, isOfficer, rallies, token, onAction }: {
   now: number; me: string; isOfficer: boolean; rallies: Rally[]; token?: string; onAction: Act;
-  /** THE REINFORCEMENT BIN (owner Nov 26 2026): my standing supply
-   *  order — the launch toggle starts here until I set it per rally. */
-  binDefault?: boolean;
 }) {
   const t = useT();
   const [name, setName] = useState("");
   const [target, setTarget] = useState("");
   const [leadMin, setLeadMin] = useState(60);
-  const [binSupply, setBinSupply] = useState<Record<string, boolean>>({});
   const [pledgeAmt, setPledgeAmt] = useState<Record<string, string>>({});
   const [preset, setPreset] = useState<Record<string, PresetId>>({});
   const [hint, setHint] = useState<string | null>(null);
@@ -764,17 +759,8 @@ function RallyBoard({ now, me, isOfficer, rallies, token, onAction, binDefault =
                   )}
                 </div>
                 {(isCaller || isOfficer) && r.state === "open" && (
-                  <span className="flex items-center gap-1">
-                    {/* THE REINFORCEMENT BIN toggle (owner Nov 26 2026): stamped for my own squads at launch. */}
-                    <label className="flex min-h-[44px] items-center gap-1 px-1 text-[11px] text-text-2">
-                      <input
-                        type="checkbox"
-                        checked={binSupply[r.id] ?? binDefault}
-                        onChange={(e) => setBinSupply((m) => ({ ...m, [r.id]: e.target.checked }))}
-                      />
-                      🧺 {t("bin.battleToggle", "Reinforcements from the bin")}
-                    </label>
-                    <button className="rounded bg-acc px-2 py-1 text-[11px] font-semibold text-white" onClick={() => post(() => rallyLaunchFn({ data: { token: token!, rallyId: r.id, binSupply: binSupply[r.id] ?? binDefault } }), "launch")}>Launch now</button>
+                  <span className="flex gap-1">
+                    <button className="rounded bg-acc px-2 py-1 text-[11px] font-semibold text-white" onClick={() => post(() => rallyLaunchFn({ data: { token: token!, rallyId: r.id } }), "launch")}>Launch now</button>
                     <button className="rounded border border-line px-2 py-1 text-[11px] text-text-2" onClick={() => { if (window.confirm("Call off this rally? Pledges march home.")) post(() => rallyCancelFn({ data: { token: token!, rallyId: r.id } }), "cancel"); }}>Cancel</button>
                   </span>
                 )}
