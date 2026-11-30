@@ -305,6 +305,8 @@ import {
 import {
   CANONICAL_HAIL,
   SQUAD_NAME_MAX,
+  TACTIC_IDS,
+  TACTIC_READ,
   createParty,
   giveOrder,
   hail as partyHail,
@@ -313,6 +315,7 @@ import {
   orderCoverMe,
   renameSquad,
   setSquadPatrolRoute,
+  setSquadTactic,
   squadDisplayName,
   stepParty,
   squadAlive,
@@ -320,7 +323,10 @@ import {
   squadHealth01,
   type GroundOrderName,
   type PartyState,
+  type Tactic,
 } from "../game/ground/ground-party";
+import type { SquadBook } from "../game/war/squads";
+import type { ManeuverVector } from "../game/war/war-types";
 import {
   MAX_GROUND_DOORS,
   nearestCrossableDoor,
@@ -2470,6 +2476,8 @@ export default function GroundView({
   trimId,
   homeBanner,
   modifierParts,
+  squadBook,
+  onSquadRename,
 }: {
   beachhead: Beachhead;
   viewerColonyId: string;
@@ -2834,6 +2842,18 @@ export default function GroundView({
    *  the fitted lines' effects from this list (gun, machines, hull).
    *  Absent = no parts, every number unbent. */
   modifierParts?: readonly ModifierPart[];
+  /** THE DESIGNED ROSTER (ground-roster build, Nov 30 2026): the
+   *  colony's standing SquadBook, handed down by the host page — the
+   *  ground party fields FROM it (createParty): the squads the player
+   *  designed stand at his back, under their given names, wearing
+   *  their designed kinds. Absent, or a book with nothing designed,
+   *  fields the escort pair exactly as before. */
+  squadBook?: SquadBook | null;
+  /** ROSTER WRITE-THROUGH: the ground rename spoke saves a DESIGNED
+   *  squad's name back INTO the book through this door (the host page
+   *  owns the server call) — the party IS the roster, one truth, no
+   *  second copy. Absent = a ground rename stays session-local. */
+  onSquadRename?: (vector: ManeuverVector, name: string) => void;
 }) {
   const t = useT();
   // Vaskar points at what he names (tutorial, Nov 12 2026): while
@@ -4259,7 +4279,16 @@ export default function GroundView({
     read();
     const id = window.setInterval(read, 250);
     return () => window.clearInterval(id);
-  }, [camMode, scene]);
+    // THE DEPS MUST NOT NAME `scene` (Nov 30 2026, ground-wall hunt):
+    // the deps array is evaluated during render, but `const scene`
+    // is declared far below (at the scene build) — naming it here
+    // threw a temporal-dead-zone ReferenceError on EVERY GroundView
+    // render, and the StageBoundary caught it as "a record it
+    // couldn't read" on the home ground and every beachhead. The
+    // callback above still reads the render's `scene` closure (safe:
+    // it runs after the render completes). The scene is built from
+    // the beachhead prop, so the record itself is the true dep.
+  }, [camMode, beachhead]);
   // The arrival line — BARE TEXT (owner, Nov 9 2026: transient
   // reports are words, no box): spoken when the route advances.
   const [navNote, setNavNote] = useState<string | null>(null);
@@ -4507,6 +4536,26 @@ export default function GroundView({
     sound.click();
     sendHail(`Squad 1, ${orderText}`);
     sendHail(`Squad 2, ${orderText}`);
+  };
+
+  // THE TACTICS SET (owner, Nov 29 2026): the four standing postures
+  // stand in the command offerings. A tap speaks the tactic hail
+  // through the same radio — to the addressed squad when the panel
+  // is addressed, to both squads otherwise. Clearing back to the
+  // standard posture calls the verb directly, the way COVER ME
+  // calls its order: the panel is a command surface, not a form.
+  const quickTactic = (id: Tactic) => {
+    sound.click();
+    const words = TACTIC_READ[id].name.toLowerCase();
+    if (commsSquad !== null) sendHail(`Squad ${commsSquad}, take ${words}`);
+    else { sendHail(`Squad 1, take ${words}`); sendHail(`Squad 2, take ${words}`); }
+  };
+  const quickTacticClear = () => {
+    sound.click();
+    const party = partyRef.current; if (!party) return;
+    const targets = commsSquad !== null ? [commsSquad] : party.squads.map((sq) => sq.n);
+    for (const n of targets) setSquadTactic(party, n, null);
+    setRadioLog([...party.log]);
   };
 
   // ---------- THE SPOKE WHEEL'S HOST + THE SQUAD DOORS ----------
@@ -5882,8 +5931,28 @@ export default function GroundView({
     }
     sceneRef.current = built;
   }
-  if (!partyRef.current) partyRef.current = createParty(sceneRef.current);
+  if (!partyRef.current) partyRef.current = createParty(sceneRef.current, squadBook ?? null);
   const scene = sceneRef.current;
+
+  // THE BOOK NAMES THE GROUND (ground-roster build): a rename made in
+  // the book (Formations / the War Room) reaches the party standing
+  // here — the view re-reads the roster's names into its squads, so
+  // the ground never carries a second, stale copy of a name. The
+  // 400 ms party→UI mirror above carries the change to the markers.
+  const bookNamesKey = squadBook
+    ? squadBook.squads.map((s) => `${s.vector}:${s.name}`).join("|")
+    : "";
+  useEffect(() => {
+    const p = partyRef.current;
+    if (!p || !squadBook) return;
+    for (const sq of p.squads) {
+      if (!sq.vector) continue;
+      const standing = squadBook.squads.find((s) => s.vector === sq.vector);
+      if (!standing) continue;
+      const nm = standing.name.trim().length > 0 ? standing.name.trim() : null;
+      if (sq.name !== nm) sq.name = nm;
+    }
+  }, [bookNamesKey]); // eslint-disable-line react-hooks/exhaustive-deps -- keyed on the names string, the book's identity churns every render
 
   // ---------- THE TACTICAL GOGGLE (owner, Nov 2 2026) ----------
   // The optics state is built once per ground entry from the scene
@@ -16978,6 +17047,55 @@ export default function GroundView({
               </button>
             ))}
           </div>
+          {/* THE TACTICS SET (owner, Nov 29 2026): the four standing
+              postures stand IN THE COMMAND OFFERINGS, beside the
+              orders — each labeled plainly with its trade (survival
+              vs damage vs ground held), no digging. A held posture
+              shows lit; the standing posture line names what is held
+              and offers the road back to standard. */}
+          <div className="mt-3">
+            <p className="text-[12px] font-bold uppercase tracking-wide text-emerald-100/80">
+              {t("ground.comms.tacticsTitle", "Tactics — standing posture")}
+            </p>
+            <p className="mt-0.5 text-[11px] leading-snug text-emerald-100/60">
+              {t("ground.comms.tacticsHint", "A posture colors how a squad fights — its return fire and its engage — until you change it. It replaces no order.")}
+            </p>
+            <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+              {TACTIC_IDS.map((id) => {
+                const shown = commsSquad !== null
+                  ? (partyRef.current?.squads ?? []).filter((sq) => sq.n === commsSquad)
+                  : (partyRef.current?.squads ?? []);
+                const held = shown.some((sq) => sq.tactic === id);
+                return (
+                  <button key={id} type="button" data-testid={`ground-comms-tactic-${id}`}
+                    aria-pressed={held}
+                    onClick={() => quickTactic(id)}
+                    className={`flex min-h-[48px] flex-col items-start justify-center rounded-lg border px-2 py-1.5 text-left active:scale-[0.97] ${held ? "border-amber-200/60 bg-amber-900/60" : "border-emerald-200/30 bg-emerald-950/60"}`}>
+                    <span className="text-[13px] font-bold text-emerald-50">{t(`ground.comms.tactic.${id}`, TACTIC_READ[id].name)}</span>
+                    <span className="text-[11px] leading-snug text-emerald-100/70">{t(`ground.comms.tactic.${id}.trade`, TACTIC_READ[id].trade)}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {(() => {
+              const squads = partyRef.current?.squads ?? [];
+              const shown = commsSquad !== null ? squads.filter((sq) => sq.n === commsSquad) : squads;
+              const heldTactics = [...new Set(shown.map((sq) => sq.tactic).filter((x): x is Tactic => x !== null))];
+              if (heldTactics.length === 0) return null;
+              return (
+                <div className="mt-1.5 flex items-center justify-between gap-2">
+                  <p className="text-[11px] leading-snug text-amber-100/80">
+                    {heldTactics.map((id) => t("ground.comms.tacticNow", "Now: {name}", { name: t(`ground.comms.tactic.${id}`, TACTIC_READ[id].name) })).join(" · ")}
+                  </p>
+                  <button type="button" data-testid="ground-comms-tactic-standard"
+                    onClick={() => quickTacticClear()}
+                    className="flex min-h-[36px] shrink-0 items-center justify-center rounded-md border border-emerald-200/40 bg-emerald-950/60 px-2 text-[12px] font-semibold text-emerald-50">
+                    {t("ground.comms.tacticStandard", "Standard posture")}
+                  </button>
+                </div>
+              );
+            })()}
+          </div>
           {/* THE MICROPHONE (item 6): push-to-talk — the press asks for
               the mic if the browser hasn't granted it; a spoken hail
               rides the same radio as a typed one. */}
@@ -17036,6 +17154,14 @@ export default function GroundView({
               e.preventDefault();
               const p = partyRef.current;
               if (p && renameSquad(p, renameN, renameText)) {
+                // ROSTER WRITE-THROUGH (ground-roster build): a
+                // designed squad's new name is saved INTO the book,
+                // not just onto this session's copy — the party IS
+                // the roster. The local rename above already landed
+                // for this session's markers; the book write makes
+                // it the truth everywhere (and on the next entry).
+                const sq = p.squads.find((q) => q.n === renameN);
+                if (sq?.vector && onSquadRename) onSquadRename(sq.vector, renameText);
                 sound.click();
                 setPartyUi(p.squads.map((sq) => ({
                   n: sq.n, name: squadDisplayName(sq), kind: sq.kind,

@@ -25,10 +25,11 @@ import type { GameState } from "../game/types";
 import { renderScale } from "../game/graphics-quality";
 import { useRegisterControlSurface } from "../game/windows/float-yield";
 import type { GameResult } from "../game/api";
-import { awardPilotXpFn, beachheadOrderFn, fieldPackFn, forwardBaseLaunchFn, forwardBaseShipFn, presenceStandFn, recoveryVerbFn, supplyTurretDryFn, turretPackClearWreckFn, turretPackDeployAtFn, turretPackDeployFn, turretPackDismantleFn, turretPackStockFn, turretPackWreckFn, vehicleMachinesSyncFn, waypointsSyncFn } from "../game/api";
+import { awardPilotXpFn, beachheadOrderFn, fieldPackFn, forwardBaseLaunchFn, forwardBaseShipFn, presenceStandFn, recoveryVerbFn, renameSquadFn, supplyTurretDryFn, turretPackClearWreckFn, turretPackDeployAtFn, turretPackDeployFn, turretPackDismantleFn, turretPackStockFn, turretPackWreckFn, vehicleMachinesSyncFn, waypointsSyncFn } from "../game/api";
+import { sanitizeSquadBook } from "../game/war/squads";
 import { pilotLevelOf } from "../game/pilot-skills";
 import { shipArtUrl, shipName } from "../game/worldmap";
-import { groundShipArt } from "../game/ground/buggy-skins";
+import { landedShipArt } from "../game/ground/buggy-skins";
 import { pactRefusalLine, relationToward } from "../game/diplomacy";
 import { consumeReturnRequest, returnRequestSnapshot, subscribeReturnRequests } from "../game/presence-return";
 import { boardRequestSnapshot, consumeBoardRequest, subscribeBoardRequests, type BoardMachine } from "../game/board-request";
@@ -5351,6 +5352,10 @@ export default function BeachheadView({
       {variant === "page" && onGround && (
         <div className="absolute inset-0 z-50">
           <GroundView
+            squadBook={sanitizeSquadBook(state.squads)}
+            onSquadRename={(vector, name) => {
+              if (token) void renameSquadFn({ data: { token, vector, name } });
+            }}
             battlesLive={liveFights(state)}
             ralliesLive={standingRallyCount(state)}
             rallyCalling={rallyBeingCalled(state, Date.now())}
@@ -5543,7 +5548,7 @@ export default function BeachheadView({
               const s = state.worldMap?.shipyard?.ships[0];
               const race = state.race;
               if (!s || !race) return null;
-              return groundShipArt(s.class) ?? shipArtUrl(race, s.class);
+              return landedShipArt(s.class, race) ?? shipArtUrl(race, s.class);
             })()}
             shipLabel={(() => {
               const s = state.worldMap?.shipyard?.ships[0];

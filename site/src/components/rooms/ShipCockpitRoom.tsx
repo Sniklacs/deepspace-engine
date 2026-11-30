@@ -44,6 +44,7 @@ import { assignedEscortId, type EscortFieldId } from "../../game/escort";
 import { HERO_BY_ID } from "../../game/heroes-data";
 import { recommendedFieldsFor } from "../../game/hero-placement";
 import { radarTowerHeld } from "../../game/ground/ground-radar";
+import { requestGlobeWaypointOpen } from "../../game/globe-waypoint-store";
 
 const shadow = { textShadow: "0 2px 8px rgba(0,0,0,.95)" } as const;
 
@@ -132,6 +133,14 @@ export default function ShipCockpitRoom({
         <p className="mt-1 text-[12px] leading-snug text-white/65" style={shadow}>
           GET IN takes you to the ground where she stands and puts you in her seat — stick, throttle and the snapback switch are live in there. Boarding is never fuel-gated: a dry ship still takes you in, and her tanks are loaded from the seat.
         </p>
+        {/* THE WIRE (Hans Nov 29 2026): the Globe is the ship's big
+            waypoint map — the SAME Command Center opening as everywhere
+            (no cockpit-specific door). Set the waypoint on the floating
+            world and the wire brings you straight back to this helm. */}
+        <button type="button" data-testid="ship-waypoint-door" onClick={() => requestGlobeWaypointOpen()}
+          className="mt-2 min-h-[44px] touch-manipulation bg-transparent text-[12px] font-semibold text-amber-100/90 underline decoration-dotted underline-offset-4" style={shadow}>
+          Set waypoint — open the world →
+        </button>
       </div>
 
       {/* THE LOGISTICS SEAT's standing reads (its station is below):

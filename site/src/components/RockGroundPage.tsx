@@ -64,9 +64,11 @@ import {
   victorExtractorCollectFn,
   victorExtractorPlantFn,
   victorExtractorUprootFn,
+  renameSquadFn,
   victorRecallFn,
   victorSettleFn,
 } from "../game/api";
+import { sanitizeSquadBook } from "../game/war/squads";
 import GroundView, { type GroundExitReport } from "./GroundView";
 import { requestDoorGuide } from "../game/ground-mode";
 import { useT } from "./i18n/I18n";
@@ -470,6 +472,10 @@ export default function RockGroundPage({
       <div className="relative min-h-0 flex-1">
         {onGround && (
         <GroundView
+          squadBook={sanitizeSquadBook(state.squads)}
+          onSquadRename={(vector, name) => {
+            if (token) void renameSquadFn({ data: { token, vector, name } });
+          }}
           battlesLive={liveFights(state)}
           ralliesLive={standingRallyCount(state)}
           rallyCalling={rallyBeingCalled(state, Date.now())}

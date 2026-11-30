@@ -27,7 +27,8 @@ import { liveFights } from "../game/nav-badges";
 import { rallyBeingCalled, standingRallyCount } from "../game/rallies-window";
 import type { GameState } from "../game/types";
 import type { GameResult } from "../game/api";
-import { awardPilotXpFn, beltLedgerFn, groundColoniesFn, presenceStandFn, recoveryVerbFn, stagingPostPlantFn, stagingPostStockFn, stagingPostStrikeFn, supplyTurretDryFn, turretPackDeployFn, turretPackDismantleFn, turretPackStockFn, vehicleMachinesSyncFn, waypointsSyncFn } from "../game/api";
+import { awardPilotXpFn, beltLedgerFn, groundColoniesFn, presenceStandFn, recoveryVerbFn, renameSquadFn, stagingPostPlantFn, stagingPostStockFn, stagingPostStrikeFn, supplyTurretDryFn, turretPackDeployFn, turretPackDismantleFn, turretPackStockFn, vehicleMachinesSyncFn, waypointsSyncFn } from "../game/api";
+import { sanitizeSquadBook } from "../game/war/squads";
 import { homeSectionOf } from "../game/hive-relocation";
 import { relationToward } from "../game/diplomacy";
 import { WORLD_CONFIG_PUBLIC } from "../game/world-config";
@@ -49,7 +50,7 @@ import { shipArtUrl, shipName } from "../game/worldmap";
 import { gravimetricLevel, orbitalLevel } from "../game/research";
 import { mechLevelOf } from "../game/mech-skills";
 import { normToMeters } from "../game/ground/ground-model";
-import { groundShipArt } from "../game/ground/buggy-skins";
+import { landedShipArt } from "../game/ground/buggy-skins";
 import { sound } from "../game/sound";
 import { requestDoorGuide } from "../game/ground-mode";
 import GroundView, { createGroundSession, type GroundExitReport, type GroundSession } from "./GroundView";
@@ -204,6 +205,10 @@ export default function HomeGroundPage({
         ) : onGround ? (
           <div className="absolute inset-0">
             <GroundView
+              squadBook={sanitizeSquadBook(state.squads)}
+              onSquadRename={(vector, name) => {
+                if (token) void renameSquadFn({ data: { token, vector, name } });
+              }}
               battlesLive={liveFights(state)}
               ralliesLive={standingRallyCount(state)}
               rallyCalling={rallyBeingCalled(state, Date.now())}
@@ -382,7 +387,7 @@ export default function HomeGroundPage({
                 if (!s || !race) return null;
                 // The GROUND wears the keyed elevation when the class
                 // has one; the card art is the fallback (buggy-skins).
-                return groundShipArt(s.class) ?? shipArtUrl(race, s.class);
+                return landedShipArt(s.class, race) ?? shipArtUrl(race, s.class);
               })()}
               shipLabel={(() => {
                 const s = state.worldMap?.shipyard?.ships[0];

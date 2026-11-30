@@ -37,7 +37,8 @@ import { liveFights } from "../game/nav-badges";
 import { rallyBeingCalled, standingRallyCount } from "../game/rallies-window";
 import type { GameState } from "../game/types";
 import type { GameResult } from "../game/api";
-import { presenceStandFn, recoveryVerbFn, subColonyTurretDeployFn, subColonyDrawOutFn, shipSubColonySuppliesFn, turretPackDismantleFn, waypointsSyncFn } from "../game/api";
+import { presenceStandFn, recoveryVerbFn, renameSquadFn, subColonyTurretDeployFn, subColonyDrawOutFn, shipSubColonySuppliesFn, turretPackDismantleFn, waypointsSyncFn } from "../game/api";
+import { sanitizeSquadBook } from "../game/war/squads";
 import { ensureWorldMap, type KnownColony } from "../game/worldmap";
 import { kittyBalance } from "../game/subcolony-kitty";
 import {
@@ -407,6 +408,10 @@ export default function SubColonySectionPage({
       <div className="relative min-h-0 flex-1">
         {section && colony && onGround ? (
           <GroundView
+            squadBook={sanitizeSquadBook(state.squads)}
+            onSquadRename={(vector, name) => {
+              if (token) void renameSquadFn({ data: { token, vector, name } });
+            }}
             battlesLive={liveFights(state)}
             ralliesLive={standingRallyCount(state)}
             rallyCalling={rallyBeingCalled(state, Date.now())}

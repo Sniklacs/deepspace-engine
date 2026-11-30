@@ -48,11 +48,123 @@ import {
   type ChorusMember, type FightState,
 } from "./ground-fight";
 import { STAND_TARGET_HEIGHT } from "./ground-posture";
-import { tierPowerMult, troopRangeM, type TroopType } from "../war/troops";
+import { isTroopType, tierPowerMult, troopRangeM, type TroopType } from "../war/troops";
+import { SQUAD_VECTORS, squadOf, type SquadBook } from "../war/squads";
+import { VECTOR_PLAYER } from "../war/battle-scene-model";
+import type { ManeuverVector } from "../war/war-types";
 
 export const PARTY_SPEED = 3.2; // m/s — formed troops, just under the hero's run
 export const SQUAD_SIZE = 3;
 export const SIGHT_RANGE_M = 70; // a squad reports only what it can see
+
+// ---- THE FOLLOW FORMATION (owner, Nov 29 2026) -----------------------------
+// The standing default on the ground: every squad holds an assigned
+// slot in a STRICT formation ~10 m BEHIND the commander, oriented to
+// his facing, weapons ready to RETURN FIRE — at all times, until he
+// orders otherwise (engage, a formation change, any squad command).
+// A commanded engagement that completes returns the squad here.
+//
+// The slots speak the ground's own formation geometry: the same
+// wedge memberOffset lays inside a squad (a point ahead, wings
+// stepped back), scaled up to squad anchors — the rear anchor sits
+// FOLLOW_DISTANCE_M behind the commander, squad slots fan laterally
+// off it at FOLLOW_SLOT_SPACING_M, and each step out along the wing
+// drops FOLLOW_WING_DROP_M further back. Slots are centered on the
+// anchor and assigned in party order. No second formation system:
+// the battle builder's plan geometry stages battles, not this.
+
+export const FOLLOW_DISTANCE_M = 10; // behind the commander
+export const FOLLOW_SLOT_SPACING_M = 3; // lateral gap between squad anchors
+export const FOLLOW_WING_DROP_M = 1.5; // extra depth per step out along the wing
+/** Inside this distance of its slot a squad HOLDS — formation kept,
+ *  no jitter around the point. */
+export const FOLLOW_HOLD_M = 0.5;
+
+/** Where squad `index` of `count` stands in the follow formation
+ *  behind this commander pose. Forward is (sin yaw, cos yaw) — the
+ *  file's own facing convention (see cover-shield); behind is its
+ *  negative, and the wing axis is its perpendicular. */
+export function followSlot(hero: Pose, index: number, count: number): { x: number; z: number } {
+  const fx = Math.sin(hero.yaw), fz = Math.cos(hero.yaw);
+  const px = fz, pz = -fx; // perpendicular (the wing axis)
+  const mid = (count - 1) / 2;
+  const off = index - mid; // 0 at the center, ± along the wings
+  const back = FOLLOW_DISTANCE_M + Math.abs(off) * FOLLOW_WING_DROP_M;
+  const lat = off * FOLLOW_SLOT_SPACING_M;
+  return {
+    x: hero.x - fx * back + px * lat,
+    z: hero.z - fz * back + pz * lat,
+  };
+}
+
+// ---- THE TACTICS SET (owner, Nov 29 2026) ----------------------------------
+// Four standing postures on a 2×2 — EVASIVE × AGGRESSIVE crossed
+// with OFFENSE × DEFENSE — layered over the order book. A tactic is
+// a squad's standing posture: settable any time, it persists until
+// changed, and it governs HOW the squad fights — how it returns fire
+// in the default state and how it executes an engage — while the
+// order governs WHAT it is doing. No role-locking (FREEDOM LAW):
+// any squad may hold any tactic, whatever its kind. Null = the
+// neutral posture (the follow-formation default, unmodified).
+
+export type Tactic =
+  | "evasive-offense" | "evasive-defense"
+  | "aggressive-offense" | "aggressive-defense";
+
+/** The four, in the 2×2's reading order (offense row, defense row;
+ *  evasive column, aggressive column) — the command offerings lay
+ *  them out in this order. */
+export const TACTIC_IDS: readonly Tactic[] = [
+  "evasive-offense", "aggressive-offense",
+  "evasive-defense", "aggressive-defense",
+];
+
+/** The trade, said plainly where the tactic is picked (the stats /
+ *  suggestions law — no digging to learn what a command does). */
+export const TACTIC_READ: Record<Tactic, { name: string; trade: string }> = {
+  "evasive-offense": {
+    name: "Evasive offense",
+    trade: "Hit and run: burst damage and high survival, lower sustained damage. Strafes, kites, breaks off and re-engages from a new angle.",
+  },
+  "evasive-defense": {
+    name: "Evasive defense",
+    trade: "Slippery guard: hardest to kill, gives ground slowly, lower damage. Protects by surviving and delaying the approach.",
+  },
+  "aggressive-offense": {
+    name: "Aggressive offense",
+    trade: "Close and finish: highest kill pressure, focuses the weakest target, accepts losses. Under an engage it leaves formation and hunts.",
+  },
+  "aggressive-defense": {
+    name: "Aggressive defense",
+    trade: "Plant and hold: heavy fire on anything that closes, no retreat, no ground given. Protects by killing what comes in range.",
+  },
+};
+
+/** The tactics' mechanical teeth (PENCILS — tuned here, nowhere
+ *  else): dmgMult scales each shot, intervalMult scales the time
+ *  between a member's shots, incomingMult scales the fire the squad
+ *  takes. Evasive trades sustained damage for survival; aggressive
+ *  trades safety for kill pressure. */
+export const TACTIC_PROFILE: Record<Tactic, { dmgMult: number; intervalMult: number; incomingMult: number }> = {
+  "evasive-offense": { dmgMult: 1.3, intervalMult: 1.6, incomingMult: 0.75 },
+  "evasive-defense": { dmgMult: 0.85, intervalMult: 1.1, incomingMult: 0.65 },
+  "aggressive-offense": { dmgMult: 1.0, intervalMult: 0.8, incomingMult: 1.0 },
+  "aggressive-defense": { dmgMult: 1.15, intervalMult: 0.9, incomingMult: 1.0 },
+};
+
+/** An aggressive-offense squad under engage closes to this distance
+ *  of its target and holds there, firing (meters, pencil). */
+export const CLOSE_BAND_M = 15;
+/** Evasive-offense under engage kites its target inside this band,
+ *  as a fraction of the squad kind's own range (pencils). */
+export const KITE_BAND: { lo: number; hi: number } = { lo: 0.45, hi: 0.8 };
+/** Evasive strafing around a station: lateral swing (m) and rate. */
+export const STRAFE_AMP_M = 2.5;
+export const STRAFE_HZ = 0.35;
+/** Evasive-defense gives ground when a live threat is inside this
+ *  distance, yielding up to GIVE_GROUND_MAX_M extra meters (pencils). */
+export const GIVE_GROUND_RANGE_M = 25;
+export const GIVE_GROUND_MAX_M = 4;
 
 export type OrderKind =
   | "idle" | "cover-shield" | "cover-fire" | "hold-entry" | "return-bunker"
@@ -72,6 +184,14 @@ export interface SquadMember {
 }
 export interface Squad {
   n: number; // Squad # — the number the radio answers to
+  /** THE ROSTER LINK (ground-roster build, Nov 30 2026): the standing
+   *  SquadBook vector this squad IS (MAIN..RESERVE), or null for the
+   *  escort pair / trial squads, which carry no book entry. The party
+   *  IS the roster: a designed squad's name is read from the book at
+   *  formation, the ground rename spoke writes back through this
+   *  vector, and the view re-reads the book's names into the standing
+   *  party — one truth, no second copy. */
+  vector: ManeuverVector | null;
   /** The squad's NAME (owner law, Nov 8 2026: "when we name these
    *  squads in the formations, that name will pop up underneath them
    *  — one click, not Squad 5, Squad 6 or whatever"). Given at
@@ -81,14 +201,28 @@ export interface Squad {
    *  field identity: it rides the marker and the plate. */
   name: string | null;
   /** The squad's troop kind — what its bodies ARE, and therefore what
-   *  they wear on the ground (troop-skins.ts). Squad 1 is the shield
-   *  squad (bulwark — the COVER ME shield is a squad standing in front
-   *  of the hero); Squad 2 is the assault squad (reaver — rifles and
-   *  covering fire). Set at formation in createParty. */
+   *  they wear on the ground (troop-skins.ts). In the escort pair,
+   *  Squad 1 is the shield squad (bulwark — the COVER ME shield is a
+   *  squad standing in front of the hero) and Squad 2 the assault
+   *  squad (reaver — rifles and covering fire). A DESIGNED squad
+   *  (ground-roster build) wears the dominant kind of its assigned
+   *  picks. Set at formation in createParty. */
   kind: TroopType;
   x: number; z: number;
   members: SquadMember[];
   order: OrderKind;
+  /** THE TACTIC (owner, Nov 29 2026): the squad's standing posture
+   *  from the tactics set — its own axis, NOT an order. Orders come
+   *  and go (setOrder never touches this); the tactic persists until
+   *  the commander changes it or clears it back to neutral (null). */
+  tactic: Tactic | null;
+  /** The squad's troop tier (T1–T4, troops.ts) — the strength its
+   *  rifles hit with and the strength incoming fire is judged
+   *  against. Every squad the live game fields is T1 today (the
+   *  value the fire math always used); the Proving Ground's trial
+   *  sets it explicitly — the player sets troop level himself
+   *  (recorded PG design, Nov 24 2026). */
+  tier: number;
   homeBunkerId: string | null;
   insideBunkerId: string | null;
   patrolAxis: "EW" | "NS" | null;
@@ -205,13 +339,17 @@ function boxFor(scene: GroundScene, id: string | null): GroundBox | undefined {
   return id ? scene.boxes.find((b) => b.bunkerId === id && b.kind === "bunker") : undefined;
 }
 
-/** The party takes the ground: two squads of three, staged at the door
- *  apron beside the hero — Squad 1 west, Squad 2 east of the threshold.
+/** The party takes the ground: squads of three, staged at the door
+ *  apron beside the hero — the escort pair (Squad 1 west, Squad 2 east
+ *  of the threshold) or the player's designed roster (createParty).
  *  SPAWN STANCE IS FOLLOW (owner, Oct 27 2026 ground walk: "they really
  *  follow me around — that's the only movement" — follow was always the
  *  designed default; the squads used to spawn "idle", which read as
  *  statues. The defect was never the following — it was that following
- *  squads neither fired back nor could be shot. Defense is below.) */
+ *  squads neither fired back nor could be shot. Defense is below.)
+ *  FOLLOW IS NOW A FORMATION (owner, Nov 29 2026): the squads fall in
+ *  on their followSlot stations ~10 m behind the commander from the
+ *  first step — see THE FOLLOW FORMATION above followSlot. */
 /** Where a member stands inside his squad's footprint (meters off
  *  the squad anchor) — the SAME offsets the view draws the bodies at
  *  (GroundView's party render), so a shot's reported origin is the
@@ -229,23 +367,110 @@ export function memberPos(s: Squad, mi: number): { x: number; z: number } {
  *  sporadic by construction, not by luck. */
 const MEMBER_PHASE_S = [0.05, 0.16, 0.27];
 
-export function createParty(scene: GroundScene): PartyState {
-  const mk = (n: number, dx: number): Squad => ({
-    n, name: null, kind: n === 1 ? "bulwark" : "reaver",
-    x: scene.spawn.x + dx, z: scene.spawn.z - 4,
+function formSquad(
+  scene: GroundScene,
+  spec: { n: number; vector: ManeuverVector | null; name: string | null; kind: TroopType; tier: number; dx: number },
+): Squad {
+  return {
+    n: spec.n, vector: spec.vector, name: spec.name, kind: spec.kind,
+    x: scene.spawn.x + spec.dx, z: scene.spawn.z - 4,
     members: Array.from({ length: SQUAD_SIZE }, (_, mi) => ({
       hp01: 1, sinceShot: 99, nextShotIn: MEMBER_PHASE_S[mi] ?? 0.1,
     })),
-    order: "follow", homeBunkerId: null, insideBunkerId: null,
+    order: "follow", tactic: null, tier: spec.tier, homeBunkerId: null, insideBunkerId: null,
     patrolAxis: null, patrolDir: 1, patrolAnnounced: false, firing: false,
     patrolRoute: null, patrolWp: 0,
     defensiveFire: false, targetId: null, shotsFired: 0, hurtAt: -99,
     designatedId: null, designatedLostS: 0,
     carryingHero: false, extractPhase: null, pickupT: 0,
-    targetX: scene.spawn.x + dx, targetZ: scene.spawn.z - 4,
-  });
+    targetX: scene.spawn.x + spec.dx, targetZ: scene.spawn.z - 4,
+  };
+}
+
+// ---- THE DESIGNED ROSTER ON THE GROUND (ground-roster build, Nov 30
+// 2026 — Hans's strike: "the squads a player designs become the party
+// at his back"). The standing SquadBook (war/squads.ts) is the roster:
+// a standing squad is DESIGNED when the player has given it a name or
+// assigned it a composition. Designed squads field on the ground under
+// their given names, wearing their designed kinds; a book with NO
+// designed squad fields the escort pair exactly as before, so a new
+// commander never faces an empty ground.
+//
+// A designed squad's GROUND kind is the dominant kind of its picks —
+// the kind carrying the most bodies (ties keep the earlier pick) —
+// and its tier rides that pick. A designed squad with no picks takes
+// its vector's default kind (pencils, below) at tier 1. Member count
+// stays SQUAD_SIZE: the ground party is the commander's escort bodies
+// beside him, not the battle deployment's full headcount.
+// ---------------------------------------------------------------------------
+
+/** Default ground kind for a designed squad with no assigned picks:
+ *  the shield stands at MAIN (as Squad 1 always has); the other
+ *  vectors field rifles. Pencils — the picks overrule them. */
+const GROUND_DEFAULT_KIND: Record<ManeuverVector, TroopType> = {
+  MAIN: "bulwark",
+  FLANK_LEFT: "reaver",
+  FLANK_RIGHT: "reaver",
+  REAR: "reaver",
+  RESERVE: "reaver",
+};
+
+/** One designed standing squad, resolved for the ground. */
+export interface GroundRosterEntry {
+  vector: ManeuverVector;
+  /** Radio number — the book's own numbering (VECTOR_PLAYER + 1),
+   *  the same "Squad N" the battle roster and the default labels use. */
+  n: number;
+  /** The given name (null = unnamed; the radio's number rules). */
+  name: string | null;
+  kind: TroopType;
+  tier: number;
+}
+
+/** The party the book fields, in book order — or null when NO squad
+ *  in the book is designed (the caller fields the escort pair). Pure. */
+export function groundRosterFromBook(book: SquadBook): GroundRosterEntry[] | null {
+  const entries: GroundRosterEntry[] = [];
+  for (const vector of SQUAD_VECTORS) {
+    const standing = squadOf(book, vector);
+    const name = standing.name.trim().length > 0 ? standing.name.trim() : null;
+    if (name === null && standing.picks.length === 0) continue; // not designed
+    let kind: TroopType | null = null;
+    let tier = 1;
+    let best = -1;
+    for (const p of standing.picks) {
+      if (!isTroopType(p.type)) continue;
+      if (p.count > best) { best = p.count; kind = p.type; tier = p.tier ?? 1; }
+    }
+    entries.push({
+      vector,
+      n: VECTOR_PLAYER[vector] + 1,
+      name,
+      kind: kind ?? GROUND_DEFAULT_KIND[vector],
+      tier,
+    });
+  }
+  return entries.length > 0 ? entries : null;
+}
+
+/** The party takes the ground. With a SquadBook carrying designed
+ *  squads, THE DESIGNED ROSTER fields — those squads, under their
+ *  given names and kinds, fanned across the door apron. Without one
+ *  (no book, or nothing designed yet), the escort pair fields exactly
+ *  as it always has: Squad 1 bulwark west, Squad 2 reaver east. */
+export function createParty(scene: GroundScene, book?: SquadBook | null): PartyState {
+  const roster = book ? groundRosterFromBook(book) : null;
+  const squads = roster
+    ? roster.map((entry, i) => formSquad(scene, {
+        n: entry.n, vector: entry.vector, name: entry.name, kind: entry.kind, tier: entry.tier,
+        dx: (i - (roster.length - 1) / 2) * 5,
+      }))
+    : [
+        formSquad(scene, { n: 1, vector: null, name: null, kind: "bulwark", tier: 1, dx: -5 }),
+        formSquad(scene, { n: 2, vector: null, name: null, kind: "reaver", tier: 1, dx: 5 }),
+      ];
   return {
-    squads: [mk(1, -5), mk(2, 5)], heroDown: false, heroRecovered: false,
+    squads, heroDown: false, heroRecovered: false,
     log: [], events: [], t: 0, exchangeAcc: 0, outAcc: 0, outWindow: 0,
   };
 }
@@ -448,6 +673,24 @@ export function setSquadPatrolRoute(
   return r;
 }
 
+/** SET A SQUAD'S TACTIC (owner, Nov 29 2026): a standing posture,
+ *  not an order — standing it replaces nothing the squad is doing;
+ *  the order book keeps its word and the tactic colors how the
+ *  squad carries it out. It persists across later orders until the
+ *  commander changes it or clears it (tactic = null hands the squad
+ *  its neutral posture back). FREEDOM LAW: no kind check — any
+ *  squad may hold any tactic. A wiped squad answers silence, like
+ *  every order in the book. */
+export function setSquadTactic(p: PartyState, n: number, tactic: Tactic | null): HailResult {
+  const s = p.squads.find((q) => q.n === n);
+  if (!s) { say(p, 0, "ground.comms.noSuchSquad", { n }); return { kind: "unknown", key: "ground.comms.noSuchSquad" }; }
+  if (squadWiped(s)) return { kind: "silence" };
+  s.tactic = tactic;
+  if (tactic) say(p, s.n, "ground.comms.ackTactic", { n: s.n, tactic: TACTIC_READ[tactic].name });
+  else say(p, s.n, "ground.comms.ackTacticClear", { n: s.n });
+  return { kind: "ack", squad: s.n };
+}
+
 /** Nearest friendly-held or EMPTY bunker — an enemy-held (Chorus/other)
  *  bunker is NEVER the OCCUPY target (ruled). */
 export function nearestOccupiable(scene: GroundScene, s: Squad): GroundBox | undefined {
@@ -581,9 +824,43 @@ export interface HailParse {
   squad: number | null;
   order: string | null;
   coverMe: boolean;
+  /** A TACTIC read (owner, Nov 29 2026): both words of a posture
+   *  heard cleanly — "evasive offense", "aggressive defense". A
+   *  tactic is not an order: it stands the squad's posture and
+   *  replaces nothing it is doing. Null when no clean tactic read. */
+  tactic: Tactic | null;
   /** When no order cleared the bar: the 2–3 nearest orders (best
    *  first) for the did-you-mean chips. Empty when nothing was close. */
   candidates: GroundOrderName[];
+}
+
+/** The tactic a hail names: a posture word (evasive / aggressive)
+ *  AND an axis word (offense / defense, with their spellings and
+ *  "guard" for the defensive axis) both heard. One word alone is
+ *  NOT a read — the radio never guesses which axis a commander
+ *  meant, so "take evasive" by itself asks back like any unclear
+ *  hail. Both postures or both axes heard is likewise no read. */
+function hailTactic(tokens: string[]): Tactic | null {
+  const evasive = tokens.some((t) => tokenClose(t, "evasive"));
+  const aggressive = tokens.some((t) => tokenClose(t, "aggressive"));
+  if (evasive === aggressive) return null;
+  // The axis words are near-homophones to the tolerant ear —
+  // "offense" hears as "defense" at edit distance 2, and a fuzzy
+  // read would flip the very axis the commander named. So the axis
+  // is read EXACTLY first; the fuzzy ear is allowed a say only when
+  // no exact axis word stands in the stream at all, and a garble
+  // that could be either axis still asks back (never a guess).
+  const OFFENSE = ["offense", "offensive", "offence"];
+  const DEFENSE = ["defense", "defensive", "defence", "guard"];
+  let offense = tokens.some((t) => OFFENSE.includes(t));
+  let defense = tokens.some((t) => DEFENSE.includes(t));
+  if (!offense && !defense) {
+    offense = tokens.some((t) => OFFENSE.some((w) => tokenClose(t, w)));
+    defense = tokens.some((t) => DEFENSE.some((w) => tokenClose(t, w)));
+  }
+  if (offense === defense) return null;
+  if (evasive) return offense ? "evasive-offense" : "evasive-defense";
+  return offense ? "aggressive-offense" : "aggressive-defense";
 }
 
 export function parseHail(text: string): HailParse {
@@ -591,10 +868,14 @@ export function parseHail(text: string): HailParse {
   // COVER ME — the headline hail; its two words, fuzzily heard, are it.
   for (let i = 0; i + 1 < tokens.length; i++) {
     if (tokenClose(tokens[i], "cover") && tokenClose(tokens[i + 1], "me")) {
-      return { squad: null, order: null, coverMe: true, candidates: [] };
+      return { squad: null, order: null, coverMe: true, candidates: [], tactic: null };
     }
   }
   const squad = hailSquad(tokens);
+  // A TACTIC read outranks order scoring: its words are no order's
+  // cues, and a posture change must never be misread as an order.
+  const tactic = hailTactic(tokens);
+  if (tactic) return { squad, order: null, coverMe: false, candidates: [], tactic };
   const scored = ORDER_NAMES
     .map((name) => ({ name, score: scoreOrder(tokens, ORDER_CUES[name]) }))
     .sort((a, b) => b.score - a.score);
@@ -611,10 +892,10 @@ export function parseHail(text: string): HailParse {
     const ew = heardWord(tokens, "east") || heardWord(tokens, "west");
     const ns = heardWord(tokens, "north") || heardWord(tokens, "south");
     const order = ns && !ew ? "patrol-ns" : "patrol-ew";
-    return { squad, order, coverMe: false, candidates: [] };
+    return { squad, order, coverMe: false, candidates: [], tactic: null };
   }
   if (best && best.score >= 7 && best.score > (runnerUp?.score ?? 0)) {
-    return { squad, order: best.name, coverMe: false, candidates: [] };
+    return { squad, order: best.name, coverMe: false, candidates: [], tactic: null };
   }
   // No clean winner: the near misses (partial credit only) are the
   // did-you-mean candidates — presented, never executed.
@@ -622,7 +903,7 @@ export function parseHail(text: string): HailParse {
   // A shared-stem tie (hold + ?, report + ?) surfaces BOTH readings.
   const tied = scored.filter((s) => s.score === best?.score && s.score >= 3).slice(0, 3).map((s) => s.name);
   const candidates = [...new Set([...tied, ...near])].slice(0, 3);
-  return { squad, order: null, coverMe: false, candidates };
+  return { squad, order: null, coverMe: false, candidates, tactic: null };
 }
 
 /** Route a typed hail. CALL AND VERIFY: no squad named, or an order the
@@ -638,6 +919,7 @@ export function hail(
   const parsed = parseHail(text);
   if (parsed.coverMe) { orderCoverMe(p, hero); return { kind: "ack", squad: 0 }; }
   if (parsed.squad === null) { say(p, 0, "ground.comms.sayAgainSquad"); return { kind: "ambiguous", key: "ground.comms.sayAgainSquad" }; }
+  if (parsed.tactic) return setSquadTactic(p, parsed.squad, parsed.tactic);
   if (!parsed.order) {
     if (parsed.candidates.length > 0) {
       say(p, parsed.squad, "ground.comms.didYouMean", { n: parsed.squad });
@@ -719,7 +1001,7 @@ export function resolvePartyExchange(
       if (d < bestD) { best = s; bestD = d; }
     }
     if (best && bestD < heroDist) {
-      const amt = ((rifleTickRoll(fight.rng()) * tierPowerMult(m.tier)) / tierPowerMult(1)) * ATTRITION_SCALE;
+      const amt = ((rifleTickRoll(fight.rng()) * tierPowerMult(m.tier)) / tierPowerMult(best.tier)) * ATTRITION_SCALE;
       incoming.set(best.n, (incoming.get(best.n) ?? 0) + amt);
       const mi = best.members.findIndex((mm) => mm.hp01 > 0);
       if (mi >= 0) {
@@ -731,7 +1013,13 @@ export function resolvePartyExchange(
   for (const [n, total] of incoming) {
     const s = p.squads.find((q) => q.n === n);
     if (!s) continue;
-    damageSquad(p, n, Math.min(total, squadTickCap(squadAlive(s))));
+    // THE TACTIC PRICES THE HITS TAKEN (owner, Nov 29 2026): an
+    // evasive squad is harder to hit — dodging, cover, motion —
+    // so its collected fire lands scaled by its profile BEFORE
+    // the governor's per-squad cap judges it. Aggressive postures
+    // take their fire at par: they pay for their pressure in blood.
+    const scaled = total * (s.tactic ? TACTIC_PROFILE[s.tactic].incomingMult : 1);
+    damageSquad(p, n, Math.min(scaled, squadTickCap(squadAlive(s))));
   }
 }
 
@@ -810,16 +1098,26 @@ function pickPartyTarget(
       (a, m) => (a === null || Math.hypot(m.x - s.x, m.z - s.z) < Math.hypot(a.x - s.x, a.z - s.z) ? m : a),
       null,
     );
-  if (ordered) return nearest(reach);
+  const weakest = (list: ChorusMember[]): ChorusMember | null =>
+    list.reduce<ChorusMember | null>((a, m) => (a === null || m.hp01 < a.hp01 ? m : a), null);
+  // THE TACTIC READS THE TARGET (owner, Nov 29 2026): aggressive-
+  // offense FINISHES — inside whatever set its doctrine allows, it
+  // takes the weakest body (kills close out fights). Every other
+  // posture takes the nearest — for aggressive-defense that IS the
+  // doctrine ("anything that closes"), and the threat filters below
+  // still fence defensive fire to whoever is shooting the hero or
+  // his squads: a tactic sharpens the aim, it never starts a fight.
+  const pick = s.tactic === "aggressive-offense" ? weakest : nearest;
+  if (ordered) return pick(reach);
   if (s.order === "cover-shield") {
     if (p.t - s.hurtAt > UNDER_FIRE_MEMORY_S) return null;
     return nearest(reach.filter((m) => canShootAt(m, s.x, s.z, boxes, fight.heightKey, memberTargetHeight(s.kind))));
   }
   const heroThreats = reach.filter((m) => canShootAt(m, hero.x, hero.z, boxes, fight.heightKey, STAND_TARGET_HEIGHT));
-  if (heroThreats.length > 0) return nearest(heroThreats);
+  if (heroThreats.length > 0) return pick(heroThreats);
   const squadThreats = reach.filter((m) =>
     p.squads.some((q) => !squadWiped(q) && canShootAt(m, q.x, q.z, boxes, fight.heightKey, memberTargetHeight(q.kind))));
-  if (squadThreats.length > 0) return nearest(squadThreats);
+  if (squadThreats.length > 0) return pick(squadThreats);
   return null;
 }
 
@@ -924,6 +1222,13 @@ export function stepPartyFire(
       s.defensiveFire = mode === "defensive" && s.firing;
       continue;
     }
+    // THE TACTIC PRICES THE SHOT (owner, Nov 29 2026): the profile
+    // scales the round and the pause after it — evasive-offense
+    // hits harder and waits longer (burst, lower sustained fire),
+    // aggressive-offense cycles faster (sustained pressure). The
+    // governor's cap still judges the result: a tactic spends the
+    // same room faster or slower, it never mints more room.
+    const prof = s.tactic ? TACTIC_PROFILE[s.tactic] : null;
     for (let mi = 0; mi < s.members.length; mi++) {
       if (target.state === "dead") break; // a later member does not shoot a corpse
       const m = s.members[mi];
@@ -932,12 +1237,12 @@ export function stepPartyFire(
       if (m.nextShotIn > 0) continue;
       // FIRE — one rifle, the judge's line, the governor's room.
       const roll = rifleTickRoll(fight.rng());
-      const raw = ((roll * tierPowerMult(1)) / tierPowerMult(target.tier)) * ATTRITION_SCALE;
+      const raw = ((roll * tierPowerMult(s.tier)) / tierPowerMult(target.tier)) * ATTRITION_SCALE * (prof?.dmgMult ?? 1);
       const room = Math.max(0, squadTickCap(aliveCount(fight)) - p.outWindow);
       const dmg = Math.min(raw, room);
       p.outWindow += dmg;
       m.sinceShot = 0;
-      m.nextShotIn = EXCHANGE_TICK_S * (0.7 + fight.rng() * 0.7); // his own timing, never the squad's
+      m.nextShotIn = EXCHANGE_TICK_S * (0.7 + fight.rng() * 0.7) * (prof?.intervalMult ?? 1); // his own timing, never the squad's
       s.shotsFired++;
       const mp = memberPos(s, mi);
       p.events.push({
@@ -955,6 +1260,82 @@ export function stepPartyFire(
   }
 }
 
+// ---- tactic movement (owner, Nov 29 2026) -----------------------------------
+// A tactic moves a squad only where its standing order leaves its
+// feet free: in the follow formation (evasive strafing / yielding
+// around the slot) and under engage/attack (the aggressive rush,
+// the evasive kite). Patrol, bunker, extract and cover orders keep
+// their own movement laws — the tactic colors their fire, not their
+// feet. Every step here is real steering through moveToward: no
+// teleporting, no formation-breaking except where the doctrine
+// itself breaks formation (the rush, under orders).
+
+/** The hostile this squad is fighting right now: its designated
+ *  mark first, else the target the fire step named last frame. */
+function liveTargetOf(s: Squad, fight: FightState | null): ChorusMember | null {
+  if (!fight) return null;
+  const id = s.designatedId ?? s.targetId;
+  if (!id) return null;
+  return fight.members.find((mm) => mm.id === id && mm.state !== "dead") ?? null;
+}
+
+/** The nearest living hostile, whatever it is doing — the bearing
+ *  an evasive squad strafes against when fire is fresh on it but
+ *  the fire step has named no target yet. */
+function nearestLiveHostile(s: Squad, fight: FightState | null): ChorusMember | null {
+  if (!fight) return null;
+  let best: ChorusMember | null = null;
+  let bestD = Infinity;
+  for (const m of fight.members) {
+    if (m.state === "dead") continue;
+    const d = Math.hypot(m.x - s.x, m.z - s.z);
+    if (d < bestD) { best = m; bestD = d; }
+  }
+  return best;
+}
+
+/** A point swung laterally across a threat's bearing — the evasive
+ *  strafe. The swing oscillates on party time, phased per squad so
+ *  two squads never dance in step. */
+function strafePoint(s: Squad, baseX: number, baseZ: number, threat: ChorusMember, t: number): { x: number; z: number } {
+  const dx = threat.x - s.x, dz = threat.z - s.z;
+  const d = Math.hypot(dx, dz) || 1;
+  const swing = Math.sin(t * STRAFE_HZ * Math.PI * 2 + s.n * 1.7) * STRAFE_AMP_M;
+  return { x: baseX + (dz / d) * swing, z: baseZ + (-dx / d) * swing };
+}
+
+/** The engage-order feet of the tactics set: aggressive-offense
+ *  CLOSES on the target and holds at CLOSE_BAND_M (pursuing a
+ *  retreating target — it hunts); evasive-offense KITES, holding
+ *  the target in the middle band of the squad's own reach and
+ *  strafing while the range is honest. Defensive tactics and the
+ *  neutral posture plant where they stand — the pre-existing
+ *  engage behavior, unchanged. */
+function stepEngageTactic(
+  s: Squad, p: PartyState, fight: FightState, step: number,
+  boxes: GroundBox[], bounds?: WorldRimBounds,
+): void {
+  if (s.tactic !== "aggressive-offense" && s.tactic !== "evasive-offense") return;
+  const target = liveTargetOf(s, fight) ?? nearestLiveHostile(s, fight);
+  if (!target) return;
+  const d = Math.hypot(target.x - s.x, target.z - s.z);
+  if (s.tactic === "aggressive-offense") {
+    if (d > CLOSE_BAND_M) moveToward(s, target.x, target.z, step, boxes, bounds);
+    return;
+  }
+  const range = troopRangeM(s.kind);
+  const lo = range * KITE_BAND.lo, hi = range * KITE_BAND.hi;
+  if (d < lo) {
+    // Crowded: back straight off, a full step's direction away.
+    moveToward(s, s.x + (s.x - target.x), s.z + (s.z - target.z), step, boxes, bounds);
+  } else if (d > hi) {
+    moveToward(s, target.x, target.z, step, boxes, bounds);
+  } else {
+    const sp = strafePoint(s, s.x, s.z, target, p.t);
+    if (Math.hypot(sp.x - s.x, sp.z - s.z) > FOLLOW_HOLD_M) moveToward(s, sp.x, sp.z, step, boxes, bounds);
+  }
+}
+
 // ---- the step ---------------------------------------------------------------
 export function stepParty(
   p: PartyState, dt: number, hero: Pose, scene: GroundScene, fight: FightState | null,
@@ -963,7 +1344,8 @@ export function stepParty(
   const step = Math.max(0, Math.min(dt, 0.1));
   p.t += step;
   if (fight && fight.phase === "fallen") p.heroDown = true;
-  for (const s of p.squads) {
+  for (let si = 0; si < p.squads.length; si++) {
+    const s = p.squads[si];
     if (squadWiped(s)) { s.firing = false; continue; }
     for (const m of s.members) m.sinceShot += step; // the view's muzzle-flash clock
     switch (s.order) {
@@ -1041,11 +1423,66 @@ export function stepParty(
         }
         break;
       }
-      case "engage": s.firing = true; break;
-      case "attack": break; // stands its ground and shoots the mark — the fire step owns the rest
+      case "engage": {
+        // ENGAGE COMPLETES (owner, Nov 29 2026): the order suspends
+        // the follow-formation default while the fight runs; when
+        // the fight is over — won, fallen, or no fight standing —
+        // the squad stands down and re-forms behind the commander.
+        // The default is what a squad RETURNS to. While the fight
+        // runs, its tactic gives the order its feet (the rush, the
+        // kite — stepEngageTactic); defensive postures plant.
+        if (!fight || fight.phase !== "fighting") {
+          s.order = "follow"; s.firing = false;
+          break;
+        }
+        s.firing = true;
+        stepEngageTactic(s, p, fight, step, scene.boxes, bounds);
+        break;
+      }
+      case "attack": {
+        // Stands its ground and shoots the mark — the fire step owns
+        // the rest — unless its tactic is aggressive-offense, which
+        // closes on the mark like any engage: the rush doesn't stop
+        // being the rush because the target has a name.
+        if (s.tactic === "aggressive-offense" && fight && fight.phase === "fighting") {
+          stepEngageTactic(s, p, fight, step, scene.boxes, bounds);
+        }
+        break;
+      }
       case "follow": {
-        const d = Math.hypot(hero.x - s.x, hero.z - s.z);
-        if (d > 3.5) moveToward(s, hero.x, hero.z, step, scene.boxes, bounds); // his shadow: moves when he moves
+        // THE FOLLOW FORMATION (owner, Nov 29 2026): steer to the
+        // squad's assigned slot ~10 m behind the commander, oriented
+        // to his facing, and HOLD it — formation keeping, not a
+        // shadow-trail. The squad moves when its SLOT moves (the
+        // commander moved or turned); a displaced squad regroups to
+        // the slot. Its fire is the fire step's word — the defensive
+        // doctrine: return fire only, from the slot, never a chase.
+        const slot = followSlot(hero, si, p.squads.length);
+        s.targetX = slot.x; s.targetZ = slot.z;
+        let gx = slot.x, gz = slot.z;
+        if (s.tactic === "evasive-offense" || s.tactic === "evasive-defense") {
+          // EVASIVE AT REST IS MOTION: while a threat is live — the
+          // squad has a target, or fire is fresh on it — it strafes
+          // around its slot instead of standing as a mark. Evasive-
+          // defense also GIVES GROUND: its station yields away from
+          // a close threat, still biased to the commander's rear.
+          const threat = liveTargetOf(s, fight) ?? nearestLiveHostile(s, fight);
+          if (threat && (s.targetId || p.t - s.hurtAt <= UNDER_FIRE_MEMORY_S)) {
+            const sp = strafePoint(s, slot.x, slot.z, threat, p.t);
+            gx = sp.x; gz = sp.z;
+            if (s.tactic === "evasive-defense") {
+              const d = Math.hypot(threat.x - s.x, threat.z - s.z);
+              if (d < GIVE_GROUND_RANGE_M && d > 0.01) {
+                const yieldM = GIVE_GROUND_MAX_M * (1 - d / GIVE_GROUND_RANGE_M);
+                gx += ((s.x - threat.x) / d) * yieldM;
+                gz += ((s.z - threat.z) / d) * yieldM;
+              }
+            }
+          }
+        }
+        if (Math.hypot(gx - s.x, gz - s.z) > FOLLOW_HOLD_M) {
+          moveToward(s, gx, gz, step, scene.boxes, bounds);
+        }
         break;
       }
       case "extract": {
@@ -1057,7 +1494,10 @@ export function stepParty(
           if (s.pickupT > 1.2) { s.extractPhase = "to-door"; s.carryingHero = true; }
         } else if (s.extractPhase === "to-door") {
           if (moveToward(s, scene.door.x, scene.door.z - 1, step, scene.boxes, bounds) || atDoor(scene, s.x, s.z)) {
-            s.extractPhase = "done"; s.carryingHero = false; s.order = "idle";
+            // A completed action returns the squad to the follow-
+            // formation default (owner, Nov 29 2026) — "idle" is no
+            // longer a resting state on the ground.
+            s.extractPhase = "done"; s.carryingHero = false; s.order = "follow";
             p.heroRecovered = true; p.heroDown = false;
             say(p, s.n, "ground.comms.heroHome", { n: s.n });
             p.events.push({ type: "hero-recovered", squad: s.n });

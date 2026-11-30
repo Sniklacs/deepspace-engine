@@ -53,13 +53,15 @@ import {
   turretPackStockFn,
   supplyTurretDryFn,
   stagingPostPlantFn,
+  renameSquadFn,
   stagingPostStockFn,
   stagingPostStrikeFn,
 } from "../game/api";
+import { sanitizeSquadBook } from "../game/war/squads";
 import { stagingPostStateOf, stagingPostsOnGround } from "../game/staging-post";
 import { pilotLevelOf } from "../game/pilot-skills";
 import { shipArtUrl, shipName } from "../game/worldmap";
-import { groundShipArt } from "../game/ground/buggy-skins";
+import { landedShipArt } from "../game/ground/buggy-skins";
 import { equippedCosmeticArt } from "../game/cosmetic-art";
 import { registerSiteGroundZone, siteBeachheadRecord, siteGroundDeposits, siteGroundId } from "../game/site-ground";
 import { homeWaypointRead } from "../game/solo-flight";
@@ -765,6 +767,10 @@ export default function SiteGroundPage({
       >
         {enterPhase === "in" && onGround ? (
           <GroundView
+            squadBook={sanitizeSquadBook(state.squads)}
+            onSquadRename={(vector, name) => {
+              if (token) void renameSquadFn({ data: { token, vector, name } });
+            }}
             battlesLive={liveFights(state)}
             ralliesLive={standingRallyCount(state)}
             rallyCalling={rallyBeingCalled(state, Date.now())}
@@ -857,7 +863,7 @@ export default function SiteGroundPage({
               const s = state.worldMap?.shipyard?.ships[0];
               const race = state.race;
               if (!s || !race) return null;
-              return groundShipArt(s.class) ?? shipArtUrl(race, s.class);
+              return landedShipArt(s.class, race) ?? shipArtUrl(race, s.class);
             })()}
             shipLabel={(() => {
               const s = state.worldMap?.shipyard?.ships[0];
