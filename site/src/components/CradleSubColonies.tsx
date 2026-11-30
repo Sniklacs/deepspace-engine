@@ -7,7 +7,7 @@
 // Plus (owner 2026-10-03): supply upkeep — every 24h each active sub colony
 // demands 1,000 supplies. The overview shows "due in Xh Ym" with a Ship
 // supplies button, and flags hungry colonies as NEEDS SUPPLIES.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { GameState } from "../game/types";
 import type { GameResult } from "../game/api";
 import {
@@ -33,6 +33,7 @@ import { Bdi } from "./ui/Bdi";
 import { kittyBalance } from "../game/subcolony-kitty";
 import { subColonySectionId } from "../game/subcolony-defense";
 import { consumeReturnRequest, returnRequestSnapshot, subscribeReturnRequests } from "../game/presence-return";
+import { consumePovEntry, povEntrySnapshot, povOriginFor, povSessionSnapshot, startPovSession, subscribePovEntries, subscribePovSession } from "../game/pov-request";
 import SubColonySectionPage from "./SubColonySectionPage";
 
 type Act = (fn: () => Promise<GameResult>, label: string) => void;
@@ -89,6 +90,47 @@ export default function CradleSubColoniesSection({
     open();
     return subscribeReturnRequests(open);
   }, [state, now]);
+  // THE POV DOOR (Nov 30 2026; game/pov-request.ts): the floating
+  // POV button named one of my sub-colony sections — open its
+  // ground page with the pov intent held for its GroundView, and
+  // START THE SESSION with the origin the shell's router noted.
+  // Consumed here so it can never replay. While that section's
+  // ground already stands, its GroundView consumes the entry in
+  // place — this host acts only when it opens the page.
+  const [povIntent, setPovIntent] = useState<number | null>(null);
+  const openKeyRef = useRef<string | null>(null);
+  useEffect(() => { openKeyRef.current = openKey; }, [openKey ]);
+  useEffect(() => {
+    const open = () => {
+      const req = povEntrySnapshot();
+      if (!req) return;
+      const wm = ensureWorldMap(state, now);
+      for (const key of Object.keys(wm.known)) {
+        if (subColonySectionId(key) === req.groundId) {
+          if (openKeyRef.current === key) return;
+          consumePovEntry(req.nonce);
+          setPovIntent(req.nonce);
+          setOpenKey(key);
+          startPovSession(req.groundId, req.nonce, povOriginFor(req.nonce));
+          return;
+        }
+      }
+    };
+    open();
+    return subscribePovEntries(open);
+  }, [state, now]);
+  // THE WIRE BACK: when the session this host started ends, the
+  // section page this door opened closes with it, intent cleared.
+  useEffect(() => {
+    const close = () => {
+      if (povIntent !== null && !povSessionSnapshot()) {
+        setOpenKey(null);
+        setPovIntent(null);
+      }
+    };
+    close();
+    return subscribePovSession(close);
+  }, [povIntent]);
 
   const mine = useMemo((): Mine[] => {
     if (!me) return [];
@@ -315,7 +357,8 @@ export default function CradleSubColoniesSection({
           token={token}
           subKey={openKey}
           onAction={onAction}
-          onClose={() => setOpenKey(null)}
+          povIntent={povIntent}
+          onClose={() => { setOpenKey(null); setPovIntent(null); }}
         />
       )}
     </Panel>

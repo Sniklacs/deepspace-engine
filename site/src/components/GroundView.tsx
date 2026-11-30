@@ -305,6 +305,8 @@ import {
 import {
   CANONICAL_HAIL,
   SQUAD_NAME_MAX,
+  TACTIC_IDS,
+  TACTIC_READ,
   createParty,
   giveOrder,
   hail as partyHail,
@@ -313,6 +315,7 @@ import {
   orderCoverMe,
   renameSquad,
   setSquadPatrolRoute,
+  setSquadTactic,
   squadDisplayName,
   stepParty,
   squadAlive,
@@ -320,14 +323,27 @@ import {
   squadHealth01,
   type GroundOrderName,
   type PartyState,
+  type Tactic,
 } from "../game/ground/ground-party";
 import {
   MAX_GROUND_DOORS,
+  commandDoorCrossing,
   nearestCrossableDoor,
   placeDoor,
   strikeDoor,
   type GroundDoor,
 } from "../game/ground/ground-doors";
+import {
+  consumePovEntry,
+  endPovSession,
+  povEntrySnapshot,
+  povSessionSnapshot,
+  requestPovExit,
+  setPovStandUp,
+  startPovSession,
+  subscribePovEntries,
+  subscribePovSession,
+} from "../game/pov-request";
 import { resolveSpokes } from "../game/spokes";
 import { buildTargetWheelRings } from "../game/spoke-target";
 import { buildLogisticsWheelRings } from "../game/spoke-logistics";
@@ -2463,6 +2479,7 @@ export default function GroundView({
   resumePose,
   boardIntent,
   onBoardIntentSettled,
+  povIntent,
   machineRace,
   buggyAboardShip,
   onRecoveryVerb,
@@ -2802,6 +2819,16 @@ export default function GroundView({
    *  held intent on this word so a later plain visit to the ground
    *  never replays a spent boarding. */
   onBoardIntentSettled?: (() => void) | null;
+  /** THE POV DOOR'S INTENT (Nov 30 2026; game/pov-request.ts): the
+   *  host opened this ground because the floating POV button named
+   *  it. On mount the view crosses into the survey stand through
+   *  the command door — the door that already stands — anchored on
+   *  the hero's pose; the session the host started owns the exit
+   *  (the step-back asks it, and the shell returns the player to
+   *  the surface he left). The value is the entry's nonce: a
+   *  remount with the same nonce never re-crosses. Absent = no
+   *  door named this ground; the view behaves exactly as always. */
+  povIntent?: number | null;
   /** The colony's race id — the machines' POWER ORDER reads it
    *  (game/vehicle-power.ts: the fleet burns fuel first; the Unbound
    *  invert). Absent = the fleet default order. */
@@ -3268,11 +3295,103 @@ export default function GroundView({
     setCrossedDoor(null);
     setCamMode(returnCamRef.current);
   };
+  /** THE STAND'S EXIT (the Doors law, Nov 30 2026): while a pov
+   *  session stands on this ground, stepping back asks the
+   *  SESSION's exit — the shell returns the player to the surface
+   *  he left (the Wire) — instead of only stepping back to the
+   *  ground he is standing on. An in-place session (he was already
+   *  on this ground when the door was tapped) steps back through
+   *  the crossed door and ends where it stands. No session: the
+   *  plain step back, exactly as always. */
+  const exitStand = () => {
+    const s = povSessionSnapshot();
+    if (s && s.groundId === beachhead.id) {
+      if (s.originTab) {
+        requestPovExit();
+        return;
+      }
+      stepBackThroughDoor();
+      endPovSession();
+      return;
+    }
+    stepBackThroughDoor();
+  };
   const toggleCamRef = useRef(() => setCamMode(cycleCam));
   toggleCamRef.current = () => {
-    if (camModeRef.current === "overland") stepBackThroughDoor();
+    if (camModeRef.current === "overland") exitStand();
     else setCamMode(cycleCam);
   };
+
+  // THE POV DOOR (Nov 30 2026; game/pov-request.ts) ----------------
+  // (a) THE HOST'S INTENT: this ground was opened by the floating
+  // POV button — cross into the stand through the command door on
+  // mount (the door that already stands; the hero never moves).
+  // The nonce guards the crossing: the same intent never crosses
+  // twice, and a spent intent never replays on a later plain visit.
+  const povCrossedNonceRef = useRef(0);
+  useEffect(() => {
+    if (!povIntent || povCrossedNonceRef.current === povIntent) return;
+    povCrossedNonceRef.current = povIntent;
+    if (camModeRef.current !== "overland") {
+      crossDoor(commandDoorCrossing(scene.door));
+    }
+    // `scene` is read inside the callback only — never a dep (the
+    // ground-wall TDZ law; see the crossing-offer effect below).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [povIntent]);
+  // (b) THE IN-PLACE ENTRY: the player is already standing on this
+  // ground when the button names it — consume the entry here,
+  // start the session with the ground itself as the origin, and
+  // cross. (An entry naming another ground is the router's and
+  // its host's; this view ignores it.)
+  useEffect(() => {
+    const enter = () => {
+      if (povIntent) return; // a host claimed this mount — (a) owns it
+      const req = povEntrySnapshot();
+      if (!req || req.groundId !== beachhead.id) return;
+      consumePovEntry(req.nonce);
+      startPovSession(beachhead.id, req.nonce, null);
+      if (camModeRef.current !== "overland") {
+        crossDoor(commandDoorCrossing(scene.door));
+      }
+    };
+    enter();
+    return subscribePovEntries(enter);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [beachhead.id]);
+  // (c) THE IN-PLACE EXIT: the floating button's exit face asks the
+  // session (requestPovExit) — an in-place session is answered
+  // here: step back through the crossed door and end the session.
+  // A routed session (originTab set) is the shell's to answer.
+  useEffect(() => {
+    const answer = () => {
+      const s = povSessionSnapshot();
+      if (!s || s.groundId !== beachhead.id || s.exitNonce === 0 || s.originTab) return;
+      stepBackThroughDoor();
+      endPovSession();
+    };
+    answer();
+    return subscribePovSession(answer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [beachhead.id]);
+  // (d) THE STAND PUBLISHES ITSELF: while this view's stand is up,
+  // the floating button yields to the stand's own step-back — or
+  // wears the session's exit face while a session stands.
+  useEffect(() => {
+    setPovStandUp(camMode === "overland");
+    return () => setPovStandUp(false);
+  }, [camMode]);
+  // (e) LEAVING THE GROUND MID-SESSION (he walked out through the
+  // command door — the ground's own exit): the session cannot be
+  // served from anywhere else, so it ends with the ground. An exit
+  // already asked is the shell's to finish, not ours.
+  useEffect(() => {
+    return () => {
+      const s = povSessionSnapshot();
+      if (s && s.groundId === beachhead.id && s.exitNonce === 0) endPovSession();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [beachhead.id]);
 
   // ---------- the first fight (React side: doors, HUD, panels) ----------
   // First paint tells the truth about a resumed session: a fight in
@@ -4259,7 +4378,16 @@ export default function GroundView({
     read();
     const id = window.setInterval(read, 250);
     return () => window.clearInterval(id);
-  }, [camMode, scene]);
+    // THE DEPS MUST NOT NAME `scene` (Nov 30 2026, ground-wall hunt):
+    // the deps array is evaluated during render, but `const scene`
+    // is declared far below (at the scene build) — naming it here
+    // threw a temporal-dead-zone ReferenceError on EVERY GroundView
+    // render, and the StageBoundary caught it as "a record it
+    // couldn't read" on the home ground and every beachhead. The
+    // callback above still reads the render's `scene` closure (safe:
+    // it runs after the render completes). The scene is built from
+    // the beachhead prop, so the record itself is the true dep.
+  }, [camMode, beachhead]);
   // The arrival line — BARE TEXT (owner, Nov 9 2026: transient
   // reports are words, no box): spoken when the route advances.
   const [navNote, setNavNote] = useState<string | null>(null);
@@ -4507,6 +4635,26 @@ export default function GroundView({
     sound.click();
     sendHail(`Squad 1, ${orderText}`);
     sendHail(`Squad 2, ${orderText}`);
+  };
+
+  // THE TACTICS SET (owner, Nov 29 2026): the four standing postures
+  // stand in the command offerings. A tap speaks the tactic hail
+  // through the same radio — to the addressed squad when the panel
+  // is addressed, to both squads otherwise. Clearing back to the
+  // standard posture calls the verb directly, the way COVER ME
+  // calls its order: the panel is a command surface, not a form.
+  const quickTactic = (id: Tactic) => {
+    sound.click();
+    const words = TACTIC_READ[id].name.toLowerCase();
+    if (commsSquad !== null) sendHail(`Squad ${commsSquad}, take ${words}`);
+    else { sendHail(`Squad 1, take ${words}`); sendHail(`Squad 2, take ${words}`); }
+  };
+  const quickTacticClear = () => {
+    sound.click();
+    const party = partyRef.current; if (!party) return;
+    const targets = commsSquad !== null ? [commsSquad] : party.squads.map((sq) => sq.n);
+    for (const n of targets) setSquadTactic(party, n, null);
+    setRadioLog([...party.log]);
   };
 
   // ---------- THE SPOKE WHEEL'S HOST + THE SQUAD DOORS ----------
@@ -16977,6 +17125,55 @@ export default function GroundView({
                 {q.label}
               </button>
             ))}
+          </div>
+          {/* THE TACTICS SET (owner, Nov 29 2026): the four standing
+              postures stand IN THE COMMAND OFFERINGS, beside the
+              orders — each labeled plainly with its trade (survival
+              vs damage vs ground held), no digging. A held posture
+              shows lit; the standing posture line names what is held
+              and offers the road back to standard. */}
+          <div className="mt-3">
+            <p className="text-[12px] font-bold uppercase tracking-wide text-emerald-100/80">
+              {t("ground.comms.tacticsTitle", "Tactics — standing posture")}
+            </p>
+            <p className="mt-0.5 text-[11px] leading-snug text-emerald-100/60">
+              {t("ground.comms.tacticsHint", "A posture colors how a squad fights — its return fire and its engage — until you change it. It replaces no order.")}
+            </p>
+            <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+              {TACTIC_IDS.map((id) => {
+                const shown = commsSquad !== null
+                  ? (partyRef.current?.squads ?? []).filter((sq) => sq.n === commsSquad)
+                  : (partyRef.current?.squads ?? []);
+                const held = shown.some((sq) => sq.tactic === id);
+                return (
+                  <button key={id} type="button" data-testid={`ground-comms-tactic-${id}`}
+                    aria-pressed={held}
+                    onClick={() => quickTactic(id)}
+                    className={`flex min-h-[48px] flex-col items-start justify-center rounded-lg border px-2 py-1.5 text-left active:scale-[0.97] ${held ? "border-amber-200/60 bg-amber-900/60" : "border-emerald-200/30 bg-emerald-950/60"}`}>
+                    <span className="text-[13px] font-bold text-emerald-50">{t(`ground.comms.tactic.${id}`, TACTIC_READ[id].name)}</span>
+                    <span className="text-[11px] leading-snug text-emerald-100/70">{t(`ground.comms.tactic.${id}.trade`, TACTIC_READ[id].trade)}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {(() => {
+              const squads = partyRef.current?.squads ?? [];
+              const shown = commsSquad !== null ? squads.filter((sq) => sq.n === commsSquad) : squads;
+              const heldTactics = [...new Set(shown.map((sq) => sq.tactic).filter((x): x is Tactic => x !== null))];
+              if (heldTactics.length === 0) return null;
+              return (
+                <div className="mt-1.5 flex items-center justify-between gap-2">
+                  <p className="text-[11px] leading-snug text-amber-100/80">
+                    {heldTactics.map((id) => t("ground.comms.tacticNow", "Now: {name}", { name: t(`ground.comms.tactic.${id}`, TACTIC_READ[id].name) })).join(" · ")}
+                  </p>
+                  <button type="button" data-testid="ground-comms-tactic-standard"
+                    onClick={() => quickTacticClear()}
+                    className="flex min-h-[36px] shrink-0 items-center justify-center rounded-md border border-emerald-200/40 bg-emerald-950/60 px-2 text-[12px] font-semibold text-emerald-50">
+                    {t("ground.comms.tacticStandard", "Standard posture")}
+                  </button>
+                </div>
+              );
+            })()}
           </div>
           {/* THE MICROPHONE (item 6): push-to-talk — the press asks for
               the mic if the browser hasn't granted it; a spoken hail

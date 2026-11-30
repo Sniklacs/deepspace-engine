@@ -32,6 +32,7 @@ import { enterPlace } from "../../game/tutorial/ui-store";
 import { homeGroundOf } from "../../game/home-ground";
 import { consumeReturnRequest, requestReturnToAvatar, returnRequestSnapshot, subscribeReturnRequests } from "../../game/presence-return";
 import { boardRequestSnapshot, consumeBoardRequest, subscribeBoardRequests, type BoardMachine } from "../../game/board-request";
+import { consumePovEntry, povEntrySnapshot, povOriginFor, povSessionSnapshot, startPovSession, subscribePovEntries, subscribePovSession } from "../../game/pov-request";
 import { resolvePresence, presenceStandLine } from "../../game/presence";
 import { claimSurfaceDoor, releaseSurfaceDoor } from "../../game/surface-door";
 import { useRegisterControlSurface } from "../../game/windows/float-yield";
@@ -225,6 +226,47 @@ export default function CradleScreen({
     open();
     return subscribeBoardRequests(open);
   }, [state]);
+  // THE POV DOOR (Nov 30 2026; game/pov-request.ts): the floating
+  // POV button named the home ground — open the ground with the pov
+  // intent held for GroundView, which crosses into the survey stand
+  // through the command door, and START THE SESSION with the origin
+  // the shell's router noted at the tap. Consumed here so it can
+  // never replay. While the ground already stands, the standing
+  // GroundView consumes its own entry in place — this host acts
+  // only when it is the one opening the ground.
+  const [povIntent, setPovIntent] = useState<number | null>(null);
+  const groundOpenRef = useRef(groundOpen);
+  groundOpenRef.current = groundOpen;
+  useEffect(() => {
+    const open = () => {
+      if (groundOpenRef.current) return;
+      const req = povEntrySnapshot();
+      if (!req) return;
+      const homeId = homeGroundOf(state)?.id;
+      if (homeId && req.groundId === homeId) {
+        consumePovEntry(req.nonce);
+        setPovIntent(req.nonce);
+        setGroundOpen(true);
+        startPovSession(homeId, req.nonce, povOriginFor(req.nonce));
+      }
+    };
+    open();
+    return subscribePovEntries(open);
+  }, [state]);
+  // THE WIRE BACK: when the session this host started ends (the
+  // shell restored the origin, or the ground closed under it), the
+  // ground this door opened closes with it and the intent clears —
+  // a later plain visit never replays a spent crossing.
+  useEffect(() => {
+    const close = () => {
+      if (povIntent !== null && !povSessionSnapshot()) {
+        setGroundOpen(false);
+        setPovIntent(null);
+      }
+    };
+    close();
+    return subscribePovSession(close);
+  }, [povIntent]);
   // ONE DOOR (owner, Nov 12 2026 — "Clean up the redundancy"): this
   // scene stands its own door onto the home ground, and the shell's
   // floating Return to Avatar used to render ON TOP of it whenever
@@ -868,7 +910,8 @@ export default function CradleScreen({
           onAction={onAction}
           boardIntent={boardIntent}
           onBoardIntentSettled={() => setBoardIntent(null)}
-          onClose={() => { setGroundOpen(false); setBoardIntent(null); }}
+          povIntent={povIntent}
+          onClose={() => { setGroundOpen(false); setBoardIntent(null); setPovIntent(null); }}
         />
       )}
       {hall !== null && !sceneGone && (

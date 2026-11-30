@@ -59,7 +59,7 @@ import {
 import { stagingPostStateOf, stagingPostsOnGround } from "../game/staging-post";
 import { pilotLevelOf } from "../game/pilot-skills";
 import { shipArtUrl, shipName } from "../game/worldmap";
-import { groundShipArt } from "../game/ground/buggy-skins";
+import { landedShipArt } from "../game/ground/buggy-skins";
 import { equippedCosmeticArt } from "../game/cosmetic-art";
 import { registerSiteGroundZone, siteBeachheadRecord, siteGroundDeposits, siteGroundId } from "../game/site-ground";
 import { homeWaypointRead } from "../game/solo-flight";
@@ -112,6 +112,7 @@ export default function SiteGroundPage({
   onClose,
   boardIntent,
   onBoardIntentSettled,
+  povIntent,
 }: {
   state: GameState;
   now: number;
@@ -122,6 +123,10 @@ export default function SiteGroundPage({
    *  GroundView, which stands the player at her side and mounts. */
   boardIntent?: "buggy" | "ship" | null;
   onBoardIntentSettled?: () => void;
+  /** THE POV DOOR (Nov 30 2026; game/pov-request.ts): the floating
+   *  POV button named this site's ground — rides into GroundView,
+   *  which crosses into the survey stand through the command door. */
+  povIntent?: number | null;
   /** The world this page stands on (the arrival ground's world
    *  abroad; absent = the home world). Stamped onto the visit at
    *  entry — THE SITE DOOR (Nov 14 2026): a refusal must be able
@@ -857,7 +862,7 @@ export default function SiteGroundPage({
               const s = state.worldMap?.shipyard?.ships[0];
               const race = state.race;
               if (!s || !race) return null;
-              return groundShipArt(s.class) ?? shipArtUrl(race, s.class);
+              return landedShipArt(s.class, race) ?? shipArtUrl(race, s.class);
             })()}
             shipLabel={(() => {
               const s = state.worldMap?.shipyard?.ships[0];
@@ -904,6 +909,7 @@ export default function SiteGroundPage({
             }
             boardIntent={boardIntent ?? null}
             onBoardIntentSettled={onBoardIntentSettled}
+            povIntent={povIntent ?? null}
             onExit={(report) => {
               setOnGround(false);
               doLeave();

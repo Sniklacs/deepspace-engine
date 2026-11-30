@@ -112,6 +112,37 @@ import {
   stepFlight,
   type CameraFlight,
 } from "../game/world/camera-flights";
+import {
+  seedInertia,
+  stepInertia,
+  type InertiaState,
+} from "../game/world/camera-inertia";
+import {
+  startDescent,
+  stepDescent,
+  continueDescent,
+  type DescentState,
+  type DescentDestination,
+} from "../game/world/descent";
+import {
+  cloudCoverAt,
+  cloudDeckAlpha,
+  cloudPassWash,
+  CLOUD_BLOBS,
+  WATCHED_CLEARING_DEG,
+  type WatchedPoint,
+} from "../game/world/cloud-deck";
+import {
+  publishGlobeDescent,
+  readGlobeDescentMode,
+} from "../game/globe-descent-store";
+import {
+  setGlobeWaypoint,
+  type GlobeWaypointMode,
+} from "../game/globe-waypoint-store";
+import { colonyTabFor } from "../game/world/colony-tab";
+import { homeGroundOf } from "../game/home-ground";
+import { requestReturnToAvatar } from "../game/presence-return";
 // FRAME-TIME TELEMETRY (Phase 2, slice 14, spec §9): the world frame loop
 // feeds the rolling-window sampler AUTO's rung decisions are driven from.
 import { autoLadderTick, recordFrameTime } from "../game/graphics-quality-telemetry";
@@ -1130,6 +1161,38 @@ const TILE_LEVELS: TileLevel[] = [
 ];
 /** Deep-zoom detail tiles take over at LOW ALT and deeper. */
 export const TILE_DETAIL_SCALE = 6;
+
+/** CLOUD SPRITES (Hans Nov 29 2026): soft radial puffs for the fog-of-war
+ *  cloud deck, pre-rendered once at module level — the deck draws hundreds
+ *  per frame and must stay allocation-free. Four shades, picked by the
+ *  blob's seeded shade (cloud-deck.ts). */
+const cloudSprites: HTMLCanvasElement[] = [];
+function cloudSprite(shade: number): HTMLCanvasElement {
+  if (cloudSprites.length === 0 && typeof document !== "undefined") {
+    for (let s = 0; s < 4; s++) {
+      const c = document.createElement("canvas");
+      c.width = 128;
+      c.height = 128;
+      const cg = c.getContext("2d")!;
+      const light = 198 + s * 13;
+      const puff = (x: number, y: number, r: number, a: number) => {
+        const grad = cg.createRadialGradient(x, y, r * 0.12, x, y, r);
+        grad.addColorStop(0, `rgba(${light},${light + 5},${light + 12},${a})`);
+        grad.addColorStop(0.55, `rgba(${light - 14},${light - 9},${light - 2},${a * 0.6})`);
+        grad.addColorStop(1, "rgba(186,196,210,0)");
+        cg.fillStyle = grad;
+        cg.fillRect(x - r, y - r, r * 2, r * 2);
+      };
+      puff(64, 64, 60, 0.85);
+      puff(38, 52, 34, 0.6);
+      puff(90, 50, 30, 0.55);
+      puff(58, 86, 32, 0.5);
+      cloudSprites.push(c);
+    }
+  }
+  const idx = Math.min(3, Math.max(0, Math.floor(shade * 4)));
+  return cloudSprites[idx];
+}
 /** Ground tiles (L2) take over at the Z4 GROUND band edge. */
 export const TILE_GROUND_SCALE = 14;
 
@@ -1623,6 +1686,7 @@ export default function WorldGlobe({
   selectedPlanetId,
   onSelectPlanet,
   enterHomeNonce,
+  waypointNonce,
   onEnterArena,
   onOpenWarRoom,
   onOpenTradingPost,
@@ -1633,6 +1697,9 @@ export default function WorldGlobe({
   onRallyRaid,
   onExploreSite,
   onLaunchExpedition,
+  onQueueExpedition,
+  onDropQueuedRun,
+  onClearExplorationQueue,
   onCraftSite,
   onPrepareSite,
   onOpenCircuitSite,
@@ -1668,6 +1735,9 @@ export default function WorldGlobe({
    *  to the hangar. Unwired = the pad doesn't render (the Explore door
    *  above it keeps its linking-pass behavior). */
   onLaunchExpedition?: (zoneId: string, scientists: number) => void;
+  onQueueExpedition?: (zoneId: string, scientists: number) => void;
+  onDropQueuedRun?: (itemId: string) => void;
+  onClearExplorationQueue?: () => void;
   /** The shortage pop-up's BUILD step on the site sheet's pad — the
    *  page's craft verb. Unwired = the pop-up offers the bench door. */
   onCraftSite?: (kind: CraftKind, count: number) => Promise<unknown> | unknown;
@@ -1691,6 +1761,11 @@ export default function WorldGlobe({
   /** SOLAR SYSTEM: bump the nonce to ease the zoom back into the home
    *  globe (the home planet sheet's "Enter" button). */
   enterHomeNonce?: number;
+  /** WAYPOINT MODE (Hans Nov 29 2026): bump the nonce to put the Globe
+   *  into waypoint-picking — the wire (play.tsx) raises it when a cockpit
+   *  asks for the floating world; a tap then sets the waypoint and the
+   *  host closes the Globe back to the seat the player left. */
+  waypointNonce?: number;
   /** THE WORLD STAGE (owner 2026-10-14): fill the parent stage edge to
    *  edge instead of the old 62dvh column height. The canvas already
    *  sizes itself from the wrap (ResizeObserver + the graphics ladder's
@@ -1803,6 +1878,121 @@ export default function WorldGlobe({
     },
     [],
   );
+
+  // ---- MOMENTUM (Hans Nov 29 2026) ----
+  // Post-flick inertia, stepped in the frame loop with the real frame dt —
+  // the shipped side-rAF fling (fixed 16 ms step, fixed per-frame decay)
+  // ran at different speeds on different displays; camera-inertia.ts
+  // carries the exact-integral kernel with the same feel at any rate.
+  const inertiaRef = useRef<InertiaState | null>(null);
+
+  // ---- STAGED DESCENT (Hans Nov 29 2026) ----
+  // The fall to a fight's door: FAST cruise in space, a DELIBERATELY SLOW
+  // descent, a low-orbit REST (the readout shows; the player chooses),
+  // then the cloud pass to the door. descent.ts carries the pure machine;
+  // this block drives it and publishes the destination + mode to
+  // globe-descent-store for the JOIN-crossing build to consume.
+  const descentRef = useRef<DescentState | null>(null);
+  const descentNonceRef = useRef(0);
+  const [descentUi, setDescentUi] = useState<DescentState | null>(null);
+  const descentControlRef = useRef<{ continue: () => void; abort: () => void } | null>(null);
+  const publishDescent = (d: DescentState | null) => {
+    publishGlobeDescent(
+      d ? { destination: d.destination, stage: d.stage, nonce: ++descentNonceRef.current } : null,
+    );
+  };
+  const startDescentTo = (destination: DescentDestination) => {
+    const v = view.current;
+    const target = focusViewTarget(destination.lat, destination.lon);
+    const d = startDescent(
+      { spin: v.spin, tilt: v.tilt, scale: v.scale },
+      { spin: target.spin, tilt: target.tilt },
+      destination,
+      readGlobeDescentMode(),
+    );
+    descentRef.current = d;
+    flightRef.current = null;
+    focusAnim.current = null;
+    inertiaRef.current = null;
+    setDescentUi(null);
+    // Pre-bake the destination's tiles like flyToPose does — L0 always,
+    // L1 for the low-orbit rest, L2 for the door at the bottom.
+    requestTileBake(destination.lat, destination.lon, 0, 1);
+    requestTileBake(destination.lat, destination.lon, 1, 1);
+    requestTileBake(destination.lat, destination.lon, 2, 1);
+    publishDescent(d);
+  };
+  const continueDescentNow = () => {
+    const d = descentRef.current;
+    if (!d) return;
+    const next = continueDescent(d);
+    if (next === d) return;
+    descentRef.current = next;
+    setDescentUi(null);
+    publishDescent(next);
+  };
+  const abortDescent = () => {
+    if (!descentRef.current) return;
+    descentRef.current = null;
+    setDescentUi(null);
+    publishGlobeDescent(null);
+  };
+  descentControlRef.current = { continue: continueDescentNow, abort: abortDescent };
+
+  // ---- WAYPOINT MODE (Hans Nov 29 2026) ----
+  // The Globe as the vehicles' big waypoint map. Entered through the ONE
+  // wire (the Command Center opening) when the wire raises waypointNonce;
+  // a tap sets the waypoint in globe-waypoint-store and the host closes
+  // the Globe back to the seat the player left. Modes: go-now /
+  // on-command (staged, holds for the go) picked on the banner;
+  // come-to-me is the banner's MY WAYPOINT action.
+  const [waypointMode, setWaypointMode] = useState(false);
+  const waypointModeRef = useRef(false);
+  const [waypointPick, setWaypointPick] = useState<GlobeWaypointMode>("go-now");
+  // The tap handler is a stable useCallback — it reads the pick from this
+  // mirror, never from the state it can't see fresh.
+  const waypointPickRef = useRef<GlobeWaypointMode>("go-now");
+  const chooseWaypointPick = (m: GlobeWaypointMode) => {
+    waypointPickRef.current = m;
+    setWaypointPick(m);
+  };
+  const exitWaypointMode = () => {
+    waypointModeRef.current = false;
+    setWaypointMode(false);
+  };
+  useEffect(() => {
+    if (waypointNonce === undefined) return;
+    waypointModeRef.current = true;
+    setWaypointMode(true);
+    setSelectedId(null);
+  }, [waypointNonce]);
+
+  // CLOUD DECK cover cache: cloudCoverAt is O(blobs) per blob, so the 240
+  // covers recompute only when the watched set changes (held ground,
+  // watched battles, the descent destination — those read CLEAR).
+  const cloudCoverCacheRef = useRef<{ key: string; covers: Float32Array } | null>(null);
+  const cloudCoversNow = (): Float32Array => {
+    const watched: WatchedPoint[] = [];
+    for (const m of markersRef.current) {
+      if (m.id === "home" || m.ref.kind === "colony") {
+        watched.push({ lat: m.lat, lon: m.lon, rDeg: WATCHED_CLEARING_DEG });
+      }
+    }
+    for (const f of battleFeedsRef.current) {
+      watched.push({ lat: f.lat, lon: f.lon, rDeg: WATCHED_CLEARING_DEG });
+    }
+    const d = descentRef.current;
+    if (d) watched.push({ lat: d.destination.lat, lon: d.destination.lon, rDeg: WATCHED_CLEARING_DEG });
+    const key = watched.map((w) => `${w.lat.toFixed(1)},${w.lon.toFixed(1)}`).join("|");
+    const cache = cloudCoverCacheRef.current;
+    if (cache && cache.key === key) return cache.covers;
+    const covers = new Float32Array(CLOUD_BLOBS.length);
+    for (let i = 0; i < CLOUD_BLOBS.length; i++) {
+      covers[i] = cloudCoverAt(CLOUD_BLOBS[i].lat, CLOUD_BLOBS[i].lon, watched);
+    }
+    cloudCoverCacheRef.current = { key, covers };
+    return covers;
+  };
 
   const [layersOn, setLayersOn] = useState<Record<GlobeLayerId, boolean>>(() => {
     const init = Object.fromEntries(GLOBE_LAYERS.map((l) => [l.id, l.defaultOn])) as Record<GlobeLayerId, boolean>;
@@ -2021,6 +2211,16 @@ export default function WorldGlobe({
   // relocation re-anchors the phase on the next sun tick.
   homePosRef.current = currentHomeGlobePosition(state);
   const selected = useMemo(() => markers.find((m) => m.id === selectedId) ?? null, [markers, selectedId]);
+  // LOW-ORBIT READOUT data (Hans Nov 29 2026): the panel reads ONLY what
+  // the globe's data already carries — the battle feed for the descent's
+  // destination, or its marker. No health field exists on either today;
+  // the panel omits the row and the seam is flagged in the checkpoint.
+  const descentFeed = descentUi?.destination.kind === "battle"
+    ? battleFeeds.find((f) => f.id === descentUi.destination.id) ?? null
+    : null;
+  const descentMarker = descentUi && descentUi.destination.kind !== "battle"
+    ? markers.find((m) => m.id === descentUi.destination.id) ?? null
+    : null;
 
   // TAP-TO-FLY LANDING (owner 2026-10-16): an external focus request
   // (chat coordinate chip, typed coordinates) drops a ping at the point;
@@ -2199,6 +2399,14 @@ export default function WorldGlobe({
       } else if (zoomingIn && ce === "ASCENDING") {
         sendCradleRef.current({ type: "SPREAD" });
       }
+      // DESCENT DWELL (Hans Nov 29 2026): at the low-orbit rest the wheel
+      // speaks to the descent, not the zoom — in = go down through the
+      // fog, out = pull back to a free camera.
+      if (descentRef.current?.stage === "low-orbit") {
+        if (e.deltaY < 0) descentControlRef.current?.continue();
+        else if (e.deltaY > 0) descentControlRef.current?.abort();
+        return;
+      }
       v.targetScale = clampZoomScale(v.targetScale * (e.deltaY < 0 ? 1.12 : 0.89));
     };
     canvas.addEventListener("wheel", wheelHandler, { passive: false });
@@ -2276,6 +2484,11 @@ export default function WorldGlobe({
       const flight = flightRef.current;
       if (flight && !drag.current) {
         const step = stepFlight(flight, dt);
+        // FLIGHT CLOCK (found defect, Nov 29 2026): stepFlight reads
+        // flight.elapsedS but nothing advanced it — every cinematic
+        // flight sat at ~0% of its path forever and `done` never fired.
+        // The kernel's contract is caller-managed elapsed; manage it.
+        flight.elapsedS = Math.min(flight.durationS, flight.elapsedS + dt);
         v.spin = step.pose.spin;
         v.tilt = step.pose.tilt;
         v.scale = step.pose.scale;
@@ -2308,6 +2521,44 @@ export default function WorldGlobe({
             cradleEaseRef.current = false;
             sendCradleRef.current({ type: "EASE_DONE" });
           }
+        }
+      }
+
+      // STAGED DESCENT (Hans Nov 29 2026): while a descent owns the
+      // camera it writes the pose outright — cruise fast, descent slow
+      // on purpose, low-orbit RESTS (the machine holds the pose until
+      // the player speaks), then the cloud pass to the door. A drag
+      // breaks the hold (pointer handlers); wheel/pinch speak to it at
+      // the rest (continue / pull back).
+      const dsc = descentRef.current;
+      if (dsc && !drag.current) {
+        const step = stepDescent(dsc, dt);
+        descentRef.current = step.state;
+        v.spin = step.pose.spin;
+        v.tilt = step.pose.tilt;
+        v.scale = step.pose.scale;
+        v.targetScale = step.pose.scale;
+        lastInteract.current = ms; // ambient drift never fights the fall
+        if (step.stageChanged) publishDescent(step.state);
+        if (step.atLowOrbit) setDescentUi(step.state);
+        else if (step.state.stage === "door") setDescentUi((u) => (u ? null : u));
+      }
+
+      // MOMENTUM (Hans Nov 29 2026): a flicked globe keeps its spin and
+      // settles by exact exponential damping — the same feel at any
+      // frame rate (camera-inertia.ts). Guards are the shipped fling's:
+      // no inertia in the solar system, none once tile detail owns the
+      // view, and never while a flight / ease / descent owns the camera.
+      const inr = inertiaRef.current;
+      if (inr && !drag.current && !flightRef.current && !focusAnim.current && !descentRef.current) {
+        if (isSystemDominant(v.scale) || v.scale >= TILE_DETAIL_SCALE) {
+          inertiaRef.current = null;
+        } else {
+          const step = stepInertia(inr, dt);
+          inertiaRef.current = step.active ? step.next : null;
+          v.spin += step.dSpin;
+          v.tilt = Math.max(-TILT_MAX, Math.min(TILT_MAX, v.tilt + step.dTilt));
+          lastInteract.current = ms;
         }
       }
 
@@ -2760,6 +3011,30 @@ export default function WorldGlobe({
         g.restore();
       }
 
+      // 10b — CLOUD DECK (Hans Nov 29 2026): the fog of war's face. Cloud
+      // cover sits over ground the player can't see into; watched/held
+      // ground reads clear (cloud-deck.ts carries the law, cloudCoversNow
+      // the watched set). Drawn UNDER the markers: markers are what the
+      // commander knows — the clouds hide the ground itself, not his
+      // knowledge of it.
+      {
+        const deckA = cloudDeckAlpha(v.scale);
+        if (deckA > 0.003) {
+          const covers = cloudCoversNow();
+          for (let i = 0; i < CLOUD_BLOBS.length; i++) {
+            const b = CLOUD_BLOBS[i];
+            const a = deckA * covers[i] * 0.85;
+            if (a < 0.01) continue;
+            const p = projectGlobe(b.lat, b.lon, v.spin, v.tilt);
+            if (!p.visible) continue;
+            const r = Math.max(6, R * Math.sin((b.rDeg * Math.PI) / 180) * (0.55 + 0.45 * p.z));
+            g.globalAlpha = a;
+            g.drawImage(cloudSprite(b.shade), cx + p.x * R - r, cy + p.y * R - r, r * 2, r * 2);
+          }
+          g.globalAlpha = 1;
+        }
+      }
+
       // 11 — markers
       const projected: ScreenMarker[] = [];
       // WS5: night factor in view space per marker, keyed by marker object
@@ -2993,6 +3268,32 @@ export default function WorldGlobe({
         }
       }
 
+      // 11c-pre — CLOUD DECK, region face (Hans Nov 29 2026): the same
+      // fog-of-war deck on the flat map, crossfading with the morph. The
+      // descent's low-orbit rest and the whole cloud pass live at these
+      // scales — the deck the player falls through is THIS one.
+      if (morphT > 0) {
+        const deckA = cloudDeckAlpha(v.scale) * morphT;
+        if (deckA > 0.003) {
+          const covers = cloudCoversNow();
+          const ppdDeck = R / 90;
+          const cosLatDeck = Math.cos((focusLL.lat * Math.PI) / 180);
+          ctx.save();
+          for (let i = 0; i < CLOUD_BLOBS.length; i++) {
+            const b = CLOUD_BLOBS[i];
+            const a = deckA * covers[i] * 0.85;
+            if (a < 0.01) continue;
+            const dx = wrapLon180(b.lon - focusLL.lon) * cosLatDeck * ppdDeck;
+            const dy = (b.lat - focusLL.lat) * ppdDeck;
+            const r = Math.max(8, b.rDeg * ppdDeck);
+            if (dx < -r || dx > w + r || dy < -r || dy > h + r) continue;
+            ctx.globalAlpha = a;
+            ctx.drawImage(cloudSprite(b.shade), cx + dx - r, cy + dy - r, r * 2, r * 2);
+          }
+          ctx.restore();
+        }
+      }
+
       // 11c — COLONY SKINS (Hans, Oct 11 2026): LOD settlement art on the
       // flat map. The globe icon markers fade with the morph; these fade in
       // to replace them — far (Z2) → near (Z3) → ground (Z4). Each skin is a
@@ -3055,6 +3356,19 @@ export default function WorldGlobe({
             ctx.fillText(m.label, px, py - 1);
             ctx.restore();
           }
+        }
+      }
+
+      // 11d — CLOUD PASS WASH (Hans Nov 29 2026): inside the deck the
+      // whole frame fogs over — the handoff at the bottom of the fall
+      // happens in this white, so the eye never catches the seam where
+      // the ground view takes over. cloudPassWash is 0 outside the deck
+      // band (scales 9.5–14), so this costs nothing elsewhere.
+      {
+        const wash = cloudPassWash(v.scale);
+        if (wash > 0.003) {
+          ctx.fillStyle = `rgba(228,233,240,${wash.toFixed(3)})`;
+          ctx.fillRect(0, 0, w, h);
         }
       }
 
@@ -3437,6 +3751,17 @@ export default function WorldGlobe({
     lastInteract.current = performance.now();
     // GEV cancelFlight reflex: grabbing the camera kills any cinematic flight.
     flightRef.current = null;
+    // MOMENTUM + DESCENT (Hans Nov 29 2026): a grab kills leftover
+    // inertia, and kills a descent still MOVING (cruise / descent /
+    // cloud-pass — same reflex as flights). At the low-orbit REST or the
+    // door a tap alone doesn't break the hold; a real drag does
+    // (onPointerMove's pan-away rule).
+    inertiaRef.current = null;
+    const dscDown = descentRef.current;
+    if (dscDown && dscDown.stage !== "low-orbit" && dscDown.stage !== "door") {
+      descentRef.current = null;
+      publishGlobeDescent(null);
+    }
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.current.size === 2) {
       // PINCH BEGINS — right here, in the pointer stream. Seed the distance
@@ -3496,7 +3821,17 @@ export default function WorldGlobe({
         } else if (zoomingIn && ce === "ASCENDING") {
           sendCradleRef.current({ type: "SPREAD" });
         }
-        v.targetScale = clampZoomScale(v.targetScale * (dist / pinch.current.d));
+        // DESCENT DWELL (Hans Nov 29 2026): at the low-orbit rest a
+        // spread goes down through the fog and a pinch-in pulls back —
+        // the cradle's own gestures, spoken to the descent. While any
+        // descent stage owns the camera the pinch never writes zoom.
+        const dscPinch = descentRef.current;
+        if (dscPinch?.stage === "low-orbit") {
+          if (dist > pinch.current.d + 3) descentControlRef.current?.continue();
+          else if (dist < pinch.current.d - 3) descentControlRef.current?.abort();
+        } else if (!dscPinch) {
+          v.targetScale = clampZoomScale(v.targetScale * (dist / pinch.current.d));
+        }
       }
       pinch.current = { d: dist };
       const pd = drag.current;
@@ -3511,6 +3846,9 @@ export default function WorldGlobe({
     const dx = e.clientX - d.x;
     const dy = e.clientY - d.y;
     if (Math.abs(e.clientX - d.startX) + Math.abs(e.clientY - d.startY) > 6) d.moved = true;
+    // DESCENT DWELL: a real drag at the low-orbit rest pans away — the
+    // hold breaks, the same rule as the cradle's HOVERING pan-away.
+    if (d.moved && descentRef.current?.stage === "low-orbit") descentControlRef.current?.abort();
     if (!d.moved) return;
     lastInteract.current = performance.now();
     const v = view.current;
@@ -3610,6 +3948,33 @@ export default function WorldGlobe({
         }
         return;
       }
+      // WAYPOINT MODE (Hans Nov 29 2026): while the banner is up a tap
+      // PLACES the waypoint — a dust cloud, a marker, or bare ground —
+      // and nothing else. Setting it publishes to globe-waypoint-store;
+      // the wire (play.tsx) hears the set and closes the Globe back to
+      // the seat the player left. A missed tap (open space) keeps the
+      // mode up for another try.
+      if (waypointModeRef.current) {
+        let placed: { lat: number; lon: number; siteId: string | null } | null = null;
+        const cloud = bandForScale(view.current.scale) === "Z1" ? hitTestDust(e.clientX, e.clientY) : null;
+        if (cloud) {
+          placed = { lat: cloud.lat, lon: cloud.lon, siteId: cloud.id };
+        } else {
+          const hitId = hitTest(e.clientX, e.clientY);
+          const m = hitId ? markersRef.current.find((mk) => mk.id === hitId) : undefined;
+          if (m) placed = { lat: m.lat, lon: m.lon, siteId: m.id };
+          else {
+            const pt = tapToGlobe(e.clientX, e.clientY);
+            if (pt) placed = { lat: pt.lat, lon: pt.lon, siteId: null };
+          }
+        }
+        if (placed) {
+          setGlobeWaypoint({ ...placed, mode: waypointPickRef.current });
+          exitWaypointMode();
+          playSelect();
+        }
+        return;
+      }
       // SOLAR SYSTEM: out here, taps choose planets — never globe markers.
       // The jump gate gets its own sheet (the next saga's door).
       if (isSystemDominant(view.current.scale)) {
@@ -3642,10 +4007,12 @@ export default function WorldGlobe({
             sendCradleRef.current({ type: "TAP_ELSEWHERE" });
           }
           playSelect();
-          const target = focusViewTarget(cloud.lat, cloud.lon);
-          // CINEMATIC FLIGHT: dive to the battle in one eased motion —
-          // spin, tilt, and zoom arrive together (GEV flyTo feel).
-          flyToPose(target.spin, target.tilt, bandCenter("Z3"));
+          // STAGED DESCENT (Hans Nov 29 2026): a tapped battle is a fall,
+          // not a flight — fast cruise, slow weighty descent, the
+          // low-orbit REST with its readout, then (on the player's word)
+          // the cloud pass to the fight's door. The destination publishes
+          // to globe-descent-store for the JOIN crossing to consume.
+          startDescentTo({ id: cloud.id, kind: "battle", lat: cloud.lat, lon: cloud.lon });
           return;
         }
       }
@@ -3753,26 +4120,15 @@ export default function WorldGlobe({
     if (isSystemDominant(view.current.scale)) return;
     if (view.current.scale >= TILE_DETAIL_SCALE) return;
     if (Math.abs(d.velSpin) > 30 || Math.abs(d.velTilt) > 30) playWhoosh();
-    // FLING CEILING (Oct 14 2026): a hard deliberate flick tops out around
-    // ~700°/s; anything beyond that is gesture noise (a misread pinch, a
-    // coalesced-event burst), not intent. Clamp so inertia can never explode.
-    const FLING_MAX = 900;
-    let vs = Math.max(-FLING_MAX, Math.min(FLING_MAX, d.velSpin));
-    let vt = Math.max(-FLING_MAX, Math.min(FLING_MAX, d.velTilt));
-    const tick = () => {
-      if (drag.current) return;
-      // A fling started on the globe must die when the view crosses into the
-      // flat map — otherwise the ground keeps spinning under the finger.
-      if (view.current.scale >= TILE_DETAIL_SCALE) return;
-      vs *= 0.94;
-      vt *= 0.94;
-      if (Math.abs(vs) < 2 && Math.abs(vt) < 2) return;
-      const v = view.current;
-      v.spin += (vs * 16) / 1000;
-      v.tilt = Math.max(-TILT_MAX, Math.min(TILT_MAX, v.tilt + (vt * 16) / 1000));
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
+    // MOMENTUM (Hans Nov 29 2026): the flick seeds the inertia state and
+    // the FRAME LOOP steps it with the real dt (camera-inertia.ts). This
+    // replaces the old side-rAF fling (fixed 16 ms step, fixed 0.94/frame
+    // decay), which ran at different speeds on different displays. The
+    // feel is preserved exactly — the kernel's damping IS the shipped
+    // 0.94/frame at 60 Hz, integrated exactly — and seedInertia keeps the
+    // Oct 14 FLING CEILING (900°/s) so gesture noise can never explode.
+    // The frame loop also enforces the flat-map death (scale guard).
+    inertiaRef.current = seedInertia(d.velSpin, d.velTilt);
   }, [hitTest, hitTestDust, hitTestPlanet, tapToGlobe]);
 
   // Pointer CANCEL (browser steals the gesture — notification shade, edge
@@ -3796,6 +4152,14 @@ export default function WorldGlobe({
 
   const zoomBy = useCallback((f: number) => {
     lastInteract.current = performance.now();
+    // DESCENT DWELL (Hans Nov 29 2026): at the low-orbit rest the zoom
+    // buttons speak to the descent like the wheel and pinch do — + goes
+    // down through the fog, − pulls back.
+    if (descentRef.current?.stage === "low-orbit") {
+      if (f > 1) descentControlRef.current?.continue();
+      else if (f < 1) descentControlRef.current?.abort();
+      return;
+    }
     const v = view.current;
     // CRADLE ENTRY: the zoom buttons are gesture-equivalents — + is a
     // spread, − is a pinch-out (spec §10: every gesture has a button).
@@ -3851,7 +4215,14 @@ export default function WorldGlobe({
   /** "Center on home" (slice 14, spec §3 gesture≡button audit): the
    *  button-equivalent of tapping the home marker — a pure camera focus
    *  ease. It never touches the cradle-entry machine (a no-op while the
-   *  machine is running — the Enter/Leave buttons own the camera there). */
+   *  machine is running — the Enter/Leave buttons own the camera there).
+   *  POV REACH (Nov 30 2026): the equivalence is now complete — a tap
+   *  on the home marker SELECTS it (the tap handler below), and the
+   *  own-colony tab (game/world/colony-tab) stands on that selection.
+   *  Centering on his colony without selecting it left the tab — and
+   *  its GO TO POV door — unpresented on the very act that was
+   *  supposed to summon it; the button now selects as it centers, so
+   *  the tab stands as the camera glides home. */
   const centerOnHome = useCallback(() => {
     if (cradleRef.current.entry !== "FREE") return;
     const home = markersRef.current.find((m) => m.id === "home");
@@ -3859,6 +4230,8 @@ export default function WorldGlobe({
     const target = focusViewTarget(home.lat, home.lon);
     // CINEMATIC FLIGHT: eased glide home (GEV flyTo feel).
     flyToPose(target.spin, target.tilt, view.current.scale);
+    setSelectedId("home");
+    setLinkHint(null);
     playSelect();
   }, [flyToPose]);
 
@@ -4027,6 +4400,41 @@ export default function WorldGlobe({
       flyToPose(view.current.spin, view.current.tilt, 1);
     }
   }, [sendCradleEvent, flyToPose]);
+
+  // OWN-COLONY TAB (Hans, Nov 29 2026): the doors the tab offers when
+  // the globe centers on the player's own colony. ENTER COLONY rides
+  // enterCradle above. The two ground doors ride THE PRESENCE RETURN
+  // (game/presence-return): the request names the home ground, the
+  // shell routes to the colony tab, and the Cradle screen opens the
+  // ground — the same path the Operations desk's home-ground door
+  // and the shell's Return to Avatar already walk. GO TO POV names
+  // the same ground: the survey stand is DOOR-GATED (owner, Nov 26
+  // 2026 — game/ground/ground-doors), reached only by crossing a
+  // door standing on that ground, so the globe's leg of its existing
+  // entry path is this same return; the crossing itself stays at
+  // the door. No direct globe→stand path exists in the game today,
+  // and none is faked here.
+  const [colonyTabGate, setColonyTabGate] = useState<"founding" | null>(null);
+  useEffect(() => {
+    setColonyTabGate(null);
+  }, [selectedId]);
+  const goHomeGround = useCallback(() => {
+    const hg = homeGroundOf(state);
+    if (!hg) {
+      // Still founding: the door stays visible and explains itself
+      // (the Button Law) instead of flying nowhere.
+      setColonyTabGate("founding");
+      return;
+    }
+    setColonyTabGate(null);
+    playSelect();
+    requestReturnToAvatar(hg.id);
+  }, [state]);
+  const colonyTab = colonyTabFor({
+    selectedId,
+    inSystem,
+    homeGroundId: homeGroundOf(state)?.id ?? null,
+  });
 
   // ---- MODULE OVERLAY (Phase 2, slice 11) ----
   /** Tap a building inside INSIDE → its module opens as an overlay over the
@@ -4485,6 +4893,193 @@ export default function WorldGlobe({
           </div>
         )}
 
+        {/* WAYPOINT BANNER (Hans Nov 29 2026): the Globe as the vehicles'
+            big waypoint map. Pick the order, then tap the world — the
+            wire closes the Globe back to the cockpit on the set. MY
+            WAYPOINT is the come-to-me order: the vehicle comes to where
+            the player stands (his home ground). */}
+        {waypointMode && !inSystem && (
+          <div className="absolute left-1/2 top-2 z-30 w-max max-w-[94%] -translate-x-1/2">
+            <div className="rounded-2xl border border-amber-300/40 bg-black/75 px-3 py-2 backdrop-blur-md">
+              <p className="text-center text-[12px] font-semibold text-amber-100">
+                {t("worldglobe.waypoint.title", "SET WAYPOINT — tap the world")}
+              </p>
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => chooseWaypointPick("go-now")}
+                  className={`flex min-h-[44px] items-center rounded-full border px-3 text-[11px] font-bold tracking-wider ${waypointPick === "go-now" ? "border-amber-300/60 bg-amber-500/25 text-amber-100" : "border-white/15 bg-white/10 text-zinc-300"}`}
+                >
+                  {t("worldglobe.waypoint.goNow", "GO NOW")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => chooseWaypointPick("on-command")}
+                  className={`flex min-h-[44px] items-center rounded-full border px-3 text-[11px] font-bold tracking-wider ${waypointPick === "on-command" ? "border-amber-300/60 bg-amber-500/25 text-amber-100" : "border-white/15 bg-white/10 text-zinc-300"}`}
+                >
+                  {t("worldglobe.waypoint.onCommand", "ON MY COMMAND")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const home = markersRef.current.find((m) => m.id === "home");
+                    const pos = home ?? currentHomeGlobePosition(state);
+                    setGlobeWaypoint({ lat: pos.lat, lon: pos.lon, siteId: "home", mode: "come-to-me" });
+                    exitWaypointMode();
+                    playSelect();
+                  }}
+                  className="flex min-h-[44px] items-center rounded-full border border-white/15 bg-white/10 px-3 text-[11px] font-bold tracking-wider text-zinc-100"
+                >
+                  {t("worldglobe.waypoint.comeToMe", "MY WAYPOINT · COME TO ME")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { exitWaypointMode(); playDeselect(); }}
+                  className="flex min-h-[44px] items-center rounded-full border border-white/15 bg-white/5 px-3 text-[11px] font-bold tracking-wider text-zinc-400"
+                >
+                  {t("worldglobe.waypoint.cancel", "CANCEL")}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* OWN-COLONY TAB (Hans, Nov 29 2026): when the globe centers
+            on the player's OWN colony, the tab offers all three
+            doors — ENTER COLONY · GO TO GROUND · GO TO POV — the
+            commander's choice, never a forced path past his colony.
+            Enter rides the cradle chain; Ground rides the presence
+            return to the home ground; POV rides the same return —
+            the survey stand is crossed into through a door on that
+            ground (the door-gated law), and the tab says so on its
+            face. The waypoint banner yields the top while it stands:
+            setting a waypoint is the job of that moment. */}
+        {colonyTab && !waypointMode && (
+          <div className="absolute left-1/2 top-14 z-20 w-max max-w-[94%] -translate-x-1/2">
+            <div
+              data-testid="globe-colony-tab"
+              className="rounded-2xl border border-amber-300/40 bg-black/75 px-3 py-2 backdrop-blur-md"
+            >
+              <p className="text-center text-[10px] font-bold uppercase tracking-[0.18em] text-amber-200/90">
+                {t("worldglobe.colonyTab.title", "Your colony — choose your door")}
+              </p>
+              <div className="mt-1.5 flex flex-wrap items-center justify-center gap-2">
+                {cradle.entry !== "INSIDE" && (
+                  <button
+                    type="button"
+                    data-testid="globe-colony-tab-enter"
+                    onClick={enterCradle}
+                    className="flex min-h-[44px] items-center gap-1.5 rounded-full bg-amber-400 px-4 text-[12px] font-black tracking-wider text-zinc-950 hover:bg-amber-300"
+                  >
+                    <span aria-hidden>🏰</span>
+                    {t("worldglobe.colonyTab.enter", "ENTER COLONY")}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="globe-colony-tab-ground"
+                  onClick={goHomeGround}
+                  className="flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-4 text-[12px] font-bold tracking-wider text-zinc-100"
+                >
+                  <span aria-hidden>🥾</span>
+                  {t("worldglobe.colonyTab.ground", "GO TO GROUND")}
+                </button>
+                <button
+                  type="button"
+                  data-testid="globe-colony-tab-pov"
+                  onClick={goHomeGround}
+                  className="flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-4 text-[12px] font-bold tracking-wider text-zinc-100"
+                >
+                  <span aria-hidden>🔭</span>
+                  {t("worldglobe.colonyTab.pov", "GO TO POV")}
+                </button>
+              </div>
+              <p className="mt-1.5 text-center text-[11px] text-gray-300">
+                {t("worldglobe.colonyTab.povNote", "The survey stand is entered through a door on your ground.")}
+              </p>
+              {colonyTabGate === "founding" && (
+                <p
+                  role="status"
+                  data-testid="globe-colony-tab-gate"
+                  className="mt-1.5 rounded-lg border border-amber-300/25 bg-amber-950/40 px-3 py-2 text-center text-[12px] leading-relaxed text-amber-100"
+                >
+                  {t("worldglobe.colonyTab.founding", "Your home ground is still being surveyed — the ground doors open once it stands.")}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* LOW-ORBIT READOUT (Hans Nov 29 2026): the commander's scan at
+            the low-orbit rest — what's down there, in plain words, fed
+            only by data the globe already carries. Going down is the
+            player's choice; staying and watching is the other one. */}
+        {descentUi && !inSystem && (
+          <div className="absolute bottom-24 left-1/2 z-20 w-[21rem] max-w-[92%] -translate-x-1/2">
+            <div className="rounded-2xl border border-white/15 bg-black/70 p-3 backdrop-blur-md">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-amber-200/90">
+                {t("worldglobe.descent.kicker", "Low orbit — over the ground")}
+              </p>
+              <p className="mt-1 text-sm font-semibold text-white">
+                {descentFeed
+                  ? descentFeed.kind === "chorus"
+                    ? t("worldglobe.descent.chorus", "Chorus battle")
+                    : t("worldglobe.descent.fleet", "Fleet battle")
+                  : descentMarker
+                    ? descentMarker.label
+                    : t("worldglobe.descent.destination", "Destination")}
+              </p>
+              {descentMarker?.sublabel ? (
+                <p className="mt-0.5 text-xs text-zinc-300">{descentMarker.sublabel}</p>
+              ) : null}
+              <div className="mt-2 space-y-1 text-xs text-zinc-200">
+                {descentFeed ? (
+                  <>
+                    <p>{t("worldglobe.descent.troops", "Troops committed:")} {descentFeed.troops}</p>
+                    <p>
+                      {t("worldglobe.descent.pressure", "Pressure:")}{" "}
+                      {descentFeed.intensity >= 0.75
+                        ? t("worldglobe.descent.pressureStorm", "Full storm")
+                        : descentFeed.intensity >= 0.5
+                          ? t("worldglobe.descent.pressureHeavy", "Heavy")
+                          : descentFeed.intensity >= 0.25
+                            ? t("worldglobe.descent.pressureSteady", "Steady")
+                            : t("worldglobe.descent.pressureLight", "Light")}
+                    </p>
+                  </>
+                ) : null}
+                {descentUi.destination.kind === "battle" && !descentFeed ? (
+                  <p className="text-amber-200">{t("worldglobe.descent.ended", "The fight below has ended.")}</p>
+                ) : null}
+                <p>{formatCoords(descentUi.destination.lat, descentUi.destination.lon)}</p>
+                <p>
+                  {descentUi.mode.kind === "ship"
+                    ? t("worldglobe.descent.inShip", "Descent: in your ship")
+                    : t("worldglobe.descent.onFoot", "Descent: on foot")}
+                </p>
+              </div>
+              <div className="mt-3 flex gap-2">
+                {!(descentUi.destination.kind === "battle" && !descentFeed) ? (
+                  <button
+                    type="button"
+                    onClick={continueDescentNow}
+                    className="flex min-h-[44px] flex-1 items-center justify-center rounded-full bg-amber-400 px-3 text-[12px] font-black tracking-wider text-zinc-950 hover:bg-amber-300"
+                  >
+                    {t("worldglobe.descent.goDown", "GO DOWN — THROUGH THE FOG")}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={abortDescent}
+                  className="flex min-h-[44px] flex-1 items-center justify-center rounded-full border border-white/20 bg-white/10 px-3 text-[12px] font-bold tracking-wider text-zinc-100"
+                >
+                  {t("worldglobe.descent.pullBack", "PULL BACK")}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Detail sheet */}
         {selected && (
           <DetailSheet
@@ -4514,6 +5109,9 @@ export default function WorldGlobe({
             onExploreSite={onExploreSite}
             globeState={state}
             onLaunchExpedition={onLaunchExpedition}
+            onQueueExpedition={onQueueExpedition}
+            onDropQueuedRun={onDropQueuedRun}
+            onClearExplorationQueue={onClearExplorationQueue}
             onCraftSite={onCraftSite}
             onPrepareSite={onPrepareSite}
             onOpenCircuitSite={onOpenCircuitSite}
@@ -4582,6 +5180,9 @@ function DetailSheet({
   onExploreSite,
   globeState,
   onLaunchExpedition,
+  onQueueExpedition,
+  onDropQueuedRun,
+  onClearExplorationQueue,
   onCraftSite,
   onPrepareSite,
   onOpenCircuitSite,
@@ -4594,6 +5195,9 @@ function DetailSheet({
    *  launch path, so a site sheet can explore in place. */
   globeState?: GameState;
   onLaunchExpedition?: (zoneId: string, scientists: number) => void;
+  onQueueExpedition?: (zoneId: string, scientists: number) => void;
+  onDropQueuedRun?: (itemId: string) => void;
+  onClearExplorationQueue?: () => void;
   /** The shortage pop-up's BUILD step: passed through to the pad. */
   onCraftSite?: (kind: CraftKind, count: number) => Promise<unknown> | unknown;
   /** PREPARE WALKS (owner 2026-10-24): passed through to the pad. */
@@ -4697,7 +5301,7 @@ function DetailSheet({
               <SiteStabilityRead state={globeState} zoneId={marker.ref.zone.id} />
             </div>
           ) : (
-            <SiteLaunchPad state={globeState} zone={marker.ref.zone} onLaunch={onLaunchExpedition} onCraft={onCraftSite} onOpenCircuit={onOpenCircuitSite} onPrepare={onPrepareSite ? (zone, sci) => onPrepareSite(zone.id, sci) : undefined} />
+            <SiteLaunchPad state={globeState} zone={marker.ref.zone} onLaunch={onLaunchExpedition} onCraft={onCraftSite} onOpenCircuit={onOpenCircuitSite} onPrepare={onPrepareSite ? (zone, sci) => onPrepareSite(zone.id, sci) : undefined} onQueueRun={onQueueExpedition} onDropQueuedRun={onDropQueuedRun} onClearExplorationQueue={onClearExplorationQueue} />
           )
         )}
         {hint && (

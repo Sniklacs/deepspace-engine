@@ -49,7 +49,7 @@ import { shipArtUrl, shipName } from "../game/worldmap";
 import { gravimetricLevel, orbitalLevel } from "../game/research";
 import { mechLevelOf } from "../game/mech-skills";
 import { normToMeters } from "../game/ground/ground-model";
-import { groundShipArt } from "../game/ground/buggy-skins";
+import { landedShipArt } from "../game/ground/buggy-skins";
 import { sound } from "../game/sound";
 import { requestDoorGuide } from "../game/ground-mode";
 import GroundView, { createGroundSession, type GroundExitReport, type GroundSession } from "./GroundView";
@@ -65,6 +65,7 @@ export default function HomeGroundPage({
   onClose,
   boardIntent,
   onBoardIntentSettled,
+  povIntent,
 }: {
   state: GameState;
   token?: string;
@@ -76,6 +77,11 @@ export default function HomeGroundPage({
    *  GroundView, which stands the player at her side and mounts. */
   boardIntent?: "buggy" | "ship" | null;
   onBoardIntentSettled?: () => void;
+  /** THE POV DOOR (Nov 30 2026; game/pov-request.ts): the floating
+   *  POV button named this ground — rides into GroundView, which
+   *  crosses into the survey stand through the command door. The
+   *  value is the entry's nonce, so a remount never replays it. */
+  povIntent?: number | null;
 }) {
   const t = useT();
   const hg = homeGroundOf(state);
@@ -299,6 +305,7 @@ export default function HomeGroundPage({
               }
               boardIntent={boardIntent ?? null}
               onBoardIntentSettled={onBoardIntentSettled}
+              povIntent={povIntent ?? null}
               enableVehicles
               vehicleFits={state}
             modifierParts={state.modifiers?.parts}
@@ -382,7 +389,7 @@ export default function HomeGroundPage({
                 if (!s || !race) return null;
                 // The GROUND wears the keyed elevation when the class
                 // has one; the card art is the fallback (buggy-skins).
-                return groundShipArt(s.class) ?? shipArtUrl(race, s.class);
+                return landedShipArt(s.class, race) ?? shipArtUrl(race, s.class);
               })()}
               shipLabel={(() => {
                 const s = state.worldMap?.shipyard?.ships[0];

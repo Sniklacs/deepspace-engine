@@ -48,10 +48,11 @@ import { assignedEscortId } from "../game/escort";
 import { defenseSystemsLevelOf, turretPackStateOf } from "../game/turret-packs";
 import GroundView, { type GroundExitReport } from "./GroundView";
 import { shipArtUrl } from "../game/worldmap";
-import { groundShipArt } from "../game/ground/buggy-skins";
+import { landedShipArt } from "../game/ground/buggy-skins";
 import SiteGroundPage from "./SiteGroundPage";
 import { CrossingStack } from "./TransitLine";
 import { requestDoorGuide } from "../game/ground-mode";
+import { consumePovEntry, povEntrySnapshot, povOriginFor, startPovSession } from "../game/pov-request";
 import { requestCrossingReturn } from "../game/crossing-return";
 import { requestRallyBoard } from "../game/rally-entry";
 import { sound } from "../game/sound";
@@ -99,6 +100,27 @@ export default function ArrivalPage({
     return subscribeSiteDoors(open);
   }, [worldId, state.siteEcology]);
   const record = arrivalBeachheadRecord(worldId, worldName);
+  // THE POV DOOR (Nov 30 2026; game/pov-request.ts): this page may
+  // have been opened BY the floating POV button (the shell's router
+  // sets the arrival world for an entry naming this ground). Read
+  // the pending entry on the first render — before GroundView
+  // mounts — and hold its nonce as the intent the view crosses on;
+  // the effect below consumes it and starts the session with the
+  // origin the router noted, so the exit returns the player to the
+  // surface he left and the shell closes this page behind him.
+  const [povIntent] = useState<number | null>(() => {
+    const req = povEntrySnapshot();
+    return req && req.groundId === record.id ? req.nonce : null;
+  });
+  useEffect(() => {
+    if (povIntent === null) return;
+    const req = povEntrySnapshot();
+    if (req && req.nonce === povIntent) {
+      consumePovEntry(req.nonce);
+      startPovSession(record.id, req.nonce, povOriginFor(req.nonce));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [povIntent]);
   const sites = chartedSiteReads(state, worldId);
   const helmId = assignedEscortId(state, "helm");
 
@@ -322,6 +344,7 @@ export default function ArrivalPage({
             ralliesLive={standingRallyCount(state)}
             rallyCalling={rallyBeingCalled(state, Date.now())}
             beachhead={record}
+            povIntent={povIntent}
             viewerColonyId={state.gameId ?? ""}
             heroId={helmId}
             homeSupplies={state.resources.supplies}
@@ -409,7 +432,7 @@ export default function ArrivalPage({
               const s = state.worldMap?.shipyard?.ships[0];
               const race = state.race;
               if (!s || !race) return null;
-              return groundShipArt(s.class) ?? shipArtUrl(race, s.class);
+              return landedShipArt(s.class, race) ?? shipArtUrl(race, s.class);
             })()}
             shipClass={state.worldMap?.shipyard?.ships[0]?.class}
             onExit={(report) => {

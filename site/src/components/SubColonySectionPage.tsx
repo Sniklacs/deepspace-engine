@@ -78,6 +78,7 @@ export default function SubColonySectionPage({
   subKey,
   onAction,
   onClose,
+  povIntent,
 }: {
   state: GameState;
   now: number;
@@ -85,6 +86,11 @@ export default function SubColonySectionPage({
   subKey: string;
   onAction: Act;
   onClose: () => void;
+  /** THE POV DOOR (Nov 30 2026; game/pov-request.ts): the floating
+   *  POV button named this section's ground — rides into
+   *  GroundView, which crosses into the survey stand through the
+   *  command door. */
+  povIntent?: number | null;
 }) {
   const t = useT();
   const [benchOpen, setBenchOpen] = useState(true);
@@ -411,6 +417,7 @@ export default function SubColonySectionPage({
             ralliesLive={standingRallyCount(state)}
             rallyCalling={rallyBeingCalled(state, Date.now())}
             beachhead={section}
+            povIntent={povIntent ?? null}
             viewerColonyId={state.gameId ?? ""}
             modifierParts={state.modifiers?.parts}
             heroId={null}

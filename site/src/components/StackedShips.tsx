@@ -14,6 +14,7 @@
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { shipArtUrl, shipName, type ShipClass } from "../game/worldmap";
+import { shipModelSideArt } from "../game/ground/buggy-skins";
 import { useT } from "./i18n/I18n";
 
 /** Minimum shape for a stackable ship. */
@@ -60,7 +61,10 @@ export function groupShipsByClass<T extends StackableShip>(ships: T[]): ShipStac
 /**
  * ShipArt — shared ship thumbnail with the same onError-fallback pattern
  * as TurretThumb: it hides itself when the art is missing, so there is
- * never a broken image. Races without an art set yet render nothing.
+ * never a broken image. MODEL FIRST (ship-models build, Nov 29 2026):
+ * a class with a baked model for the race (the frigate, today) thumbs
+ * on her model's side master; the card art stands behind her, and a
+ * race/class with neither renders nothing — never a placeholder.
  */
 export function ShipArt({
   raceId,
@@ -75,7 +79,7 @@ export function ShipArt({
   className?: string;
   alt?: string;
 }) {
-  const url = shipClass ? shipArtUrl(raceId, shipClass) : null;
+  const url = shipClass ? (shipModelSideArt(shipClass, raceId) ?? shipArtUrl(raceId, shipClass)) : null;
   const [ok, setOk] = useState(true);
   if (!url || !ok) return null;
   return (

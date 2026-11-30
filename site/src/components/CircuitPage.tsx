@@ -29,9 +29,10 @@ import type { AtlasNode, AtlasGraph } from "../game/map";
 import { WORLD_CONFIG_PUBLIC } from "../game/world-config";
 import { getRace, raceText } from "../game/races";
 import { getZone, zoneFlavor, zoneName, ZONES } from "../game/zones";
-import { SITE_GROUND_PREFIX } from "../game/site-ground";
+import { SITE_GROUND_PREFIX, siteGroundId } from "../game/site-ground";
 import { consumeReturnRequest, returnRequestSnapshot, subscribeReturnRequests } from "../game/presence-return";
 import { boardRequestSnapshot, consumeBoardRequest, subscribeBoardRequests, type BoardMachine } from "../game/board-request";
+import { consumePovEntry, povEntrySnapshot, povOriginFor, povSessionSnapshot, startPovSession, subscribePovEntries, subscribePovSession } from "../game/pov-request";
 import { currentZoneForSlot, slotIdOf, snapshotGhosts, zoneDefFor } from "../game/living-sites";
 import { warplateOffering } from "../game/forge";
 import { sectionRuinFor } from "../game/site-sections";
@@ -274,6 +275,44 @@ export function CircuitPage({
     open();
     return subscribeBoardRequests(open);
   }, [state.siteEcology]);
+  // THE POV DOOR (Nov 30 2026; game/pov-request.ts): the floating
+  // POV button named a site ground — open that site's ground with
+  // the pov intent held for its GroundView, and START THE SESSION
+  // with the origin the shell's router noted. Consumed here so it
+  // can never replay. While that ground already stands, its
+  // GroundView consumes the entry in place — this host acts only
+  // when it is the one opening the ground.
+  const [povIntent, setPovIntent] = useState<number | null>(null);
+  const siteGroundZoneRef = useRef<Zone | null>(null);
+  useEffect(() => { siteGroundZoneRef.current = siteGroundZone; }, [siteGroundZone]);
+  useEffect(() => {
+    const open = () => {
+      const req = povEntrySnapshot();
+      if (!req || !req.groundId.startsWith(SITE_GROUND_PREFIX)) return;
+      if (siteGroundZoneRef.current && siteGroundId(siteGroundZoneRef.current.id) === req.groundId) return;
+      const zone = zoneDefFor(state.siteEcology, req.groundId.slice(SITE_GROUND_PREFIX.length));
+      if (zone) {
+        consumePovEntry(req.nonce);
+        setPovIntent(req.nonce);
+        setSiteGroundZone(zone);
+        startPovSession(req.groundId, req.nonce, povOriginFor(req.nonce));
+      }
+    };
+    open();
+    return subscribePovEntries(open);
+  }, [state.siteEcology]);
+  // THE WIRE BACK: when the session this host started ends, the
+  // site ground this door opened closes with it, intent cleared.
+  useEffect(() => {
+    const close = () => {
+      if (povIntent !== null && !povSessionSnapshot()) {
+        setSiteGroundZone(null);
+        setPovIntent(null);
+      }
+    };
+    close();
+    return subscribePovSession(close);
+  }, [povIntent]);
   // CIRCUIT SIGNPOST ARRIVAL (owner 2026-10-24): the node a site's button
   // carried the player to — ringed on arrival, cleared by the player's
   // next interaction (tap, drag, zoom) so it never becomes clutter.
@@ -1090,7 +1129,7 @@ export function CircuitPage({
            wearing the old site's refusal (the proof drive's
            Franken-page: Cinder's card under Hearth Lanes' banner).
            A different site's page is a different page. */
-        <SiteGroundPage key={siteGroundZone.id} state={state} now={now ?? Date.now()} token={token} zone={siteGroundZone} boardIntent={boardIntent} onBoardIntentSettled={() => setBoardIntent(null)} onClose={() => { setSiteGroundZone(null); setBoardIntent(null); }} />
+        <SiteGroundPage key={siteGroundZone.id} state={state} now={now ?? Date.now()} token={token} zone={siteGroundZone} boardIntent={boardIntent} onBoardIntentSettled={() => setBoardIntent(null)} povIntent={povIntent} onClose={() => { setSiteGroundZone(null); setBoardIntent(null); setPovIntent(null); }} />
       )}
     </div>
   );

@@ -28,10 +28,11 @@ import type { GameResult } from "../game/api";
 import { awardPilotXpFn, beachheadOrderFn, fieldPackFn, forwardBaseLaunchFn, forwardBaseShipFn, presenceStandFn, recoveryVerbFn, supplyTurretDryFn, turretPackClearWreckFn, turretPackDeployAtFn, turretPackDeployFn, turretPackDismantleFn, turretPackStockFn, turretPackWreckFn, vehicleMachinesSyncFn, waypointsSyncFn } from "../game/api";
 import { pilotLevelOf } from "../game/pilot-skills";
 import { shipArtUrl, shipName } from "../game/worldmap";
-import { groundShipArt } from "../game/ground/buggy-skins";
+import { landedShipArt } from "../game/ground/buggy-skins";
 import { pactRefusalLine, relationToward } from "../game/diplomacy";
 import { consumeReturnRequest, returnRequestSnapshot, subscribeReturnRequests } from "../game/presence-return";
 import { boardRequestSnapshot, consumeBoardRequest, subscribeBoardRequests, type BoardMachine } from "../game/board-request";
+import { consumePovEntry, povEntrySnapshot, povOriginFor, povSessionSnapshot, startPovSession, subscribePovEntries, subscribePovSession } from "../game/pov-request";
 import { resolvePresence } from "../game/presence";
 import { claimSurfaceDoor, releaseSurfaceDoor } from "../game/surface-door";
 import { WORLD_CONFIG_PUBLIC } from "../game/world-config";
@@ -389,6 +390,45 @@ export default function BeachheadView({
     open();
     return subscribeBoardRequests(open);
   }, [variant, state]);
+  // THE POV DOOR (Nov 30 2026; game/pov-request.ts): the floating
+  // POV button named one of this view's beachheads — select it,
+  // raise its ground, hold the pov intent for GroundView, and
+  // START THE SESSION with the origin the shell's router noted.
+  // Consumed here so it can never replay. While that ground
+  // already stands, the standing GroundView consumes its own
+  // entry in place — this host acts only when it opens the ground.
+  const [povIntent, setPovIntent] = useState<number | null>(null);
+  useEffect(() => {
+    if (variant !== "page") return;
+    const open = () => {
+      const req = povEntrySnapshot();
+      if (!req) return;
+      // The named ground already stands: its GroundView consumes
+      // the entry in place — this host acts only when it opens.
+      if (onGroundRef.current && bhIdRef.current === req.groundId) return;
+      if (beachheads.some((b) => b.id === req.groundId)) {
+        consumePovEntry(req.nonce);
+        setBhId(req.groundId);
+        setPovIntent(req.nonce);
+        setOnGround(true);
+        startPovSession(req.groundId, req.nonce, povOriginFor(req.nonce));
+      }
+    };
+    open();
+    return subscribePovEntries(open);
+  }, [variant, state]);
+  // THE WIRE BACK: when the session this host started ends, the
+  // ground this door raised falls with it and the intent clears.
+  useEffect(() => {
+    const close = () => {
+      if (povIntent !== null && !povSessionSnapshot()) {
+        setOnGround(false);
+        setPovIntent(null);
+      }
+    };
+    close();
+    return subscribePovSession(close);
+  }, [povIntent]);
   const bh: Beachhead | undefined = beachheads.find((b) => b.id === bhId) ?? beachheads[0];
   const viewer: ControllerRef = useMemo(
     () => ({
@@ -885,6 +925,10 @@ export default function BeachheadView({
   const visibleRef = useRef(true);
   const onGroundRef = useRef(false);
   useEffect(() => { onGroundRef.current = onGround; }, [onGround]);
+  // The selected beachhead's id as a ref — the pov door's host
+  // guard (above) reads which ground stands without re-subscribing.
+  const bhIdRef = useRef<string | null>(null);
+  useEffect(() => { bhIdRef.current = bhId; }, [bhId]);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || typeof IntersectionObserver === "undefined") return;
@@ -5543,7 +5587,7 @@ export default function BeachheadView({
               const s = state.worldMap?.shipyard?.ships[0];
               const race = state.race;
               if (!s || !race) return null;
-              return groundShipArt(s.class) ?? shipArtUrl(race, s.class);
+              return landedShipArt(s.class, race) ?? shipArtUrl(race, s.class);
             })()}
             shipLabel={(() => {
               const s = state.worldMap?.shipyard?.ships[0];
@@ -5575,9 +5619,11 @@ export default function BeachheadView({
             }
             boardIntent={boardIntent}
             onBoardIntentSettled={() => setBoardIntent(null)}
+            povIntent={povIntent}
             onExit={(report) => {
               setOnGround(false);
               setBoardIntent(null);
+              setPovIntent(null);
               // THE RADAR DISC'S ASK, honored (owner, Nov 2 2026;
               // re-ruled Nov 6 2026): the ground writes the ask only
               // when a glass tap's arm met a completed step through

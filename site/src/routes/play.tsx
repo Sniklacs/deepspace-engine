@@ -230,6 +230,7 @@ import ArrivalPage from "../components/ArrivalPage";
 import WorldMapView from "../components/WorldMapView";
 import type { GlobeFocusTarget } from "../components/WorldGlobe";
 import { requestGlobeFocus, subscribeGlobeFocus, takeGlobeFocus } from "../game/globe-focus-store";
+import { subscribeGlobeWaypointOpen, subscribeGlobeWaypointSet, takeGlobeWaypointOpen } from "../game/globe-waypoint-store";
 import { feedCallInFormations, subscribeFormationCallIn } from "../game/formation-callin-store";
 import { formationShortages, formationTroopsByType } from "../game/formations";
 import { pushCommsLine } from "../game/comms-store";
@@ -255,8 +256,10 @@ import BeachheadRoom from "../components/rooms/BeachheadRoom";
 import StageBoundary from "../components/StageBoundary";
 import OperationsRoom from "../components/rooms/OperationsRoom";
 import ReturnToAvatar from "../components/ReturnToAvatar";
+import PovButton from "../components/PovButton";
 import TransitLine from "../components/TransitLine";
 import { consumeReturnRequest, subscribeReturnRequests, returnRequestSnapshot, requestReturnToAvatar } from "../game/presence-return";
+import { notePovOrigin, povEntrySnapshot, subscribePovEntries, subscribePovSession, povSessionSnapshot, endPovSession } from "../game/pov-request";
 import { boardRequestSnapshot, consumeBoardRequest, requestBoarding, subscribeBoardRequests, type BoardMachine } from "../game/board-request";
 import { subscribeCrossingReturns, crossingReturnSnapshot } from "../game/crossing-return";
 import { globeViewStore } from "../game/globe-view-store";
@@ -407,6 +410,12 @@ function PlayPage() {
     seenAt: number;
   } | null>(null);
   const [tab, setTab] = useState<Tab>("colony");
+  // THE POV DOOR's router reads the tab the player stands on at the
+  // tap (game/pov-request.ts): a ref, so the routing effect below
+  // never notes a stale surface.
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
+  const povNotedNonceRef = useRef(0);
   // THE SURFACE LEDGER (owner 2026-11-13 — open windows "taking
   // primary"): the window store folds every standing window to its
   // tray button when the surface under the player changes — another
@@ -936,6 +945,62 @@ function PlayPage() {
     };
     route();
     return subscribeReturnRequests(route);
+  }, [state]);
+
+  // THE POV DOOR — ROUTING + THE WIRE BACK (Nov 30 2026;
+  // game/pov-request.ts): the floating POV button names the ground
+  // the avatar stands on. This effect walks the shell to the tab
+  // that owns it — the presence router's own table — after NOTING
+  // THE ORIGIN (the tab at the tap) against the entry's nonce, so
+  // the exit can return the player to exactly where he stood. The
+  // ground's own host consumes the entry, opens the ground in the
+  // survey stand, and starts the session with the noted origin;
+  // a ground already standing consumes its own entry in place and
+  // this router's switch is a no-op on the tab he already stands
+  // on. The xw: arm only opens the arrival page — its GroundView
+  // consumes the entry itself, like the return arm above.
+  useEffect(() => {
+    if (!state) return;
+    const route = () => {
+      const req = povEntrySnapshot();
+      if (!req) return;
+      if (povNotedNonceRef.current === req.nonce) return;
+      povNotedNonceRef.current = req.nonce;
+      notePovOrigin(req.nonce, tabRef.current);
+      const gid = req.groundId;
+      if (gid === homeGroundOf(state)?.id || gid.startsWith("subsec-")) switchTab("colony");
+      else if ((state.beachheads ?? []).some((b) => b.id === gid)) switchTab("beachhead");
+      else if (gid.startsWith(SITE_GROUND_PREFIX)) switchTab("circuit");
+      else if (gid.startsWith("xw:")) {
+        setArrivalWorldId(gid.slice(3).split(":")[0] ?? null);
+      }
+    };
+    route();
+    return subscribePovEntries(route);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state]);
+
+  // THE POV EXIT (the Doors law — every entrance carries its exit):
+  // when the stand's step-back asks the session's exit, the shell
+  // returns the player to the noted origin tab and ends the
+  // session; the host that opened the ground for the session sees
+  // it end and closes the ground behind him. An in-place session
+  // (originTab null — he was already on the ground) is answered by
+  // the ground itself and never reaches this effect's switch.
+  useEffect(() => {
+    const answer = () => {
+      const s = povSessionSnapshot();
+      if (!s || s.exitNonce === 0) return;
+      if (s.originTab) {
+        // An arrival page this door opened closes behind him too.
+        if (s.groundId.startsWith("xw:")) setArrivalWorldId(null);
+        switchTab(s.originTab as Tab);
+        endPovSession();
+      }
+    };
+    answer();
+    return subscribePovSession(answer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
 
   // THE MACHINE DOOR — ROUTING (boarding fix, Nov 23 2026): a
@@ -1476,6 +1541,43 @@ function PlayPage() {
       }),
     // switchTab is a stable closure over setTab/sound — subscribe once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  // THE WIRE — WAYPOINT (Hans Nov 29 2026): ONE opening, every surface.
+  // "The door is just opening up to the command center. That's the wire.
+  // And then the wire holds same way." A cockpit — buggy or ship — asks
+  // for the floating world via globe-waypoint-store; this host performs
+  // the same switchTab("world") the focus wire uses, so the Origin Law
+  // files the seat the player left. The Globe opens in waypoint mode;
+  // when the waypoint is SET, the Globe closes straight back through
+  // goBack to exactly that seat, destination in effect. No per-surface
+  // door exists — this is the only wire.
+  const [waypointNonce, setWaypointNonce] = useState<number | undefined>(undefined);
+  const waypointVisitRef = useRef(false);
+  // goBack reads the live origin stack — reach the CURRENT one through a
+  // render-time ref (the helpNavRef pattern), never a stale closure.
+  const waypointNavRef = useRef<{ goBack: () => void } | null>(null);
+  waypointNavRef.current = { goBack };
+  useEffect(
+    () =>
+      subscribeGlobeWaypointOpen(() => {
+        if (!takeGlobeWaypointOpen()) return;
+        waypointVisitRef.current = true;
+        setWaypointNonce(Date.now() + Math.random());
+        switchTab("world");
+      }),
+    // switchTab is a stable closure over setTab/sound — subscribe once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  useEffect(
+    () =>
+      subscribeGlobeWaypointSet(() => {
+        if (!waypointVisitRef.current) return;
+        waypointVisitRef.current = false;
+        waypointNavRef.current?.goBack();
+      }),
     [],
   );
 
@@ -2200,6 +2302,11 @@ function PlayPage() {
           it — whenever his avatar stands in the field and he is not
           on the ground with it. It renders nothing without a stand. */}
       <ReturnToAvatar state={state} token={token ?? undefined} />
+      {/* THE POV DOOR (owner, Nov 30 2026): the survey stand's
+          floating entrance — and, while its session stands, its
+          exit — over every surface of this shell, the ground
+          included. Mounted at the root like ReturnToAvatar. */}
+      <PovButton state={state} />
       {/* THE TRANSIT LINE (owner, Nov 13 2026): a crossing in
           progress stands on every surface — destination, countdown,
           leg — and its tap walks back to the owning sheet/panel.
@@ -2641,9 +2748,16 @@ function PlayPage() {
           backTarget={backTarget}
           onOpenCircuitSite={(z) => openCircuitForSite(z)}
           onLaunchSite={(z, s) => act(() => launchFn({ data: { token: token!, zoneId: z, scientists: s } }), "launch")}
+          // THE EXPLORATION QUEUE ON THE GLOBE (Hans, Nov 26 2026): the globe pad's
+          // line-up door posts through queuesFn, same as the CircuitPage mount —
+          // without these props the queue block never renders on the Globe's pad.
+          onQueueExpedition={(z, s) => act(() => queuesFn({ data: { token: token!, queue: "exploration", op: "add", zoneId: z, scientists: s } }), "queue run")}
+          onDropQueuedRun={(itemId) => act(() => queuesFn({ data: { token: token!, queue: "exploration", op: "drop", itemId } }), "drop queued run")}
+          onClearExplorationQueue={() => act(() => queuesFn({ data: { token: token!, queue: "exploration", op: "clear" } }), "clear exploration queue")}
           onCraftSite={(k, n) => act(() => craftFn({ data: { token: token!, kind: k, count: n, eventId: `sitebox-${Date.now()}` } }), "success")}
           onPrepareSite={goPrepareAtBench}
           externalFocus={worldFocus}
+          waypointNonce={waypointNonce}
           onRelocateColony={relocateColony}
           onBuildProbe={() => act(() => buildProbeFn({ data: { token: token! } }), "buildProbe")}
           onLaunchProbe={(sid) => act(() => launchProbeFn({ data: { token: token!, serverId: sid } }), "launchProbe")}
