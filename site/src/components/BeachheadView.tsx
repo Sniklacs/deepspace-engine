@@ -28,7 +28,7 @@ import type { GameResult } from "../game/api";
 import { awardPilotXpFn, beachheadOrderFn, fieldPackFn, forwardBaseLaunchFn, forwardBaseShipFn, presenceStandFn, recoveryVerbFn, supplyTurretDryFn, turretPackClearWreckFn, turretPackDeployAtFn, turretPackDeployFn, turretPackDismantleFn, turretPackStockFn, turretPackWreckFn, vehicleMachinesSyncFn, waypointsSyncFn } from "../game/api";
 import { pilotLevelOf } from "../game/pilot-skills";
 import { shipArtUrl, shipName } from "../game/worldmap";
-import { landedShipArt } from "../game/ground/buggy-skins";
+import { groundShipArt } from "../game/ground/buggy-skins";
 import { pactRefusalLine, relationToward } from "../game/diplomacy";
 import { consumeReturnRequest, returnRequestSnapshot, subscribeReturnRequests } from "../game/presence-return";
 import { boardRequestSnapshot, consumeBoardRequest, subscribeBoardRequests, type BoardMachine } from "../game/board-request";
@@ -5543,7 +5543,7 @@ export default function BeachheadView({
               const s = state.worldMap?.shipyard?.ships[0];
               const race = state.race;
               if (!s || !race) return null;
-              return landedShipArt(s.class, race) ?? shipArtUrl(race, s.class);
+              return groundShipArt(s.class) ?? shipArtUrl(race, s.class);
             })()}
             shipLabel={(() => {
               const s = state.worldMap?.shipyard?.ships[0];

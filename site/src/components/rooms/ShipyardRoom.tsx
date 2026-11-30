@@ -89,7 +89,6 @@ import { orderShipFn, contributeShipFn } from "../../game/api";
 import type { GameResult } from "../../game/api";
 import { allianceOf } from "../../game/war/alliances";
 import { raceHullOf } from "../../game/race-hulls";
-import { groundShipArt, shipModelSideArt } from "../../game/ground/buggy-skins";
 import { ensureSalvage, salvageItemLine } from "../../game/salvage";
 import { itemDisplayName } from "../../game/production";
 import { shipLoadoutRead } from "../../game/ship-loadout-read";
@@ -171,13 +170,7 @@ export default function ShipyardRoom({
   const duration = shipBuildDurationMs(cls, 0, level);
   const hull = raceHullOf(race, cls);
   const needsAlliance = cls !== "scout";
-  // THE FLAT FACE — the card portrait where a race carries one; where
-  // she does not (grays/nephilim card art was never painted), the
-  // hull's own baked model side stands in, and behind that the class's
-  // keyed ground painting — so a class with ANY true art never reads
-  // "portrait owed" at her own yard (ship-models build, Nov 29 2026).
-  // The tender, who has no art of any kind yet, still reads owed.
-  const art = shipArtUrl(race, cls) ?? shipModelSideArt(cls, race) ?? groundShipArt(cls);
+  const art = shipArtUrl(race, cls);
 
   const order = () => {
     if (!token) { setHint("Sign in to order ships."); return; }
