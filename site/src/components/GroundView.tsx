@@ -305,6 +305,8 @@ import {
 import {
   CANONICAL_HAIL,
   SQUAD_NAME_MAX,
+  TACTIC_IDS,
+  TACTIC_READ,
   createParty,
   giveOrder,
   hail as partyHail,
@@ -313,6 +315,7 @@ import {
   orderCoverMe,
   renameSquad,
   setSquadPatrolRoute,
+  setSquadTactic,
   squadDisplayName,
   stepParty,
   squadAlive,
@@ -320,6 +323,7 @@ import {
   squadHealth01,
   type GroundOrderName,
   type PartyState,
+  type Tactic,
 } from "../game/ground/ground-party";
 import {
   MAX_GROUND_DOORS,
@@ -469,6 +473,7 @@ import {
   type TroopAnimClip,
   type TroopAnimSheet,
 } from "../game/ground/troop-skins";
+import { heroModelArtSrc, heroModelSkin, troopModelSkin } from "../game/ground/model-bake";
 import { chorusBodySkin } from "../game/ground/chorus-skins";
 import {
   TURRET_PEDESTAL_BASE_HALF_M,
@@ -4259,7 +4264,16 @@ export default function GroundView({
     read();
     const id = window.setInterval(read, 250);
     return () => window.clearInterval(id);
-  }, [camMode, scene]);
+    // THE DEPS MUST NOT NAME `scene` (Nov 30 2026, ground-wall hunt):
+    // the deps array is evaluated during render, but `const scene`
+    // is declared far below (at the scene build) — naming it here
+    // threw a temporal-dead-zone ReferenceError on EVERY GroundView
+    // render, and the StageBoundary caught it as "a record it
+    // couldn't read" on the home ground and every beachhead. The
+    // callback above still reads the render's `scene` closure (safe:
+    // it runs after the render completes). The scene is built from
+    // the beachhead prop, so the record itself is the true dep.
+  }, [camMode, beachhead]);
   // The arrival line — BARE TEXT (owner, Nov 9 2026: transient
   // reports are words, no box): spoken when the route advances.
   const [navNote, setNavNote] = useState<string | null>(null);
@@ -4509,6 +4523,26 @@ export default function GroundView({
     sendHail(`Squad 2, ${orderText}`);
   };
 
+  // THE TACTICS SET (owner, Nov 29 2026): the four standing postures
+  // stand in the command offerings. A tap speaks the tactic hail
+  // through the same radio — to the addressed squad when the panel
+  // is addressed, to both squads otherwise. Clearing back to the
+  // standard posture calls the verb directly, the way COVER ME
+  // calls its order: the panel is a command surface, not a form.
+  const quickTactic = (id: Tactic) => {
+    sound.click();
+    const words = TACTIC_READ[id].name.toLowerCase();
+    if (commsSquad !== null) sendHail(`Squad ${commsSquad}, take ${words}`);
+    else { sendHail(`Squad 1, take ${words}`); sendHail(`Squad 2, take ${words}`); }
+  };
+  const quickTacticClear = () => {
+    sound.click();
+    const party = partyRef.current; if (!party) return;
+    const targets = commsSquad !== null ? [commsSquad] : party.squads.map((sq) => sq.n);
+    for (const n of targets) setSquadTactic(party, n, null);
+    setRadioLog([...party.log]);
+  };
+
   // ---------- THE SPOKE WHEEL'S HOST + THE SQUAD DOORS ----------
   // (The Spoke Law, owner Nov 8 2026: the spoke opens instead of
   // standing controls; every wheel carries a comms spoke; a long
@@ -4687,6 +4721,14 @@ export default function GroundView({
   // — back AND front — and weather it like every ground figure. A hero
   // with no art (or art that fails to load) keeps the procedural
   // figure: heroSkinRef simply never fills.
+  //
+  // THE MODEL STANDS (Nov 30 2026, Hans's strike): a hero with no
+  // painted body — 26 of the 29 — stands as his cooked 3D model,
+  // baked through the seam (model-bake.ts): the hand-coded canvas
+  // figure is replaced wherever the model path reaches. The three
+  // beachhead heroes keep their painted bodies (the hero's own
+  // painting, Hans-approved art — not a placeholder). The bake
+  // carries the model's own paint, so it is not weathered.
   useEffect(() => {
     let live = true;
     let retryTimer: number | undefined;
@@ -4712,6 +4754,17 @@ export default function GroundView({
           heroSkinRef.current = { back: weather(back, 601), front: weather(front, 602) };
           return;
         }
+        // THE MODEL STANDS (Nov 30 2026): no painted body — the
+        // hero's cooked model, baked front + back, stands instead.
+        const [mBack, mFront] = await Promise.all([
+          heroModelSkin(heroId, "back"),
+          heroModelSkin(heroId, "front"),
+        ]);
+        if (!live) return;
+        if (mBack && mFront) {
+          heroSkinRef.current = { back: mBack, front: mFront };
+          return;
+        }
         // THE SKIN RETRY (hud fix, Nov 22 2026): the hero HAS art
         // for both facings but a facing failed to arrive — one
         // more attempt after a breath before the procedural figure
@@ -4719,7 +4772,10 @@ export default function GroundView({
         // retries: his null is the truth, not a failure. (The
         // loader itself no longer caches failures — see
         // hero-skins.ts — so the retry reaches the wire afresh.)
-        if (!isRetry && heroBodyArtSrc(heroId, "back") && heroBodyArtSrc(heroId, "front")) {
+        // Nov 30 2026: the retry now also fires for a hero whose
+        // MODEL failed to bake — the bake cache evicts failures
+        // (model-bake.ts), so the retry reaches the wire afresh too.
+        if (!isRetry && ((heroBodyArtSrc(heroId, "back") && heroBodyArtSrc(heroId, "front")) || heroModelArtSrc(heroId))) {
           retryTimer = window.setTimeout(() => { if (live) attempt(true); }, 2500);
         }
       })();
@@ -4859,6 +4915,15 @@ export default function GroundView({
   // like every ground figure. Until they land (or for a race with no
   // shipped art), the party and staged lines keep the procedural
   // figure, exactly the fallback the hero seam documents.
+  //
+  // THE MODELS STAND (Nov 30 2026, Hans's strike — all the models in):
+  // ahead of the painted art, each kind's cooked 3D model — the Cave's
+  // own painted GLB — is baked through the figure seam (model-bake.ts)
+  // and THAT stands on the ground. The bake carries the model's own
+  // paint, so it is not texturized (the animated sheets' discipline).
+  // While a bake is in flight, if it fails, or where a kind has no
+  // painted model (the four unpainted thunders), the painted-art chain
+  // below stands exactly as it did — the fallback law is unchanged.
   const troopSkinRef = useRef<Map<string, FigureSkin>>(new Map());
   // Each party member's last known heading (radians, the figure seam's
   // yaw convention) — a troop wears his FRONT when he faces the camera
@@ -4906,7 +4971,14 @@ export default function GroundView({
         for (const facing of ["back", "front"] as const) {
           const s = seed++;
           jobs.push(
-            troopBodySkin(race, kind, facing).then((skin) => {
+            (async () => {
+              const model = await troopModelSkin(race, kind, facing);
+              if (!live) return;
+              if (model) {
+                troopSkinRef.current.set(`${kind}:${facing}`, { canvas: model.canvas, aspect: model.aspect });
+                return;
+              }
+              const skin = await troopBodySkin(race, kind, facing);
               if (!live || !skin) return;
               const g = skin.canvas.getContext("2d");
               if (g) {
@@ -4915,7 +4987,7 @@ export default function GroundView({
                 g.putImageData(id, 0, 0);
               }
               troopSkinRef.current.set(`${kind}:${facing}`, { canvas: skin.canvas, aspect: skin.aspect });
-            }),
+            })(),
           );
         }
       }
@@ -16977,6 +17049,55 @@ export default function GroundView({
                 {q.label}
               </button>
             ))}
+          </div>
+          {/* THE TACTICS SET (owner, Nov 29 2026): the four standing
+              postures stand IN THE COMMAND OFFERINGS, beside the
+              orders — each labeled plainly with its trade (survival
+              vs damage vs ground held), no digging. A held posture
+              shows lit; the standing posture line names what is held
+              and offers the road back to standard. */}
+          <div className="mt-3">
+            <p className="text-[12px] font-bold uppercase tracking-wide text-emerald-100/80">
+              {t("ground.comms.tacticsTitle", "Tactics — standing posture")}
+            </p>
+            <p className="mt-0.5 text-[11px] leading-snug text-emerald-100/60">
+              {t("ground.comms.tacticsHint", "A posture colors how a squad fights — its return fire and its engage — until you change it. It replaces no order.")}
+            </p>
+            <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+              {TACTIC_IDS.map((id) => {
+                const shown = commsSquad !== null
+                  ? (partyRef.current?.squads ?? []).filter((sq) => sq.n === commsSquad)
+                  : (partyRef.current?.squads ?? []);
+                const held = shown.some((sq) => sq.tactic === id);
+                return (
+                  <button key={id} type="button" data-testid={`ground-comms-tactic-${id}`}
+                    aria-pressed={held}
+                    onClick={() => quickTactic(id)}
+                    className={`flex min-h-[48px] flex-col items-start justify-center rounded-lg border px-2 py-1.5 text-left active:scale-[0.97] ${held ? "border-amber-200/60 bg-amber-900/60" : "border-emerald-200/30 bg-emerald-950/60"}`}>
+                    <span className="text-[13px] font-bold text-emerald-50">{t(`ground.comms.tactic.${id}`, TACTIC_READ[id].name)}</span>
+                    <span className="text-[11px] leading-snug text-emerald-100/70">{t(`ground.comms.tactic.${id}.trade`, TACTIC_READ[id].trade)}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {(() => {
+              const squads = partyRef.current?.squads ?? [];
+              const shown = commsSquad !== null ? squads.filter((sq) => sq.n === commsSquad) : squads;
+              const heldTactics = [...new Set(shown.map((sq) => sq.tactic).filter((x): x is Tactic => x !== null))];
+              if (heldTactics.length === 0) return null;
+              return (
+                <div className="mt-1.5 flex items-center justify-between gap-2">
+                  <p className="text-[11px] leading-snug text-amber-100/80">
+                    {heldTactics.map((id) => t("ground.comms.tacticNow", "Now: {name}", { name: t(`ground.comms.tactic.${id}`, TACTIC_READ[id].name) })).join(" · ")}
+                  </p>
+                  <button type="button" data-testid="ground-comms-tactic-standard"
+                    onClick={() => quickTacticClear()}
+                    className="flex min-h-[36px] shrink-0 items-center justify-center rounded-md border border-emerald-200/40 bg-emerald-950/60 px-2 text-[12px] font-semibold text-emerald-50">
+                    {t("ground.comms.tacticStandard", "Standard posture")}
+                  </button>
+                </div>
+              );
+            })()}
           </div>
           {/* THE MICROPHONE (item 6): push-to-talk — the press asks for
               the mic if the browser hasn't granted it; a spoken hail

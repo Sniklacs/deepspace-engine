@@ -18,6 +18,13 @@
 // checkpoint's named gap — no artwork exists to carry). The plate
 // SAYS it is not in yet; that is the one sanctioned non-verb.
 //
+// THE BUILDINGS STAND (Nov 30 2026, Hans's strike — the camp fork
+// resolves to MODELS): four places — Command (the Cradle), Barracks,
+// Forge, Shipyard — stand as their cooked structure GLBs through
+// ModelStage3D, the place's art as the loading / failure face, the
+// tap still opening the room. The other eight places have no matching
+// structure GLB in the cook set and keep their figures this pass.
+//
 // THE TOUR: the officer walks the camp in the Stringing's order,
 // stop to stop, at the Stringing's coded officer anchors. GO THROUGH
 // THE DOOR enters the lit place's stage; LEAVE parks the tour where
@@ -30,6 +37,7 @@ import type { GameState } from "../game/types";
 import type { Tab } from "../game/nav-slots";
 import { ROOM_SHARED_ART, ROOM_TROOP_CUTS, roomSkinUrl, type RoomTroopKind } from "../game/rooms-art";
 import TroopFigure from "./TroopFigure";
+import ModelStage3D from "./ModelStage3D";
 import { WORLD_CONFIG_PUBLIC } from "../game/world-config";
 import { unreadCount } from "../game/mailbox";
 
@@ -44,6 +52,13 @@ export interface CampPlace {
    *  doors (Azazel-3, Vesper, Semira, Enki) carry NO troopKind —
    *  they are named post-holders and stand untouched by design. */
   troopKind?: RoomTroopKind;
+  /** Set where the place's BUILDING stands as its cooked 3D model
+   *  (Nov 30 2026, Hans's strike — the camp fork resolves to MODELS):
+   *  the structure GLB (game pick, public/art/structures/) stands at
+   *  the place through ModelStage3D, with `art` as its loading /
+   *  failure face. A place with no matching structure GLB carries no
+   *  model and keeps its figure — named in the build checkpoint. */
+  model?: string;
   /** desktop % layout (the Stringing's coded positions) */
   left: number; top: number; width: number;
   /** mobile re-grid % (the Stringing's media query) */
@@ -55,13 +70,13 @@ export interface CampPlace {
 
 export const CAMP_PLACES: readonly CampPlace[] = [
   { id: "satellite", name: "Satellite", tab: "room-operations", art: ROOM_SHARED_ART.vesper, left: 0.5, top: 11, width: 17.5, mLeft: 1.5, mTop: 2.5, ox: 14.5, oy: 15, oxm: 27, oym: 4, tourLine: "Look up. The eyes are already up there, riding their tracks over the Operations room's torn globe — the sky folded into the room that runs the ground war. This post opens Operations, where an eye is called to named ground and the coverage reads off the sites themselves." },
-  { id: "command", name: "Command Center", tab: "room-command", art: ROOM_SHARED_ART.planetOrbit, left: 33, top: 8.5, width: 26, mLeft: 34.5, mTop: 2.5, ox: 60.5, oy: 12.5, oxm: 62, oym: 4, tourLine: "Start where every order starts, Commander — the chair. The Globe turns over this table: the holdings of the sealed system, administered from right here." },
+  { id: "command", name: "Command Center", tab: "room-command", art: ROOM_SHARED_ART.planetOrbit, model: "/art/structures/cradle.glb", left: 33, top: 8.5, width: 26, mLeft: 34.5, mTop: 2.5, ox: 60.5, oy: 12.5, oxm: 62, oym: 4, tourLine: "Start where every order starts, Commander — the chair. The Globe turns over this table: the holdings of the sealed system, administered from right here." },
   { id: "ship-cockpit", name: "Ship Cockpit", tab: "room-ship", art: ROOM_SHARED_ART.officer, left: 79.5, top: 9.5, width: 20, mLeft: 67.5, mTop: 2.5, ox: 75.5, oy: 14, oxm: 59, oym: 4, tourLine: "This is her heart — the ship's own cockpit. Stick, throttle, turret, the works. When you fly, you fly from a post, not a menu." },
   { id: "radar", name: "Radar", tab: "room-radar", art: ROOM_SHARED_ART.semira, left: 0.5, top: 39, width: 16.5, mLeft: 1.5, mTop: 26.5, ox: 13.5, oy: 43, oxm: 27, oym: 29, tourLine: "Semira's watch. You drop your radar posts by hand where you want your eyes. Anything crossing your ring raises a knock — presence and bearing, never a count." },
-  { id: "barracks", name: "Barracks", tab: "room-barracks", art: "/art/rooms/barracks/warden-front.webp", troopKind: "warden", left: 19, top: 32, width: 21.5, mLeft: 34.5, mTop: 26.5, ox: 36.5, oy: 36, oxm: 58, oym: 29, tourLine: "Your troops don't live in a list — they live in the Cave, down in the rock. The Bulge Room and the Armory stand inside with them." },
+  { id: "barracks", name: "Barracks", tab: "room-barracks", art: "/art/rooms/barracks/warden-front.webp", troopKind: "warden", model: "/art/structures/barracks.glb", left: 19, top: 32, width: 21.5, mLeft: 34.5, mTop: 26.5, ox: 36.5, oy: 36, oxm: 58, oym: 29, tourLine: "Your troops don't live in a list — they live in the Cave, down in the rock. The Bulge Room and the Armory stand inside with them." },
   { id: "operations", name: "Operations", tab: "room-operations", art: ROOM_SHARED_ART.planetOrbit, left: 42.5, top: 37.5, width: 22, mLeft: 67.5, mTop: 26.5, ox: 37.5, oy: 39, oxm: 58, oym: 54, tourLine: "The globe peeled away — clawed open the Draconian way — and the Circuit alive in the wound, your own skins standing at their sites. Tap JOIN and you float down into it." },
-  { id: "forge", name: "Forge", tab: "room-forge", art: "/art/rooms/forge/forge-skin.webp", left: 65, top: 31, width: 19, mLeft: 1.5, mTop: 50.5, ox: 61.5, oy: 35, oxm: 59, oym: 29, tourLine: "Hear that? That's the Forge, and its fires never go out. What's worn gets mended here, what's broken gets made new." },
-  { id: "shipyard", name: "Shipyard", tab: "room-shipyard", art: "/art/rooms/shipyard/shipyard-skin.webp", left: 84.5, top: 37, width: 15.5, mLeft: 34.5, mTop: 50.5, ox: 80.5, oy: 41, oxm: 27, oym: 53, tourLine: "The gantry. Ships are born under that beam — walk up to one and touch her: she spins under your hand, front to back." },
+  { id: "forge", name: "Forge", tab: "room-forge", art: "/art/rooms/forge/forge-skin.webp", model: "/art/structures/forge.glb", left: 65, top: 31, width: 19, mLeft: 1.5, mTop: 50.5, ox: 61.5, oy: 35, oxm: 59, oym: 29, tourLine: "Hear that? That's the Forge, and its fires never go out. What's worn gets mended here, what's broken gets made new." },
+  { id: "shipyard", name: "Shipyard", tab: "room-shipyard", art: "/art/rooms/shipyard/shipyard-skin.webp", model: "/art/structures/ship-factory.glb", left: 84.5, top: 37, width: 15.5, mLeft: 34.5, mTop: 50.5, ox: 80.5, oy: 41, oxm: 27, oym: 53, tourLine: "The gantry. Ships are born under that beam — walk up to one and touch her: she spins under your hand, front to back." },
   { id: "proving", name: "Proving Ground", tab: "proving-plate", art: ROOM_TROOP_CUTS.thunder, troopKind: "thunder", left: 1.5, top: 69, width: 20, mLeft: 67.5, mTop: 50.5, ox: 18, oy: 73, oxm: 27, oym: 77, tourLine: "The range. Every gun in this camp earns its name here first — proven on these stakes before a single one is trusted on the field." },
   { id: "formation", name: "Formation", tab: "room-formation", art: ROOM_TROOP_CUTS.longeye, troopKind: "longeye", left: 24.5, top: 63, width: 24.5, mLeft: 1.5, mTop: 74.5, ox: 44, oy: 67, oxm: 58, oym: 78, tourLine: "The Quick Flick Field. No plates off a board — you flick your squads onto the ground with a finger and the arrangement IS the formation." },
   { id: "beachhead", name: "Beachhead", tab: "room-beachhead", art: ROOM_SHARED_ART.enki, left: 51.5, top: 65, width: 24.5, mLeft: 34.5, mTop: 74.5, ox: 48, oy: 69, oxm: 59, oym: 53, tourLine: "Enki's ground. You stage squads and load crates by hand, name your ground, and the embarkation ships out under the command ship's shadow." },
@@ -209,7 +224,11 @@ export default function CampStage({
                 className="block w-full touch-manipulation bg-transparent focus-visible:outline-none active:translate-y-0.5">
                 <span className="relative block">
                   {lit ? <span aria-hidden="true" className="absolute -inset-2 rounded-[50%] border-2 border-amber-300/80" style={{ boxShadow: "0 0 22px rgba(255,170,60,.55)" }} /> : null}
-                  {p.troopKind ? (
+                  {p.model ? (
+                    <ModelStage3D modelUrl={p.model} facing={0} fallbackSrc={art} alt=""
+                      className="mx-auto block w-full max-w-full"
+                      style={{ filter: "drop-shadow(0 6px 8px rgba(0,0,0,.6))" }} />
+                  ) : p.troopKind ? (
                     <TroopFigure kind={p.troopKind} raceId={campRace} draconianSrc={p.art}
                       className="mx-auto block max-h-[22vh] w-auto max-w-full object-contain"
                       style={{ filter: "drop-shadow(0 6px 8px rgba(0,0,0,.6))" }} />
