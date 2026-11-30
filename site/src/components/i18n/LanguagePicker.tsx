@@ -13,6 +13,7 @@
 // tokens only. Every target is ≥44px.
 import { useState } from "react";
 import { LANGS, SOURCE_LANG, chooseDeviceLang, makeT } from "../../game/i18n";
+import BetaSignupDoor from "../BetaSignupDoor";
 
 export function LanguageRows({
   value,
@@ -92,14 +93,29 @@ export function LanguagePicker({
 
   return (
     <div
-      className="i18n-gate fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto bg-surf-0/97 p-4"
+      className="i18n-gate fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto bg-surf-0 p-4"
       data-testid="language-gate"
       role="dialog"
       aria-modal="true"
       aria-labelledby="lang-gate-title"
       data-frame-lang={frame}
     >
-      <div className="w-full max-w-md rounded-tile border border-line bg-surf-2 p-4 shadow-xl">
+      {/* The door wears the game's art from the first pixel (owner's
+          Art-First ruling, Oct 25 2026): the Shatterlands panorama stands
+          behind the card, dimmed by a scrim so the card stays readable
+          in every language. */}
+      <picture>
+        <source media="(orientation: portrait)" srcSet="/art/landing/hero-shatterlands-portrait.webp" />
+        <img
+          src="/art/landing/hero-shatterlands.webp"
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          className="absolute inset-0 h-full w-full object-cover opacity-50"
+        />
+      </picture>
+      <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-b from-surf-0/60 via-surf-0/35 to-surf-0/85" />
+      <div className="relative w-full max-w-md rounded-tile border border-line bg-surf-2 p-4 shadow-xl">
         <p className="eyebrow" lang={frame}>
           {tf("app.name")}
         </p>
@@ -124,6 +140,12 @@ export function LanguagePicker({
           {tf("lang.continue")}
         </button>
       </div>
+      {/* THE BETA DOOR STANDS HERE TOO (owner ruling, Nov 18 2026): the
+          language chooser is the first screen a stranger ever sees, so
+          the floating signup door docks at its lower edge — clear of the
+          centered card and its CONTINUE button, one tap to the panel,
+          Hide folds it back and the chooser stands exactly as it was. */}
+      <BetaSignupDoor className="fixed inset-x-0 bottom-3 z-10" />
     </div>
   );
 }

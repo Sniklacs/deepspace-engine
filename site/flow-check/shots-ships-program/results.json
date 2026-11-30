@@ -1,0 +1,91 @@
+{
+  "head": "cd85adc",
+  "results": [
+    {
+      "name": "login",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "guide-yard-stands",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "guide-tender-chip",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "guide-tender-read",
+      "ok": true,
+      "detail": "Golden MercyShe keeps the fleet flying.Logistics — field refuel and repair, recovery, supply runs.Her bend: Capacity and balance — deep holds, no weak face.The tender is not a fighter and doesn't pretend to be. Her mend array is a workshop, not a weapon: repai"
+    },
+    {
+      "name": "guide-frigate-read",
+      "ok": true,
+      "detail": "Gilded ClawThe backbone of the line.General-purpose line warship — raids, escort, fleet core.Her bend: Capacity and balance — deep holds, no weak face.If you only learn one hull, learn this one. The f"
+    },
+    {
+      "name": "enter-ground",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "board-ship",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "loadout-bent-hold",
+      "ok": true,
+      "detail": "🚀 As she stands — TenderClassGolden Mercy (Tender)BendCapacity and balance — deep holds, no weak face.GunHer own hull gunHull tier0Hull500 / 500Top speed300 mphMass — hull150Mass — gun0Mass — plating0Mass — cargo0Mass — buggy aboard0Mass, all told150PowerFuel 4 / 8 · Battery 4 / 8Hold11500 unitsRack0 / 16 aboardTool moduleNone fittedPilotEmptyEngineerVaera SunGunnerEmptyLogistics OfficerEmptyModifier linesNo modifier lines fitted.SalvageSalvage hold0 / 11500 aboardGear locker0 pieces at homeShi"
+    },
+    {
+      "name": "takeoff",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "climb-to-orbit",
+      "ok": true,
+      "detail": "alt 400 m"
+    },
+    {
+      "name": "scan-opens-orbit",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "belt-contact-stands",
+      "ok": true,
+      "detail": "scan-contact-belt-belt-draconians-world-0"
+    },
+    {
+      "name": "fly-there-stands",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "belt-arrival",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "wormhole-contact-stands",
+      "ok": false,
+      "detail": "no wormhole contact in the belt read"
+    },
+    {
+      "name": "pocket-arrival",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "name": "chorus-guard-stands",
+      "ok": true,
+      "detail": "NOT REACHED — the pocket was never reached on glass — the composition stands unit-pinned (chorus-ships.test.ts)"
+    }
+  ],
+  "exceptions": []
+}

@@ -13,6 +13,7 @@ import {
   claimHeroFromDeed,
   claimHeroVouch,
   commandingLeader,
+  completedFamilyDeedCount,
   deedClaimed,
   deedCompleted,
   earnedHero,
@@ -27,7 +28,8 @@ import {
   warWeekKey,
   LEADER_BATTLE_XP,
 } from "./hero-earn";
-import { DEED_BY_ID, HERO_BY_ID } from "./heroes-data";
+import { DEED_BY_ID, DEED_COUNT_THRESHOLDS, HERO_BY_ID, REVELATION_DEED_FAMILY } from "./heroes-data";
+import { ensureBuildingTiers } from "./building-tiers";
 import { HERO_XP_SOURCES, newHeroUnit } from "./hero-xp";
 import { buildHeroRoster } from "./heroes-hall";
 import { FAVOR_THRESHOLDS } from "./daily";
@@ -338,12 +340,127 @@ describe("deed evaluation — thresholds and counters", () => {
     expect(earnedHero(st, "last-lecturer")).toBeNull();
   });
 
-  test("codex deeds read the revelation counters (20 scholar / 40 legend)", () => {
+  test("codices no longer gate heroes: a full codex counter completes nothing (owner 2026-10-23)", () => {
     const st = mockState();
-    (st.revelationCounters as { codicesEarnedByDeeds: number }).codicesEarnedByDeeds = 20;
+    (st.revelationCounters as { codicesEarnedByDeeds: number }).codicesEarnedByDeeds = 999;
     evaluateHeroDeeds(st, NOW, {});
-    expect(deedCompleted(st, "hero_codex_scholar")).toBe(true);
-    expect(deedCompleted(st, "hero_legend_codex")).toBe(false);
+    expect(deedCompleted(st, "hero_deed_scholar")).toBe(false);
+    expect(deedCompleted(st, "hero_legend_deeds")).toBe(false);
+    expect(earnedHero(st, "mahaway")).toBeNull();
+    expect(earnedHero(st, "gadreel")).toBeNull();
+  });
+
+  test("the revelation deed family is the catalog minus the vouch and the two counters", () => {
+    // 16 since The Second Bench joined the Herald set (owner 2026-10-23).
+    expect(REVELATION_DEED_FAMILY).toHaveLength(16);
+    expect(REVELATION_DEED_FAMILY.includes("hero_lab_tier_2")).toBe(true);
+    expect(REVELATION_DEED_FAMILY.includes("hero_deed_scholar")).toBe(false);
+    expect(REVELATION_DEED_FAMILY.includes("hero_legend_deeds")).toBe(false);
+    expect(REVELATION_DEED_FAMILY.includes("oracle_vouch:watchers")).toBe(false);
+    expect(DEED_COUNT_THRESHOLDS).toEqual({ hero_deed_scholar: 5, hero_legend_deeds: 9 });
+  });
+
+  test("deed-count deeds count completed family deeds (5 scholar / 9 legend)", () => {
+    const st = mockState();
+    ensureHeroEarn(st);
+    const family = [
+      "hero_first_breach", "hero_march_5", "hero_clean_march", "hero_haul_10",
+      "hero_contribution_50", "hero_weeks_4", "hero_capture_1", "hero_shield_15", "hero_contribution_150",
+    ];
+    const seed = (id: string) =>
+      st.heroDeeds!.push({ deedId: id, heroId: null, grant: false, at: NOW, evidence: "seed" });
+    family.slice(0, 4).forEach(seed);
+    evaluateHeroDeeds(st, NOW, {});
+    expect(completedFamilyDeedCount(st)).toBe(4);
+    expect(deedCompleted(st, "hero_deed_scholar")).toBe(false);
+    seed(family[4]!);
+    const ev = evaluateHeroDeeds(st, NOW, {});
+    expect(ev.completed.includes("hero_deed_scholar")).toBe(true);
+    expect(deedCompleted(st, "hero_legend_deeds")).toBe(false);
+    family.slice(5).forEach(seed);
+    const ev2 = evaluateHeroDeeds(st, NOW, {});
+    expect(completedFamilyDeedCount(st)).toBe(9);
+    expect(ev2.completed.includes("hero_legend_deeds")).toBe(true);
+    // The unlock rosters behind the re-founded deeds are unchanged.
+    expect(DEED_BY_ID["hero_deed_scholar"]!.unlocks).toEqual(["mahaway", "enlil"]);
+    expect(DEED_BY_ID["hero_legend_deeds"]!.unlocks).toEqual([
+      "gadreel", "semjaza", "ohya", "enki", "ashtar-sheran", "tiamat", "j-rod",
+    ]);
+  });
+
+  test("the deed-count deeds never count themselves or each other", () => {
+    const st = mockState();
+    ensureHeroEarn(st);
+    st.heroDeeds!.push({ deedId: "hero_deed_scholar", heroId: null, grant: false, at: NOW, evidence: "seed" });
+    for (const id of ["hero_first_breach", "hero_march_5", "hero_clean_march", "hero_haul_10"]) {
+      st.heroDeeds!.push({ deedId: id, heroId: null, grant: false, at: NOW, evidence: "seed" });
+    }
+    evaluateHeroDeeds(st, NOW, {});
+    expect(completedFamilyDeedCount(st)).toBe(4);
+    expect(deedCompleted(st, "hero_legend_deeds")).toBe(false);
+  });
+
+  test("The Second Bench: the Lab at Tier 2 grants Vesper, and only then (owner 2026-10-23)", () => {
+    const st = mockState();
+    ensureBuildingTiers(st);
+    // Lab at Tier 1 — the deed waits; Vesper is unwon.
+    evaluateHeroDeeds(st, NOW, {});
+    expect(deedCompleted(st, "hero_lab_tier_2")).toBe(false);
+    expect(earnedHero(st, "vesper-syllabus")).toBeNull();
+    // The Lab stands at Tier 2 (advance resolves the build first, then
+    // this same evaluation tick reads the stored tier): the deed latches
+    // and its single-hero pool auto-grants Vesper, credited to the deed.
+    (st as unknown as { buildingTiers: { tiers: Record<string, number> } }).buildingTiers.tiers.lab = 2;
+    const ev = evaluateHeroDeeds(st, NOW, {});
+    expect(ev.completed.includes("hero_lab_tier_2")).toBe(true);
+    expect(ev.granted).toEqual(["vesper-syllabus"]);
+    const vesper = earnedHero(st, "vesper-syllabus");
+    expect(vesper).not.toBeNull();
+    expect(vesper!.earnedBy).toBe("hero_lab_tier_2");
+    expect(deedClaimed(st, "hero_lab_tier_2")).toBe(true);
+    // Idempotent: a second tick completes and grants nothing twice.
+    const ev2 = evaluateHeroDeeds(st, NOW, {});
+    expect(ev2.completed.includes("hero_lab_tier_2")).toBe(false);
+    expect(st.earnedHeroes!.filter((h) => h.id === "vesper-syllabus")).toHaveLength(1);
+  });
+
+  test("Vesper's deed mapping: The Second Bench is the signature; Five Marches stays an alternate", () => {
+    const vesper = HERO_BY_ID["vesper-syllabus"]!;
+    expect(vesper.signatureDeed).toBe("hero_lab_tier_2");
+    expect(vesper.alternateDeeds).toEqual(["hero_march_5"]);
+    const deed = DEED_BY_ID["hero_lab_tier_2"]!;
+    expect(deed.unlocks).toEqual(["vesper-syllabus"]);
+    expect(deed.tier).toBe("t1");
+    // The shared Five Marches pool is untouched — nothing was taken away.
+    expect(DEED_BY_ID["hero_march_5"]!.unlocks).toEqual(["vesper-syllabus", "unwritten-answer"]);
+  });
+
+  test("legacy migration: an old codex completion proves the successor; its champion stays claimable", () => {
+    const st = mockState();
+    ensureHeroEarn(st);
+    st.heroDeeds!.push({ deedId: "hero_codex_scholar", heroId: null, grant: false, at: NOW, evidence: "old-eval" });
+    expect(deedCompleted(st, "hero_deed_scholar")).toBe(true);
+    const res = claimHeroFromDeed(st, { deedId: "hero_deed_scholar", heroId: "mahaway", requestId: "mig-1", now: NOW });
+    expect(res.ok).toBe(true);
+    expect(earnedHero(st, "mahaway")!.earnedBy).toBe("hero_deed_scholar");
+    expect(deedClaimed(st, "hero_deed_scholar")).toBe(true);
+  });
+
+  test("legacy migration: a hero granted under the old legend deed stands; the successor reads claimed", () => {
+    const st = mockState();
+    ensureHeroEarn(st);
+    st.earnedHeroes = [newHeroUnit(HERO_BY_ID["gadreel"]!, "hero_legend_codex", NOW)];
+    st.heroDeeds!.push(
+      { deedId: "hero_legend_codex", heroId: null, grant: false, at: NOW, evidence: "old-eval" },
+      { deedId: "hero_legend_codex", heroId: "gadreel", grant: true, at: NOW, evidence: "old-claim" },
+    );
+    // No-nerf: he keeps his hero, and evaluation never re-latches or re-grants.
+    expect(earnedHero(st, "gadreel")).not.toBeNull();
+    expect(deedCompleted(st, "hero_legend_deeds")).toBe(true);
+    expect(deedClaimed(st, "hero_legend_deeds")).toBe(true);
+    const ev = evaluateHeroDeeds(st, NOW, {});
+    expect(ev.completed.includes("hero_legend_deeds")).toBe(false);
+    expect(st.earnedHeroes!.filter((h) => h.id === "gadreel")).toHaveLength(1);
   });
 
   test("five marches complete the march deed; war weeks accumulate distinctly", () => {
@@ -455,7 +572,7 @@ describe("war week keys", () => {
   });
 
   test("every catalog deed id the evaluator knows is real (no phantom deeds)", () => {
-    for (const id of ["hero_first_breach", "hero_march_5", "hero_weeks_4", "hero_legend_codex"]) {
+    for (const id of ["hero_first_breach", "hero_march_5", "hero_weeks_4", "hero_legend_deeds"]) {
       expect(DEED_BY_ID[id]).toBeDefined();
     }
   });

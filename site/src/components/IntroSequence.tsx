@@ -1,23 +1,39 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import StarMap from "~/components/StarMap";
+import BetaSignupPanel from "~/components/BetaSignupPanel";
+import BetaSignupDoor from "~/components/BetaSignupDoor";
+import LandingCollage from "~/components/LandingCollage";
+import SiteFooter from "~/components/shell/SiteFooter";
 import { useT } from "~/components/i18n/I18n";
 import { sound } from "~/game/sound";
+import { musicSilenceClaimed, onMusicSilenceChange } from "~/game/music-silence";
+import { commsDuckFactor, subscribeCommsDuck } from "~/game/audio/comms-duck";
 import type { KnownServer } from "~/game/servers";
+import { resolveDoorTarget } from "~/game/portal-doors";
+import { buildDoorArrivalUrl } from "~/game/door-stash";
+import { deviceSnapshot } from "~/game/i18n";
+import { IS_PORTAL_BUILD } from "~/game/site-origin";
+import { introServedThisSession, markIntroServed } from "~/game/intro-served";
 
 /**
- * Hans's intro sequence (owner-directed, Oct 11 2026).
+ * Hans's intro sequence (owner-directed, Oct 11 2026; front door rebuilt
+ * Oct 25 2026 — the Art-First ruling: "redo the whole freaking front
+ * page… make it art").
  *
- *   gate   → "tap to enter" (also the user gesture browsers require for audio)
+ *   gate   → THE COLLAGE (LandingCollage): the artwork IS the first page —
+ *            the full title over the game's art, moving like weather.
+ *            Its TAP TO ENTER is also the user gesture browsers require
+ *            for audio.
  *   voice  → black screen + Hans's voice clip ("My friends... get ready for... HELL!")
  *   dark   → 4s of darkness after the clip
  *   reveal → music starts; 2s later the solar system fades in
  *   done   → StarMap (planet/race select) is the landing page
  *
- * Skippable at every step (tap anywhere / Skip button). Plays once per session.
+ * Skippable at every step after the gate (tap anywhere / Skip button).
  */
 
-type Phase = "gate" | "gate-armed" | "voice" | "dark" | "reveal" | "done";
+type Phase = "gate" | "voice" | "dark" | "reveal" | "done";
 
 const VOICE_SRC = "/audio/intro-hell.m4a";
 const DARK_PAUSE_MS = 4000; // Hans: 3–5s of darkness after the clip
@@ -31,7 +47,16 @@ const FADE_MS = 1600;
  * Both at the same program level; the old two-layer mix is gone.
  */
 const INTRO_TRACK_SRCS = ["/audio/intro-track-1.m4a", "/audio/intro-track-2.m4a"] as const;
-const MUSIC_VOLUME = 0.8; // the old main loop's program level
+const MUSIC_VOLUME = 1.0; // MAXED 2026-11-01 (owner's order) — was 0.8, the old main loop's program level
+/** The AUDIO PRIORITY LAW (owner 2026-11-11): the music's live level is
+ *  its program level folded by the comms duck — while the player is on
+ *  comms (mic open or a voice room joined), the music steps out of the
+ *  way to COMMS_DUCK_LEVEL and returns when comms closes. The silence
+ *  claims (the prologue law) still STOP it outright; the duck only
+ *  ever scales what plays. */
+function musicLevel(): number {
+  return MUSIC_VOLUME * commsDuckFactor();
+}
 let introTrackEls: HTMLAudioElement[] | null = null;
 let musicChainActive = false;
 let musicFadeTimer: number | null = null;
@@ -58,17 +83,75 @@ function getIntroTrackEls(): HTMLAudioElement[] {
 }
 
 function playIntroTrack(index: 0 | 1): void {
+  // Never advance the chain while a music silence claim stands (the
+  // prologue film is up — see suspendIntroMusic below).
+  if (musicSilenceClaimed()) return;
   const el = getIntroTrackEls()[index];
   try {
     el.currentTime = 0;
-    el.volume = MUSIC_VOLUME;
+    el.volume = musicLevel();
     void el.play().catch(() => {});
   } catch {
     /* ignore */
   }
 }
 
+/** The slow fade-in the old main loop had, from the element's
+ *  current volume to the program level — read LIVE each tick, so a
+ *  comms duck landing mid-fade bends the target instead of fighting. */
+function fadeInTrack(el: HTMLAudioElement): void {
+  if (musicFadeTimer !== null) window.clearInterval(musicFadeTimer);
+  let v = el.volume;
+  musicFadeTimer = window.setInterval(() => {
+    const target = musicLevel();
+    v += 0.05;
+    if (v >= target) {
+      el.volume = target;
+      if (musicFadeTimer !== null) window.clearInterval(musicFadeTimer);
+      musicFadeTimer = null;
+    } else {
+      el.volume = v;
+    }
+  }, 200);
+}
+
+/** On a comms-duck change, walk every live track element to the new
+ *  level in small steps (no clicks) — down when comms opens, back up
+ *  to the full program level when it closes. */
+let duckRampTimer: number | null = null;
+function rampIntroVolumes(): void {
+  if (!introTrackEls) return;
+  if (duckRampTimer !== null) window.clearInterval(duckRampTimer);
+  duckRampTimer = window.setInterval(() => {
+    const target = musicLevel();
+    let settled = true;
+    for (const el of introTrackEls ?? []) {
+      if (el.paused) continue;
+      const d = target - el.volume;
+      if (Math.abs(d) <= 0.04) {
+        el.volume = target;
+      } else {
+        el.volume += Math.sign(d) * 0.04;
+        settled = false;
+      }
+    }
+    if (settled) {
+      if (duckRampTimer !== null) window.clearInterval(duckRampTimer);
+      duckRampTimer = null;
+    }
+  }, 40);
+}
+
 function startIntroMusic(): void {
+  // THE MUSIC SILENCE CLAIM: if the prologue film is standing, the
+  // start is deferred — the intent is remembered and honored when the
+  // last claim releases, so the landing ends up with exactly the
+  // music state it would have had.
+  if (musicSilenceClaimed()) {
+    deferredMusicStart = true;
+    musicChainActive = true;
+    return;
+  }
   try {
     musicChainActive = true;
     const first = getIntroTrackEls()[0];
@@ -76,18 +159,7 @@ function startIntroMusic(): void {
     first.volume = 0;
     void first.play().then(() => {
       // Same slow fade-in the old main loop had.
-      if (musicFadeTimer !== null) window.clearInterval(musicFadeTimer);
-      let v = 0;
-      musicFadeTimer = window.setInterval(() => {
-        v += 0.05;
-        if (v >= MUSIC_VOLUME) {
-          first.volume = MUSIC_VOLUME;
-          if (musicFadeTimer !== null) window.clearInterval(musicFadeTimer);
-          musicFadeTimer = null;
-        } else {
-          first.volume = v;
-        }
-      }, 200);
+      fadeInTrack(first);
     }).catch(() => {});
   } catch {
     /* ignore */
@@ -112,6 +184,10 @@ function goFullscreen(): void {
 function stopIntroMusic(): void {
   // Kill the chain first so a pending `ended` can never start the next
   // track, then stop BOTH elements — including the one not yet playing.
+  // An explicit stop also wins over any standing silence claim: a
+  // later release must never resurrect music the player stopped.
+  musicSnapshot = null;
+  deferredMusicStart = false;
   musicChainActive = false;
   if (musicFadeTimer !== null) {
     window.clearInterval(musicFadeTimer);
@@ -130,54 +206,114 @@ function stopIntroMusic(): void {
 }
 
 /**
- * The gate title: "THE UNBOUND" rushes from tiny to huge, then BOOM.
- * The boom fires at ~1.85s when the title slams to full size.
+ * THE MUSIC SILENCE CLAIM (owner order, Nov 8 2026 — "When the
+ * prologue plays or is showing, stop the music"): while the prologue
+ * film stands — through ANY door (the every-login serve, the Settings
+ * replay, the Cradle replay, the door battle's exit) — this landing
+ * music is STOPPED. The film takes the claim itself at its mount seam
+ * (game/music-silence.ts), so no door can forget; this module only
+ * obeys the transitions.
+ *
+ * Suspending snapshots exactly what was playing; releasing restores
+ * exactly that — the playing track resumes where it stood, a start
+ * that was deferred by the claim begins, and music that was NOT on is
+ * never turned on. The film's own narration (his voice with its woven
+ * bed, exactly as produced) is a different asset on a different
+ * element and is never touched here.
  */
-function TitleRush({ t, onSlamDone }: { t: (k: string, d: string) => string; onSlamDone: () => void }) {
-  useEffect(() => {
-    // This component only mounts after a user tap — audio is unlocked, the boom WILL play.
-    const boomTimer = window.setTimeout(() => {
-      try {
-        const boom = new Audio("/audio/intro-boom.m4a");
-        boom.volume = 1.0;
-        void boom.play().catch(() => {});
-      } catch {
-        /* ignore */
-      }
-    }, 3340);
-    // After slam + shake + 2s clean impact, reveal "tap to enter".
-    const doneTimer = window.setTimeout(onSlamDone, 7300);
-    return () => {
-      window.clearTimeout(boomTimer);
-      window.clearTimeout(doneTimer);
-    };
-  }, [onSlamDone]);
+let musicSnapshot: { chainWasActive: boolean; playingIndex: number } | null = null;
+let deferredMusicStart = false;
 
-  return (
-    <>
-      {/* Kicker: static, above the title, like the original. */}
-      <p className="absolute top-[28%] text-xs font-semibold uppercase tracking-[0.4em] text-amber-300/80">
-        {t("intro.kicker", "A saga that feeds itself")}
-      </p>
-      <div className="title-rush flex flex-col items-center">
-        <img
-          src="/art/title-unbound.webp"
-          alt="The Unbound"
-          className="w-[85vw] max-w-[600px]"
-          draggable={false}
-        />
-      </div>
-    </>
-  );
+function suspendIntroMusic(): void {
+  if (musicSnapshot) return;
+  let playingIndex = -1;
+  try {
+    if (introTrackEls) {
+      for (let i = 0; i < introTrackEls.length; i++) {
+        if (!introTrackEls[i].paused && !introTrackEls[i].ended) playingIndex = i;
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  musicSnapshot = { chainWasActive: musicChainActive, playingIndex };
+  musicChainActive = false;
+  if (musicFadeTimer !== null) {
+    window.clearInterval(musicFadeTimer);
+    musicFadeTimer = null;
+  }
+  try {
+    if (introTrackEls) {
+      for (const el of introTrackEls) el.pause();
+    }
+  } catch {
+    /* ignore */
+  }
 }
+
+function resumeIntroMusic(): void {
+  const snap = musicSnapshot;
+  musicSnapshot = null;
+  if (deferredMusicStart) {
+    deferredMusicStart = false;
+    startIntroMusic();
+    return;
+  }
+  if (!snap || !snap.chainWasActive || snap.playingIndex < 0) return;
+  musicChainActive = true;
+  try {
+    const el = getIntroTrackEls()[snap.playingIndex];
+    void el.play().then(() => {
+      // A fade cut short by the claim completes on the way back.
+      if (el.volume < musicLevel()) fadeInTrack(el);
+    }).catch(() => {});
+  } catch {
+    /* ignore */
+  }
+}
+
+// AUDIO PRIORITY LAW (owner 2026-11-11): comms claims duck the music
+// to COMMS_DUCK_LEVEL; the last release walks it back to full.
+subscribeCommsDuck(() => rampIntroVolumes());
+
+onMusicSilenceChange((claimed) => {
+  if (claimed) suspendIntroMusic();
+  else resumeIntroMusic();
+});
+
+// The served-memory check runs before the first paint on the client
+// (a layout effect), so a returning arrival never flashes the gate;
+// on the server it is a plain effect and the gate renders as before.
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 export default function IntroSequence() {
   const t = useT();
   const navigate = useNavigate();
-  // Hans: the intro plays EVERY time the game opens. No session skip.
+  // Hans's standing design: the intro serves at every login. His
+  // Nov 22 2026 order kills only the REPEAT: within one session the
+  // opening serves at most once — every later arrival at the landing
+  // (back out of the game, a reload, the home doors) goes straight to
+  // the StarMap. The memory is session-scoped (game/intro-served.ts),
+  // so a fresh session serves it again.
   const [phase, setPhase] = useState<Phase>("gate");
   const [fadedIn, setFadedIn] = useState(false);
-  const [slamDone, setSlamDone] = useState(false);
+
+  // The session memory, read + written at mount: if the opening has
+  // already served this session, stand the StarMap up immediately
+  // (faded in, no gate, no film); either way, this mount is a serve —
+  // remember it so no later arrival in the session repeats it.
+  useIsomorphicLayoutEffect(() => {
+    if (introServedThisSession()) {
+      setFadedIn(true);
+      setPhase("done");
+    }
+    markIntroServed();
+  }, []);
+  // The persisted device mute, tracked live: a player whose device
+  // record says "muted" gets a silent game with the cause stated at
+  // the door (see the gate render) instead of silence with no surface.
+  const [muted, setMuted] = useState(sound.muted);
+  useEffect(() => sound.onMuteChange(setMuted), []);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const timersRef = useRef<number[]>([]);
 
@@ -270,17 +406,21 @@ export default function IntroSequence() {
   const handleServerPick = useCallback(
     (server: KnownServer) => {
       // Same origin = this server: continue into the game. Otherwise the
-      // server lives on its own deployment — navigate there.
-      try {
-        const target = new URL(server.url);
-        if (target.origin === window.location.origin) {
-          void navigate({ to: "/play" });
-          return;
-        }
-      } catch {
-        /* fall through to navigate */
+      // server lives on its own deployment — navigate there. THE HUB LAW
+      // (Nov 12 2026): on the portal build there is no local game, so the
+      // door law (game/portal-doors.ts) sends EVERY pick away to the
+      // world's own origin.
+      const door = resolveDoorTarget(server, window.location.origin, IS_PORTAL_BUILD);
+      if (door.kind === "local") {
+        void navigate({ to: "/play" });
+        return;
       }
-      window.location.href = server.url;
+      // THE CROSSING (funnel fix, Nov 25 2026): an away door does not
+      // land on the world's front step — that re-ran the whole funnel
+      // (enter, intro, pick, claim again) and lost the gate-picked
+      // language, because stash and language are per-origin. The claim
+      // goes straight to the world's /play carrying both (door-stash.ts).
+      window.location.href = buildDoorArrivalUrl(server, deviceSnapshot().lang);
     },
     [navigate]
   );
@@ -288,11 +428,70 @@ export default function IntroSequence() {
   if (phase === "done") {
     return (
       <div
-        className="min-h-screen bg-[#070910] text-gray-200 transition-opacity ease-out"
+        className="relative min-h-screen bg-[#070910] text-gray-200 transition-opacity ease-out"
         style={{ opacity: fadedIn ? 1 : 0, transitionDuration: `${FADE_MS}ms` }}
       >
         <StarMap onSelect={handleServerPick} />
+        {/* The Early Access door (owner 2026-10-25): the beta signup panel
+            rides the landing scene's lower edge, above the footer line.
+            Self-contained component — it ports to the collage landing as-is.
+            THE DOOR STAYS CLEAR (owner hit the trap 2026-10-25): the panel
+            mounts COLLAPSED — the expanded card covered the StarMap's world
+            picks and blocked entry outright. It also stacks BELOW the map's
+            own sheets (hint z-6, world detail z-7): StarMap renders in this
+            same stacking context, so z-0 keeps the bar over the canvas
+            (z-auto, earlier in the DOM) while every pick surface the map
+            raises paints over the bar — a signup never gates the way in. */}
+        <div className="absolute inset-x-0 bottom-12 z-0 flex justify-center px-3">
+          <div className="w-full max-w-md">
+            <BetaSignupPanel defaultCollapsed />
+          </div>
+        </div>
+        {/* The quiet bottom line (owner 2026-10-24): the landing scene is
+            full-screen, so the copyright notice rides its bottom edge as a
+            slim overlay — present on the page, never a chrome bar eating
+            the scene. Only the About door takes taps. */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/70 to-transparent">
+          <SiteFooter className="pointer-events-none text-zinc-400" />
+        </div>
       </div>
+    );
+  }
+
+  // THE GATE — the collage is the front page now (owner, Oct 25 2026).
+  if (phase === "gate") {
+    return (
+      <>
+        <LandingCollage t={t} onEnter={begin} />
+        {/* THE BETA DOOR STANDS ON THE SPLASH TOO (owner ruling, Nov 18
+            2026): docked above the collage's TAP TO ENTER door (its top
+            edge stands 104px off the bottom; this bar spans 112–156px),
+            clear of the muted-only sound pill at bottom-40, above the
+            collage (z-50) and below nothing the visitor needs. One tap
+            opens the signup panel right here; Hide returns the splash
+            exactly as it stood. */}
+        <BetaSignupDoor className="fixed inset-x-0 bottom-28 z-[60]" />
+        {muted ? (
+          // THE MUTE TRAP, disarmed (owner field report 2026-10-25: "no
+          // sound at all"). The mute is a persisted DEVICE setting — one
+          // tap on any of the game's speaker toggles, any time in the
+          // past, silences every update since, and nothing at the door
+          // said so: the prime click is silent, and a player who taps
+          // through the black intro screens (finish() stops the voice
+          // and the music — the two paths that ignore the mute) lands in
+          // a game with literally no sound and no visible cause. The
+          // setting is still honored — never auto-unmuted — but it is
+          // STATED at the door, one tap from fixed.
+          <button
+            type="button"
+            data-testid="gate-sound-on"
+            onClick={() => setMuted(sound.toggleMute())}
+            className="fixed bottom-40 left-1/2 z-[60] flex min-h-[44px] -translate-x-1/2 items-center justify-center whitespace-nowrap rounded-full border border-amber-300/60 bg-black/85 px-5 text-sm font-bold tracking-wider text-amber-200 shadow-2xl backdrop-blur-sm hover:bg-black"
+          >
+            {t("intro.soundOff", "SOUND IS OFF — TAP TO TURN IT ON")}
+          </button>
+        ) : null}
+      </>
     );
   }
 
@@ -303,69 +502,28 @@ export default function IntroSequence() {
       className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black text-zinc-100"
       onPointerDown={() => {
         // Any tap during the sequence skips it — never trap the player.
-        // (gate and gate-armed are the entry; taps there advance, not skip.)
-        if (phase !== "gate" && phase !== "gate-armed") finish();
+        finish();
       }}
     >
-      {phase === "gate" ? (
-        <button
-          type="button"
-          onClick={() => setPhase("gate-armed")}
-          className="flex min-h-full w-full flex-col items-center justify-center bg-black px-6"
-          aria-label="Begin"
-        >
-          <span className="animate-pulse text-xs font-semibold uppercase tracking-[0.4em] text-zinc-600">
-            Tap
-          </span>
-        </button>
-      ) : phase === "gate-armed" ? (
-        <button
-          type="button"
-          onClick={begin}
-          className="relative flex min-h-full w-full flex-col items-center justify-center overflow-hidden bg-black px-6 text-center"
-          aria-label={t("intro.enter", "Enter The Unbound")}
-        >
-          {/* Rushing title: starts tiny, hurtles toward the viewer, then BOOM. */}
-          <style>{`
-            @keyframes title-rush {
-              0% { transform: scale(0.08); opacity: 0; filter: brightness(0.3); }
-              45% { transform: scale(0.25); opacity: 0.7; filter: brightness(0.6); }
-              70% { transform: scale(0.55); opacity: 1; filter: brightness(0.9); }
-              88% { transform: scale(1.12); opacity: 1; filter: brightness(1.7); }
-              100% { transform: scale(1.12); opacity: 1; filter: brightness(1.7); }
-            }
-            @keyframes title-shake {
-              0%, 100% { transform: scale(1.12) translate(0, 0); }
-              20% { transform: scale(1.12) translate(-6px, 3px); }
-              40% { transform: scale(1.12) translate(5px, -4px); }
-              60% { transform: scale(1.12) translate(-4px, -3px); }
-              80% { transform: scale(1.12) translate(4px, 4px); }
-            }
-            .title-rush {
-              animation: title-rush 3.8s cubic-bezier(0.55, 0, 0.85, 0.4) forwards,
-                         title-shake 0.5s ease-in-out 3.8s 3;
-            }
-          `}</style>
-          <TitleRush t={t} onSlamDone={() => setSlamDone(true)} />
-          {slamDone && (
-            <p className="absolute bottom-16 animate-pulse text-sm font-semibold uppercase tracking-[0.3em] text-zinc-400">
-              {t("intro.tapToEnter", "Tap to enter")}
-            </p>
-          )}
-        </button>
-      ) : (
-        <>
-          {/* voice / dark / reveal: pure black. The drama is the absence. */}
-          <span className="sr-only">{t("intro.playing", "Intro playing")}</span>
-          <button
-            type="button"
-            onClick={finish}
-            className="absolute bottom-8 rounded-full border border-white/15 bg-white/5 px-5 py-2 text-xs font-semibold uppercase tracking-[0.25em] text-zinc-400 hover:bg-white/10 hover:text-zinc-200"
-          >
-            {skipLabel}
-          </button>
-        </>
-      )}
+      {/* voice / dark / reveal: pure black. The drama is the absence. */}
+      <span className="sr-only">{t("intro.playing", "Intro playing")}</span>
+      <button
+        type="button"
+        onClick={finish}
+        className="absolute bottom-8 flex min-h-[44px] items-center rounded-full border border-white/15 bg-white/5 px-5 text-xs font-semibold uppercase tracking-[0.25em] text-zinc-400 hover:bg-white/10 hover:text-zinc-200"
+      >
+        {skipLabel}
+      </button>
+      {/* THE BETA DOOR STANDS ON THE FILM TOO (owner ruling, Nov 18
+          2026): docked above the Skip pill (Skip spans 32–76px off the
+          bottom; this bar spans 96–140px), pointer-shielded — the whole
+          screen is a tap-to-skip surface, and opening the signup must
+          never skip the film. Hide folds the panel back and the film
+          stands exactly where it was. */}
+      <BetaSignupDoor
+        shieldPointerDown
+        className="absolute inset-x-0 bottom-24 z-10"
+      />
     </div>
   );
 }

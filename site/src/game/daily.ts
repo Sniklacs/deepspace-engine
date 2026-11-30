@@ -22,7 +22,7 @@
 //     cosmetic day count).
 //   • DAILY_ITEM_POOL — the 11-item v1 pool (§1.3), labels + categories.
 //   • generateDailyList — DETERMINISTIC server-side generator (seeded by the
-//     UTC day key — no Math.random anywhere in the draw), constraint-honoring.
+//     game-day key — no Math.random anywhere in the draw), constraint-honoring.
 //   • noteDailyEvent / noteDailyLaunch — the single event funnel (§4.2) that
 //     engine action fns call; dedupes via `completed`; zone-gates launches.
 //   • reconcileDaily — advance-time rollover: streak exactly-once (the
@@ -68,7 +68,7 @@ import { grantTimeToken } from "./time-tokens";
 // TD6 favor constants placeholders pending owner confirmation).
 // ======================================================================
 export const DAILY_CONFIG = {
-  listLength: 4, // TD1 — items per UTC day
+  listLength: 4, // TD1 — items per game day
   scripPerItem: 30, // TD2
   devotionPerItem: 1,
   bonusScrip: 80,
@@ -101,6 +101,15 @@ export const DAILY_CONFIG = {
   bonusSupplies: 1000,
   // The "daily max" — the schedule IS the cap: 4×250+1000 = 2,000.
   maxSuppliesPerDay: 2000,
+  // CODEX REWARD (owner strike 2026-11-25): "THE DAILIES PAY 10 CODICES A
+  // DAY." Lands on the one daily claim (claimDaily below) in the same
+  // schedule shape as Scrip and supplies — 2 per item + 2 on the completion
+  // bonus — so a cleared day pays exactly 10, and banked days pay theirs
+  // exactly once, on the Scrip grant's idempotency like the supplies do.
+  codicesPerItem: 2,
+  bonusCodices: 2,
+  // The "daily max" — the schedule IS the cap: 4×2+2 = 10.
+  maxCodicesPerDay: 10,
 } as const;
 
 /** §3.2 favor formula weights (TD6 placeholders — calibrate later, aligned to
@@ -187,7 +196,7 @@ const PURITY_ITEMS = ["clean_recovery", "cleanse_taint"];
 // ---- capability mirrors (no engine import — cycle) ----
 const DEEP_RAD = 35; // engine DEEP: zones at/above this are deep (gear-gated)
 const DEEP_SITE_RAD = 60; // engine REVELATION_DEEP: the deep scientific sites
-const MIN_RESEARCH_CODICES = 4; // research.ts cheapest project (w1/a1)
+const MIN_RESEARCH_CODICES = 2; // research.ts cheapest project (w1/a1) — halved by the 2026-11-25 codex rebalance
 
 function hasStepOut(state: GameState): boolean {
   const r = state.resources;
@@ -217,7 +226,7 @@ export function dailyItemAvailable(state: GameState, id: string): boolean {
     case "refuel_convoy": return r.supplies >= 4;
     case "research_complete":
       return (state.codices ?? 0) >= MIN_RESEARCH_CODICES ||
-        (Array.isArray(state.researchJobs) && state.researchJobs.some((j) => j.status === "researching"));
+        (Array.isArray(state.researchJobs) && state.researchJobs.some((j) => !!j && typeof j === "object" && j.status === "researching"));
     case "clean_recovery": return hasStepOut(state);
     case "cleanse_taint": return true;
     default: return false;
@@ -226,7 +235,7 @@ export function dailyItemAvailable(state: GameState, id: string): boolean {
 
 // ======================================================================
 // DETERMINISTIC GENERATOR (spec §4.2: "Deterministic generation, server-side,
-// from public-ish state only"). Seeded by the UTC day key — the same (state,
+// from public-ish state only"). Seeded by the game-day key — the same (state,
 // day) always draws the same list; no Math.random anywhere in the draw.
 // ======================================================================
 function hashSeed(s: string): number {
@@ -345,6 +354,26 @@ export function freshDaily(now: number): DailyState {
   };
 }
 
+/** SCAR HEAL (Nov 24 2026): the canonical spelling of a stored day key,
+ *  or null when the value does not parse as a date at all. A legacy key
+ *  in another dress — zero-padded ("2026-11-09") or a full ISO stamp —
+ *  names a real day but never STRING-matches the canonical key
+ *  utcDayKey writes, so reconcileDaily read it as a different day and
+ *  re-rolled mid-day: the day's completions wiped and the streak
+ *  bumped by a phantom boundary. Rewriting any parseable key in
+ *  canonical form at the ensure makes the stored day mean the day it
+ *  names; unparseable values are left for the existing guards. */
+export function canonicalDayKey(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(v.trim());
+  if (!m) return null;
+  const y = +m[1];
+  const mo = +m[2];
+  const da = +m[3];
+  if (mo < 1 || mo > 12 || da < 1 || da > 31) return null;
+  return `${y}-${mo}-${da}`;
+}
+
 /** V7 migration: old saves (any earlier version) load with a quiet fresh daily
  *  block (dayKey "" ≠ today → the first advance rolls today's list), zero
  *  Devotion and a zero streak. Idempotent. */
@@ -354,6 +383,12 @@ export function ensureDaily(state: GameState): void {
   } else {
     const d = state.daily as unknown as Record<string, unknown>;
     if (typeof d.dayKey !== "string") d.dayKey = "";
+    const canonKey = canonicalDayKey(d.dayKey);
+    if (canonKey !== null && canonKey !== d.dayKey) d.dayKey = canonKey;
+    if (typeof d.lastStreakDay === "string") {
+      const canonStreak = canonicalDayKey(d.lastStreakDay);
+      if (canonStreak !== null && canonStreak !== d.lastStreakDay) d.lastStreakDay = canonStreak;
+    }
     if (!Array.isArray(d.list)) d.list = [];
     if (!Array.isArray(d.events)) d.events = [];
     if (!Array.isArray(d.completed)) d.completed = [];
@@ -382,7 +417,7 @@ function utcDayGap(a: string, b: string): number {
 
 /**
  * Advance-time rollover (idempotent — only acts when the day key changed):
- *   1. Streak exactly-once per boundary UTC day (§2.3 / growUntouchedStreak):
+ *   1. Streak exactly-once per boundary game day (§2.3 / growUntouchedStreak):
  *      consecutive days with ≥1 completed item FROM PLAY. The auto-marked
  *      visit_cradle free tick does NOT count (it is not practice — see the
  *      module header note; otherwise every day would trivially qualify and
@@ -481,6 +516,9 @@ export interface ClaimGrant {
   /** SUPPLIES received in THIS claim (owner direction 2026-10-01): the daily
    *  login boost, read from the grant itself for the Devotion panel. */
   supplies: number;
+  /** CODICES received in THIS claim (owner strike 2026-11-25): the dailies
+   *  pay 10 codices a day — read from the grant itself, like the supplies. */
+  codices: number;
   /** TIME TOKENS received in THIS claim, keyed by size id (owner direction
    *  2026-09-27): one of each earned size per reward claim. This is what the
    *  Devotion panel lists back to the player — the figure is the count granted,
@@ -490,7 +528,7 @@ export interface ClaimGrant {
 
 export function claimDaily(state: GameState, now: number): { ok: boolean; error?: string; granted?: ClaimGrant; state: GameState } {
   ensureDaily(state);
-  const granted: ClaimGrant = { scrip: 0, devotion: 0, bonus: false, supplies: 0, timeTokens: {} };
+  const granted: ClaimGrant = { scrip: 0, devotion: 0, bonus: false, supplies: 0, codices: 0, timeTokens: {} };
   if (!state.race) return { ok: true, granted, state }; // blank colony: nothing to claim
   const d = state.daily;
   if (d.dayKey !== utcDayKey(now)) {
@@ -534,6 +572,16 @@ export function claimDaily(state: GameState, now: number): { ok: boolean; error?
         r.supplies += DAILY_CONFIG.suppliesPerItem;
         granted.supplies += DAILY_CONFIG.suppliesPerItem;
       }
+      // CODEX REWARD (owner 2026-11-25): rides the same fresh-grant gate —
+      // pays exactly when the Scrip was fresh, never twice. Earned codices
+      // count toward the lifetime total like the expedition faucet's do.
+      if (typeof state.codices === "number" && isFinite(state.codices)) {
+        state.codices += DAILY_CONFIG.codicesPerItem;
+        granted.codices += DAILY_CONFIG.codicesPerItem;
+        if (typeof state.totalCodicesEarned === "number" && isFinite(state.totalCodicesEarned)) {
+          state.totalCodicesEarned += DAILY_CONFIG.codicesPerItem;
+        }
+      }
     }
     // Guarded by its OWN eventId, so this is safe to run even when the Scrip was
     // already paid (a re-claim, a banked day, a retried request).
@@ -551,6 +599,15 @@ export function claimDaily(state: GameState, now: number): { ok: boolean; error?
       if (typeof r.supplies === "number" && isFinite(r.supplies)) {
         r.supplies += DAILY_CONFIG.bonusSupplies;
         granted.supplies += DAILY_CONFIG.bonusSupplies;
+      }
+      // CODEX REWARD (owner 2026-11-25): the completion bonus carries the
+      // day's last 2 — a cleared day's claim pays exactly 10 codices.
+      if (typeof state.codices === "number" && isFinite(state.codices)) {
+        state.codices += DAILY_CONFIG.bonusCodices;
+        granted.codices += DAILY_CONFIG.bonusCodices;
+        if (typeof state.totalCodicesEarned === "number" && isFinite(state.totalCodicesEarned)) {
+          state.totalCodicesEarned += DAILY_CONFIG.bonusCodices;
+        }
       }
     }
     claimTokens(dayKey, "bonus", reason);

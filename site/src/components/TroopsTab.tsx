@@ -27,8 +27,13 @@ import {
   type TroopType,
 } from "../game/war/troops";
 import { cradleTier } from "../game/engine";
+import { ELITE_RANK, rankName } from "../game/war/troop-ranks";
+import { rosterRankSpread } from "../game/war/troop-xp";
 import { getMusterTech } from "../game/research";
 import PageBanner from "./PageBanner";
+import { BuildingTierCard } from "./BuildingTierCard";
+import SquadsPanel from "./SquadsPanel";
+import ReinforcementBinPanel from "./ReinforcementBinPanel";
 import { useT } from "./i18n/I18n";
 
 function fmtLeft(ms: number): string {
@@ -143,13 +148,49 @@ interface TroopsTabProps {
   state: GameState;
   now: number;
   onMuster: (type: TroopType, count: number, tier?: TroopTier) => void;
+  /** Standing-squad editing (owner Oct 22 2026): rename + composition,
+   *  wired in play.tsx like onMuster. Optional — without them the
+   *  Squads panel still reads, its saves just go nowhere. */
+  onRenameSquad?: (vector: import("../game/war/war-types").ManeuverVector, name: string) => void;
+  onSetSquadComposition?: (vector: import("../game/war/war-types").ManeuverVector, picks: import("../game/war/deploy-loadout").DeploymentPick[]) => void;
+  /** SQUAD PRESETS (owner Nov 26 2026): the preset book's door,
+   *  forwarded to the Squads panel like the other squad saves. */
+  onSquadPreset?: (change: import("../game/war/squad-presets").SquadPresetChange) => void;
+  /** THE REINFORCEMENT BIN (owner Nov 26 2026): the held pool's
+   *  doors, wired in play.tsx to reinforcementBinFn. Optional —
+   *  without them the bin panel still reads. */
+  onBinStageSquad?: (vector: import("../game/war/war-types").ManeuverVector) => void;
+  onBinPullSquad?: (squadId: string) => void;
+  onBinSetSupplyDefault?: (enabled: boolean) => void;
+  onBinSetDestination?: (destination: import("../game/war/reinforcement-bin").BinDestination) => void;
+  onBinSetWaypoint?: (point: { x: number; z: number } | null) => void;
+  onBinGatherToBin?: () => void;
+  onAssignBarracksHero?: (heroId: string | null) => void;
+  /** BUILDING TIERS: raise the Barracks' tier; the gate's Go walks to the Cradle. */
+  onBuildTier?: (id: import("../game/building-tiers").ColonyBuildingId) => void;
+  onGoCradle?: () => void;
+  /** The Dream gate's Go path out of the Barracks: leave for the Arena. */
+  onGoToArena?: () => void;
+  /** WAR ROOM DOOR (owner's locked room, Oct 24 2026): the Barracks
+   *  is where the roster lives and where the Arena's muster note sends
+   *  players — so the room's second standing door stands here, at the
+   *  top of the page: a commander who just mustered troops is exactly
+   *  the player who next needs formations and the Playbook. The room
+   *  itself stays hosted by the Arena panel (one room, many doors);
+   *  this files the open request and switches. Absent → no door. */
+  onOpenWarRoom?: () => void;
+  /** A locked tier's "Go to Muster research" (owner, Oct 20 2026 — THE
+   *  BUTTON IS ALWAYS THERE): leaves for the Lab, landed on the Muster
+   *  research line the hint names. Optional: without it the hint stands
+   *  alone, as it did before the Go buttons. */
+  onGoToResearch?: () => void;
 }
 
 const INITIAL_TIERS: Record<TroopType, TroopTier> = {
   bulwark: 1, reaver: 1, longeye: 1, thunder: 1, warden: 1,
 };
 
-export default function TroopsTab({ state, now, onMuster }: TroopsTabProps) {
+export default function TroopsTab({ state, now, onMuster, onGoToResearch, onRenameSquad, onSetSquadComposition, onSquadPreset, onAssignBarracksHero, onGoToArena, onOpenWarRoom, onBuildTier, onGoCradle, onBinStageSquad, onBinPullSquad, onBinSetSupplyDefault, onBinSetDestination, onBinSetWaypoint, onBinGatherToBin }: TroopsTabProps) {
   const t = useT();
   const home = state.troops?.home ?? null;
   const roster = home?.roster ?? null;
@@ -162,12 +203,16 @@ export default function TroopsTab({ state, now, onMuster }: TroopsTabProps) {
   const techs = state.techsResearched ?? [];
   const upkeepPerHour = (total * TROOPS_CONFIG.upkeepSuppliesPerTroopPerHour).toFixed(1);
 
+  // Quantity boxes open EMPTY (owner 2026-10-20: pre-filled numerals —
+  // above all the leading zero — are a touchscreen trap; you had to type
+  // your number, then go back and delete what was pre-filled). The old
+  // defaults ride as placeholders; blank parses as 0 at the point of use.
   const [counts, setCounts] = useState<Record<TroopType, string>>({
-    bulwark: "50",
-    reaver: "50",
-    longeye: "50",
-    thunder: "25",
-    warden: "25",
+    bulwark: "",
+    reaver: "",
+    longeye: "",
+    thunder: "",
+    warden: "",
   });
   const [tiers, setTiers] = useState<Record<TroopType, TroopTier>>(INITIAL_TIERS);
   const [hint, setHint] = useState<Record<TroopType, string | null>>({
@@ -218,8 +263,35 @@ export default function TroopsTab({ state, now, onMuster }: TroopsTabProps) {
         sub={t("troops.sub", "Raise your army. Every soldier is real — mustered, fed, and counted.")}
       />
 
+      {/* BUILDING TIERS (§6): the Barracks' own house card. */}
+      {onBuildTier && (
+        <BuildingTierCard state={state} now={now} buildingId="barracks" onRaise={() => onBuildTier("barracks")} onGoCradle={onGoCradle} />
+      )}
+
+      {/* WAR ROOM DOOR (Oct 24 2026): high on the page, clear of the
+          fixed bottom band that stole the Arena door's taps. */}
+      {onOpenWarRoom && (
+        <button
+          type="button"
+          onClick={onOpenWarRoom}
+          data-testid="troops-war-room-door"
+          className="btn-primary-std flex w-full items-center gap-3 rounded-xl border border-amber-400/40 bg-zinc-900/60 text-left hover:border-amber-300/70"
+        >
+          <span aria-hidden className="text-xl">🛡️</span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-bold text-amber-100">
+              {t("troops.warRoomDoor", "War Room")}
+            </span>
+            <span className="block text-xs text-zinc-400">
+              {t("troops.warRoomDoorSub", "Formations, the Playbook, and the Wall — plan the war from your roster.")}
+            </span>
+          </span>
+          <span aria-hidden className="text-amber-200">→</span>
+        </button>
+      )}
+
       {/* Garrison overview */}
-      <section className="rounded-xl border border-zinc-700/60 bg-zinc-900/60 p-4" aria-label={t("troops.garrison", "Garrison")}>
+      <section className="rounded-xl border border-zinc-700/60 bg-zinc-900/60 dial-plate" aria-label={t("troops.garrison", "Garrison")}>
         <div className="flex items-baseline justify-between">
           <h2 className="text-lg font-bold text-amber-100">{t("troops.garrison", "Garrison")}</h2>
           <p className="text-sm text-zinc-300">
@@ -243,6 +315,28 @@ export default function TroopsTab({ state, now, onMuster }: TroopsTabProps) {
             </div>
           ))}
         </div>
+        {/* Seasoning — the garrison's earned rank spread (troop XP
+            ladder, design/troop-experience.md). Read off the real
+            cohort records: what the army has earned, rung by rung. */}
+        {roster && total > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5" data-testid="troops-seasoning">
+            <span className="text-xs font-semibold text-zinc-300">{t("troops.seasoning", "Seasoning")}</span>
+            {rosterRankSpread(roster)
+              .map((count, level) => ({ count, level }))
+              .filter((g) => g.count > 0)
+              .reverse()
+              .map((g) => (
+                <span
+                  key={g.level}
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                    g.level >= ELITE_RANK ? "bg-sky-400/20 text-sky-200" : "bg-zinc-800 text-zinc-400"
+                  }`}
+                >
+                  {g.count} × {rankName(g.level)}
+                </span>
+              ))}
+          </div>
+        )}
         <p className="mt-3 text-xs text-zinc-400">
           {t("troops.upkeep", "Upkeep: {rate} supplies/hour. Troops eat — a dry stockpile starts desertions after 24h.", { rate: upkeepPerHour })}
         </p>
@@ -251,8 +345,14 @@ export default function TroopsTab({ state, now, onMuster }: TroopsTabProps) {
         </p>
       </section>
 
+      {/* Standing squads — names, compositions, development (owner Oct 22 2026) */}
+      <SquadsPanel state={state} now={now} onRenameSquad={onRenameSquad} onSetSquadComposition={onSetSquadComposition} onSquadPreset={onSquadPreset} onAssignBarracksHero={onAssignBarracksHero} onGoToArena={onGoToArena} />
+
+      {/* THE REINFORCEMENT BIN — the held pool + standing orders (owner Nov 26 2026) */}
+      <ReinforcementBinPanel state={state} now={now} onStageSquad={onBinStageSquad} onPullSquad={onBinPullSquad} onSetSupplyDefault={onBinSetSupplyDefault} onSetDestination={onBinSetDestination} onSetWaypoint={onBinSetWaypoint} onGatherToBin={onBinGatherToBin} />
+
       {/* Muster queues */}
-      <section className="rounded-xl border border-zinc-700/60 bg-zinc-900/60 p-4" aria-label={t("troops.training", "Training")}>
+      <section className="rounded-xl border border-zinc-700/60 bg-zinc-900/60 dial-plate" aria-label={t("troops.training", "Training")}>
         <h2 className="text-lg font-bold text-amber-100">{t("troops.training", "Training")}</h2>
         {queue.length === 0 ? (
           <p className="mt-2 text-sm text-zinc-400">
@@ -390,6 +490,7 @@ export default function TroopsTab({ state, now, onMuster }: TroopsTabProps) {
                       min={1}
                       max={2000}
                       value={counts[type]}
+                      placeholder={type === "thunder" || type === "warden" ? "25" : "50"}
                       onChange={(e) => {
                         setCounts((c) => ({ ...c, [type]: e.target.value }));
                         setHint((h) => ({ ...h, [type]: null }));
@@ -412,6 +513,18 @@ export default function TroopsTab({ state, now, onMuster }: TroopsTabProps) {
                     <p role="status" className="mt-2 rounded-lg border border-amber-500/40 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
                       {hint[type]}
                     </p>
+                  )}
+                  {/* The lock hint names the research; the Go button walks
+                      there (owner, Oct 20 2026 — one line, then a Go). */}
+                  {onGoToResearch && hint[type] && TROOP_TIERS.some((tr) => hint[type] === tierLockHint(tr)) && (
+                    <button
+                      type="button"
+                      onClick={onGoToResearch}
+                      data-testid={`go-research-${type}`}
+                      className="btn-std mt-2 w-full rounded-xl border border-amber-300/40 bg-amber-400/15 text-sm font-bold text-amber-100 hover:bg-amber-400/25"
+                    >
+                      {t("troops.goResearch", "Go to Muster research →")}
+                    </button>
                   )}
                   {!hint[type] && (
                     <p className="mt-2 text-xs text-zinc-500">

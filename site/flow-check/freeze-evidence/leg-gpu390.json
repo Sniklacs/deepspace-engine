@@ -1,0 +1,118 @@
+{
+  "leg": "gpu390",
+  "build": "681bc11",
+  "healthBuild": "681bc11",
+  "loggedIn": true,
+  "enteredGround": true,
+  "gpuState": "on",
+  "buffer": {
+    "w": 832,
+    "h": 1681,
+    "scale": 0.8125,
+    "px": 1398592
+  },
+  "idlePicDiff": 0,
+  "samples": [
+    {
+      "t": 1052,
+      "pose": {
+        "x": 0,
+        "z": 122.24,
+        "yaw": 3.14
+      },
+      "body": {
+        "x": 0,
+        "z": 122.24,
+        "vx": 0,
+        "vz": -4.43
+      },
+      "fps": 1,
+      "submitMs": 1,
+      "gpuState": "on"
+    },
+    {
+      "t": 2681,
+      "pose": {
+        "x": 0,
+        "z": 121.67,
+        "yaw": 3.14
+      },
+      "body": {
+        "x": 0,
+        "z": 121.67,
+        "vx": 0,
+        "vz": -6.06
+      },
+      "fps": 1,
+      "submitMs": 1.4,
+      "gpuState": "on"
+    },
+    {
+      "t": 4565,
+      "pose": {
+        "x": 0,
+        "z": 121.01,
+        "yaw": 3.14
+      },
+      "body": {
+        "x": 0,
+        "z": 121.01,
+        "vx": 0,
+        "vz": -6.65
+      },
+      "fps": 1,
+      "submitMs": 1,
+      "gpuState": "on"
+    },
+    {
+      "t": 12556,
+      "pose": {
+        "x": 0,
+        "z": 117.61,
+        "yaw": 3.14
+      },
+      "body": {
+        "x": 0,
+        "z": 117.61,
+        "vx": 0,
+        "vz": -6.27
+      },
+      "fps": 1,
+      "submitMs": 1,
+      "gpuState": "on"
+    }
+  ],
+  "pathM": 4.63,
+  "displacementM": 4.63,
+  "meanSpeedMps": 0.331,
+  "fpsMedian": 1,
+  "submitMsMedian": 1,
+  "raf": {
+    "n": 49,
+    "p50": 900,
+    "p95": 1366.7,
+    "max": 2366.5,
+    "over100msPct": 98,
+    "over500ms": 48
+  },
+  "probeErr": null,
+  "picDiffs": [
+    {
+      "atMs": 4565,
+      "vsPrev": 0.549,
+      "vsFirst": 0.549
+    },
+    {
+      "atMs": 12556,
+      "vsPrev": 0.042,
+      "vsFirst": 0.546
+    },
+    {
+      "atMs": 14000,
+      "vsPrev": 0.028,
+      "vsFirst": 0.552
+    }
+  ],
+  "exceptions": [],
+  "exceptionCount": 0
+}

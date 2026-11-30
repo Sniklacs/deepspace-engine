@@ -9,9 +9,16 @@
 //   • One instance per kind+key. Opening an already-open window focuses it
 //     (un-minimizes, brings to front) instead of duplicating it.
 //   • Windows NEVER auto-close. No backdrop-tap close, no swipe-down close, no
-//     Esc close, no navigation close. Only an explicit close (or minimize)
-//     dismisses a window. The store survives route changes — a window closed
-//     by unmount is not closed at all; it re-renders when its host remounts.
+//     Esc close. Only an explicit close dismisses a window. The store survives
+//     route changes — a window closed by unmount is not closed at all; it
+//     re-renders when its host remounts.
+//   • Windows DO fold on surface changes (owner 2026-11-13 — "the open
+//     windows are actually taking primary; you have to close them to do
+//     anything; they are not working right"): the SCENE is always primary,
+//     so when the player crosses to a different surface (another tab, onto
+//     a ground, off it), every standing window folds to its tray button
+//     via noteShellSurface — parked, never closed, one tap to restore.
+//     On the SAME surface a window stands exactly as the player left it.
 //   • Minimized windows are NOT closed: they park in the tray and restore
 //     exactly where they were.
 //   • Chat is a first-class window ("chat"). Its minimize collapses to the
@@ -25,11 +32,28 @@
 // This store owns chrome state ONLY (open/minimized/z-order/size). Window
 // CONTENT data (chat messages, research state) stays in its own store.
 
-export type WindowKind = "chat" | "satellite-research" | "battle-controls" | "battle-squads" | "battle-enemy-forces";
+export type WindowKind = "chat" | "satellite-research" | "battle-controls" | "battle-squads" | "battle-enemy-forces" | "battle-report" | "comms" | "commands" | "vehicle-fit" | "vehicle-panel" | "belt-stand" | "sector-scan" | "battles" | "rally" | "rallies" | "ship-loadout" | "seat-recovery" | "help-guide" | "officer-course";
 
 export interface WindowProps {
   /** satellite-research: the covered node id, e.g. "rim-3" */
   nodeId?: string;
+  /** vehicle-fit: which machine the fitting window dresses
+   *  ("buggy" | "ship"), and the section it opens on. */
+  vehicleId?: string;
+  vehicleSection?: string;
+  /** vehicle-fit: the tapped machine's REAL motion at the moment the
+   *  radial wheel opened it (scene joinery, Nov 6 2026) — the fitting
+   *  window hands it to the fit verb's field gates, so a machine
+   *  caught rolling refuses refits exactly as the verb rules. Absent
+   *  (the desk, the harness) reads as standing still. */
+  vehicleMoving?: boolean;
+  /** ship-loadout: the door's fitting context (ship-loadout build,
+   *  Nov 21 2026) — the Loadout-page desk is a BASE door (stores pay,
+   *  presets allowed); the ground and helm doors are FIELD doors.
+   *  The window hands it to the fit body as its `atBase` prop, so the
+   *  gates judge by where the player actually opened her. Absent
+   *  reads as field, matching the veh-fit doors. */
+  atBase?: boolean;
   /**
    * BATTLE PINNING (owner doctrine 2026-10-14): a battle-scoped window
    * belongs to ONE battle, keyed by its SceneBattle id. Opening battle B
@@ -39,6 +63,12 @@ export interface WindowProps {
    * as the current battle's (they cannot belong to any other).
    */
   battleId?: string;
+  /** rally: the muster rally this window watches (game/war/rally-muster.ts). */
+  rallyId?: string;
+  /** seat-recovery: the seat the door was tapped from ("ship" | "buggy")
+   *  — the recovery window serves the machine the pilot is SITTING in:
+   *  her tanks are the ledger, her refuel is the verb's target. */
+  seatVehicle?: string;
 }
 
 export interface WindowInstance {
@@ -63,9 +93,13 @@ export interface WindowInstance {
   opacity: number | null;
 }
 
-/** Minimum window size — below this the content is unusable. */
-export const WIN_MIN_W = 300;
-export const WIN_MIN_H = 240;
+/** Minimum window size — below this the content is unusable. The
+ *  floor dropped Nov 6 2026 (owner device grade): at 300×240 a
+ *  "small" window on a 412px phone was still three quarters of the
+ *  screen — the grip must be able to make a window genuinely small.
+ *  Content scrolls inside the frame (Window Law), so small is safe. */
+export const WIN_MIN_W = 240;
+export const WIN_MIN_H = 176;
 
 interface WindowState {
   windows: WindowInstance[];
@@ -278,6 +312,87 @@ function defaultTitle(kind: WindowKind): { titleKey: string; titleFallback: stri
       return { titleKey: "windows.battleSquadsTitle", titleFallback: "Squads" };
     case "battle-enemy-forces":
       return { titleKey: "windows.battleEnemyForcesTitle", titleFallback: "Enemy Forces" };
+    case "battle-report":
+      return { titleKey: "windows.battleReportTitle", titleFallback: "After-action report" };
+    case "comms":
+      return { titleKey: "comms.title", titleFallback: "Comms" };
+    case "commands":
+      // THE COMMANDS WINDOW (owner 2026-11-11): "commands"/"help" opens
+      // the full list — standard + the player's own — readable anytime,
+      // mid-battle included. Its body reads device-local data only.
+      return { titleKey: "cmd.windowTitle", titleFallback: "Commands" };
+    case "vehicle-fit":
+      return { titleKey: "vehicle.windowTitle", titleFallback: "Vehicle loadout" };
+    case "ship-loadout":
+      // THE SHIP'S OWN LOADOUT (ship-loadout build, Nov 21 2026): the
+      // command ship's fitting home — the as-fitted read (mass, speed,
+      // power, hold) over the standing fitting body. The buggy keeps
+      // "vehicle-fit"; the ship stands here alone (the modular law).
+      return { titleKey: "windows.shipLoadoutTitle", titleFallback: "Ship loadout" };
+    case "seat-recovery":
+      // THE SEAT'S RECOVERY (pilot-recovery fix, Nov 21 2026): the
+      // stranded pilot's own window — Refuel / Call carrier / Tow,
+      // opened by the Recovery door standing in the seat stack. The
+      // verbs always lived in the fitting body, two windows deep
+      // behind labels that never said rescue; a man in a dead ship
+      // could not find them (Hans, twice in one day). This window is
+      // the seat's own door to the same judges.
+      return { titleKey: "windows.seatRecoveryTitle", titleFallback: "Recovery" };
+    case "help-guide":
+      // THE HELP GUIDE (owner, Nov 22 2026): the helm officer's own
+      // window — search the destination index, get directed to the
+      // spot. Opened only by the player's tap on his standing figure;
+      // it never opens itself.
+      return { titleKey: "help.guideTitle", titleFallback: "Helm Officer — Help" };
+    case "officer-course":
+      // THE OFFICER'S COURSE (owner, Nov 22 2026): the queue he keeps
+      // — goal at the top, steps DONE / RUNNING / NEXT / WAITING.
+      return { titleKey: "help.courseTitle", titleFallback: "My Course" };
+    case "vehicle-panel":
+      // THE MACHINES WINDOW (Nov 10 2026): the ground's standing
+      // vehicle panel, demoted to a window the player opens by hand.
+      // Its FRAME is hosted by GroundView (the content is ground-local
+      // truth); this store still owns its chrome state.
+      return { titleKey: "veh.title", titleFallback: "Machines" };
+    case "battles":
+      // THE BATTLES WINDOW (owner 2026-11-11/12): the floating Battles
+      // button's window — every battle the player has going, joinable
+      // from its rows. It is NOT a battle-scoped window (no battleId
+      // pinning, no exclusivity parking, never dumped by a battle's
+      // exit): it is the hub the commander jumps BETWEEN battles from,
+      // so it outlives any one of them.
+      return { titleKey: "windows.battlesTitle", titleFallback: "Battles" };
+    case "belt-stand":
+      // THE BELT STAND (Nov 11 2026): the orbit belt surface, demoted
+      // from a fixed centre-column frame to a window the player can
+      // drag, fold and close. It DEFAULTS OPEN in orbit (belt work is
+      // the point of being up there) — GroundView owns that open and
+      // the per-stay close sweep; this store owns its chrome state.
+      // The frame bar names the surface; the stand's own header
+      // inside keeps naming the CURRENT belt.
+      return { titleKey: "belt.title", titleFallback: "Asteroid belts" };
+    case "sector-scan":
+      // THE SECTOR SCAN (Nov 21 2026): the mass/gravity read of the
+      // sector the ship stands in — space warfare's foundation
+      // layer. A ship instrument: GroundView owns its opens (the
+      // Scan rail tab while seated; auto-open on a belt transit and
+      // on arrival, the belt stand's stay pattern); this store owns
+      // its chrome state like every window's.
+      return { titleKey: "scan.title", titleFallback: "Sector scan" };
+    case "rally":
+      // THE RALLY WINDOW (Nov 11 2026): the live muster — roster, every
+      // member's forces, the clock while it runs, and NO timer at all
+      // once the rally stands in the field.
+      return { titleKey: "rally.title", titleFallback: "Rally" };
+    case "rallies":
+      // THE RALLIES WINDOW (owner 2026-11-20): the hub over EVERY
+      // rally standing — being called, crossing, or in the field,
+      // muster and war rallies on one list — the floating Rallies
+      // button's window, the Battles hub's sibling. Like "battles" it
+      // is a hub, not a scoped window: it outlives any one rally and
+      // is never dumped by a rally's end; its rows open the per-rally
+      // detail window (kind "rally") or the rally board.
+      return { titleKey: "ralliesWin.title", titleFallback: "Rallies" };
   }
 }
 
@@ -448,6 +563,50 @@ export function closeOtherBattleWindows(battleId: string): void {
   emit();
 }
 
+/**
+ * THE SURFACE LEDGER (owner 2026-11-13, the window-priority ruling):
+ * the shell notes the surface the player stands on (play.tsx derives
+ * it from the tab + whether a ground stands). The FIRST note only
+ * records — a fresh mount folds nothing. When the noted surface
+ * CHANGES, every standing window folds to its tray button: a window
+ * stands where the player left it only on the surface he left it on;
+ * crossing to a new surface starts clean, with the tray holding
+ * what's parked. Folding is not closing — every window restores
+ * exactly, size/position/opacity untouched. Chat follows its standing
+ * fold rule (WindowHost): its minimized face is the ChatDock bar, so
+ * a surface change puts it back on the dock (its window closes; the
+ * dock stands, as always). GroundView-hosted kinds (vehicle-panel,
+ * belt-stand) are governed by their hosts' own entry/stay sweeps and
+ * are NOT folded here — the ground IS their surface.
+ */
+let shellSurface: string | null = null;
+
+export function noteShellSurface(surface: string): void {
+  if (shellSurface === surface) return;
+  const first = shellSurface === null;
+  shellSurface = surface;
+  if (first) return;
+  let changed = false;
+  const next: WindowInstance[] = [];
+  for (const w of state.windows) {
+    if (w.minimized || w.kind === "vehicle-panel" || w.kind === "belt-stand") {
+      next.push(w);
+      continue;
+    }
+    changed = true;
+    if (w.kind === "chat") continue; // folds to the dock: the window goes, the dock stands
+    next.push({ ...w, minimized: true });
+  }
+  if (!changed) return;
+  state = { ...state, windows: next };
+  emit();
+}
+
+/** Test/utility: forget the noted shell surface (test isolation). */
+export function resetShellSurface(): void {
+  shellSurface = null;
+}
+
 /** Park a window in the tray. The window is NOT closed. */
 export function minimizeWindow(id: string): void {
   const w = state.windows.find((x) => x.id === id);
@@ -545,8 +704,24 @@ export function moveWindow(id: string, x: number, y: number, persist = true): vo
   // the window on screen.
   const sx = Math.round(x / WIN_SNAP_GRID) * WIN_SNAP_GRID;
   const sy = Math.round(y / WIN_SNAP_GRID) * WIN_SNAP_GRID;
+  let clampedX = Math.min(Math.max(sx, -vw + 96), vw - 96);
+  // THE PHONE-WIDE FRAME (machines-window build, Nov 10 2026): a
+  // frame that nearly fills the viewport's width — the phone default
+  // IS vw − 16 — cannot travel sideways without pushing its own
+  // title-bar chrome off the glass: dragged +52 px on a 390 px phone,
+  // the Machines window's ✕ sat past the screen's edge and the window
+  // could not be closed until dragged back (proof drive, run 1). The
+  // Window Law's handle is that chrome; when the frame is nearly
+  // viewport-wide its whole title bar stays on the glass — it can
+  // still sink and rise freely, and narrower frames keep the EVE
+  // overhang above untouched. The frame pins its on-screen size at
+  // drag start, so size is known on every title drag.
+  const frameW = win.size?.w ?? 0;
+  if (frameW > vw - 64) {
+    clampedX = Math.min(Math.max(clampedX, 160 - frameW), vw - frameW);
+  }
   const pos = {
-    x: Math.round(Math.min(Math.max(sx, -vw + 96), vw - 96)),
+    x: Math.round(clampedX),
     y: Math.round(Math.min(Math.max(sy, 0), vh - 96)),
   };
   rememberPos(win.kind, pos, persist);
@@ -618,6 +793,7 @@ export function minimizedWindows(): WindowInstance[] {
 /** Test/utility: reset the registry (used by tests and sign-out). */
 export function resetWindows(): void {
   state = initialState;
+  shellSurface = null;
   rememberedSizes.clear();
   rememberedPositions.clear();
   rememberedOpacities.clear();

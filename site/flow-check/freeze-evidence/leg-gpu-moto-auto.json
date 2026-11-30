@@ -1,0 +1,306 @@
+{
+  "leg": "gpu-moto-auto",
+  "build": "138ae37",
+  "healthBuild": "138ae37",
+  "loggedIn": true,
+  "enteredGround": true,
+  "gpuState": "on",
+  "buffer": {
+    "w": 720,
+    "h": 1528,
+    "scale": 1,
+    "px": 1100160
+  },
+  "autoSteps": [
+    {
+      "t": 5200,
+      "autoCap": 1000000,
+      "cap": 1000000,
+      "bufferPx": 998816,
+      "fps": 2
+    },
+    {
+      "t": 8298,
+      "autoCap": 700000,
+      "cap": 700000,
+      "bufferPx": 699132,
+      "fps": 2
+    },
+    {
+      "t": 11368,
+      "autoCap": 500000,
+      "cap": 500000,
+      "bufferPx": 499550,
+      "fps": 3
+    },
+    {
+      "t": 14172,
+      "autoCap": 350000,
+      "cap": 350000,
+      "bufferPx": 349566,
+      "fps": 3
+    },
+    {
+      "t": 14172,
+      "autoCap": 350000,
+      "cap": 350000,
+      "bufferPx": 349566,
+      "fps": 3,
+      "floor": true
+    }
+  ],
+  "bufferAfterAuto": {
+    "w": 406,
+    "h": 861,
+    "scale": 0.5638888888888889,
+    "px": 349566
+  },
+  "idlePicDiff": 0,
+  "samples": [
+    {
+      "t": 1000,
+      "phase": "W",
+      "pose": {
+        "x": 0,
+        "z": 121.97,
+        "yaw": 3.14
+      },
+      "body": {
+        "x": 0,
+        "z": 121.97,
+        "vx": 0,
+        "vz": -5.44
+      },
+      "fps": 3,
+      "submitMs": 3.7,
+      "gpuState": "on",
+      "autoCap": 350000,
+      "cap": 350000
+    },
+    {
+      "t": 2183,
+      "phase": "W",
+      "pose": {
+        "x": 0,
+        "z": 121.01,
+        "yaw": 3.14
+      },
+      "body": {
+        "x": 0,
+        "z": 121.01,
+        "vx": 0,
+        "vz": -6.65
+      },
+      "fps": 2,
+      "submitMs": 4.3,
+      "gpuState": "on",
+      "autoCap": 350000,
+      "cap": 350000
+    },
+    {
+      "t": 3396,
+      "phase": "W",
+      "pose": {
+        "x": 0,
+        "z": 119.98,
+        "yaw": 3.14
+      },
+      "body": {
+        "x": 0,
+        "z": 119.98,
+        "vx": 0,
+        "vz": -6.93
+      },
+      "fps": 3,
+      "submitMs": 4.4,
+      "gpuState": "on",
+      "autoCap": 350000,
+      "cap": 350000
+    },
+    {
+      "t": 4423,
+      "phase": "W",
+      "pose": {
+        "x": 0,
+        "z": 118.59,
+        "yaw": 3.14
+      },
+      "body": {
+        "x": 0,
+        "z": 118.59,
+        "vx": 0,
+        "vz": -6.91
+      },
+      "fps": 3,
+      "submitMs": 7.9,
+      "gpuState": "on",
+      "autoCap": 350000,
+      "cap": 350000
+    },
+    {
+      "t": 5817,
+      "phase": "W",
+      "pose": {
+        "x": 0,
+        "z": 117.61,
+        "yaw": 3.14
+      },
+      "body": {
+        "x": 0,
+        "z": 117.61,
+        "vx": 0,
+        "vz": -6.27
+      },
+      "fps": 2,
+      "submitMs": 3.9,
+      "gpuState": "on",
+      "autoCap": 350000,
+      "cap": 350000
+    },
+    {
+      "t": 9790,
+      "phase": "W",
+      "pose": {
+        "x": 0,
+        "z": 115.44,
+        "yaw": 3.14
+      },
+      "body": {
+        "x": 0,
+        "z": 115.44,
+        "vx": 0,
+        "vz": -3.89
+      },
+      "fps": 3,
+      "submitMs": 3.5,
+      "gpuState": "on",
+      "autoCap": 350000,
+      "cap": 350000
+    },
+    {
+      "t": 10911,
+      "phase": "S",
+      "pose": {
+        "x": 0,
+        "z": 114.91,
+        "yaw": 3.14
+      },
+      "body": {
+        "x": 0,
+        "z": 114.91,
+        "vx": 0,
+        "vz": 1.92
+      },
+      "fps": 3,
+      "submitMs": 3.1,
+      "gpuState": "on",
+      "autoCap": 350000,
+      "cap": 350000
+    },
+    {
+      "t": 15188,
+      "phase": "S",
+      "pose": {
+        "x": 0,
+        "z": 117.83,
+        "yaw": 3.14
+      },
+      "body": {
+        "x": 0,
+        "z": 117.83,
+        "vx": 0,
+        "vz": 7.08
+      },
+      "fps": 2,
+      "submitMs": 2.3,
+      "gpuState": "on",
+      "autoCap": 350000,
+      "cap": 350000
+    },
+    {
+      "t": 19016,
+      "phase": "S",
+      "pose": {
+        "x": 0,
+        "z": 120.63,
+        "yaw": 3.14
+      },
+      "body": {
+        "x": 0,
+        "z": 120.63,
+        "vx": 0,
+        "vz": 6.99
+      },
+      "fps": 2,
+      "submitMs": 4.2,
+      "gpuState": "on",
+      "autoCap": 350000,
+      "cap": 350000
+    },
+    {
+      "t": 20097,
+      "phase": "S",
+      "pose": {
+        "x": 0,
+        "z": 122.03,
+        "yaw": 3.14
+      },
+      "body": {
+        "x": 0,
+        "z": 122.03,
+        "vx": 0,
+        "vz": 6.99
+      },
+      "fps": 3,
+      "submitMs": 1.2,
+      "gpuState": "on",
+      "autoCap": 350000,
+      "cap": 350000
+    }
+  ],
+  "pathM": 14.18,
+  "displacementM": 0.06,
+  "meanSpeedMps": 0.709,
+  "pathW": 6.53,
+  "pathS": 7.12,
+  "fpsMedian": 3,
+  "submitMsMedian": 3.9,
+  "raf": {
+    "n": 84,
+    "p50": 400,
+    "p95": 599.9,
+    "max": 683.3,
+    "over100msPct": 98.8,
+    "over500ms": 11
+  },
+  "probeErr": "CDP timeout: Runtime.evaluate (page wedged? dialog open? renderer stuck?)",
+  "picDiffs": [
+    {
+      "atMs": 5817,
+      "vsPrev": 0.186,
+      "vsFirst": 0.186
+    },
+    {
+      "atMs": 10911,
+      "vsPrev": 0.053,
+      "vsFirst": 0.191
+    },
+    {
+      "atMs": 15188,
+      "vsPrev": 0.06,
+      "vsFirst": 0.19
+    },
+    {
+      "atMs": 20097,
+      "vsPrev": 0.151,
+      "vsFirst": 0.105
+    },
+    {
+      "atMs": 20000,
+      "vsPrev": 0.025,
+      "vsFirst": 0.105
+    }
+  ],
+  "exceptions": [],
+  "exceptionCount": 0
+}

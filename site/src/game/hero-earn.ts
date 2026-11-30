@@ -13,7 +13,9 @@
 //   • DEED EVALUATION — the §3.1 conditions read monotonic counters
 //     (`state.heroDeedProgress`), the engine's contributionScore (injected
 //     by the caller — this module never imports engine.ts), and the
-//     revelation codex counters. Conditions whose event streams don't
+//     deed ledger itself (the deed-count deeds measure completed
+//     family deeds — deeds earn heroes, never codices; owner
+//     2026-10-23). Conditions whose event streams don't
 //     exist yet (hauls, shield assists, escorts, purifies, climax windows,
 //     History firsts) read counters that sit at zero until the war layer
 //     feeds them via noteWarEvent — the evaluator is already complete.
@@ -42,10 +44,13 @@
 import {
   DEED_BY_ID,
   DEED_CATALOG,
+  DEED_COUNT_THRESHOLDS,
   HERO_BY_ID,
   HEROES_CONFIG,
+  REVELATION_DEED_FAMILY,
   type HeroDeed,
   type HeroDeedProgress,
+  type HeroDeedRecord,
   type HeroDef,
 } from "./heroes-data";
 import {
@@ -54,8 +59,11 @@ import {
   newHeroUnit,
   type HeroUnit,
 } from "./hero-xp";
+import { ADJUTANT_POSTING, adjutantForRace, isAdjutantId } from "./adjutant";
 import { leaderLevel } from "./leader-xp";
+import { accrueEscortExperience, ESCORT_CONFIG } from "./escort";
 import { FAVOR_THRESHOLDS } from "./daily";
+import { buildingTier } from "./building-tiers";
 import { ensureOracles, oracleForRace, type OraclesState } from "./oracles";
 import type { GameState, Leader } from "./types";
 import type { Battle, BattleSide } from "./war/war-types";
@@ -148,8 +156,14 @@ export function freshHeroDeedProgress(): HeroDeedProgress {
 
 /** Backfill every hero-earn field on a (possibly legacy) save. Idempotent. */
 export function ensureHeroEarn(state: GameState): void {
+  // SCAR SWEEP (Nov 23 2026, timer re-hunt): the ledgers stay
+  // append-only for every READABLE record — a non-object entry is not
+  // a record, and one left standing threw in recordDeedId's walks and
+  // killed every state read behind it. Strike only the unreadable.
   if (!Array.isArray(state.heroDeeds)) state.heroDeeds = [];
+  else state.heroDeeds = state.heroDeeds.filter((r) => !!r && typeof r === "object");
   if (!Array.isArray(state.earnedHeroes)) state.earnedHeroes = [];
+  else state.earnedHeroes = state.earnedHeroes.filter((h) => !!h && typeof h === "object");
   if (!state.heroXpCaps || typeof state.heroXpCaps !== "object") state.heroXpCaps = {};
   if (!state.heroBattleGrants || typeof state.heroBattleGrants !== "object") state.heroBattleGrants = {};
   if (!state.heroEventIds || typeof state.heroEventIds !== "object") state.heroEventIds = {};
@@ -175,16 +189,42 @@ function logLine(state: GameState, line: string): void {
 // ============================================================================
 // §3 THE LEDGER — completions, claims, vouches, grants.
 // ============================================================================
+/** Deed ids retired 2026-10-23 when the codex gates left the earn path
+ *  (owner: heroes are never earned by codices) → their re-founded
+ *  successors. READ-TIME ONLY: the ledger is append-only and auditable
+ *  (R1), so a completion or claim latched under an old id still proves
+ *  its successor deed — heroes earned under the old deeds stay earned
+ *  (the no-nerf law), and a champion left unclaimed stays claimable.
+ *  Nothing is rewritten in the player's record; the original entries
+ *  stand exactly as they were stamped. */
+const LEGACY_DEED_ALIASES: Readonly<Record<string, string>> = {
+  hero_codex_scholar: "hero_deed_scholar",
+  hero_legend_codex: "hero_legend_deeds",
+};
+
+/** The deed a ledger record proves — its own id, resolved through the
+ *  legacy aliases so retired ids still speak for their successors. */
+function recordDeedId(r: HeroDeedRecord): string {
+  return LEGACY_DEED_ALIASES[r.deedId] ?? r.deedId;
+}
+
 /** Has this deed's condition ever latched for this colony? */
 export function deedCompleted(state: GameState, deedId: string): boolean {
   ensureHeroEarn(state);
-  return state.heroDeeds!.some((r) => r.deedId === deedId && !r.grant);
+  return state.heroDeeds!.some((r) => recordDeedId(r) === deedId && !r.grant);
 }
 
 /** Has this deed's champion already been named (or auto-granted)? */
 export function deedClaimed(state: GameState, deedId: string): boolean {
   ensureHeroEarn(state);
-  return state.heroDeeds!.some((r) => r.deedId === deedId && r.grant);
+  return state.heroDeeds!.some((r) => recordDeedId(r) === deedId && r.grant);
+}
+
+/** How many of the revelation family's deeds this colony has completed —
+ *  the deed-count deeds' only measure (deeds themselves, never codices). */
+export function completedFamilyDeedCount(state: GameState): number {
+  ensureHeroEarn(state);
+  return REVELATION_DEED_FAMILY.filter((id) => deedCompleted(state, id)).length;
 }
 
 /** The colony's live-earned instance of a hero, if it stands in the roster. */
@@ -211,6 +251,102 @@ function grantHero(
 }
 
 /**
+ * THE ADJUTANT'S POSTING (owner directive, Nov 1 2026) — the ONE hero who
+ * does not pass through the earn doors: he is ASSIGNED STAFF, a veteran
+ * adjutant posted to a new commander at founding. The write is shaped
+ * exactly like a grant (roster unit + ledger record + chronicle receipt)
+ * so every downstream reader — the Hall, the escort pool, the audit —
+ * sees him the same way it sees an earned hero; the stamp is the
+ * posting, never a deed, and the stamp is NOT in DEED_CATALOG, so he
+ * counts toward no deed family, threshold, or claim.
+ *
+ * PER-RACE POSTINGS + THE CORRECTION (owner ruling, Nov 12 2026, as
+ * corrected by the owner the same day): the posting belongs to the
+ * COLONY'S RACE — keyed off state.race, the very field engine.newGame
+ * stamped at founding from the race the world itself allowed (api.ts
+ * createGameFn enforces the world's lock on that same value). There is
+ * NO grandfathering: an earlier design posted ONE adjutant (Vaskar) to
+ * every colony, and Hans struck that down — "If I'm on a Gray planet I
+ * want a Gray adjutant; if I'm on a Nephilim planet I want a Nephilim
+ * adjutant." So this is an ENSURE, not a one-time grant:
+ *   · no adjutant held → post the race's own (the founding write).
+ *   · the race's own held → stand pat (returns false).
+ *   · ANOTHER race's adjutant held → CORRECT THE POSTING: the foreign
+ *     adjutant is RECALLED — his roster unit is removed (he was
+ *     assigned staff, never bought or earned, so no player property
+ *     is destroyed; his historical posting record STAYS in the ledger
+ *     below, history is not rewritten), any field post he held
+ *     transfers to the incoming adjutant, and the race's own adjutant
+ *     is posted with a ledger record (evidence "posting corrected")
+ *     and a chronicle line naming the correction.
+ * A colony holds exactly one adjutant — its own race's. Returns true
+ * when this call posted or corrected the posting. A state with no race
+ * stamped yet (a blank, un-founded slot) is never posted to.
+ */
+export function grantAdjutantPosting(state: GameState, now: number): boolean {
+  ensureHeroEarn(state);
+  if (!state.race) return false;
+  const record = adjutantForRace(state.race);
+  const def = record.def;
+  const held = state.earnedHeroes!.filter((h) => isAdjutantId(h.id));
+  const wrong = held.filter((h) => h.id !== def.id);
+  if (wrong.length === 0) {
+    if (held.length > 0) return false; // the race's own adjutant already stands posted
+    const unit = newHeroUnit(def, ADJUTANT_POSTING, now);
+    state.earnedHeroes!.push(unit);
+    state.heroDeeds!.push({
+      deedId: ADJUTANT_POSTING,
+      heroId: def.id,
+      grant: true,
+      at: now,
+      evidence: "founding",
+    });
+    logLine(
+      state,
+      `📜 ${def.name} reports for duty — your adjutant, posted by the Host at your founding. Assigned, never bought.`,
+    );
+    return true;
+  }
+  // ── THE CORRECTION: recall the foreign posting, post the race's own. ──
+  const wrongIds = new Set(wrong.map((h) => h.id));
+  const recalledNames = wrong.map((h) => h.name).join(", ");
+  state.earnedHeroes = state.earnedHeroes!.filter((h) => !wrongIds.has(h.id));
+  if (!state.earnedHeroes.some((h) => h.id === def.id)) {
+    state.earnedHeroes.push(newHeroUnit(def, ADJUTANT_POSTING, now));
+  }
+  // A field post the recalled adjutant held (the Helm above all) passes
+  // to the incoming adjutant — the post belongs to the colony, not the
+  // man. One hero, one field: a doubled transfer keeps the first post.
+  if (state.escortAssignments) {
+    const next: Record<string, string | null> = { ...state.escortAssignments };
+    for (const f of Object.keys(next)) {
+      const v = next[f];
+      if (v && wrongIds.has(v)) next[f] = def.id;
+    }
+    let seen = false;
+    for (const f of Object.keys(next)) {
+      if (next[f] === def.id) {
+        if (seen) next[f] = null;
+        else seen = true;
+      }
+    }
+    state.escortAssignments = next as GameState["escortAssignments"];
+  }
+  state.heroDeeds!.push({
+    deedId: ADJUTANT_POSTING,
+    heroId: def.id,
+    grant: true,
+    at: now,
+    evidence: "posting corrected",
+  });
+  logLine(
+    state,
+    `📜 Posting corrected — ${recalledNames} is recalled, and ${def.name} reports for duty as your adjutant: this colony's own. Assigned, never bought.`,
+  );
+  return true;
+}
+
+/**
  * Latch a deed completion. Single-hero pools grant their hero immediately
  * (no choice exists to make); multi-hero pools wait for claimHeroFromDeed;
  * empty pools are milestones. Participant heroes earn the published
@@ -226,7 +362,13 @@ function completeDeed(
   state.heroDeeds!.push({ deedId: deed.id, heroId: null, grant: false, at: now, evidence });
   for (const id of participantHeroIds) {
     const unit = earnedHero(state, id);
-    if (unit) grantHeroXpTo(unit, HERO_XP_SOURCES.heroDeedOrFirst, now, state.heroXpCaps!);
+    if (unit) {
+      const g = grantHeroXpTo(unit, HERO_XP_SOURCES.heroDeedOrFirst, now, state.heroXpCaps!);
+      // ESCORT SEASONING (owner 2026-10-22): the hero's growth feeds
+      // their locked-in escort track (escort.ts) — deeds witnessed are
+      // experience, and experience is what seasons an Escort.
+      if (g.granted > 0) accrueEscortExperience(unit, g.granted * ESCORT_CONFIG.xpFromHeroXp, null);
+    }
   }
   let grantedHeroId: string | null = null;
   if (deed.unlocks.length === 1) {
@@ -261,6 +403,13 @@ function deedConditionMet(state: GameState, deedId: string, contributionScore: n
       return p.hauls >= 10;
     case "hero_contribution_50":
       return contributionScore !== undefined && contributionScore >= 50;
+    case "hero_lab_tier_2":
+      // The Second Bench (owner 2026-10-23): Vesper answers when the
+      // colony's Lab stands at Tier 2. Reads the STORED tier — advance()
+      // resolves finished tier builds (resolveBuildingTiers) BEFORE this
+      // tick runs, so the deed latches on the same read that lands the
+      // tier, with no second hook.
+      return buildingTier(state, "lab") >= 2;
     case "hero_weeks_4":
       return p.warWeeks.length >= 4;
     case "hero_capture_1":
@@ -273,8 +422,8 @@ function deedConditionMet(state: GameState, deedId: string, contributionScore: n
       return p.comebackActions >= 1;
     case "hero_contribution_150":
       return contributionScore !== undefined && contributionScore >= 150;
-    case "hero_codex_scholar":
-      return (state.revelationCounters?.codicesEarnedByDeeds ?? 0) >= 20;
+    case "hero_deed_scholar":
+      return completedFamilyDeedCount(state) >= (DEED_COUNT_THRESHOLDS[deedId] ?? Number.POSITIVE_INFINITY);
     case "hero_purify_5":
       return p.purifies >= 5;
     case "hero_first_of_cycle":
@@ -283,8 +432,8 @@ function deedConditionMet(state: GameState, deedId: string, contributionScore: n
       return p.climaxWindows >= 3;
     case "hero_contribution_400":
       return contributionScore !== undefined && contributionScore >= 400;
-    case "hero_legend_codex":
-      return (state.revelationCounters?.codicesEarnedByDeeds ?? 0) >= 40;
+    case "hero_legend_deeds":
+      return completedFamilyDeedCount(state) >= (DEED_COUNT_THRESHOLDS[deedId] ?? Number.POSITIVE_INFINITY);
     default:
       return false;
   }
@@ -518,7 +667,12 @@ export function battleEarnFacts(state: GameState, battle: Battle): BattleEarnFac
   } else if (
     battle.defender.colonyId === "chorus-site" ||
     battle.attacker.colonyId === "chorus-site" ||
-    battle.defender.colonyId.startsWith("chorus-")
+    battle.defender.colonyId.startsWith("chorus-") ||
+    // A Chorus STRIKE (chorus-strike.ts): the Chorus force ATTACKS and
+    // this colony defends. The chorusForce lookup below already reads
+    // the attacker side for the grade; the kind must agree, or a
+    // strike files as a "pvp" fight with no grade and no dust truth.
+    battle.attacker.colonyId.startsWith("chorus-")
   ) {
     kind = "chorus-raid";
   } else {
@@ -598,7 +752,11 @@ function grantBattleHeroXp(state: GameState, facts: BattleEarnFacts, now: number
     let amount = facts.won ? HERO_XP_SOURCES.marchWin : HERO_XP_SOURCES.marchLoss;
     if (facts.isCapture) amount += HERO_XP_SOURCES.capture;
     if (facts.isComeback) amount += HERO_XP_SOURCES.comeback;
-    grantHeroXpTo(unit, amount, now, state.heroXpCaps!);
+    const g = grantHeroXpTo(unit, amount, now, state.heroXpCaps!);
+    // ESCORT SEASONING (owner 2026-10-22): battle experience seasons
+    // the hero's BATTLE line (escort.ts) — focused battle work grows
+    // it fast; spreading across lines splits it (the trade-off).
+    if (g.granted > 0) accrueEscortExperience(unit, g.granted * ESCORT_CONFIG.xpFromHeroXp, "battle");
   }
 }
 
@@ -637,7 +795,7 @@ export interface HeroEarnSummary {
  * battles, stamp each once, fold its facts, pay hero XP, compute the
  * commanding leader's grant intent, and evaluate deeds (battle-triggered
  * completions pay their witnesses the deed XP). A final threshold pass
- * latches contribution/codex deeds that ripened outside battle. The
+ * latches contribution/deed-count deeds that ripened outside battle. The
  * caller applies `leaderGrants` through the engine's own grantXpTo.
  */
 export function processHeroEarn(
@@ -652,6 +810,11 @@ export function processHeroEarn(
     if (!b || b.status !== "resolved" || !b.result) continue;
     if (state.heroBattleGrants![b.id]) continue;
     state.heroBattleGrants![b.id] = true;
+    // SETTLE ISOLATION (Nov 23 2026): a battle whose facts cannot be
+    // reckoned (scarred sides) earns nothing and must never abort the
+    // advance. The grant stamp above is already latched — exactly the
+    // pre-existing "processed" mark — so it can never pay twice.
+    try {
     const facts = battleEarnFacts(state, b);
     if (!facts) continue;
     summary.battlesProcessed += 1;
@@ -683,6 +846,9 @@ export function processHeroEarn(
     });
     summary.deedsCompleted.push(...ev.completed);
     summary.heroesGranted.push(...ev.granted);
+    } catch (err) {
+      console.error(`[advance] hero earn failed for battle ${b.id}; stamped processed, no earn:`, (err as Error)?.message || err);
+    }
   }
   const ev = evaluateHeroDeeds(state, now, { contributionScore: opts?.contributionScore, evidence: "advance" });
   summary.deedsCompleted.push(...ev.completed);

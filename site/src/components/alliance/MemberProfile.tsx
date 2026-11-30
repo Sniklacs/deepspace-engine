@@ -22,6 +22,9 @@ import {
 } from "../../game/api";
 import type { GameResult } from "../../game/api";
 import { MemberAvatar, bustAvatarCache } from "./MemberAvatar";
+import { useT } from "../i18n/I18n";
+import { useSheetMobility } from "../use-sheet-mobility";
+import type { PanelRect } from "../../game/windows/sheet-mobility";
 
 const ROLE_LABEL: Record<string, string> = { leader: "Leader", officer: "Officer", member: "Member" };
 
@@ -59,6 +62,7 @@ function downscaleImage(file: File): Promise<string> {
 
 const ALL_PERMISSIONS: { key: AlliancePermission; label: string; blurb: string }[] = [
   { key: "doctrines", label: "Doctrines", blurb: "View the alliance doctrine library" },
+  { key: "diplomacy", label: "Diplomacy", blurb: "Work the stance book — set pacts and war status through their diplomat" },
 ];
 
 export function MemberProfile({
@@ -126,6 +130,18 @@ export function MemberProfile({
     );
   };
 
+  const t = useT();
+  // MOVABLE + SHRINKABLE (owner 2026-10-24): drag by the header row,
+  // park to the header bar with the − button; remembered for the session.
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const mobility = useSheetMobility("member-profile", { grabH: 96, onFlingClose: onClose });
+  const getRect = (): PanelRect | null => {
+    const r = panelRef.current?.getBoundingClientRect();
+    return r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
+  };
+  const drag = mobility.dragProps(getRect);
+  const minimized = mobility.minimized;
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center"
@@ -133,10 +149,13 @@ export function MemberProfile({
       data-testid="member-profile"
     >
       <div
+        ref={panelRef}
+        data-minimized={minimized || undefined}
         className="w-full max-w-sm rounded-t-2xl border border-line bg-surf-1 p-5 sm:rounded-2xl"
+        style={{ transform: `translate(${mobility.dx}px, ${mobility.dy}px)` }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex cursor-grab touch-none items-start justify-between gap-3 active:cursor-grabbing" {...drag}>
           <div className="flex items-center gap-3">
             <MemberAvatar member={member} token={token} size={56} />
             <div>
@@ -147,16 +166,28 @@ export function MemberProfile({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close profile"
-            className="flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-line px-2 py-1 text-sm text-text-2"
-          >
-            ✕
-          </button>
+          <div className="flex flex-none items-center gap-2">
+            <button
+              type="button"
+              onClick={() => mobility.setMinimized(!minimized)}
+              aria-label={minimized ? t("sheet.restore") : t("sheet.minimize")}
+              data-testid={minimized ? "member-restore" : "member-minimize"}
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-line px-2 py-1 text-sm text-text-2"
+            >
+              {minimized ? "▢" : "−"}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close profile"
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-line px-2 py-1 text-sm text-text-2"
+            >
+              ✕
+            </button>
+          </div>
         </div>
-
+        {!minimized && (
+        <>
         {/* service record — what they've given the war band */}
         <div className="mt-4 rounded-xl border border-line bg-surf-2 p-3">
           <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-text-3">Service record</p>
@@ -268,6 +299,8 @@ export function MemberProfile({
         )}
 
         {saving && <p className="mt-2 text-center text-xs text-text-3">Saving…</p>}
+        </>
+        )}
       </div>
     </div>
   );

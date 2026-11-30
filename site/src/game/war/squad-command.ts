@@ -12,8 +12,10 @@
 // Linked squads carry a bullseye marker. Unlinked squads follow the war
 // room formation by default, or cover a linked squad in manual mode.
 
+import { troopRangeM } from "./troops";
+
 /** Fire discipline per squad. "free" is the default — weapons live. */
-export type SquadFireMode = "stop" | "hold" | "cease" | "free" | "bombard";
+export type SquadFireMode = "stop" | "hold" | "cease" | "free" | "return" | "bombard";
 
 export const FIRE_MODES: {
   id: SquadFireMode;
@@ -25,6 +27,10 @@ export const FIRE_MODES: {
   { id: "hold", label: "Hold Fire", glyph: "🔇", desc: "Hold fire until ordered otherwise" },
   { id: "cease", label: "Cease Fire", glyph: "✋", desc: "Cease fire — standing order" },
   { id: "free", label: "Weapons Free", glyph: "🔥", desc: "Engage any target in range" },
+  // RETURN FIRE (owner 2026-11-11): the discipline Hans ordered by
+  // voice — hold fire until fired upon, then answer. The scene's fire
+  // tick reads the squad's under-fire stamp.
+  { id: "return", label: "Return Fire", glyph: "↩️", desc: "Hold fire until fired upon — then answer" },
   { id: "bombard", label: "Bombard", glyph: "💥", desc: "Maximum fire — everything, now" },
 ];
 
@@ -37,24 +43,27 @@ export function fireModeGlyph(id: SquadFireMode): string {
 }
 
 /**
- * Design-default weapon ranges in meters (owner 2026-10-12). Hold-fire
- * respects range: a holding squad only fires when the enemy is inside its
- * longest weapon's reach. Tune freely — the UI reads this table.
+ * KILLED (owner ruling, Nov 2 2026 — distances audit P1): the Oct 12
+ * WEAPON_RANGE_M table that used to live here (bulwark 90 / reaver 150 /
+ * longeye 400 / thunder 900 / warden 120 / turret 350 / dropship 200).
+ * It predated the section grid, contradicted both live sims, and its
+ * only consumer (SquadQuickPick) called its reader with an empty kind
+ * list and got 0 — no value in it ever drove behavior. The table stays
+ * dead. What P1's note called the living source (the flat 45 m
+ * engagement radius) was itself superseded the same day by the
+ * CONSISTENT RANGE DOCTRINE (owner, Nov 2 2026): troop weapon range
+ * has ONE living source now — TROOP_RANGE_M in war/troops.ts, read by
+ * both sims. Do not re-strike a per-kind table here, ever; the reader
+ * below reads the living one.
  */
-export const WEAPON_RANGE_M: Record<string, number> = {
-  bulwark: 90, // chain guns
-  reaver: 150, // assault rifles
-  longeye: 400, // long rifles
-  thunder: 900, // siege cannons
-  warden: 120, // emitters
-  turret: 350,
-  dropship: 200,
-};
 
-/** Longest weapon reach across the squad's troop kinds. */
+/** Longest weapon reach across the squad's troop kinds — read from
+ *  the LIVING troop range table (troops.ts TROOP_RANGE_M, owner
+ *  2026-11-02, Consistent Range doctrine), the same numbers both
+ *  sims engage at. */
 export function squadWeaponRangeM(kinds: string[]): number {
   let r = 0;
-  for (const k of kinds) r = Math.max(r, WEAPON_RANGE_M[k] ?? 100);
+  for (const k of kinds) r = Math.max(r, troopRangeM(k));
   return r;
 }
 

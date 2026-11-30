@@ -214,3 +214,16 @@ nothing and means nothing:
   is a data structure.
 - Vault: server-validated move between vaulted/carried. Carried artifacts
   are lootable per the PvP loot rules; vaulted ones are invisible to them.
+
+---
+
+## Addendum — Oct 21 2026: Specialized Research persists (owner ruling)
+
+**Specialized Research** unlocks join the **PERSISTS (the soul)** column
+of the §3 table. Ruled by Hans Oct 21 2026: Specialized Research is its
+own research category (advanced military, advanced architecture flavor)
+whose unlocks the player **keeps** when the season ends — an explicit,
+deliberate exception to "research wipes with the board." The category is
+extensible by design, growing toward the next saga. Full entry:
+`design/specialized-research.md`. The §3 table itself is unchanged; this
+addendum is the amendment of record until the owner directs otherwise.

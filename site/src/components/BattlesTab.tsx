@@ -14,19 +14,29 @@
 //
 // The designer polishes the visuals later (visual-pass-1-style brief); this is
 // the clean minimal shell with the design-system tokens.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { GameState } from "../game/types";
 import type { Battle, BattleReport, BattleSide, CommittedForce, ManeuverVector } from "../game/war/war-types";
 import { BATTLES_CONFIG } from "../game/war/war-types";
 import { battleMoment, battleEndAt } from "../game/war/battle-engine";
+import { warBoardPostings } from "../game/war/war-board";
+import { WarBoard } from "./WarBoard";
 import BattleReplay from "./BattleReplay";
+import type { BattleReportOrigin } from "../game/battle-report-link";
+import BattleReportDoor from "./BattleReportDoor";
+import BattleReportBattleView from "./BattleReportBattleView";
 import { BattleScene } from "./BattleScene/BattleScene";
 import { BattleSceneFullscreen } from "./BattleScene/BattleSceneFullscreen";
 import { buildDemoScene, sceneFromBattle } from "../game/war/battle-scene-model";
 import { crewFromHeroes } from "../game/war/battle-scene-ui-store";
+import { escortHelmView } from "../game/escort";
+import { squadModifierTable } from "../game/modifiers";
+import { buildCommsHost } from "./comms-host";
 import type { SceneBattle } from "../game/war/battle-scene-model";
 import { availableWeight } from "../game/war/troops";
-import { battleIssueFn, battleRespondFn, battleScreenFn } from "../game/api";
+import { afterActionReportsOf, type AfterActionReport } from "../game/after-action";
+import { battleIssueFn, battleRespondFn, battleScreenFn, reinforcementBinFn } from "../game/api";
+import { binSupplyFor, sanitizeReinforcementBin } from "../game/war/reinforcement-bin";
 import type { GameResult } from "../game/api";
 import {
   aidMarchLineT,
@@ -93,6 +103,12 @@ import type {
   UiTarget,
 } from "../game/war/tutorial-cues";
 import { voiceEngine } from "../game/voice/voice-engine";
+import {
+  battleEntryServerSnapshot,
+  battleEntrySnapshot,
+  clearBattleEntry,
+  subscribeBattleEntry,
+} from "../game/battle-entry";
 import { dismissTutorialOffer, startTutorialAct, useTutorial } from "../game/tutorial/ui-store";
 import { isActComplete } from "../game/tutorial/framework";
 import { BATTLE_ACT as BATTLE_TUT_ACT } from "../game/tutorial/acts";
@@ -307,6 +323,17 @@ function ForceBlock({ state, force, power, tag, focusTarget }: { state: GameStat
         <li key={h.id} className="text-xs text-text-2">
           <span className="text-text-3">{h.role} · {t("battles.heroLevelShort", "L{lvl}", { lvl: h.level })}</span> {h.name}
           {h.specialization ? <span className="text-corrupt-text"> — {h.specialization}</span> : null}
+          {/* HERO GEAR on the snapshot (design/hero-gear.md): scouting reads
+              racks, not just lineups — the worn pieces are observable facts
+              of the fight, for our heroes and the enemy's alike. */}
+          {h.gear ? (
+            <span className="block pl-2 text-text-3">
+              🛡️ {[h.gear.armor, h.gear.modifier]
+                .filter(Boolean)
+                .map((g) => `${g!.name} (${g!.grade})`)
+                .join(" · ")}
+            </span>
+          ) : null}
         </li>
       ))}
     </ul>
@@ -369,13 +396,23 @@ function battleRaces(state: GameState, battle: Battle): { attackerRace: string |
 }
 
 /** The live list + detail for ongoing battles. */
-function ActiveBattles({ state, now, token, onDecision, tutorialEnabled, muted = false }: {
+function ActiveBattles({ state, now, token, onDecision, onAction, tutorialEnabled, muted = false, onOpenArena, onOpenBattle }: {
   state: GameState;
   now: number;
   token?: string;
   onDecision?: (d: { battleId: string; side: BattleSide; windowId: string; action: string }) => void;
+  /** Post a server action and refresh (the play route's `act`) — the
+   *  comms host's doors ride it, like every other panel here. */
+  onAction?: (fn: () => Promise<unknown>, label: string) => void;
   tutorialEnabled?: boolean;
   muted?: boolean;
+  /** THE WAR BOARD's arena door (owner, Nov 26 2026) — the host's
+   *  tab switch, threaded down. Absent = the board paints no door. */
+  onOpenArena?: () => void;
+  /** THE BATTLE DOOR on the resolved card (owner, Nov 29 2026): the
+   *  filed report opens its battle in the battle design. The host
+   *  (BattlesTab root) stacks the view; Back returns to this card. */
+  onOpenBattle?: (origin: BattleReportOrigin) => void;
 }) {
   const t = useT();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -386,15 +423,179 @@ function ActiveBattles({ state, now, token, onDecision, tutorialEnabled, muted =
   const [sceneFullscreen, setSceneFullscreen] = useState<{ scene: SceneBattle; battle: Battle } | null>(null);
   const active = (state.battles ?? []).filter((b) => b.status === "active").sort((a, b) => a.startedAt - b.startedAt);
   const selected = active.find((b) => b.id === selectedId) ?? active[0] ?? null;
+  // A Battles-window entry (below) selects its battle AND opens its
+  // scene in one motion — the reset must not stomp the scene half of
+  // that motion when the selection lands.
+  const entrySkipResetRef = useRef<string | null>(null);
   // Reset the detail/scene toggle + demo when the selection changes.
   useEffect(() => {
+    if (entrySkipResetRef.current !== null && entrySkipResetRef.current === selected?.id) {
+      entrySkipResetRef.current = null;
+      return;
+    }
     setView("detail");
     setDemoScene(false);
   }, [selected?.id]);
 
+  // THE BATTLE DOOR (owner 2026-11-12): a Join tap in the Battles
+  // window lands here. Consume the request exactly once — select the
+  // battle, open its scene, and raise the fullscreen battle: the same
+  // end state as walking the list by hand. A request for a battle
+  // that is no longer live is consumed and dropped (it resolved while
+  // the window stood open); nothing re-fires on a later plain visit.
+  const entry = useSyncExternalStore(subscribeBattleEntry, battleEntrySnapshot, battleEntryServerSnapshot);
+  useEffect(() => {
+    if (!entry.battleId) return;
+    const target = active.find((b) => b.id === entry.battleId);
+    clearBattleEntry(entry.battleId, entry.seq);
+    if (!target) return;
+    entrySkipResetRef.current = target.id;
+    setSelectedId(target.id);
+    setView("scene");
+    setSceneFullscreen({ scene: sceneFromBattle(target), battle: target });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entry.seq]);
+
+  // THE REPORT AT THE BATTLE'S END (Nov 23 2026, the chorus-report
+  // conviction): when the battle the player is standing in resolved,
+  // the fullscreen scene unmounted with its row and the player landed
+  // here with NO report and no door to it — the filing's only receipt
+  // was a colony-log line. Now the end presents the filed report as a
+  // card on this tab (the battle's own facts until the filing lands
+  // in the same refresh), and the card carries its own close (the
+  // Exit Law). The full shelf still stands in the World desk.
+  const [resolvedCard, setResolvedCard] = useState<{ battle: Battle; report: AfterActionReport | null } | null>(null);
+  const presentedRef = useRef<Set<string>>(new Set());
+  const watchedRef = useRef<string | null>(null);
+  useEffect(() => {
+    const id = watchedRef.current;
+    if (!id || presentedRef.current.has(id)) return;
+    const b = (state.battles ?? []).find((x) => x.id === id);
+    if (!b || b.status !== "resolved" || !b.result) return;
+    presentedRef.current.add(id);
+    const report = afterActionReportsOf(state).find((r) => r.kind === "battle" && r.opId === id) ?? null;
+    setResolvedCard({ battle: b, report });
+    setSceneFullscreen((cur) => (cur?.battle.id === id ? null : cur));
+  }, [state.battles, state.afterActionReports]);
+  // Remember the battle being stood in while it stands active — the
+  // resolution render itself already selects the NEXT active battle,
+  // so the watched id has to be carried across it.
+  useEffect(() => {
+    const id = sceneFullscreen?.battle.id ?? selected?.id ?? null;
+    if (!id) return;
+    const b = (state.battles ?? []).find((x) => x.id === id);
+    if (b && b.status === "active") watchedRef.current = id;
+  }, [sceneFullscreen?.battle.id, selected?.id, state.battles]);
+
+  const resolvedCardEl = resolvedCard ? (
+    <div
+      data-testid="battle-resolved-report"
+      className="space-y-2 rounded-xl border border-ember/50 bg-surf-2 p-4"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-sm font-semibold text-text-1">
+          {t("aar.battleTitle", "Battle — {zone}", {
+            zone: resolvedCard.report?.zoneName ?? resolvedCard.battle.zoneName ?? resolvedCard.battle.zoneId,
+          })}
+        </p>
+        <button
+          type="button"
+          data-testid="battle-resolved-dismiss"
+          onClick={() => setResolvedCard(null)}
+          className="shrink-0 rounded-lg border border-line bg-surf-3 px-3 py-1 text-xs font-semibold text-text-1 hover:bg-surf-4"
+        >
+          {t("sheet.close", "Close")}
+        </button>
+      </div>
+      {(() => {
+        const rep = resolvedCard.report;
+        const b = resolvedCard.battle;
+        const mySide: "attacker" | "defender" =
+          rep?.mySide ??
+          (b.attacker.colonyId === state.gameId || b.attacker.colonyId.startsWith("rally:") ? "attacker" : "defender");
+        const standoff = rep ? rep.outcome === "standoff" : b.result?.outcome === "standoff";
+        const won = rep
+          ? rep.won
+          : b.result?.outcome === (mySide === "attacker" ? "attacker_victory" : "defender_victory");
+        const verdict = standoff
+          ? t("aar.outcomeStandoff", "Standoff — both sides broke off")
+          : won
+            ? t("aar.outcomeWon", "Won")
+            : t("aar.outcomeLost", "Lost");
+        const mine = rep?.myCasualties ?? (mySide === "attacker" ? b.casualties.attacker : b.casualties.defender);
+        const theirs = rep?.foeCasualties ?? (mySide === "attacker" ? b.casualties.defender : b.casualties.attacker);
+        return (
+          <div className="space-y-1 text-xs text-text-2">
+            <p>
+              {t("aar.battleSidesLine", "{attacker} vs {defender}", {
+                attacker: rep?.attackerName ?? b.attacker.colonyName,
+                defender: rep?.defenderName ?? b.defender.colonyName,
+              })}
+            </p>
+            <p className="font-medium text-text-1">
+              {mySide === "attacker"
+                ? t("aar.youAttacked", "You attacked — {verdict}", { verdict })
+                : t("aar.youDefended", "You defended — {verdict}", { verdict })}
+            </p>
+            <p>
+              {t("aar.lossesLine", "Losses — yours {mine} · theirs {theirs}", { mine: mine ?? 0, theirs: theirs ?? 0 })}
+            </p>
+            {rep?.chorusGrade != null && (
+              <p>{t("aar.chorusGradeLine", "Chorus grade {grade}", { grade: rep.chorusGrade })}</p>
+            )}
+            {rep?.lootSupplies != null && rep.lootSupplies > 0 && (
+              <p>{t("aar.lootLine", "Loot home: {total} units", { total: rep.lootSupplies })}</p>
+            )}
+            {rep?.relicDust != null && rep.relicDust > 0 && (
+              <p>{t("aar.relicDustLine", "Relic dust: {n}", { n: rep.relicDust })}</p>
+            )}
+          </div>
+        );
+      })()}
+      <p className="text-[11px] text-text-3">
+        {t("battles.reportFiledNote", "Filed as your after-action report — the full shelf stands in the World desk.")}
+      </p>
+      {onOpenBattle && (
+        <div>
+          <BattleReportDoor
+            state={state}
+            battleId={resolvedCard.battle.id}
+            origin={{ surface: "battles-resolved", reportId: resolvedCard.report?.id }}
+            onOpen={onOpenBattle}
+            idPrefix="resolved"
+          />
+        </div>
+      )}
+    </div>
+  ) : null;
+
+  // THE WAR BOARD (owner, Nov 26 2026): the page's head — one
+  // glance, every fight/rally with its matchup, percentages and
+  // balance, the calls, the reinforcements, lately, and the arena
+  // door. Each posting selects its battle below (a recent fight
+  // opens its filed report card instead — the detail list holds
+  // only live battles). The board stands in the quiet state too:
+  // lately + the arena door are the page's head either way.
+  const warBoardEl = (
+    <WarBoard
+      postings={warBoardPostings(state.battles ?? [], state.gameId ?? "", now)}
+      now={now}
+      onSelect={(id) => setSelectedId(id)}
+      onSelectRecent={(id) => {
+        const b = (state.battles ?? []).find((x) => x.id === id);
+        if (!b) return;
+        const report = afterActionReportsOf(state).find((r) => r.kind === "battle" && r.opId === id) ?? null;
+        setResolvedCard({ battle: b, report });
+      }}
+      onOpenArena={onOpenArena}
+    />
+  );
+
   if (active.length === 0) {
     return (
       <div className="space-y-3">
+        {resolvedCardEl}
+        {warBoardEl}
         <div className="relative overflow-hidden rounded-xl border border-line">
           <img
             src="/art/battles/battle-siege.webp"
@@ -422,13 +623,15 @@ function ActiveBattles({ state, now, token, onDecision, tutorialEnabled, muted =
             </button>
           </div>
         </div>
-        {demoScene && <BattleScene scene={buildDemoScene(Date.now())} crew={crewFromHeroes(state.prologue?.heroes)} attackerRace={state.race} defenderRace="watchers" />}
+        {demoScene && <BattleScene scene={buildDemoScene(Date.now())} crew={crewFromHeroes(state.prologue?.heroes)} escort={escortHelmView(state)} squadModifiers={squadModifierTable(state)} commsHost={buildCommsHost(state, token, onAction)} attackerRace={state.race} defenderRace="chorus" />}
       </div>
     );
   }
 
   return (
     <div className="grid gap-3 lg:grid-cols-[280px_1fr]">
+      {resolvedCardEl && <div className="lg:col-span-2">{resolvedCardEl}</div>}
+      <div className="lg:col-span-2">{warBoardEl}</div>
       <div className="space-y-2">
         {active.map((b) => {
           const m = battleMoment(b, now);
@@ -463,7 +666,7 @@ function ActiveBattles({ state, now, token, onDecision, tutorialEnabled, muted =
       </div>
 
       {selected && (
-        <div className="space-y-3 rounded-xl border border-line bg-surf-2/60 p-4">
+        <div className="space-y-3 rounded-xl border border-line bg-surf-2/60 dial-plate">
           <div className="flex gap-1 rounded-lg border border-line bg-surf-3/60 p-1" role="tablist" aria-label="Battle view">
             {(["detail", "scene"] as const).map((v) => (
               <button
@@ -481,13 +684,15 @@ function ActiveBattles({ state, now, token, onDecision, tutorialEnabled, muted =
             ))}
           </div>
           {view === "detail" ? (
-            <BattleDetail state={state} battle={selected} now={now} token={token} onDecision={onDecision} tutorialEnabled={tutorialEnabled} muted={muted} />
+            <BattleDetail state={state} battle={selected} now={now} token={token} onDecision={onDecision} tutorialEnabled={tutorialEnabled} muted={muted} onBinToggle={token && onAction ? (enabled) => onAction(() => reinforcementBinFn({ data: { token, verb: "battleToggle", battleId: selected.id, enabled } }), "bin supply") : undefined} />
           ) : (
             <BattleScene
               scene={sceneFromBattle(selected)}
               liveCasualties={battleMoment(selected, now).casualties}
               onRequestFullscreen={() => setSceneFullscreen({ scene: sceneFromBattle(selected), battle: selected })}
               crew={crewFromHeroes(state.prologue?.heroes)}
+              escort={escortHelmView(state)} squadModifiers={squadModifierTable(state)}
+              commsHost={buildCommsHost(state, token, onAction)}
               {...battleRaces(state, selected)}
             />
           )}
@@ -498,6 +703,8 @@ function ActiveBattles({ state, now, token, onDecision, tutorialEnabled, muted =
           scene={sceneFullscreen.scene}
           onClose={() => setSceneFullscreen(null)}
           crew={crewFromHeroes(state.prologue?.heroes)}
+          escort={escortHelmView(state)} squadModifiers={squadModifierTable(state)}
+          commsHost={buildCommsHost(state, token, onAction)}
           liveCasualties={battleMoment(sceneFullscreen.battle, now).casualties}
           {...battleRaces(state, sceneFullscreen.battle)}
         />
@@ -1099,7 +1306,7 @@ function ScreenPanel({ state, battle, side, token }: {
   );
 }
 
-function BattleDetail({ state, battle, now, token, onDecision, tutorialEnabled = true, muted = false }: {
+function BattleDetail({ state, battle, now, token, onDecision, tutorialEnabled = true, muted = false, onBinToggle }: {
   state: GameState;
   battle: Battle;
   now: number;
@@ -1108,6 +1315,9 @@ function BattleDetail({ state, battle, now, token, onDecision, tutorialEnabled =
   tutorialEnabled?: boolean;
   /** The sound layer's mute (the Cradle sheet's Sound row). */
   muted?: boolean;
+  /** THE REINFORCEMENT BIN (owner Nov 26 2026): stamp my supply
+   *  choice on this battle — the toggle at the battle's start. */
+  onBinToggle?: (enabled: boolean) => void;
 }) {
   const t = useT();
   const m = battleMoment(battle, now);
@@ -1163,6 +1373,35 @@ function BattleDetail({ state, battle, now, token, onDecision, tutorialEnabled =
           <ArenaModeBanner mode={battle.arena.stakes ? "stakes" : "bloodless"} compact />
         </div>
       )}
+
+      {/* THE REINFORCEMENT BIN toggle (owner Nov 26 2026): at the
+          battle's start — does my bin supply my side? Plus the fills
+          that already marched, read off the battle's own ledger. */}
+      {side !== null && battle.status === "active" && (() => {
+        const supplying = binSupplyFor(battle, side, me.colonyId, sanitizeReinforcementBin(state.reinforcementBin));
+        const myFills = (battle.binFills ?? []).filter((f) => f.colonyId === me.colonyId);
+        return (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2">
+            <div>
+              <p className="text-sm font-semibold text-text-1">🧺 {t("bin.battleToggle", "Reinforcements from the bin")}</p>
+              {myFills.map((f, i) => (
+                <p key={`${f.at}-${i}`} className="text-xs text-text-2">
+                  {t("bin.filled", "🧺 {name} marched in from the bin (+{troops})", { name: f.squadName, troops: f.troops })}
+                </p>
+              ))}
+            </div>
+            {onBinToggle && (
+              <button
+                className={`min-h-[44px] rounded px-3 py-2 text-xs font-semibold ${supplying ? "bg-acc text-white" : "border border-line text-text-2"}`}
+                onClick={() => onBinToggle(!supplying)}
+                aria-pressed={supplying}
+              >
+                {supplying ? t("bin.battleOn", "Supplying") : t("bin.battleOff", "Held back")}
+              </button>
+            )}
+          </div>
+        );
+      })()}
 
       {/* The narrator, the Leaders and the heroes speak here (§12.4). */}
       {(tutorial.cue || tutorial.showControls) && (
@@ -1234,8 +1473,14 @@ function BattleDetail({ state, battle, now, token, onDecision, tutorialEnabled =
 }
 
 /** The append-only report ledger, newest first (the §7 History Book's raw
- *  material — composition, duration, casualties, result). */
-function BattleLog({ reports }: { reports: BattleReport[] }) {
+ *  material — composition, duration, casualties, result). Every entry
+ *  carries the battle door (owner, Nov 29 2026): the filed report opens
+ *  its battle in the battle design, and Back returns to this log. */
+function BattleLog({ state, reports, onOpenBattle }: {
+  state: GameState;
+  reports: BattleReport[];
+  onOpenBattle?: (origin: BattleReportOrigin) => void;
+}) {
   const t = useT();
   if (reports.length === 0) {
     return (
@@ -1282,6 +1527,17 @@ function BattleLog({ reports }: { reports: BattleReport[] }) {
               when: new Date(r.resolvedAt).toLocaleString(),
             })}
           </p>
+          {onOpenBattle && (
+            <div className="mt-2">
+              <BattleReportDoor
+                state={state}
+                battleId={r.battleId}
+                origin={{ surface: "battles-log" }}
+                onOpen={onOpenBattle}
+                idPrefix={`battlelog-${r.battleId}`}
+              />
+            </div>
+          )}
         </li>
       ))}
     </ul>
@@ -1289,7 +1545,7 @@ function BattleLog({ reports }: { reports: BattleReport[] }) {
 }
 
 /** The Battles tab root: live list + detail, then the report log below. */
-export default function BattlesTab({ state, now, token, onDecision, tutorial, muted = false, onAction, onEnterBeachhead }: {
+export default function BattlesTab({ state, now, token, onDecision, tutorial, muted = false, onAction, onEnterBeachhead, onOpenArena }: {
   state: GameState;
   now: number;
   token?: string;
@@ -1299,6 +1555,9 @@ export default function BattlesTab({ state, now, token, onDecision, tutorial, mu
    *  a compact summary door that navigates there. Unwired = counts only,
    *  no dead button. */
   onEnterBeachhead?: () => void;
+  /** THE WAR BOARD's arena door (owner, Nov 26 2026): the host's
+   *  tab switch to the arena. Unwired = the board paints no door. */
+  onOpenArena?: () => void;
   /** The Act I guided narration (§12) — on by default, skippable in the view. */
   tutorial?: boolean;
   /** The sound layer's mute (the Cradle sheet's Sound row) — the voice gate. */
@@ -1308,10 +1567,14 @@ export default function BattlesTab({ state, now, token, onDecision, tutorial, mu
 }) {
   const t = useT();
   const tutUi = useTutorial();
+  /** The battle view's origin, when a report's door is open anywhere
+   *  on this tab (the log's rows, the resolved card). The view stacks
+   *  above the tab; Back clears this and the tab stands as it was. */
+  const [battleOrigin, setBattleOrigin] = useState<BattleReportOrigin | null>(null);
   const showTutOffer =
     !tutUi.progress.offerDismissed && !isActComplete(tutUi.progress, BATTLE_TUT_ACT);
   return (
-    <div className="mx-auto max-w-4xl space-y-4 p-4">
+    <div className="mx-auto max-w-4xl space-y-4 p-4" data-testid="battles-tab">
       <div className="relative overflow-hidden rounded-xl border border-line">
         <img
           src="/art/battles/battle-raid.webp"
@@ -1369,11 +1632,14 @@ export default function BattlesTab({ state, now, token, onDecision, tutorial, mu
       {(state.beachheads ?? []).length > 0 && (
         <BeachheadDoor state={state} onEnter={onEnterBeachhead} />
       )}
-      <ActiveBattles state={state} now={now} token={token} onDecision={onDecision} tutorialEnabled={tutorial ?? true} muted={muted} />
-      <div className="rounded-xl border border-line bg-surf-2/40 p-4">
+      <ActiveBattles state={state} now={now} token={token} onDecision={onDecision} onAction={onAction} tutorialEnabled={tutorial ?? true} muted={muted} onOpenArena={onOpenArena} onOpenBattle={setBattleOrigin} />
+      <div className="rounded-xl border border-line bg-surf-2/40 dial-plate">
         <h3 className="mb-2 text-sm font-semibold text-text-1">{t("battles.battleLogTitle", "Battle log")}</h3>
-        <BattleLog reports={state.battleReports ?? []} />
+        <BattleLog state={state} reports={state.battleReports ?? []} onOpenBattle={setBattleOrigin} />
       </div>
+      {battleOrigin && (
+        <BattleReportBattleView state={state} origin={battleOrigin} onBack={() => setBattleOrigin(null)} />
+      )}
     </div>
   );
 }
@@ -1396,7 +1662,7 @@ function BeachheadDoor({ state, onEnter }: { state: GameState; onEnter?: () => v
   };
   const s = beachheadSummary(bh, viewer);
   return (
-    <div className="rounded-xl border border-line bg-surf-2/40 p-4" data-testid="battles-beachhead-door">
+    <div className="rounded-xl border border-line bg-surf-2/40 dial-plate" data-testid="battles-beachhead-door">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h3 className="flex items-center gap-2 text-sm font-semibold text-text-1">

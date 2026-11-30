@@ -51,6 +51,21 @@ export interface RallyTarget {
   zoneId: string;
 }
 
+/** The deployment a member picked at the rally join door (owner,
+ *  Nov 12 2026 — the doctrine ladder, rung 3): a personal formation
+ *  plan or an alliance doctrine, carried by NAME with its groups, so
+ *  the jump deploys what the member chose and every reader of the
+ *  roster can see it. Sanitized at the join boundary
+ *  (rally-muster.ts sanitizeMusterDeployment). The further
+ *  conversion — plan groups → a battle's deploy-loadout when a
+ *  fight opens on the landing ground — is the Oct 19 hookup seam
+ *  and is NOT built here. */
+export interface MusterDeployment {
+  source: "personal" | "doctrine";
+  name: string;
+  groups: { type: string; count: number; role?: string; tier?: number }[];
+}
+
 export interface RallyPledge {
   /** Stable id — anchors the idempotent pledge-release fx. */
   id: string;
@@ -59,6 +74,96 @@ export interface RallyPledge {
   troops: number;
   heroes: BattleHeroSnapshot[];
   pledgedAt: number;
+  /** MUSTER rallies (rally-muster.ts): the moment this member's stand was
+   *  judged inside the muster radius — physical arrival, server-judged
+   *  from his own saved presence stand. Absent = not yet at the muster. */
+  arrivedAt?: number;
+  /** MUSTER rallies: the moment the jump carried this member (set at
+   *  zero for every arrived member; the contribution bonus pays here). */
+  jumpedAt?: number;
+  /** The join-door deployment pick (doctrine ladder rung 3), when
+   *  the member picked one: the plan/doctrine his force crosses
+   *  under. Absent = he crossed as one body, no plan. */
+  deployment?: MusterDeployment;
+}
+
+/** A named point in one ground's scene frame (the waypoint frame). */
+export interface RallyPoint {
+  groundId: string;
+  /** Display name of the ground (colony name / beachhead name). */
+  groundLabel: string;
+  x: number;
+  z: number;
+  /** The name the player picks from the list (colony name or the
+   *  waypoint's own name — waypoints are nameable, owner's law). */
+  label: string;
+}
+
+export type RallyMusterKind = "standard" | "beachhead";
+export type RallyMusterSide = "invader" | "defender";
+export type RallyMusterEndReason = "disbanded" | "leader" | "auto" | "cancelled";
+
+/** The MUSTER layer (owner, Nov 11 2026 — rally-muster.ts): Hans's
+ *  physical rally riding the standing rally record. Phase lives here;
+ *  the shared `state` keeps the legacy names so voice rooms (open /
+ *  launched) and the legacy board keep reading one record. */
+/** A CROSS-PLANET target (owner, Nov 12 2026 — "that rally system
+ *  has to work on raids… we have to be able to set up a five man
+ *  rally raid, going to a different planet"). Present only on
+ *  standard rallies whose target stands on ANOTHER world. The
+ *  landing point itself is `targetPoint` (derived server-side from
+ *  this descriptor — the client names a target, never coordinates);
+ *  this record says WHAT was aimed at, in the far world's terms:
+ *   · intel-colony — a colony on the target world the creator's
+ *     alliance knows (scouted/marked, not ALIGNED): the party lands
+ *     at a staging offset near it, never inside it.
+ *   · named-section — a named section/beachhead address on the
+ *     target world (its section in the world grid).
+ *   · blind — the world alone: the party lands at the world's
+ *     arrival section. What colonies stand there is earned on the
+ *     ground (satellite honesty: presence yes, addresses no). */
+export interface RallyCrossWorldTarget {
+  /** The target world's id (server-registry worldId). */
+  worldId: string;
+  /** Display name for the target world (its race's world). */
+  worldName: string;
+  kind: "intel-colony" | "named-section" | "blind";
+  /** intel-colony: the known colony's id ON the target world. */
+  colonyId?: string;
+  /** intel-colony: the colony's display name (owner / colony). */
+  colonyName?: string;
+  /** named-section: the section address on the target world. */
+  section?: { col: number; row: number };
+}
+
+export interface RallyMusterInfo {
+  kind: RallyMusterKind;
+  side: RallyMusterSide;
+  /** Member cap INCLUDING the creator (2–5 standard, ≤50 beachhead). */
+  capacity: number;
+  /** Where members must physically stand before zero. */
+  muster: RallyPoint;
+  /** Where the jump lands everyone who made the muster. */
+  targetPoint: RallyPoint;
+  /** mustering → (cross-planet only: transit) → field. The transit
+   *  phase is the ruled 2-minute crossing (Nov 12 2026): at zero the
+   *  party departs, and lands together at `touchdownAt`. */
+  phase: "mustering" | "transit" | "field";
+  /** Cross-planet targets only: when the crossing touches down
+   *  (departure + RALLY_CROSS_WORLD_TRANSIT_MS). Absent otherwise. */
+  touchdownAt?: number;
+  /** Present when the target stands on another world (owner,
+   *  Nov 12 2026). Absent = a same-world rally, instant at zero. */
+  crossWorld?: RallyCrossWorldTarget;
+  /** The hero running this rally's comms (the seat's name at creation). */
+  runnerHeroId: string | null;
+  runnerHeroName: string | null;
+  /** "barracks" (standard) or "beachhead" (beachhead rallies). */
+  runnerSeat: "barracks" | "beachhead";
+  /** Why a cancelled muster rally ended (absent while it stands). */
+  endReason?: RallyMusterEndReason;
+  /** Who closed it when endReason is "leader" (display name). */
+  closedByName?: string;
 }
 
 export interface RallyOutcome {
@@ -87,6 +192,9 @@ export interface Rally {
   launchedAt?: number;
   resolvedAt?: number;
   outcome?: RallyOutcome;
+  /** MUSTER layer (rally-muster.ts) — present only on Hans's physical
+   *  rallies; legacy war rallies never carry it. */
+  muster?: RallyMusterInfo;
   /** Monotonic mutation counter — canonical record lives on the CALLER's
    *  account; everyone else converges via sync-rally fx (highest version). */
   version: number;
@@ -97,6 +205,10 @@ export function ensureRallies(state: GameState): void {
   if (!s.rallies || typeof s.rallies !== "object") s.rallies = {};
   // Backfill the sync version on pre-sync records.
   for (const r of Object.values(s.rallies as Record<string, Rally>)) {
+    // SCAR GUARD (Nov 23 2026): a non-record entry is not a rally — skip
+    // it. Dereferencing it here threw inside advance() and took down the
+    // colony's whole state load (same family as ensureAlliances).
+    if (!r || typeof r !== "object") continue;
     if (typeof r.version !== "number") r.version = 1;
   }
 }
@@ -556,6 +668,11 @@ export function launchRallyBattle(
   state: GameState,
   r: Rally,
   now: number,
+  /** THE REINFORCEMENT BIN (owner Nov 26 2026): the launching
+   *  colony's supply choice, stamped on the battle for its own
+   *  squads (the toggle on the rally door). Other pledgers' sides
+   *  read their own standing defaults. */
+  binSupplyChoice?: { colonyId: string; enabled: boolean },
 ): { ok: true; battle: Battle } | { ok: false; error: string } {
   const force = rallyForce(r);
   const attacker: CommittedForce = {
@@ -577,7 +694,15 @@ export function launchRallyBattle(
     fobStage: 0,
   };
   const battle = createBattle(
-    { zoneId: r.target.zoneId, zoneName: r.target.label, attacker, defender },
+    {
+      zoneId: r.target.zoneId,
+      zoneName: r.target.label,
+      attacker,
+      defender,
+      binSupply: binSupplyChoice
+        ? [{ side: "attacker", colonyId: binSupplyChoice.colonyId, enabled: binSupplyChoice.enabled }]
+        : undefined,
+    },
     now,
   );
   // One rally segment per pledger: casualties bill the right bodies.
@@ -627,6 +752,10 @@ export function launchRally(
   rallyId: string,
   actorId: string,
   now: number,
+  /** THE REINFORCEMENT BIN (owner Nov 26 2026): the launcher's
+   *  supply toggle from the rally door. Absent = unstamped (the
+   *  launcher's standing bin default rules his squads). */
+  binSupply?: boolean,
 ): AllianceResult<Battle> {
   const r = rallyOf(state, rallyId);
   if (!r) return { ok: false, error: "That rally doesn't exist." };
@@ -641,7 +770,12 @@ export function launchRally(
   if (force.troops <= 0 && force.heroes.length === 0) {
     return { ok: false, error: "An empty rally marches nowhere — wait for pledges." };
   }
-  const built = launchRallyBattle(state, r, now);
+  const built = launchRallyBattle(
+    state,
+    r,
+    now,
+    binSupply !== undefined ? { colonyId: actorId, enabled: binSupply } : undefined,
+  );
   if (!built.ok) return { ok: false, error: built.error };
   const battle = built.battle;
   r.state = "launched";
@@ -672,18 +806,32 @@ export function resolveRally(state: GameState, r: Rally, now: number): boolean {
   const force = rallyForce(r);
   const lootSupplies = victory ? Math.round(force.troops * RALLY_CONFIG.lootPerWeight) : 0;
   const shares = splitRallyLoot(r, lootSupplies);
-  // Per-colony losses: each segment took the side's casualty fraction — the
-  // same math resolveRosterCasualties uses (toBill / simulated).
+  // Per-colony losses: each pledge took the side's casualty fraction — the
+  // same math resolveRosterCasualties uses (toBill / simulated). The
+  // WEIGHTS read off the rally's own pledge records, never the battle's
+  // roster segments: resolveRosterCasualties runs BEFORE advanceRallies
+  // in engine.advance and zeroes every segment weight as it bills, so a
+  // segment read here always finds 0 — and did, from the day the two
+  // passes were ordered so (convicted Nov 23 2026, the chorus-report
+  // crew: every rally outcome carried zero losses, and the after-action
+  // rally report built on it could never name the player's dead).
+  // Pledges are this rally's own book — billing never touches them —
+  // and the segments' tollsPaid (which billing does NOT zero) still
+  // reads off the segments, keyed by colony.
   const losses: Record<string, number> = {};
   const segs = battle.internal.rosterCommits?.attacker ?? [];
   const simulated = Math.max(1, Math.trunc(battle.attacker.troops) || 1);
   const tollsPaid = segs.reduce((s, x) => s + (x.tollsPaid || 0), 0);
   const toBill = Math.max(0, battle.casualties.attacker - tollsPaid);
   const frac = Math.min(1, Math.max(0, toBill / simulated));
+  const tollByColony = new Map<string, number>();
   for (const s of segs) {
     if (s.kind !== "rally" || !s.colonyId) continue;
-    const billed = Math.max(0, s.weight - s.tollsPaid);
-    losses[s.colonyId] = Math.round(billed * frac);
+    tollByColony.set(s.colonyId, (tollByColony.get(s.colonyId) ?? 0) + (s.tollsPaid || 0));
+  }
+  for (const p of r.pledges) {
+    const billed = Math.max(0, p.troops - (tollByColony.get(p.colonyId) ?? 0));
+    losses[p.colonyId] = Math.round(billed * frac);
   }
   r.outcome = { victory, lootSupplies, shares, losses };
   r.state = "resolved";
@@ -759,8 +907,31 @@ export function advanceRallies(state: GameState, now: number): void {
   const me = state.gameId ?? "";
   for (const id of Object.keys(store)) {
     const r = store[id];
+    if (!r || typeof r !== "object") continue; // SCAR GUARD: not a record
     if (r.callerId !== me) continue;
-    if (r.state === "open" && r.launchAt <= now) {
+    // MUSTER rallies (rally-muster.ts) never march as a pooled battle —
+    // their tick is advanceMusterRallies (the jump), not this launch.
+    if (r.muster) continue;
+    // SETTLE ISOLATION (Nov 23 2026): one scarred rally must never abort
+    // the advance or starve the rallies beside it. State flips land
+    // after the work that justifies them, so a caught rally simply
+    // holds its state and retries next tick.
+    try {
+    // CHORUS STRIKE defense rallies (chorus-strike.ts): a defense
+    // rally keyed to a Chorus strike (target.zoneId === the strike's
+    // raidId) is NOT a pooled attack — its pledges join the strike
+    // Battle as defender segments at touchdown, and the strike's own
+    // settle resolves it defender-side. The pooled auto-launch and
+    // the pooled resolve must never touch it: launched from here it
+    // would stand up a phantom second battle against a scratch
+    // garrison and file a second, wrong report. (Structural read of
+    // the strike book — no import; the strike module owns the shape.)
+    const strikeBook = (state as { chorusStrikes?: { raidId?: unknown }[] }).chorusStrikes;
+    const strikeKeyed =
+      r.target?.kind === "defense-point" &&
+      Array.isArray(strikeBook) &&
+      strikeBook.some((s) => !!s && typeof s === "object" && s.raidId === r.target.zoneId);
+    if (r.state === "open" && r.launchAt <= now && !strikeKeyed) {
       // The timer fired — the pool marches even if the caller's away.
       const force = rallyForce(r);
       if (force.troops > 0 || force.heroes.length > 0) {
@@ -784,8 +955,11 @@ export function advanceRallies(state: GameState, now: number): void {
         const a = allianceOf(state, r.callerId);
         syncRallyTo(state, r, a ? a.members.map((m) => m.colonyId) : []);
       }
-    } else if (r.state === "launched") {
+    } else if (r.state === "launched" && !strikeKeyed) {
       resolveRally(state, r, now);
+    }
+    } catch (err) {
+      console.error(`[advance] rally ${id} failed to settle; holding its state for the next tick:`, (err as Error)?.message || err);
     }
   }
 }

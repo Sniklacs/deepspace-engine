@@ -4,7 +4,7 @@
 // these tests cover the pure kernel: spin/tilt targeting + shortest-path
 // deltas. Run: bun test site/src/components/WorldGlobe.test.ts
 import { describe, expect, test } from "bun:test";
-import { ARENA_MARKER_SIZE, DISC_BACKING_BUCKET, DISC_BACKING_CAP, discBackingFor, focusViewTarget, shortestSpinDelta, TILE_DETAIL_SCALE, TILE_GROUND_SCALE, tileLevelForScale } from "./WorldGlobe";
+import { ARENA_MARKER_SIZE, DISC_BACKING_BUCKET, DISC_BACKING_CAP, discBackingFor, discCacheKeyFor, discPoseQuantumDeg, discQuantizedPose, focusViewTarget, shortestSpinDelta, TILE_DETAIL_SCALE, TILE_GROUND_SCALE, tileLevelForScale } from "./WorldGlobe";
 import { projectGlobe } from "../game/globe-layers";
 
 describe("focusViewTarget", () => {
@@ -108,6 +108,57 @@ describe("discBackingFor (Oct 13 2026 freeze fix)", () => {
       expect(b >= DISC_BACKING_BUCKET).toBe(true);
       expect(b <= DISC_BACKING_CAP).toBe(true);
     }
+  });
+});
+
+describe("disc cache pose quantum (Oct 24 2026 paint diet)", () => {
+  test("one quantum of spin moves the limb by under a CSS pixel", () => {
+    for (const R of [80, 156, 320, 720]) {
+      const arcPx = (discPoseQuantumDeg(R) * Math.PI) / 180 * R;
+      expect(arcPx <= 0.76).toBe(true);
+      expect(arcPx > 0).toBe(true);
+    }
+  });
+
+  test("quantum is clamped at both ends", () => {
+    expect(discPoseQuantumDeg(100000)).toBe(0.05);
+    expect(discPoseQuantumDeg(1)).toBe(0.5);
+    expect(discPoseQuantumDeg(156) > 0.2).toBe(true);
+    expect(discPoseQuantumDeg(156) < 0.35).toBe(true);
+  });
+
+  test("quantized pose stays within half a quantum of the live pose", () => {
+    const R = 156;
+    const q = discPoseQuantumDeg(R);
+    for (const spin of [0, 24, 24.1, 179.9, 359.9]) {
+      const qp = discQuantizedPose(spin, 14, R);
+      expect(Math.abs(qp.spin - spin) <= q / 2 + 1e-9).toBe(true);
+    }
+  });
+
+  test("cache key is stable inside a cell and changes across cells", () => {
+    const R = 156;
+    const q = discPoseQuantumDeg(R);
+    // Offset from the cell CENTER (the quantized pose), not an arbitrary
+    // pose — a pose near a cell edge legitimately flips cells sooner.
+    const c = discQuantizedPose(24, 14, R);
+    const a = discCacheKeyFor(3, 384, c.spin, c.tilt, R);
+    expect(discCacheKeyFor(3, 384, c.spin + q * 0.4, c.tilt, R)).toBe(a);
+    expect(discCacheKeyFor(3, 384, c.spin - q * 0.4, c.tilt, R)).toBe(a);
+    expect(discCacheKeyFor(3, 384, c.spin + q * 1.6, c.tilt, R) === a).toBe(false);
+    expect(discCacheKeyFor(3, 384, c.spin, c.tilt + q * 1.6, R) === a).toBe(false);
+  });
+
+  test("cache key changes with texture serial and backing size", () => {
+    const a = discCacheKeyFor(3, 384, 24, 14, 156);
+    expect(discCacheKeyFor(4, 384, 24, 14, 156) === a).toBe(false);
+    expect(discCacheKeyFor(3, 512, 24, 14, 156) === a).toBe(false);
+  });
+
+  test("quantized pose and cache key agree on the cell", () => {
+    const R = 200;
+    const qp = discQuantizedPose(33.3, -10.2, R);
+    expect(discCacheKeyFor(1, 512, qp.spin, qp.tilt, R)).toBe(discCacheKeyFor(1, 512, 33.3, -10.2, R));
   });
 });
 

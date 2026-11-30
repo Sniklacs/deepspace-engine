@@ -45,7 +45,7 @@ function fakeState(gameId: string): GameState {
 
 /** Founder creates an open-policy alliance; returns its id. */
 function foundOpenAlliance(founder: GameState): string {
-  const created = createAlliance(founder, { id: "col-founder", name: "Founder" }, 3, { name: "Ashen Vanguard" }, NOW);
+  const created = createAlliance(founder, { id: "col-founder", name: "Founder" }, { name: "Ashen Vanguard" }, NOW);
   if (!created.ok) throw new Error("setup: createAlliance failed");
   const aid = created.value.id;
   const pol = setJoinPolicy(founder, aid, "col-founder", "open");

@@ -16,7 +16,7 @@
 // war room page later. (War-room art — chalkboards, X's and O's, doctrine
 // on the walls — is queued after the functional build.)
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   PLAYBOOK,
   autoloadSuggested,
@@ -52,10 +52,19 @@ import { BattleReplayViewer } from "./BattleReplayViewer";
 import { encodeFormationShare, decodeFormationShare } from "../../game/war/formation-share";
 import { getReplay } from "../../game/war/battle-replays";
 import { OffTheWall } from "./OffTheWall";
+import { OperationsBoard } from "./OperationsBoard";
+import type { GoThereDest } from "../GoThereDoor";
 import LearnHome from "../tutorial/LearnHome";
+import { YourCommandsPanel } from "../YourCommandsPanel";
+import { RallyMusterPanel } from "../RallyMusterPanel";
+import type { GameState } from "../../game/types";
+import type { Alliance } from "../../game/war/alliances";
+import type { GameResult } from "../../game/api";
+import { emptySquadBook, type SquadBook } from "../../game/war/squads";
+import type { ManeuverVector } from "../../game/war/war-types";
 import type { WallLiveFeed, WallOracleWord, WallTipRef } from "../../game/war/off-the-wall";
 
-const TABS = ["Deploy", "Playbook", "Formations", "Builder", "Wall", "Learn"] as const;
+const TABS = ["Operations", "Deploy", "Playbook", "Formations", "Commands", "Rally", "Builder", "Wall", "Learn"] as const;
 type Tab = (typeof TABS)[number];
 
 const GRADES: ChorusGrade[] = [1, 2, 3, 4, 5];
@@ -101,19 +110,67 @@ export interface WarRoomProps {
    *  chalkboard hallway — computed by the host from real game state.
    *  Absent → the Wall tab shows the boards without the live layer. */
   wall?: { feed: WallLiveFeed; tips: WallTipRef[]; oracle: WallOracleWord | null; now: number } | null;
+  /** THE BARRACKS HERO (owner revision 2026-10-22): the hero holding
+   *  the Barracks — the formations and this room answer to him. His
+   *  name rides one authority line under the room's header. Absent or
+   *  null → no hero holds the Barracks; the line stays silent. */
+  barracksHeroName?: string | null;
   onSaveFormation: (draft: { id?: string; name: string; playId: string; loads: SlotLoads; slotMeta?: SavedFormation["slotMeta"]; replayId?: string; locked: boolean }) => void;
   onDeleteFormation: (id: string) => void;
   onToggleLock: (id: string, locked: boolean) => void;
   onDeployFormation: (formation: SavedFormation, grade: ChorusGrade) => void;
   onClose: () => void;
+  /** YOUR COMMANDS (owner 2026-11-11): the personal command book's
+   *  second door. The squad book + rename door ride in from the Arena
+   *  host (which holds state + token) so squad naming here edits the
+   *  SAME single truth as Formations. Optional: a host without them
+   *  still gets the book — names then enroll as spoken aliases only. */
+  squads?: SquadBook;
+  onRenameSquad?: (vector: ManeuverVector, name: string) => void;
+  /** MUSTER RALLIES (rally finish, Nov 12 2026): the Rally tab's host
+   *  bundle — state/now/alliance/token/action from the Arena host,
+   *  which holds them all. Absent (or a null alliance) → the Rally
+   *  tab does not render: the War Room never shows a dead door. */
+  rally?: {
+    state: GameState;
+    now: number;
+    alliance: Alliance;
+    token?: string;
+    onAction: (fn: () => Promise<GameResult>, label: string) => void;
+  } | null;
+  /** OPERATIONS BOARD (owner, Nov 13 2026 22:31): the room's FRONT
+   *  board — YOU first, then every live operation as a door, counted
+   *  never capped. The host (the Arena) hands the live state and the
+   *  two doors the board walks: the battle door (battle-entry + the
+   *  Battles tab) and the door home (the Cradle). Absent → the
+   *  Operations tab does not render: the room never shows a dead
+   *  board. */
+  ops?: {
+    state: GameState;
+    onEnterBattle?: (battleId: string) => void;
+    onGoHome?: () => void;
+    /** GO THERE (owner, Nov 14 2026): the board's third door —
+     *  the host posts the solo flight with the operation's id. */
+    onGoThere?: (dest: GoThereDest) => void;
+  } | null;
+  /** BUILDING TIERS (§12): the highest Chorus grade open in PRACTICE
+   *  at the Arena's tier (T1: G3, T2: G4, T5: G5). Absent → every
+   *  grade open (hosts that don't tier the Arena). Locked grades keep
+   *  their buttons (the Button Law) — tapping one explains the gate
+   *  in one line. */
+  practiceMaxGrade?: number;
+  /** The Arena tier at which a grade opens (for the gate line). */
+  gradeUnlockTier?: (grade: number) => number | null;
 }
 
 function powerOf(f: SavedFormation): number {
   return picksPower(formationPicks(f));
 }
 
-function GradeDial({ grade, setGrade, myReverb, foeReverb }: { grade: ChorusGrade; setGrade: (g: ChorusGrade) => void; myReverb: number; foeReverb: number }) {
+function GradeDial({ grade, setGrade, myReverb, foeReverb, maxGrade, gradeUnlockTier }: { grade: ChorusGrade; setGrade: (g: ChorusGrade) => void; myReverb: number; foeReverb: number; maxGrade?: number; gradeUnlockTier?: (grade: number) => number | null }) {
   const spec = CHORUS_GRADES[grade];
+  const [lockedNote, setLockedNote] = useState<string | null>(null);
+  const cap = maxGrade ?? 5;
   return (
     <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-2">
       <div className="flex items-center justify-between">
@@ -126,17 +183,26 @@ function GradeDial({ grade, setGrade, myReverb, foeReverb }: { grade: ChorusGrad
         {GRADES.map((g) => {
           const s = CHORUS_GRADES[g];
           const active = g === grade;
+          const locked = g > cap;
           return (
             <button
               key={g}
               type="button"
               role="radio"
               aria-checked={active}
-              onClick={() => setGrade(g)}
+              onClick={() => {
+                if (locked) {
+                  const tier = gradeUnlockTier?.(g);
+                  setLockedNote(tier ? `Grade ${g} practice opens at Arena Tier ${tier} — raise the Arena.` : `Grade ${g} practice isn't open at your Arena's tier yet.`);
+                  return;
+                }
+                setLockedNote(null);
+                setGrade(g);
+              }}
               data-testid={`warroom-grade-${g}`}
               className={`rounded-md border px-1 py-1.5 text-center ${active ? (g >= 4 ? "border-rose-400/70 bg-rose-500/15" : "border-amber-400/70 bg-amber-500/15") : "border-zinc-800 bg-zinc-900/60"}`}
             >
-              <div className={`text-[11px] font-bold ${active ? "text-white" : "text-zinc-400"}`}>G{g}</div>
+              <div className={`text-[11px] font-bold ${active ? "text-white" : "text-zinc-400"}`}>G{g}{locked ? " 🔒" : ""}</div>
               <div className={`text-[10px] ${active ? "text-zinc-200" : "text-zinc-500"}`}>{s.name}</div>
             </button>
           );
@@ -144,16 +210,35 @@ function GradeDial({ grade, setGrade, myReverb, foeReverb }: { grade: ChorusGrad
       </div>
       <p className="mt-1.5 text-[11px] text-zinc-400">{spec.blurb}</p>
       {spec.hint && <p className="mt-0.5 text-[11px] font-semibold text-rose-300">{spec.hint}</p>}
+      {lockedNote && <p className="mt-0.5 text-[11px] font-semibold text-amber-200" data-testid="warroom-grade-locked-note">{lockedNote}</p>}
     </div>
   );
 }
 
-export function WarRoom({ roster, warRoom, leaderLevel, gameId, raceId, wall, onSaveFormation, onDeleteFormation, onToggleLock, onDeployFormation, onClose }: WarRoomProps) {
-  const [tab, setTab] = useState<Tab>("Deploy");
+export function WarRoom({ roster, warRoom, leaderLevel, gameId, raceId, wall, barracksHeroName, onSaveFormation, onDeleteFormation, onToggleLock, onDeployFormation, onClose, practiceMaxGrade, gradeUnlockTier, squads, onRenameSquad, rally, ops }: WarRoomProps) {
+  // The FRONT BOARD is the room's front (owner, Nov 13 2026): a
+  // player opening the War Room sees his operations first. Without
+  // the host's ops bundle the board cannot stand — the room then
+  // opens on Deploy, as it always did.
+  const [tab, setTab] = useState<Tab>(ops ? "Operations" : "Deploy");
+  // The tab strip scrolls sideways on phones (see .tabstrip-scroll in
+  // app.css): six tabs measure 516px on a 390px screen, so without the
+  // scroll the last two were clipped off-screen entirely (proven by
+  // flow-check/warroom-check.mjs, Oct 21 2026). Keep the selected tab in
+  // view whenever the tab changes — including programmatic changes.
+  const tabListRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    tabListRef.current
+      ?.querySelector<HTMLElement>('[aria-selected="true"]')
+      ?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+  }, [tab]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [suggestedPickId, setSuggestedPickId] = useState<string | null>(null);
   const [lastRunPick, setLastRunPick] = useState(false);
   const [grade, setGrade] = useState<ChorusGrade>(DEFAULT_CHORUS_GRADE);
+  // BUILDING TIERS (§12): practice grades above the Arena's tier stay
+  // on the dial but locked — the effective grade never exceeds the cap.
+  const effGrade = Math.min(grade, practiceMaxGrade ?? 5) as ChorusGrade;
   const [lastRun, setLastRun] = useState<LastRun | null>(() => readLastRun(gameId));
   const [viewId, setViewId] = useState<string | null>(null);
   const [builderSeed, setBuilderSeed] = useState<BuilderSeed>({ playId: "mixed-wedge" });
@@ -192,7 +277,7 @@ export function WarRoom({ roster, warRoom, leaderLevel, gameId, raceId, wall, on
 
   const deployPicks = deployFormation ? formationPicks(deployFormation) : [];
   const myReverb = picksReverb(deployPicks);
-  const foeReverb = deployPicks.length > 0 ? previewGarrisonReverb(deployPicks, grade) : 0;
+  const foeReverb = deployPicks.length > 0 ? previewGarrisonReverb(deployPicks, effGrade) : 0;
 
   const openBuilder = (seed: BuilderSeed) => {
     setBuilderSeed(seed);
@@ -204,8 +289,8 @@ export function WarRoom({ roster, warRoom, leaderLevel, gameId, raceId, wall, on
     if (!deployFormation) return;
     const clamped: SavedFormation = { ...deployFormation, loads: clampLoadsToRoster(deployFormation.loads, roster) };
     if (formationCount(clamped) === 0) return;
-    onDeployFormation(clamped, grade);
-    const lr: LastRun = { name: clamped.name, playId: clamped.playId, loads: clamped.loads, slotMeta: clamped.slotMeta, grade, at: Date.now() };
+    onDeployFormation(clamped, effGrade);
+    const lr: LastRun = { name: clamped.name, playId: clamped.playId, loads: clamped.loads, slotMeta: clamped.slotMeta, grade: effGrade, at: Date.now() };
     writeLastRun(gameId, lr);
     setLastRun(lr);
   };
@@ -221,7 +306,15 @@ export function WarRoom({ roster, warRoom, leaderLevel, gameId, raceId, wall, on
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col bg-[#0b0e14]/98 backdrop-blur"
+      // z-[125] (owner's locked room, Oct 24 2026): the room stands
+      // ABOVE the z-[120] corner floaters — on a first entry the
+      // "Battles & the War Room" first-visit tour card stood over the
+      // room's own board controls and ate their taps, so the room's
+      // author never saw the Wall. The tour is not deleted: it waits
+      // behind the room and greets the player when the room closes.
+      // Still below the guided-battle card (z-[130]), which must ride
+      // over its battle.
+      className="fixed inset-0 z-[125] flex flex-col bg-[#0b0e14]/98 backdrop-blur"
       role="dialog"
       aria-label="War room"
       data-testid="war-room"
@@ -232,6 +325,11 @@ export function WarRoom({ roster, warRoom, leaderLevel, gameId, raceId, wall, on
         <div>
           <h2 className="text-base font-extrabold tracking-wide text-amber-200">🛡️ WAR ROOM</h2>
           <p className="text-[11px] text-zinc-500">Formations are built here. Battles are won out there.</p>
+          {barracksHeroName && (
+            <p className="text-[11px] font-semibold text-sky-300" data-testid="warroom-barracks-hero">
+              🎖 The formations and this room answer to {barracksHeroName}, your Barracks hero.
+            </p>
+          )}
         </div>
         <button
           type="button"
@@ -263,8 +361,8 @@ export function WarRoom({ roster, warRoom, leaderLevel, gameId, raceId, wall, on
       )}
 
       {/* tabs */}
-      <div className="flex gap-1 border-b border-white/10 px-3 pt-2" role="tablist" aria-label="War room sections">
-        {TABS.map((t) => (
+      <div ref={tabListRef} className="tabstrip-scroll flex gap-1 border-b border-white/10 px-3 pt-2" role="tablist" aria-label="War room sections">
+        {TABS.filter((t) => (t !== "Rally" || rally) && (t !== "Operations" || ops)).map((t) => (
           <button
             key={t}
             type="button"
@@ -272,9 +370,9 @@ export function WarRoom({ roster, warRoom, leaderLevel, gameId, raceId, wall, on
             aria-selected={tab === t}
             onClick={() => setTab(t)}
             data-testid={`warroom-tab-${t}`}
-            className={`rounded-t-lg px-3 py-2 text-xs font-bold uppercase tracking-wider ${tab === t ? "bg-white/10 text-white" : "text-zinc-500 hover:text-zinc-300"}`}
+            className={`flex min-h-[44px] shrink-0 items-center rounded-t-lg px-3 py-2 text-xs font-bold uppercase tracking-wider ${tab === t ? "bg-white/10 text-white" : "text-zinc-500 hover:text-zinc-300"}`}
           >
-            {t === "Wall" ? "🖍️ The Wall" : t === "Learn" ? "🖍️ Learn" : t}
+            {t === "Wall" ? "🖍️ The Wall" : t === "Learn" ? "🖍️ Learn" : t === "Commands" ? "🎙 Commands" : t === "Rally" ? "📯 Rally" : t === "Operations" ? "⚔ Operations" : t}
             {t === "Formations" && warRoom.formations.length > 0 && (
               <span className="ml-1 rounded-full bg-zinc-700 px-1.5 text-[10px]">{warRoom.formations.length}</span>
             )}
@@ -283,6 +381,22 @@ export function WarRoom({ roster, warRoom, leaderLevel, gameId, raceId, wall, on
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 py-3">
+        {tab === "Operations" && ops && (
+          <div data-testid="warroom-operations">
+            {/* THE FRONT BOARD (owner, Nov 13 2026 22:31): YOU first,
+                then every live operation as a door — crossings with
+                their manifests, boots abroad, battles running — and
+                the count line. Counted, never capped. */}
+            <OperationsBoard
+              state={ops.state}
+              onEnterBattle={ops.onEnterBattle}
+              onGoHome={ops.onGoHome}
+              onNavigate={onClose}
+              onGoThere={ops.onGoThere}
+            />
+          </div>
+        )}
+
         {tab === "Deploy" && (
           <div className="space-y-3" data-testid="warroom-deploy">
             <p className="text-[11px] text-zinc-500">
@@ -400,7 +514,7 @@ export function WarRoom({ roster, warRoom, leaderLevel, gameId, raceId, wall, on
               </div>
             </div>
             {deployFormation && (
-              <GradeDial grade={grade} setGrade={setGrade} myReverb={myReverb} foeReverb={foeReverb} />
+              <GradeDial grade={effGrade} setGrade={setGrade} myReverb={myReverb} foeReverb={foeReverb} maxGrade={practiceMaxGrade} gradeUnlockTier={gradeUnlockTier} />
             )}
             <button
               type="button"
@@ -415,6 +529,29 @@ export function WarRoom({ roster, warRoom, leaderLevel, gameId, raceId, wall, on
           </div>
         )}
 
+        {tab === "Commands" && (
+          <div data-testid="warroom-commands">
+            {/* YOUR COMMANDS (owner 2026-11-11): the War Room door to
+                the personal command book — the same shared component
+                the Formations page mounts. */}
+            <YourCommandsPanel squads={squads ?? emptySquadBook()} onRenameSquad={onRenameSquad} />
+          </div>
+        )}
+        {tab === "Rally" && rally && (
+          <div data-testid="warroom-rally">
+            {/* MUSTER RALLIES (rally finish, Nov 12 2026): the rally
+                board in the War Room — call or join a rally (same-
+                planet or cross-planet) without leaving the Arena. */}
+            <RallyMusterPanel
+              state={rally.state}
+              now={rally.now}
+              me={gameId}
+              alliance={rally.alliance}
+              token={rally.token}
+              onAction={rally.onAction}
+            />
+          </div>
+        )}
         {tab === "Playbook" && (
           <div className="space-y-4" data-testid="warroom-playbook">
             <p className="text-[11px] text-zinc-500">
@@ -674,6 +811,8 @@ export function WarRoom({ roster, warRoom, leaderLevel, gameId, raceId, wall, on
               roster={roster}
               leaderLevel={leaderLevel}
               seed={builderSeed}
+              practiceMaxGrade={practiceMaxGrade}
+              gradeUnlockTier={gradeUnlockTier}
               onTest={(formation, g) => onDeployFormation(formation, g)}
               onSave={(draft) => {
                 onSaveFormation(draft);

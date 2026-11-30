@@ -67,9 +67,12 @@ describe("itemized targeting — scene/store wiring pins", () => {
     expect(has(scene, 'if (scoutRef.current === "revealed")')).toBe(true);
   });
 
-  test("engaged attacker fire concentrates on the focus inside the normal radius", () => {
+  test("engaged attacker fire concentrates on the focus inside the shooter's own range", () => {
     expect(has(scene, "const focusFor = (u: SceneUnit): SceneUnit | null =>")).toBe(true);
-    expect(has(scene, "focusFor(u) ?? nearestEnemy(u.x, u.y, u.side, 0.45)")).toBe(true);
+    // Re-struck 2026-11-02 (Consistent Range table): the fallback
+    // radius is no longer the flat 0.45 world band — it is the
+    // shooter's own kind range read from TROOP_RANGE_M.
+    expect(has(scene, "focusFor(u) ?? nearestEnemy(u.x, u.y, u.side, engagementRangeWorld(u.kind))")).toBe(true);
   });
 
   test("the field marks the focused unit", () => {

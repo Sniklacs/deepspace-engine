@@ -1,0 +1,165 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>sound-proof capture (dev harness)</title></head>
+<body style="margin:0;background:#111;color:#ddd;font-family:monospace">
+<div id="pad" style="width:100vw;height:60vh;display:flex;align-items:center;justify-content:center;font-size:24px">TAP TO ARM AUDIO</div>
+<pre id="log" style="padding:8px;white-space:pre-wrap"></pre>
+<script type="module">
+import { battleSfx } from "/src/game/war/battle-sfx.ts";
+import { sound } from "/src/game/sound.ts";
+
+const cap = (window.__cap = {
+  marks: [], state: "boot", error: null, decodesAtStart: -1,
+  chunks: [], totalSamples: 0, sampleRate: 48000, workletReady: false,
+});
+window.__capBattle = { battleSfx, sound };
+const logEl = document.getElementById("log");
+const log = (m) => { logEl.textContent += m + "\n"; };
+
+// The PCM tap: the driver's init script routes every destination-bound
+// connect() ALSO into window.__capTap (a gain on the same context).
+// Here we hang an AudioWorklet off that tap and count every rendered
+// sample — the recording timeline is the sample count itself, immune
+// to the MediaRecorder clock drift this headless shell exhibits.
+const PROC_SRC = `
+class CapProc extends AudioWorkletProcessor {
+  constructor() { super(); this.bufL = []; this.bufR = []; this.n = 0; }
+  process(inputs) {
+    const inp = inputs[0];
+    if (inp && inp.length) {
+      const l = inp[0], r = inp.length > 1 ? inp[1] : inp[0];
+      this.bufL.push(l.slice()); this.bufR.push(r.slice());
+      this.n += l.length;
+      if (this.n >= 6000) { this.port.postMessage({ l: this.bufL, r: this.bufR }); this.bufL = []; this.bufR = []; this.n = 0; }
+    }
+    return true;
+  }
+}
+registerProcessor("cap-proc", CapProc);`;
+
+async function armCapture() {
+  const ctx = sound.ctx;
+  if (!ctx || cap.workletReady) return;
+  const url = URL.createObjectURL(new Blob([PROC_SRC], { type: "application/javascript" }));
+  await ctx.audioWorklet.addModule(url);
+  const node = new AudioWorkletNode(ctx, "cap-proc", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
+  node.port.onmessage = (e) => {
+    const { l, r } = e.data;
+    let n = 0;
+    for (const a of l) n += a.length;
+    cap.chunks.push({ l, r });
+    cap.totalSamples += n;
+  };
+  const sink = ctx.createGain();
+  sink.gain.value = 0;
+  node.connect(sink);
+  sink.connect(ctx.destination);
+  if (window.__capTap) window.__capTap.connect(node);
+  cap.sampleRate = ctx.sampleRate;
+  cap.workletReady = true;
+  log("pcm tap ready @ " + ctx.sampleRate + " Hz");
+}
+
+// Arm on a REAL pointerdown (the driver's CDP tap): the same gesture
+// path a player's tap takes through the unlock keeper.
+document.getElementById("pad").addEventListener("pointerdown", () => {
+  try {
+    sound.start();
+    battleSfx.attach();
+    // The ground layer's ears, mirrored from GroundView's
+    // groundListenerPose: listener at origin, facing +x, radius 90,
+    // ground true. Events ahead on +x: near x=6 (d≈0.05), far x=115 (d≈0.89).
+    battleSfx.setListenerPose(() => ({ x: 0, y: 0, heading: 0, radius: 90, ground: true }));
+    cap.state = "armed";
+    log("armed");
+    armCapture().catch((e) => { cap.error = "worklet: " + String(e && e.stack || e); });
+  } catch (e) {
+    cap.error = String(e && e.stack || e);
+    cap.state = "error";
+  }
+});
+
+function buildWavBase64() {
+  const n = cap.totalSamples;
+  const data = new Int16Array(n * 2);
+  let o = 0;
+  for (const ch of cap.chunks) {
+    for (let i = 0; i < ch.l.length; i++) {
+      const L = ch.l[i], R = ch.r[i];
+      for (let j = 0; j < L.length; j++) {
+        data[o++] = Math.max(-32768, Math.min(32767, Math.round(L[j] * 32767)));
+        data[o++] = Math.max(-32768, Math.min(32767, Math.round(R[j] * 32767)));
+      }
+    }
+  }
+  const sr = cap.sampleRate;
+  const hdr = new DataView(new ArrayBuffer(44));
+  const wstr = (off, s) => { for (let i = 0; i < s.length; i++) hdr.setUint8(off + i, s.charCodeAt(i)); };
+  wstr(0, "RIFF"); hdr.setUint32(4, 36 + data.byteLength, true); wstr(8, "WAVEfmt ");
+  hdr.setUint32(16, 16, true); hdr.setUint16(20, 1, true); hdr.setUint16(22, 2, true);
+  hdr.setUint32(24, sr, true); hdr.setUint32(28, sr * 4, true); hdr.setUint16(32, 4, true);
+  hdr.setUint16(34, 16, true); wstr(36, "data"); hdr.setUint32(40, data.byteLength, true);
+  const bytes = new Uint8Array(44 + data.byteLength);
+  bytes.set(new Uint8Array(hdr.buffer), 0);
+  bytes.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), 44);
+  let bin = "";
+  const CH = 32768;
+  for (let i = 0; i < bytes.length; i += CH) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+  return btoa(bin);
+}
+
+// One recorded session over the PCM tap: fire the planned events at
+// their marks (each mark carries the sample count at fire time), then
+// hand the session's samples back as a WAV for slicing.
+window.__runSession = async (plan) => {
+  const B = battleSfx;
+  cap.marks = [];
+  cap.chunks = [];
+  cap.totalSamples = 0;
+  cap.state = "running";
+  cap.b64 = null;
+  cap.eventErrors = [];
+  try {
+    const t0w = performance.now();
+    while ((window.__probe?.decodes ?? 0) < 28 && performance.now() - t0w < 25000) {
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    cap.decodesAtStart = window.__probe?.decodes ?? -1;
+    const t1w = performance.now();
+    while (!cap.workletReady && performance.now() - t1w < 15000) {
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    if (!cap.workletReady) { cap.state = "no-tap"; return; }
+    log("decodes: " + cap.decodesAtStart + ", tap ready");
+    // Let the tap settle, then reset the sample timeline so marks and
+    // chunks share one zero.
+    await new Promise((r) => setTimeout(r, 350));
+    cap.chunks = [];
+    cap.totalSamples = 0;
+    for (const ev of plan) {
+      cap.marks.push({ label: ev.label, t: performance.now(), samples: cap.totalSamples });
+      try {
+        if (ev.kind === "explosion") B.explosion(ev.x, ev.y ?? 0, true);
+        else B.shot(ev.kind, ev.x, ev.y ?? 0);
+        log("fired " + ev.label);
+      } catch (e) {
+        cap.eventErrors.push({ label: ev.label, error: String(e && e.stack || e).slice(0, 300) });
+        log("ERROR " + ev.label + ": " + String(e).slice(0, 120));
+      }
+      cap.sfxLog = B.spatialEvents();
+      await new Promise((r) => setTimeout(r, ev.waitMs));
+    }
+    await new Promise((r) => setTimeout(r, 1200));
+    cap.b64 = buildWavBase64();
+    cap.bytes = (cap.b64.length * 3) / 4;
+    cap.state = "done";
+    log("done, samples=" + cap.totalSamples);
+  } catch (e) {
+    cap.error = String(e && e.stack || e);
+    cap.state = "error";
+    log("error " + cap.error);
+  }
+};
+</script>
+</body>
+</html>

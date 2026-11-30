@@ -32,3 +32,15 @@ The one thing the war/AI nearly erased: **human knowledge** — pre-war texts, j
 - **Surprise/breakthrough bonus (positive wildcard):** at research completion, there's a chance of a surprise bonus IF the appointed Leader's specialty aligns with the project. This is the *good* twin of the wildcard surprise-encounter — sometimes research turns out BETTER than the projected numbers.
 - This makes research a PEOPLE decision (who is appointed) and unifies Codices + Leaders + research tree into one system.
 - Interplay with Codices: research costs Codices (the knowledge/special resource) + time, gated/appointed through a Leader. Embers/chipsets feed deploy/domains (separate AI track).
+
+---
+
+## ADDENDUM — SPECIALIZED RESEARCH (owner ruling, Oct 21 2026)
+
+Apart from the tree above: **Specialized Research** is a separate
+research category of its own (advanced military / advanced architecture
+flavor) whose unlocks **carry over season resets** — the exception to
+ordinary research wiping with the board. See
+`design/specialized-research.md` and the addendum in
+`design/seasons.md`. What feeds it (Codices or a resource of its own)
+is open, not ruled.

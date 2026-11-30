@@ -26,6 +26,7 @@
 // GameState the same way the rest of the engine does.
 
 import type { GameState } from "./types";
+import { TIER_CONFIG, resetBuildingTiersForSeason } from "./building-tiers";
 import { emptyTroopHome } from "./war/troops";
 
 // ---------------------------------------------------------------------------
@@ -345,6 +346,19 @@ export function rolloverSeason(
   ensureSoul(state);
   const s = state as any;
   if (s.seasonId === newSeasonId) return null; // already rolled — idempotent
+
+  // BUILDING TIERS (design/building-tiers.md §18 Q4 — OPEN, the
+  // owner's pen): do the houses' tiers reset with the board, or
+  // stand with the soul? The switch lives in building-tiers.ts
+  // (TIER_CONFIG.tiersPersistAcrossSeasons). Shipped reading: tiers
+  // PERSIST (the conservative one — a tier is built with codices and
+  // sweat, and nothing in this build may take what a player holds).
+  // Flip the switch and tiers reset to 1 here; held GOODS (artifacts,
+  // relics, paid items) are untouched either way — the wipe below
+  // never reaches them.
+  if (!TIER_CONFIG.tiersPersistAcrossSeasons) {
+    resetBuildingTiersForSeason(state);
+  }
 
   const fromSeasonId = typeof s.seasonId === "string" ? s.seasonId : "unknown";
   const soul = s.soul as PlayerSoul;

@@ -30,7 +30,7 @@ const VV_K = "--chat-vk";
  * old sheet: nothing inside is position:fixed, the composer is the last flex
  * child, and the variables are removed when the window closes.
  */
-function useKeyboardClamp(active: boolean): void {
+export function useKeyboardClamp(active: boolean): void {
   useEffect(() => {
     if (!active || typeof window === "undefined") return;
     const vv = window.visualViewport;

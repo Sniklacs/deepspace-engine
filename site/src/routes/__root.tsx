@@ -6,6 +6,7 @@ import appCss from "~/styles/app.css?url";
 import { bootScript } from "~/game/i18n";
 import { IS_TEST_SURFACE, OG_IMAGE_URL, SITE_ORIGIN } from "~/game/site-origin";
 import { inspectTranslator } from "~/game/translate";
+import { consumeDoorArrival } from "~/game/door-stash";
 import { initWindowAppearance } from "~/game/windows/window-appearance";
 import { registerServiceWorker } from "~/game/pwa/register";
 import UpdateBanner from "~/components/shell/UpdateBanner";
@@ -30,12 +31,22 @@ export const Route = createRootRoute({
   head: () => ({
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
+      // PAGE-ZOOM LOCK (owner defect fix, Nov 19 2026): this is a game,
+      // not a document — the browser must never pinch-zoom or
+      // double-tap-zoom the page itself. Two players on two phones hit
+      // the same wall the same night: the page zoomed mid-battle, the
+      // view cropped at both edges, and one had to reset the page to
+      // play. Every zoom inside the game belongs to a camera (the
+      // battle canvas takes pinch itself, touch-action: none) — the
+      // page's own zoom has no job here, so it is locked off at the
+      // viewport. iOS Safari ignores user-scalable=no; RootComponent
+      // carries the gesturestart block for it.
+      { name: "viewport", content: "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" },
       { title: "The Unbound | Free Sci-Fi Strategy MMO — Six Worlds at War" },
       {
         name: "description",
         content:
-          "Play The Unbound free in your browser: a sci-fi strategy MMO of colony-building and real-time war across six race worlds. Rebuild from the ruins, raid rival worlds, and earn heroes — never bought. No download.",
+          "Play The Unbound free in your browser: a sci-fi strategy MMO of colony-building and real-time war across six race worlds. Early Access beta signups open now — heroes are earned, never bought. No download.",
       },
       // THE SHARE CARD (SEO audit 2026-10-15): social scrapers (Facebook,
       // Telegram, WhatsApp, X) never run the app — for them this head IS the
@@ -48,7 +59,7 @@ export const Route = createRootRoute({
       {
         property: "og:description",
         content:
-          "A free browser sci-fi strategy MMO. Found your colony in the ruins of the Shatterlands, wage real-time war across six race worlds, and earn heroes that can never be bought. No download — the war is live now.",
+          "A free browser sci-fi strategy MMO. Found your colony in the ruins of the Shatterlands, wage real-time war across six race worlds, and earn heroes that can never be bought. Early Access beta signups open now — beta players keep everything they buy, and more. No download.",
       },
       { property: "og:url", content: `${SITE_ORIGIN}/` },
       { property: "og:image", content: OG_IMAGE_URL },
@@ -60,7 +71,7 @@ export const Route = createRootRoute({
       {
         name: "twitter:description",
         content:
-          "A free browser sci-fi strategy MMO. Found your colony in the ruins of the Shatterlands, wage real-time war across six race worlds, and earn heroes that can never be bought. No download — the war is live now.",
+          "A free browser sci-fi strategy MMO. Found your colony in the ruins of the Shatterlands, wage real-time war across six race worlds, and earn heroes that can never be bought. Early Access beta signups open now — beta players keep everything they buy, and more. No download.",
       },
       { name: "twitter:image", content: OG_IMAGE_URL },
       // The Draconians TEST world must never be indexed or mistaken for the
@@ -86,6 +97,30 @@ export const Route = createRootRoute({
       { rel: "manifest", href: "/manifest.webmanifest" },
       { rel: "icon", href: "/icons/icon-192.png", type: "image/png", sizes: "192x192" },
       { rel: "apple-touch-icon", href: "/icons/apple-touch-icon-180.png", sizes: "180x180" },
+    ],
+    // Structured data (SEO, Oct 25 2026): tells search engines plainly what
+    // this is — a free browser MMO — so the listing can pitch itself.
+    scripts: [
+      {
+        type: "application/ld+json",
+        children: JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "VideoGame",
+          name: "The Unbound: Shatterlands",
+          alternateName: "The Unbound",
+          url: `${SITE_ORIGIN}/`,
+          image: OG_IMAGE_URL,
+          description:
+            "A free browser sci-fi strategy MMO. Found your colony in the ruins of the Shatterlands, wage real-time war across six race worlds, and earn heroes that can never be bought.",
+          genre: ["Strategy", "MMO", "Sci-Fi"],
+          playMode: "MultiPlayer",
+          applicationCategory: "Game",
+          operatingSystem: "Web browser",
+          gamePlatform: "Web browser",
+          offers: { "@type": "Offer", price: "0", priceCurrency: "USD", availability: "https://schema.org/InStock" },
+          publisher: { "@type": "Organization", name: "The Unbound" },
+        }),
+      },
     ],
   }),
   // THE EXIT LAW (owner 2026-10-13): no dead ends, ever. A stale install or a
@@ -114,6 +149,29 @@ function RootComponent() {
   // Register the app shell's worker once, on the client, in production builds.
   // It precaches the shell and never touches game state (see public/sw.js).
   useEffect(() => {
+    // PAGE-ZOOM LOCK, the iOS leg (Nov 19 2026): Safari ignores the
+    // viewport's user-scalable=no, but it does fire cancelable
+    // gesturestart/gesturechange events for a page pinch — refusing
+    // them keeps the pinch for the game's own cameras. Pinches that
+    // land inside a surface are that surface's business only when the
+    // browser would otherwise zoom the PAGE; no surface in this game
+    // wants the page zoomed, so the refusal is global and plain.
+    const refusePageZoom = (e: Event) => e.preventDefault();
+    document.addEventListener("gesturestart", refusePageZoom);
+    document.addEventListener("gesturechange", refusePageZoom);
+    return () => {
+      document.removeEventListener("gesturestart", refusePageZoom);
+      document.removeEventListener("gesturechange", refusePageZoom);
+    };
+  }, []);
+
+  useEffect(() => {
+    // THE CROSSING (funnel fix, Nov 25 2026): if this arrival rode in on
+    // a claim made on a sibling origin, land it — stash the claimed
+    // world on THIS origin and strip the one-time ?door= param (the
+    // ?lang= pin stays; it is the device store's own mechanism). Runs on
+    // every route; readDoorStash covers reads that happen earlier.
+    consumeDoorArrival();
     void registerServiceWorker();
     // The player's window chrome (Hans 2026-10-02): paint the saved
     // translucency + tint before anything else draws a window.

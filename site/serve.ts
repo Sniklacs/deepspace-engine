@@ -12,6 +12,12 @@ import handler from "./dist/server/server.js";
 import { createHash } from "node:crypto";
 import { readdirSync, statSync } from "node:fs";
 import { XSOLLA_WEBHOOK_PATH, handleXsollaWebhookRequest, webhookResponse } from "./src/game/payments/webhook-route";
+import { BETA_SIGNUP_PATH, betaSignupCorsHeaders, handleBetaSignupRequest, betaSignupResponse } from "./src/game/beta-signup-route";
+import { HIT_PATH, handleHitRequest, hitResponse } from "./src/game/hit-route";
+import { TICK_PATH, handleTickRequest, tickResponse } from "./src/game/tick-route";
+import { OWNER_PATH, handleOwnerRequest, ownerResponse } from "./src/game/owner-route";
+import { RESET_PASSWORD_PATH, handleResetPasswordRequest, resetPasswordResponse } from "./src/game/reset-route";
+import { OWNER_RECOVERY_PATH, handleOwnerRecoveryRequest, ownerRecoveryResponse } from "./src/game/owner-recovery-route";
 
 // Pinned, NOT read from the environment. The published preview URL
 // (<label>.<PUBLIC_SITE_DOMAIN>) is reverse-proxied to 0.0.0.0:3000 inside the
@@ -198,7 +204,7 @@ export function cacheHeaders(pathname: string, build = BUILD): Record<string, st
  * TRANSFORMED rather than passed through (stampBuildToken).
  */
 export async function appFetch(req: Request): Promise<Response> {
-  const { pathname } = new URL(req.url);
+  const { pathname, searchParams } = new URL(req.url);
   /**
    * THE XSOLLA WEBHOOK — the one POST route this server owns.
    *
@@ -222,6 +228,111 @@ export async function appFetch(req: Request): Promise<Response> {
         rawBody: await req.text(),
         signatureHeader: req.headers.get("authorization"),
       }),
+    );
+  }
+  /**
+   * THE EARLY ACCESS BETA SIGNUP (owner 2026-10-25) — the landing panel's
+   * one POST. Transport-layer for the same reason as the webhook: it must
+   * answer with status codes, not a page, and the dev host must behave
+   * identically (see vite.config.ts).
+   */
+  if (pathname === BETA_SIGNUP_PATH) {
+    // The portal hub posts cross-origin (Nov 12 2026) — same allowlisted
+    // CORS set as vercel-entry.ts; other origins get no headers.
+    const cors = betaSignupCorsHeaders(req.headers.get("origin"));
+    if (req.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: cors });
+    }
+    if (req.method !== "POST") {
+      return new Response(JSON.stringify({ ok: false, error: "method_not_allowed" }), {
+        status: 405,
+        headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", allow: "POST", ...cors },
+      });
+    }
+    const webRes = betaSignupResponse(await handleBetaSignupRequest({ rawBody: await req.text() }));
+    for (const [key, value] of Object.entries(cors)) webRes.headers.set(key, value);
+    return webRes;
+  }
+  /**
+   * THE TRAFFIC COUNTER (owner 2026-10-26) — the landing page's beacon.
+   * Transport-layer for the same reason as the signup: status codes, not
+   * a page, and the dev host must behave identically.
+   */
+  if (pathname === HIT_PATH) {
+    if (req.method !== "POST") {
+      return new Response(JSON.stringify({ ok: false, error: "method_not_allowed" }), {
+        status: 405,
+        headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", allow: "POST" },
+      });
+    }
+    return hitResponse(await handleHitRequest({ rawBody: await req.text() }));
+  }
+  /**
+   * THE SERVER TICKER (Nov 24 2026) — the clock for away saves.
+   * Transport-layer for the same reason as the counter: status codes,
+   * not a page, and the dev host must behave identically. The handler
+   * owns the fail-closed secret gate; this host hands it the body +
+   * the Authorization header.
+   */
+  if (pathname === TICK_PATH) {
+    if (req.method !== "POST") {
+      return new Response(JSON.stringify({ ok: false, error: "method_not_allowed" }), {
+        status: 405,
+        headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", allow: "POST" },
+      });
+    }
+    return tickResponse(
+      await handleTickRequest({
+        rawBody: await req.text(),
+        authorization: req.headers.get("authorization"),
+      }),
+    );
+  }
+  /**
+   * THE OWNER READOUT (owner 2026-10-26) — traffic + the beta list behind
+   * the OWNER_VIEW_KEY gate. The handler itself answers 404 without the
+   * key, so this host only has to hand it the query param.
+   */
+  if (pathname === OWNER_PATH) {
+    if (req.method !== "GET") {
+      return new Response(JSON.stringify({ ok: false, error: "method_not_allowed" }), {
+        status: 405,
+        headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", allow: "GET" },
+      });
+    }
+    return ownerResponse(await handleOwnerRequest({ key: searchParams.get("key") }));
+  }
+  /**
+   * ACCOUNT RECOVERY (Nov 6 2026) — the reset page a mailed link lands
+   * on, and the owner's keyed recovery path. Transport-layer for the
+   * same reason as the readout above: the reset page must answer for a
+   * player locked OUT of the app, and the recovery path must be able to
+   * 404 as if it were not there.
+   */
+  if (pathname === RESET_PASSWORD_PATH) {
+    if (req.method !== "GET" && req.method !== "POST") {
+      return new Response(JSON.stringify({ ok: false, error: "method_not_allowed" }), {
+        status: 405,
+        headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", allow: "GET, POST" },
+      });
+    }
+    return resetPasswordResponse(
+      await handleResetPasswordRequest({
+        method: req.method,
+        token: searchParams.get("token"),
+        rawBody: req.method === "POST" ? await req.text() : "",
+      })
+    );
+  }
+  if (pathname === OWNER_RECOVERY_PATH) {
+    if (req.method !== "POST") {
+      return new Response(JSON.stringify({ ok: false, error: "method_not_allowed" }), {
+        status: 405,
+        headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", allow: "POST" },
+      });
+    }
+    return ownerRecoveryResponse(
+      await handleOwnerRecoveryRequest({ key: searchParams.get("key"), rawBody: await req.text() })
     );
   }
   // The bundled translator's weights live outside dist/client (see serveWeights).

@@ -61,6 +61,13 @@ export interface PersonalShipyard {
   queue: ShipBuild[];
   ships: JumpShip[];
   seq: number;
+  /** THE STARTER SCOUT STAMP (owner, Nov 10 2026): when this colony's
+   *  one-time starter Scout grant landed. The grant is ONCE per colony,
+   *  ever — losing or selling the granted ship never re-grants. Absent
+   *  on saves from before the grant existed; ensureStarterScout treats
+   *  a pre-grant roster that already holds ships as granted-without-a-
+   *  ship (the stamp is set, no ship is pushed). */
+  starterGrantedAt?: number;
 }
 
 export function emptyShipyard(): ShipyardState {
@@ -153,6 +160,62 @@ export function shipFromBuild(build: ShipBuild, now: number): JumpShip {
   };
 }
 
+/**
+ * THE STARTER SCOUT (owner, Nov 10 2026: "Grant every colony a starter
+ * Scout — fly the rocks today"). The FLEET TRUTH (owner, Nov 8 2026):
+ * the command ship is UNIVERSAL — every player has one. The build never
+ * granted her: rosters started empty and the only door in (orderShipFn)
+ * costs race material a founding colony does not have, so the first
+ * ship was unreachable in practice. This grant closes the gap.
+ *
+ * Once per colony, ever: when the personal roster is empty, no scout
+ * build is queued, and the grant stamp is unset, a completed Scout —
+ * built exactly as shipFromBuild builds her, a real roster ship in
+ * every respect — joins the roster and the stamp lands. Free: no cost
+ * is debited. A roster emptied AFTER the grant never re-grants (the
+ * stamp holds): a lost starter is replaced the ordinary way, at the
+ * yard. A pre-grant roster that already holds ships (or a queued scout
+ * build) receives nothing but the stamp — those colonies were never
+ * shipless.
+ *
+ * Idempotent; safe to call on every load/tick. Structural parameters
+ * (worldMap + race only) keep shipyard.ts free of a GameState import.
+ * Returns the granted ship, or null when no grant landed.
+ */
+export function ensureStarterScout(
+  state: { worldMap?: { shipyard?: PersonalShipyard }; race?: RaceId | string | null },
+  now: number,
+): JumpShip | null {
+  if (!state.worldMap) return null;
+  const psy = ensurePersonalShipyard(state.worldMap);
+  if (typeof psy.starterGrantedAt === "number") return null;
+  if (psy.ships.length > 0) {
+    psy.starterGrantedAt = now;
+    return null;
+  }
+  if (psy.queue.some((b) => b.shipClass === "scout")) {
+    psy.starterGrantedAt = now;
+    return null;
+  }
+  const raceId = (state.race ?? "draconians") as RaceId;
+  const ship = shipFromBuild(
+    {
+      id: "starter-scout",
+      shipClass: "scout",
+      raceId,
+      startedAt: now,
+      doneAt: now,
+      contributors: [],
+      orderedBy: "",
+      orderedByName: "",
+    },
+    now,
+  );
+  psy.ships.push(ship);
+  psy.starterGrantedAt = now;
+  return ship;
+}
+
 /** Recalculate doneAt when a contributor joins. */
 export function recalcBuildDoneAt(build: ShipBuild, level: number, now: number): void {
   const total = shipBuildDurationMs(build.shipClass, build.contributors.length, level);
@@ -162,9 +225,11 @@ export function recalcBuildDoneAt(build: ShipBuild, level: number, now: number):
   build.doneAt = Math.min(build.doneAt, Math.max(now + 60_000, newDoneAt));
 }
 
-/** True if the build is complete. */
+/** True if the build is complete. A scarred entry (no readable doneAt)
+ *  is never ready — it can neither complete nor throw inside the
+ *  resolve loops that filter on this (Nov 23 2026). */
 export function buildReady(build: ShipBuild, now: number): boolean {
-  return now >= build.doneAt;
+  return !!build && typeof build === "object" && now >= build.doneAt;
 }
 
 // Re-export for convenience

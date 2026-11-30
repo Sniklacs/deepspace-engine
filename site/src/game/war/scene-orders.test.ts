@@ -166,6 +166,72 @@ describe("judgeMoveOrder", () => {
     expect(fallback.ok).toBe(true);
   });
 
+  test("GUIDED DRILL exemption (owner ruling 2026-11-12, option B): committed squad re-vectors freely — weapons free → first blood → advance ACCEPTED", () => {
+    // The field-context path issueOrder actually takes: the squad stands
+    // at y=0.5, the defender line holds y=0.35, the advance destination
+    // (y=0.42) presses toward the enemy but stays short of the line.
+    const mkField = () => {
+      const squad = [unit("reaver", "MAIN", "attacker", "engaged"), unit("bulwark", "MAIN")];
+      squad[0].exchangedAtS = 120; // first blood drawn — the squad is committed
+      const field = [...squad, unit("bulwark", "MAIN", "defender"), unit("warden", "MAIN", "defender")];
+      field[field.length - 2].y = 0.35;
+      field[field.length - 1].y = 0.35;
+      return { squad, field };
+    };
+    const { squad, field } = mkField();
+    const advance = judgeMoveOrder(squad, { x: 0.4, y: 0.42 }, field, { guidedDrill: true });
+    expect(advance).toEqual({ ok: true });
+    // And a re-vector to a new lane is free too.
+    expect(judgeMoveOrder(squad, { x: 0.9, y: 0.45 }, field, { guidedDrill: true })).toEqual({ ok: true });
+  });
+
+  test("the exemption is keyed, not ambient: omitted opts and guidedDrill:false refuse the identical sequence with the standing line", () => {
+    const mk = () => {
+      const squad = [unit("reaver", "MAIN", "attacker", "engaged"), unit("bulwark", "MAIN")];
+      squad[0].exchangedAtS = 120;
+      return squad;
+    };
+    const mkField = () => {
+      const squad = mk();
+      const field = [...squad, unit("bulwark", "MAIN", "defender"), unit("warden", "MAIN", "defender")];
+      field[field.length - 2].y = 0.35;
+      field[field.length - 1].y = 0.35;
+      return { squad, field };
+    };
+    for (const opts of [undefined, {}, { guidedDrill: false }] as const) {
+      // Legacy (no field) path — commitment refuses first.
+      const v = judgeMoveOrder(mk(), { x: 0.4, y: 0.3 }, undefined, opts);
+      expect(v.ok).toBe(false);
+      if (!v.ok) {
+        expect(v.reason).toMatch(/committed/i);
+        expect(v.reason).toMatch(/Falling back toward your own lines is always open/);
+      }
+      // Field-context path — the identical advance, the identical refusal.
+      const { squad, field } = mkField();
+      const vf = judgeMoveOrder(squad, { x: 0.4, y: 0.42 }, field, opts);
+      expect(vf.ok).toBe(false);
+      if (!vf.ok) expect(vf.reason).toMatch(/committed/i);
+    }
+  });
+
+  test("FALL BACK stays open in both worlds, committed or not, guided or not", () => {
+    const blooded = [unit("reaver", "MAIN", "attacker", "engaged"), unit("bulwark", "MAIN")];
+    blooded[0].exchangedAtS = 120;
+    expect(judgeMoveOrder(blooded, { x: 0.4, y: 0.9 }).ok).toBe(true);
+    expect(judgeMoveOrder(blooded, { x: 0.4, y: 0.9 }, undefined, { guidedDrill: true }).ok).toBe(true);
+    const fresh = [unit("reaver", "MAIN"), unit("bulwark", "MAIN")];
+    expect(judgeMoveOrder(fresh, { x: 0.4, y: 0.9 }).ok).toBe(true);
+    expect(judgeMoveOrder(fresh, { x: 0.4, y: 0.9 }, undefined, { guidedDrill: true }).ok).toBe(true);
+  });
+
+  test("the exemption lifts ONLY the commitment refusal — the rest of the law still judges a guided order (siege never sweeps)", () => {
+    const siege = [unit("thunder", "MAIN", "attacker", "engaged"), unit("warden", "MAIN")];
+    siege[0].exchangedAtS = 120; // committed AND thunder AND ordered to a flank
+    const v = judgeMoveOrder(siege, { x: 0.5, y: 0.22 }, undefined, { guidedDrill: true });
+    expect(v.ok).toBe(false);
+    if (!v.ok) expect(v.reason).toMatch(/flank/i);
+  });
+
   test("legal moves are accepted", () => {
     const reavers = [unit("reaver", "FLANK_LEFT"), unit("reaver", "FLANK_LEFT")];
     expect(judgeMoveOrder(reavers, { x: 0.75, y: 0.9 })).toEqual({ ok: true });

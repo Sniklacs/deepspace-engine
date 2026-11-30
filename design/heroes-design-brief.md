@@ -193,6 +193,74 @@ All conditions are **personal, durable thresholds** (never one-per-server exclus
   3. **Courser — Road's Mandate 🏇** · their action energy costs −15%; haul/escort scoring +15%.
   All three are sidegraded, stack with published caps, are engine multipliers only, and have zero purchase path. Names/effects flagged in O4.
 
+### 4.1 Kill Ranks — growth by hero kills (owner, Oct 27 2026 — RULED)
+
+The owner's words, in substance: *"For every hero that you down, that
+you kill, your hero gets a rank — a 2.5% bonus to his attributes.
+Every kill you get the two point five percent — that's massive. That
+turns a killer into a brain surgeon in the end."*
+
+- **The rule:** for every **enemy player hero** a player's hero
+  **downs in battle on the beachhead**, the killing hero gains a
+  **rank**: a **permanent +2.5% bonus to his attributes** (the §4
+  war attributes — power, guard, craft, presence). PvP only —
+  Chorus hero-tier kills pay nothing; beachhead only — every
+  other venue pays nothing; pair-once — a given killer–victim
+  pair pays only the first time (all ruled below).
+- **It stacks across a career.** There is no reset and no season
+  turn takes it: kill ranks are soul-growth, like research — earned
+  once, kept for the life of the hero. A hero who has downed ten
+  enemy heroes carries +25%; one who has downed forty carries
+  +100%. The growth is deliberately massive at the far end — the
+  long-kill hero becomes a precision instrument ("a brain surgeon").
+- **It rides beside the Leader spine, not inside it.** Levels (§4:
+  XP, L1–L10, 1 free point/level) stay as they are; the kill-rank
+  bonus is a separate permanent multiplier earned only by hero
+  kills. Losing a battle — even losing the hero's gear in THE FALL —
+  never removes a rank already earned (growth is soul; see the
+  no-nerf standing law).
+- **This is the growth engine of the Bounty Hunter Master Path**
+  (see `design/master-paths.md`): the hunter goes after heroes and
+  the gear they drop, and every hero he downs sharpens his own.
+  The hunt feeds the hunter twice — the mark's steel, and a rank.
+- **RULED (owner, Oct 27 2026 — the first two answered minutes
+  after §4.1 was written in; the third and fourth later the
+  same night):**
+  1. **PvP only.** Do **Chorus** hero-tier kills count? **No —
+     RULED:** kill ranks are earned **only** by downing **player
+     heroes**. The rank comes off another commander's hero, never
+     off the Chorus.
+  2. **Cap: none for now — DEFERRED, deliberately.** Is there any
+     cap on kill ranks? **RULED:** no cap — the owner doesn't see
+     the need yet. An eventual ceiling belongs to the day a hero
+     grows to the point where other players **avoid him at all
+     costs**; that point is judged from **live play, not set in
+     advance**. The cap stays a live-play tuning question, not a
+     number.
+  3. **Location lock: the beachhead only — anti-farm.**
+     **RULED (owner, Oct 27 2026):** kill ranks are earned
+     **only on the beachhead** — in real, multi-party fights on
+     the contested ground. Colony raids, private or arranged
+     battles, arena runs, and every other venue pay **nothing**
+     toward kill ranks. The lock is anti-farm: without it, a
+     player could feed hero kills through a side account until
+     his hero is ridiculously overgrown. The beachhead is
+     public, witnessed, and interruptible — farming there is
+     impractical and visible.
+  4. **Pair-once: a killer–victim pair pays exactly once, ever.**
+     **RULED (owner, Oct 27 2026):** a given killer–victim hero
+     pair pays a kill rank **exactly once, ever**. The same
+     killer downing the same hero a second — or tenth — time
+     gets **nothing**. A *different* killer downing that same
+     hero still gets paid: it is **his** first time against
+     that victim. The pair record persists permanently, like
+     the ranks themselves — no season turn erases it. With the
+     beachhead location lock, a side account can donate at most
+     one rank (+2.5%), ever — feeding kills is worthless.
+- **Still OPEN (owner's red pen — not invented):**
+  5. Does the rank credit the hero who lands the downing blow
+     only, or can it be shared/assisted? (Unasked, unruled.)
+
 ---
 
 ## §5 Squad system

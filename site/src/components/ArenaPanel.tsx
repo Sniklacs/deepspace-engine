@@ -18,7 +18,11 @@ import {
   arenaDeclineFn,
   arenaDirectoryFn,
   arenaLadderFn,
+  soloFlightFn,
+  startBuildingTierFn,
 } from "../game/api";
+import { goThereFnArgs } from "./GoThereDoor";
+import { BuildingTierCard } from "./BuildingTierCard";
 import type { ArenaChallenge, ArenaLadderEntry, ArenaMode } from "../game/war/arena";
 import { arenaModeLabel, arenaTitle } from "../game/war/arena";
 import type { BattlePlan, PlannedManeuver } from "../game/war/maneuvers";
@@ -29,15 +33,120 @@ import { Icon } from "./icons";
 import { BattleSceneFullscreen } from "./BattleScene/BattleSceneFullscreen";
 import { WarRoom, writeLastRun } from "./BattleScene/WarRoom";
 import { buildDemoScene, type SceneBattle } from "../game/war/battle-scene-model";
+import { escortHelmView } from "../game/escort";
+import { squadModifierTable } from "../game/modifiers";
+import { buildCommsHost } from "./comms-host";
 import { crewFromHeroes } from "../game/war/battle-scene-ui-store";
 import { buildFormationScene, clampLoadsToRoster, emptyWarRoomState, formationCount, type SavedFormation } from "../game/war/playbook";
-import { warRoomDeleteFormationFn, warRoomSaveFormationFn, warRoomSetLockFn, allianceSaveDoctrineFn } from "../game/api";
+import { ARENA_TIERS, arenaTierFx } from "../game/building-tiers";
+import { warRoomDeleteFormationFn, warRoomSaveFormationFn, warRoomSetLockFn, allianceSaveDoctrineFn, renameSquadFn } from "../game/api";
 import { allianceOf } from "../game/war/alliances";
 import { wallContextualTips, wallLiveFeed, wallOracleWord, type WallContext } from "../game/war/off-the-wall";
+import { cosmeticArtUrl, trimPalette } from "../game/cosmetic-art";
+import { COSMETIC_BY_ID, SEASON_COSMETIC_BY_ID, type CosmeticDef } from "../game/monetization";
+import { WavingBanner } from "./WavingBanner";
+
+/** SKIN SHOW (owner order Nov 13 2026; built Nov 15 2026): the arena
+ *  SHOWROOM — the colony's dress on display where the world gathers:
+ *  the facade, the banner FLYING (the slice wave), the Leader's garb
+ *  on its stand, the vehicle trim. Owned pieces not on show are
+ *  listed by name; changing the dress happens in the Cradle Ledger's
+ *  Showcase, and this room says so (Findability — never a dead end).
+ *  Looks only: nothing here touches a number that plays. */
+function ArenaShowroom({ state }: { state: GameState }) {
+  const t = useT();
+  const equips = state.entitlements.equips;
+  const owned = new Set(state.entitlements.cosmetics);
+  const defOf = (id?: string): CosmeticDef | null =>
+    id ? (COSMETIC_BY_ID[id] ?? SEASON_COSMETIC_BY_ID[id] ?? null) : null;
+  const onShow: Array<{ slot: string; def: CosmeticDef }> = [];
+  for (const slot of ["cradleFacade", "banner", "leaderGarb", "vehicleTrim"] as const) {
+    const def = defOf(equips[slot]);
+    if (def) onShow.push({ slot, def });
+  }
+  const offShow = [...owned]
+    .map((id) => defOf(id))
+    .filter((d): d is CosmeticDef => !!d && equips[d.slot] !== d.id);
+  if (owned.size === 0) {
+    return (
+      <div className="rounded-xl border border-line bg-surf-1/60 p-4" data-testid="arena-showroom">
+        <h4 className="text-sm font-semibold text-text-1">{t("arena.showroom.title", "🏛️ The Showroom")}</h4>
+        <p className="mt-0.5 text-xs text-text-3">
+          {t("arena.showroom.empty", "Nothing to show yet. Cosmetics you earn or buy stand here on display — dress your colony in the Cradle Ledger's Showcase.")}
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-xl border border-line bg-surf-1/60 p-4" data-testid="arena-showroom">
+      <h4 className="text-sm font-semibold text-text-1">{t("arena.showroom.title", "🏛️ The Showroom")}</h4>
+      <p className="mt-0.5 text-xs text-text-3">
+        {t("arena.showroom.sub", "Your colony's dress, on display. Looks only — nothing in play changes. Change what shows in the Cradle Ledger's Showcase.")}
+      </p>
+      {onShow.length > 0 ? (
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          {onShow.map(({ slot, def }) => {
+            const art = cosmeticArtUrl(def.id);
+            const tp = slot === "vehicleTrim" ? trimPalette(def.id) : null;
+            return (
+              <div key={def.id} className="overflow-hidden rounded-lg border border-line bg-surf-2/60" data-testid={`arena-showroom-${def.id}`}>
+                {slot === "banner" && art ? (
+                  <WavingBanner art={art} className="h-28 w-full" />
+                ) : slot === "leaderGarb" && art ? (
+                  <div className="flex h-36 items-end justify-center bg-[#17181d]">
+                    <img src={art} alt="" className="h-full object-contain" />
+                  </div>
+                ) : art ? (
+                  <img src={art} alt="" className="h-28 w-full object-cover" />
+                ) : (
+                  <div className="flex h-28 w-full items-center justify-center bg-surf-3 text-text-3">
+                    <Icon name="emblem" size={26} />
+                  </div>
+                )}
+                <div className="p-2.5">
+                  <div className="text-xs font-semibold text-text-1">{def.name}</div>
+                  <div className="text-[11px] text-text-3">
+                    {slot === "cradleFacade" && t("arena.showroom.facade", "The Cradle's face")}
+                    {slot === "banner" && t("arena.showroom.banner", "The colony banner, flying")}
+                    {slot === "leaderGarb" && t("arena.showroom.garb", "The Leader's garb, on its stand")}
+                    {slot === "vehicleTrim" && t("arena.showroom.trim", "Vehicle trim")}
+                    {tp && (
+                      <span className="ml-1.5 inline-flex items-center gap-1 align-middle">
+                        <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: tp.stripe }} />
+                        <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: tp.lamp }} />
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="mt-2 text-xs text-text-3">
+          {t("arena.showroom.noneOn", "Nothing on show right now — put a piece on in the Cradle Ledger's Showcase and it stands here.")}
+        </p>
+      )}
+      {offShow.length > 0 && (
+        <p className="mt-3 text-[11px] leading-snug text-text-3">
+          {t("arena.showroom.offShow", "Owned, not on show: {names}", {
+            names: offShow.map((d) => d.name).join(" · "),
+          })}
+        </p>
+      )}
+    </div>
+  );
+}
 import { leaderLevel } from "../game/leader-xp";
 import { rosterCount } from "../game/war/troops";
+import { buildSquadBookScene } from "../game/war/deploy-loadout";
+import { sanitizeSquadBook } from "../game/war/squads";
+import { assignedEscortId, escortCandidates } from "../game/escort";
 import { battleSfx } from "../game/war/battle-sfx";
-import { startTutorialAct } from "../game/tutorial/ui-store";
+import { enterPlace, startTutorialAct } from "../game/tutorial/ui-store";
+import { openGameHall } from "../game/competitions-ui-store";
+import { consumeWarRoomOpenRequest, useWarRoomUI } from "../game/war-room-ui-store";
+import { emptyRoster } from "../game/war/troops";
 
 type Act = (fn: () => Promise<unknown>, label: string) => void;
 
@@ -447,13 +556,38 @@ function IncomingCard({ c, state, token, onAction }: {
   );
 }
 
-export default function ArenaPanel({ state, token, onAction }: {
+export default function ArenaPanel({ state, token, onAction, onGoToBarracks, onPracticeLaunched, onGoToCradle, onEnterBattle }: {
   state: GameState;
   token?: string;
   onAction: Act;
+  /** THE BATTLE DOOR for the War Room's Operations board (owner,
+   *  Nov 13 2026): play.tsx walks the battle-entry path
+   *  (requestBattleEntry + the Battles tab) — the same door the
+   *  Battles window's Join walks. Absent → the board's battle rows
+   *  render read-only. */
+  onEnterBattle?: (battleId: string) => void;
+  /** The muster note's Go button walks to the Barracks (the troops
+   *  tab) to muster. Absent → the note still explains itself in one
+   *  line, just without the walk. */
+  onGoToBarracks?: () => void;
+  /** BUILDING TIERS: the Arena tier gate's Go walks to the Cradle. */
+  onGoToCradle?: () => void;
+  /** THE BARRACKS HERO (owner revision 2026-10-22): practice launches
+   *  are client-side scene builds — this reports each run so the hero
+   *  holding the Barracks gains his training experience server-side.
+   *  Absent → runs still run; they just season nobody on record. */
+  onPracticeLaunched?: () => void;
 }) {
   const t = useT();
   const me = state.gameId ?? "";
+  // THE BARRACKS HERO (owner revision 2026-10-22): who holds the
+  // Barracks — the ONE assignment system's "barracks" post (escort.ts,
+  // since the merge). His name rides the War Room's authority line and
+  // the Dream gate reads his seasoning when the squad book deploys.
+  const barracksHolderId = assignedEscortId(state, "barracks");
+  const barracksHeroName = barracksHolderId
+    ? (escortCandidates(state).find((h) => h.id === barracksHolderId)?.name ?? barracksHolderId)
+    : null;
   const directory = useArenaDirectory(token);
   const [ladderTick, setLadderTick] = useState(0);
   const ladder = useArenaLadder(token, ladderTick);
@@ -464,9 +598,40 @@ export default function ArenaPanel({ state, token, onAction }: {
   // quick-pick of locked-down formations (+ last run). Bloodless: deploying
   // never musters, moves, or loses troops.
   const [showWarRoom, setShowWarRoom] = useState(false);
+  // THE DOOR OPENS FOR EVERYONE (owner's locked room, Oct 24 2026):
+  // until today an empty roster turned this button into a gate — the
+  // press only explained "Muster troops in the Barracks first" and the
+  // room NEVER opened, so an exploration-first player (the owner's own
+  // fresh-account run) had never once seen the Wall. The room's reading
+  // half — the Playbook, the Wall, Learn — needs no troops, and its
+  // benches already speak in deficits. So: the door opens for everyone;
+  // the muster note below stands as INFORMATION (with its Go button),
+  // not as a lock. The squads button still nudges the note — deploying
+  // real squads genuinely needs a roster.
+  const [warRoomGateHint, setWarRoomGateHint] = useState(false);
+  // OTHER DOORS (game/war-room-ui-store): the globe's search index and
+  // the Barracks file an open request and switch here; this host —
+  // the room's one home — consumes it and raises the room.
+  const warRoomUI = useWarRoomUI();
+  useEffect(() => {
+    if (warRoomUI.openRequested && consumeWarRoomOpenRequest()) {
+      setShowScene(false);
+      setDeployScene(null);
+      setShowWarRoom(true);
+    }
+  }, [warRoomUI.openRequested]);
+  // FIRST-VISIT WALKTHROUGH (owner 2026-10-17): the Battles tab is
+  // war-gated, so for many players the War Room — opened here — is the
+  // first war surface they ever enter. Opening it introduces the
+  // Battles & War Room place, once, through the school's gate.
+  useEffect(() => {
+    if (showWarRoom) enterPlace("battles");
+  }, [showWarRoom]);
   const [deployScene, setDeployScene] = useState<SceneBattle | null>(null);
   const roster = state.troops?.home.roster ?? null;
   const rosterSize = roster ? rosterCount(roster) : 0;
+  // The room reads an empty roster as an empty bench, never as a lock.
+  const effectiveRoster = roster ?? emptyRoster();
   const warRoom = state.warRoom ?? emptyWarRoomState();
   // OFF THE WALL (design/war-room-walls.md): the chalkboard hallway's live
   // feed — the player's real battle ledger, meters, and race Oracle,
@@ -494,13 +659,13 @@ export default function ArenaPanel({ state, token, onAction }: {
 
   /** Launch a formation onto the field (bloodless practice). */
   const launchFormation = (formation: SavedFormation, grade: Parameters<typeof buildFormationScene>[2]) => {
-    if (!roster) return;
-    const clamped: SavedFormation = { ...formation, loads: clampLoadsToRoster(formation.loads, roster) };
+    const clamped: SavedFormation = { ...formation, loads: clampLoadsToRoster(formation.loads, effectiveRoster) };
     if (formationCount(clamped) === 0) return;
     battleSfx.attach(); // user gesture — wake the war
     setDeployScene(
       buildFormationScene(clamped, { attackerName: me || "Warlord", nowMs: Date.now() }, grade),
     );
+    onPracticeLaunched?.(); // a practice formation run under the Barracks hero's eye seasons him
     writeLastRun(state.gameId ?? me, {
       name: clamped.name,
       playId: clamped.playId,
@@ -539,6 +704,46 @@ export default function ArenaPanel({ state, token, onAction }: {
         <ArenaModeBanner mode="stakes" compact />
       </div>
 
+      {/* BUILDING TIERS (§12): the Arena's own house card — its ladder
+          buys PRACTICE headroom only (grades, film, fields); live
+          battles and XP never read it. The grade gate itself lives on
+          the War Room's dial. */}
+      <BuildingTierCard
+        state={state}
+        now={Date.now()}
+        buildingId="arena"
+        onRaise={() => { if (token) void onAction(() => startBuildingTierFn({ data: { token, buildingId: "arena" } }), "build"); }}
+        onGoCradle={onGoToCradle}
+      />
+
+      {/* THE GAME HALL DOOR (owner 2026-10-17): the Arena is the
+          competitions' home floor, so the Hall's front door stands here —
+          the season's twelve games, the twelve banner poles, the season
+          boards, and the Book. Button Law: raised, filled, bordered,
+          ≥44px, pressed state. */}
+      <button
+        type="button"
+        onClick={() => openGameHall()}
+        data-testid="arena-game-hall-door"
+        aria-haspopup="dialog"
+        className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl border border-violet-300/40 bg-violet-400/10 px-4 py-3 text-left shadow-[0_2px_10px_rgba(167,139,250,0.20)] transition-all hover:bg-violet-400/20 active:scale-[0.99] active:brightness-90"
+      >
+        <span>
+          <span className="block text-sm font-bold text-violet-100">
+            🏆 {t("hall.arenaDoorTitle", "The Game Hall")}
+          </span>
+          <span className="block text-xs text-text-3">
+            {t("hall.arenaDoorBlurb", "The season's twelve games, the twelve banner poles, the season boards — and the Book, where every game's top three are carved forever.")}
+          </span>
+        </span>
+        <span aria-hidden="true" className="shrink-0 text-lg text-violet-200">→</span>
+      </button>
+
+      {/* SKIN SHOW (Nov 15 2026): the showroom stands on the arena's
+          floor beside the Game Hall door — the dress on display
+          where the world gathers. */}
+      <ArenaShowroom state={state} />
+
       {/* PROVING GROUND (owner 2026-10-05): the 2D battle scene lives on the
           Arena tab — the arena is bloodless mock battles on the real engine,
           so the practice scene belongs here, one tap away, not behind the
@@ -562,10 +767,11 @@ export default function ArenaPanel({ state, token, onAction }: {
             onClick={() => {
               battleSfx.attach(); // user gesture — wake the war so the approach stinger lands
               setDeployScene(null);
+              if (!showScene) onPracticeLaunched?.(); // opening the proving ground starts a practice run
               setShowScene((s) => !s);
             }}
             data-testid="arena-watch-scene"
-            className="shrink-0 rounded-lg border border-amber-400/40 bg-black/60 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-amber-200 hover:bg-black/80"
+            className="flex min-h-[44px] shrink-0 items-center justify-center rounded-lg border border-amber-400/40 bg-black/60 px-4 text-xs font-semibold uppercase tracking-wider text-amber-200 hover:bg-black/80"
           >
             {showScene
               ? t("arena.hideScene", "Hide scene")
@@ -574,16 +780,50 @@ export default function ArenaPanel({ state, token, onAction }: {
           <button
             type="button"
             onClick={() => {
+              // THE DOOR OPENS FOR EVERYONE (Oct 24 2026): no roster
+              // condition stands here any more — see the note at
+              // showWarRoom's declaration. The muster note below is
+              // information, not a lock.
               setShowScene(false);
               setDeployScene(null);
               setShowWarRoom((s) => !s);
             }}
-            disabled={!roster || rosterSize === 0}
-            title={!roster || rosterSize === 0 ? "Muster troops in the Barracks first" : undefined}
             data-testid="arena-war-room"
-            className="shrink-0 rounded-lg border border-amber-400/40 bg-black/60 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-amber-200 hover:bg-black/80 disabled:opacity-40"
+            className="flex min-h-[44px] shrink-0 items-center justify-center rounded-lg border border-amber-400/40 bg-black/60 px-4 text-xs font-semibold uppercase tracking-wider text-amber-200 hover:bg-black/80"
           >
             🛡️ War Room
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!roster || rosterSize === 0) {
+                // Squads genuinely need a roster (unlike the War Room,
+                // which now opens for everyone): the button stays, the
+                // tap lights the standing muster note + Go below.
+                setWarRoomGateHint(true);
+                return;
+              }
+              battleSfx.attach();
+              setWarRoomGateHint(false);
+              setShowScene(false);
+              setShowWarRoom(false);
+              setDeployScene(
+                buildSquadBookScene(
+                  sanitizeSquadBook(state.squads),
+                  roster,
+                  {
+                    attackerName: me || "Warlord",
+                    nowMs: Date.now(),
+                  },
+                  state,
+                ),
+              );
+              onPracticeLaunched?.(); // the squad book drills under the Barracks hero's eye
+            }}
+            data-testid="arena-deploy-squads"
+            className="flex min-h-[44px] shrink-0 items-center justify-center rounded-lg border border-amber-400/40 bg-black/60 px-4 text-xs font-semibold uppercase tracking-wider text-amber-200 hover:bg-black/80"
+          >
+            {t("squads.deploy", "Deploy your squads")}
           </button>
           <button
             type="button"
@@ -594,20 +834,43 @@ export default function ArenaPanel({ state, token, onAction }: {
               startTutorialAct("battle");
             }}
             data-testid="arena-guided-battle"
-            className="shrink-0 rounded-lg border border-amber-400/40 bg-black/60 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-amber-200 hover:bg-black/80"
+            className="flex min-h-[44px] shrink-0 items-center justify-center rounded-lg border border-amber-400/40 bg-black/60 px-4 text-xs font-semibold uppercase tracking-wider text-amber-200 hover:bg-black/80"
           >
             {t("arena.guidedBattle", "🎓 Guided first battle")}
           </button>
           </div>
         </div>
-        {showWarRoom && roster && (
+        {(!roster || rosterSize === 0) && (
+          <div className={`mt-3 ${warRoomGateHint ? "rounded-lg ring-1 ring-amber-300/60" : ""}`} data-testid="arena-war-room-gate">
+            <p className="text-xs text-amber-200">
+              {t("arena.warRoomGateHint", "Muster troops in the Barracks first.")}
+            </p>
+            {onGoToBarracks && (
+              <button
+                type="button"
+                onClick={() => onGoToBarracks()}
+                data-testid="arena-war-room-go-barracks"
+                className="mt-2 flex min-h-[44px] w-full items-center justify-center rounded-lg border border-amber-400/40 bg-amber-400/15 px-4 text-xs font-semibold uppercase tracking-wider text-amber-100 hover:bg-amber-400/25"
+              >
+                {t("arena.warRoomGoBarracks", "Go to the Barracks →")}
+              </button>
+            )}
+          </div>
+        )}
+        {showWarRoom && (
           <WarRoom
-            roster={roster}
+            roster={effectiveRoster}
             warRoom={warRoom}
             leaderLevel={myLeaderLevel}
             gameId={state.gameId ?? me}
             raceId={state.race}
             wall={wall}
+            barracksHeroName={barracksHeroName}
+            practiceMaxGrade={arenaTierFx(state).practiceMaxGrade}
+            gradeUnlockTier={(g) => {
+              const i = ARENA_TIERS.practiceMaxGrade.findIndex((m) => m >= g);
+              return i >= 0 ? i + 1 : null;
+            }}
             onClose={() => setShowWarRoom(false)}
             onSaveFormation={(draft) =>
               onAction(
@@ -634,6 +897,43 @@ export default function ArenaPanel({ state, token, onAction }: {
               onAction(() => warRoomSetLockFn({ data: { token: token!, id, locked } }), "war room")
             }
             onDeployFormation={(formation, grade) => launchFormation(formation, grade)}
+            squads={sanitizeSquadBook(state.squads)}
+            onRenameSquad={(vector, name) =>
+              onAction(() => renameSquadFn({ data: { token: token!, vector, name } }), "squad name")
+            }
+            rally={me && allianceOf(state, me) ? {
+              state,
+              now: Date.now(),
+              alliance: allianceOf(state, me)!,
+              token,
+              onAction,
+            } : null}
+            ops={{
+              state,
+              onEnterBattle: onEnterBattle
+                ? (battleId) => {
+                    setShowWarRoom(false);
+                    onEnterBattle(battleId);
+                  }
+                : undefined,
+              onGoHome: onGoToCradle
+                ? () => {
+                    setShowWarRoom(false);
+                    onGoToCradle();
+                  }
+                : undefined,
+              // GO THERE (owner, Nov 14 2026): the board's third
+              // door — the man himself flies out to the party
+              // through the panel's own action plumbing; the
+              // engine resolves the destination from the
+              // operation's record.
+              onGoThere: token
+                ? (dest) => {
+                    setShowWarRoom(false);
+                    onAction(() => soloFlightFn({ data: { token, ...goThereFnArgs(dest) } }), "go there");
+                  }
+                : undefined,
+            }}
           />
         )}
         {deployScene && (() => {
@@ -642,6 +942,8 @@ export default function ArenaPanel({ state, token, onAction }: {
           <BattleSceneFullscreen
             scene={deployScene}
             crew={crewFromHeroes(state.prologue?.heroes)}
+            escort={escortHelmView(state)} squadModifiers={squadModifierTable(state)}
+            commsHost={buildCommsHost(state, token, onAction)}
             onClose={() => { setDeployScene(null); }}
             onSaveFormation={(draft) =>
               onAction(
@@ -686,7 +988,7 @@ export default function ArenaPanel({ state, token, onAction }: {
           );
         })()}
         {showScene && (
-          <BattleSceneFullscreen scene={buildDemoScene(Date.now())} onClose={() => setShowScene(false)} crew={crewFromHeroes(state.prologue?.heroes)} attackerRace={state.race} defenderRace="watchers" />
+          <BattleSceneFullscreen scene={buildDemoScene(Date.now())} onClose={() => setShowScene(false)} crew={crewFromHeroes(state.prologue?.heroes)} escort={escortHelmView(state)} squadModifiers={squadModifierTable(state)} commsHost={buildCommsHost(state, token, onAction)} attackerRace={state.race} defenderRace="chorus" />
         )}
       </div>
 

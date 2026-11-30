@@ -1,17 +1,29 @@
 // RISK MODAL — the pre-launch radiation risk pop-up, shared by every
 // launch surface (owner 2026-10-16, REDUNDANCY BY DESIGN: the hangar's
 // ExpeditionTab and every site launch pad open THIS modal for deep
-// zones — one risk read, one bill, everywhere). Shows % success,
-// has-vs-need gear, the projected loss, and the run's full itemized
-// bill; the player freely chooses to go.
+// zones — one risk read, one bill, everywhere). The risk read is ONE
+// number, named for what it is — the attrition risk (engine lossPct,
+// the same figure launchExpedition snapshots and resolveExpedition
+// rolls) — over a Hold / Need / Short gear ledger and the run's full
+// itemized bill; the player freely chooses to go.
+//
+// (Owner 2026-10-24: the old read mashed two numbers together — each
+// gear row's own "(100% cover)" beside a separate projected-loss % —
+// and read as "100% covered" on a sheet that also said he was short.
+// Per-item cover percentages are gone; a shortfall is stated as a
+// shortfall, in numbers, per item.)
+import { useRef } from "react";
 import type { GameState, Zone } from "../game/types";
 import { requiredGear } from "../game/engine";
 import { engineHelpers } from "../game/client-utils";
 import { openMaterialSheet, type MaterialSheetId } from "../game/material-sheet";
 import { useT } from "./i18n/I18n";
+import { useSheetMobility } from "./use-sheet-mobility";
+import type { PanelRect } from "../game/windows/sheet-mobility";
 
-/* Pre-launch radiation risk pop-up — shows % success, has-vs-need gear, and the
- * projected loss for the planned team; the player freely chooses to go. */
+/* Pre-launch radiation risk pop-up — the attrition risk named as what it
+ * is, the gear as hold/need/short, and the projected price for the
+ * planned team; the player freely chooses to go. */
 export default function RiskModal({ state, zone, scientists, onGo, onPrepare, onSafer, onCancel }: {
   state: GameState; zone: Zone; scientists: number;
   onGo: () => void; onPrepare: () => void; onSafer: () => void; onCancel: () => void;
@@ -19,9 +31,7 @@ export default function RiskModal({ state, zone, scientists, onGo, onPrepare, on
   const r = state.resources;
   const need = requiredGear(zone, scientists);
   const loss = engineHelpers.loss(state, zone, scientists);
-  const success = engineHelpers.success(state, zone, scientists);
   const bill = engineHelpers.runBill(state, zone);
-  const fullyCovered = loss === 0;
   const t = useT();
   const table: { id: MaterialSheetId; icon: string; label: string; have: number; need: number }[] = [
     { id: "hazmat", icon: "🧥", label: t("play.gear.hazmatLabel", "Hazmat suits"), have: r.hazmat, need: need.hazmat },
@@ -31,31 +41,65 @@ export default function RiskModal({ state, zone, scientists, onGo, onPrepare, on
   // OWNER 2026-09-30: this pop-up explains what's missing — it stays open until
   // the player clicks it shut. No backdrop-click dismiss, no Escape dismiss; the
   // ✕ and the three choice buttons below are the only ways out.
+  // MOVABLE + SHRINKABLE (owner 2026-10-24): drag by the header, park to
+  // the header bar with the − button — moving/parking never decides or
+  // dismisses anything, so the 2026-09-30 rule stands untouched. There
+  // is deliberately NO fling-close here.
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const mobility = useSheetMobility("risk-modal", { grabH: 92 });
+  const getRect = (): PanelRect | null => {
+    const r = panelRef.current?.getBoundingClientRect();
+    return r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
+  };
+  const drag = mobility.dragProps(getRect);
+  const minimized = mobility.minimized;
   return (
     <div className="fixed inset-0 z-[90] modal-wrap bg-black/75">
-      <div className="my-auto w-full max-w-lg rounded-2xl border border-red-400/40 bg-[#0b0e16] p-6 shadow-2xl">
-        <div className="flex items-center justify-between">
-          <h3 className="text-lg font-bold text-red-300">{t("play.risk.title", "☢️ High radiation: {zone}", { zone: zone.name })}</h3>
-          <button onClick={onCancel} aria-label={t("play.common.cancel", "Cancel")} className="flex min-h-11 min-w-11 items-center justify-center rounded border border-white/15 px-2.5 py-2 text-sm text-gray-400 hover:bg-white/10">✕</button>
+      <div
+        ref={panelRef}
+        data-testid="risk-modal"
+        data-minimized={minimized || undefined}
+        className="my-auto w-full max-w-lg rounded-2xl border border-red-400/40 bg-[#0b0e16] p-6 shadow-2xl"
+        style={{ transform: `translate(${mobility.dx}px, ${mobility.dy}px)` }}
+      >
+        <div className="flex cursor-grab touch-none items-center justify-between gap-2 active:cursor-grabbing" {...drag}>
+          <h3 className="min-w-0 truncate text-lg font-bold text-red-300">{t("play.risk.title", "☢️ High radiation: {zone}", { zone: zone.name })}</h3>
+          <div className="flex flex-none items-center gap-2">
+            <button type="button" onClick={() => mobility.setMinimized(!minimized)} aria-label={minimized ? t("sheet.restore") : t("sheet.minimize")} data-testid={minimized ? "risk-restore" : "risk-minimize"} className="flex min-h-11 min-w-11 items-center justify-center rounded border border-white/15 px-2.5 py-2 text-sm text-gray-400 hover:bg-white/10">{minimized ? "▢" : "−"}</button>
+            <button onClick={onCancel} aria-label={t("play.common.cancel", "Cancel")} className="flex min-h-11 min-w-11 items-center justify-center rounded border border-white/15 px-2.5 py-2 text-sm text-gray-400 hover:bg-white/10">✕</button>
+          </div>
         </div>
+        {!minimized && (
+        <>
 
-        <div className={`mt-4 rounded-lg border p-3 text-center ${fullyCovered ? "border-ember/30 bg-ember/5" : "border-red-400/30 bg-red-400/5"}`}>
-          <div className={`text-3xl font-bold ${fullyCovered ? "text-ember-soft" : success >= 50 ? "text-amber-300" : "text-red-300"}`}>
-            {t("play.risk.cleanReturn", "Clean return: {pct}%", { pct: success })}
+        <div className={`mt-4 rounded-lg border p-3 text-center ${loss === 0 ? "border-ember/30 bg-ember/5" : "border-red-400/30 bg-red-400/5"}`}>
+          <div className={`text-3xl font-bold ${loss === 0 ? "text-ember-soft" : loss < 50 ? "text-amber-300" : "text-red-300"}`}>
+            {t("play.risk.attritionTitle", "Attrition risk: {pct}%", { pct: loss })}
           </div>
           <p className="mt-1 text-xs text-gray-400">
             {t("play.risk.teamLine", "Team of {n} into {zone} ({rad} radiation)", { n: scientists, zone: zone.name, rad: zone.radiationLevel })}
-            {fullyCovered ? t("play.risk.fullyGeared", " — fully geared, the run should come back clean.") : t("play.risk.projectedLoss", " — projected loss {pct}%: attrition, reduced loot{cas}.", { pct: loss, cas: scientists > 1 ? t("play.risk.casualties", ", possible scientist casualties") : "" })}
+          </p>
+          <p className="mt-1 text-xs text-gray-400">
+            {loss === 0
+              ? t("play.risk.noAttrition", "Your gear covers this ground — no attrition expected; the run should come back whole.")
+              : t("play.risk.attritionWhat", "The radiation's chance to hit this team. If it hits, about {pct}% of the haul is lost{cas}.", { pct: loss, cas: scientists > 1 ? t("play.risk.casualties", ", and scientists may fall") : "" })}
           </p>
         </div>
 
         <div className="mt-4">
           <p className="text-xs uppercase tracking-wider text-text-3">{t("exp.gearLine")}</p>
           <table className="mt-2 w-full text-sm">
+            <thead>
+              <tr className="text-left text-[11px] uppercase tracking-wider text-text-3">
+                <th className="pb-1 font-semibold" />
+                <th className="pb-1 text-end font-semibold">{t("tiers.hold", "You hold")}</th>
+                <th className="pb-1 text-end font-semibold">{t("play.brief.need", "Need")}</th>
+                <th className="pb-1 text-end font-semibold">{t("play.risk.short", "Short")}</th>
+              </tr>
+            </thead>
             <tbody>
               {table.map((row) => {
-                const ok = row.have >= row.need;
-                const cover = row.need > 0 ? Math.min(1, row.have / row.need) : 1;
+                const short = Math.max(0, row.need - Math.floor(row.have));
                 return (
                   <tr key={row.label} className="border-b border-white/5 last:border-0">
                     <td className="py-1.5 text-gray-300">
@@ -67,15 +111,15 @@ export default function RiskModal({ state, zone, scientists, onGo, onPrepare, on
                         {row.icon} {row.label} <span aria-hidden="true" className="text-text-3">ⓘ</span>
                       </button>
                     </td>
-                    <td className="py-1.5 text-end">
-                      {row.need > 0 ? (
-                        <span className={ok ? "text-ember-soft" : "text-red-300"}>
-                          {row.have}/{row.need} <span className="text-text-3">{t("play.risk.coverPct", "({pct}% cover)", { pct: Math.round(cover * 100) })}</span>
-                        </span>
-                      ) : (
-                        <span className="text-ember-soft">{t("play.risk.notNeeded", "not needed")}</span>
-                      )}
-                    </td>
+                    {row.need > 0 ? (
+                      <>
+                        <td className="py-1.5 text-end tabular-nums text-gray-200">{Math.floor(row.have).toLocaleString()}</td>
+                        <td className="py-1.5 text-end tabular-nums text-gray-200">{row.need.toLocaleString()}</td>
+                        <td className={`py-1.5 text-end tabular-nums ${short > 0 ? "font-bold text-red-300" : "text-text-3"}`}>{short > 0 ? short.toLocaleString() : "—"}</td>
+                      </>
+                    ) : (
+                      <td colSpan={3} className="py-1.5 text-end text-ember-soft">{t("play.risk.notNeeded", "not needed")}</td>
+                    )}
                   </tr>
                 );
               })}
@@ -136,7 +180,7 @@ export default function RiskModal({ state, zone, scientists, onGo, onPrepare, on
 
         <div className="mt-4 grid gap-2 sm:grid-cols-2">
           <button onClick={onGo} className="rounded-lg bg-red-500 px-4 py-2.5 text-sm font-bold text-white hover:bg-red-400">
-            {t("play.risk.goAnyway", "☢️ Go Anyway — accept {pct}% loss", { pct: loss })}
+            {t("play.risk.goAnyway", "☢️ Go Anyway — accept {pct}% attrition risk", { pct: loss })}
           </button>
           <button onClick={onPrepare} className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-4 py-2.5 text-sm font-semibold text-amber-200 hover:bg-amber-400/20">
             {t("play.risk.goPrepare", "🏭 Go Back & Prepare")}
@@ -148,6 +192,8 @@ export default function RiskModal({ state, zone, scientists, onGo, onPrepare, on
             {t("play.common.cancel", "Cancel")}
           </button>
         </div>
+        </>
+        )}
       </div>
     </div>
   );

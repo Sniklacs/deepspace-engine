@@ -23,20 +23,35 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useT, useLang } from "./i18n/I18n";
-import type { GameState, RaceId } from "../game/types";
+import type { GameState, RaceId, Zone } from "../game/types";
 import { generateAtlas, nodeById } from "../game/map";
 import type { AtlasNode, AtlasGraph } from "../game/map";
 import { WORLD_CONFIG_PUBLIC } from "../game/world-config";
 import { getRace, raceText } from "../game/races";
 import { getZone, zoneFlavor, zoneName, ZONES } from "../game/zones";
+import { SITE_GROUND_PREFIX } from "../game/site-ground";
+import { consumeReturnRequest, returnRequestSnapshot, subscribeReturnRequests } from "../game/presence-return";
+import { boardRequestSnapshot, consumeBoardRequest, subscribeBoardRequests, type BoardMachine } from "../game/board-request";
+import { currentZoneForSlot, slotIdOf, snapshotGhosts, zoneDefFor } from "../game/living-sites";
+import { warplateOffering } from "../game/forge";
+import { sectionRuinFor } from "../game/site-sections";
+import { siteFormForZone, siteFormGlyph } from "../game/ground/site-terrain";
+import { hash01 } from "../game/ground/ground-model";
+import SiteStabilityRead from "./SiteStabilityRead";
+import SectionSheet from "./SectionSheet";
 import type { IncomingRaidAlert } from "../game/raid-protocol";
-import { getContributionFn } from "../game/api";
+import { getContributionFn, getRecordDirectoryFn, pokePlayerFn } from "../game/api";
+import { useTutFocus } from "../game/tutorial/ui-store";
 import type { ContributionView, ContributionRow } from "../game/api";
+import type { RecordDirectoryRow } from "../game/player-record";
+import { PlayerRecordSheet } from "./PlayerRecordSheet";
 import { sound } from "../game/sound";
 import { openWindow } from "../game/windows/window-store";
 import { SegmentedControl } from "./SegmentedControl";
 import PageBanner from "./PageBanner";
 import { LedgerButton } from "./LedgerButton";
+import LearnDoorButton from "./tutorial/LearnDoorButton";
+import SettingsDoorButton from "./shell/SettingsDoorButton";
 import { Sheet, SheetHeader } from "./Sheet";
 import { Icon } from "./icons";
 import { Tooltip } from "./Tooltip";
@@ -51,6 +66,8 @@ import {
   satelliteTechId,
 } from "../game/satellites";
 import SiteLaunchPad from "./SiteLaunchPad";
+import SiteGroundPage from "./SiteGroundPage";
+import SiteArt from "./SiteArt";
 import { fmtDuration } from "../game/i18n/format";
 import { leaderName } from "../game/research";
 import {
@@ -102,6 +119,13 @@ export interface CircuitPageProps {
   onReports: () => void;
   /** opens the mailbox sheet (owner 2026-10-03) */
   onMailbox: () => void;
+  /** THE SETTINGS DOOR (owner, Nov 8 2026): play.tsx has passed this
+   *  prop since the shell was built and this page never declared it —
+   *  the door was wired at the shell and never landed here, so the
+   *  Circuit (a full-screen scene with its own chrome, no ribbon)
+   *  had NO path to Settings at all. Declared and rendered now, in
+   *  the header cluster beside the Learn door. */
+  onSettings: () => void;
   /** ORBITAL WATCH: open the Lab (Research) tab so the player can appoint a
    *  Leader to a satellite climb. play.tsx wires this to setTab("lab"). */
   onOpenLab?: () => void;
@@ -112,10 +136,34 @@ export interface CircuitPageProps {
   /** SITE LAUNCH PAD (owner 2026-10-16): node sheets commit exploration
    *  launches in place, through the same launchFn the hangar uses. */
   onLaunchExpedition?: (zoneId: string, scientists: number) => void;
+  /** THE EXPLORATION QUEUE (Hans, Nov 26 2026): the pad's line-up door. */
+  onQueueExpedition?: (zoneId: string, scientists: number) => void;
+  onDropQueuedRun?: (itemId: string) => void;
+  onClearExplorationQueue?: () => void;
+  /** The pad's shortage pop-up BUILD step — the page's craft verb. */
+  onCraft?: (kind: import("../game/engine").CraftKind, count: number) => Promise<unknown> | unknown;
+  /** PREPARE WALKS (owner 2026-10-24): the pad's Prepare door — the host
+   *  walks the player to the Exploration Workshop bench for this site,
+   *  onto the item that is short. */
+  onPrepareExpedition?: (zoneId: string, scientists: number) => void;
+  /** PREPARE RETURN (owner 2026-10-24, the Origin Law): a Prepare trip
+   *  out of a node sheet files the site here; when the player walks back
+   *  to the Circuit, this node's sheet reopens as it was left — the pad
+   *  re-reads the (now forged) stores in place. Consumed on apply via
+   *  onSheetZoneConsumed; a plain Circuit entry never carries one. */
+  sheetZoneId?: string | null;
+  onSheetZoneConsumed?: () => void;
   /** CIRCUIT ALERTS (owner 2026-10-16): the alert surface's DEFEND —
    *  the same defense-rally respond flow the klaxon overlay runs.
    *  Resolves with an error message, or null on success. */
   onRespondToRaid?: (input: { raidId: string; nodeName: string; landsAt: number }) => Promise<string | null>;
+  /** CIRCUIT SIGNPOST ARRIVAL (owner 2026-10-24): a site's "More details
+   *  in the Circuit Map" button carries the site's zone id here. On
+   *  arrival the map zooms to that site's node, centers it, and rings it
+   *  (the highlight clears on the player's next interaction). Consumed
+   *  via onFocusConsumed so a later plain entry never replays it. */
+  focusZoneId?: string | null;
+  onFocusConsumed?: () => void;
 }
 
 type Seg = "map" | "world";
@@ -132,11 +180,21 @@ export function CircuitPage({
   unread,
   onReports,
   onMailbox,
+  onSettings,
   onOpenLab,
   now,
   onBeginResearch,
   onLaunchExpedition,
+  onQueueExpedition,
+  onDropQueuedRun,
+  onClearExplorationQueue,
+  onCraft,
+  onPrepareExpedition,
+  sheetZoneId,
+  onSheetZoneConsumed,
   onRespondToRaid,
+  focusZoneId,
+  onFocusConsumed,
 }: CircuitPageProps) {
   const t = useT();
   const circuit: AtlasGraph = useMemo(
@@ -176,6 +234,52 @@ export function CircuitPage({
   ];
   const [seg, setSeg] = useState<Seg>("map");
   const [sel, setSel] = useState<string | null>(null);
+  // THE SITE BUILD: the site ground currently being walked, if any.
+  const [siteGroundZone, setSiteGroundZone] = useState<Zone | null>(null);
+  // PRESENCE — RETURN TO AVATAR (Nov 9 2026): when the shell's
+  // return request names a site ground, open that site's ground.
+  // THE SITE DOOR (Nov 14 2026): the def resolves through the
+  // ecology snapshot, not the catalog alone — a risen site's id
+  // (`slot~gen`) is a real ground a visit can stand on, and a
+  // return (or a refusal's GO door) naming it must open it too.
+  useEffect(() => {
+    const open = () => {
+      const req = returnRequestSnapshot();
+      if (!req || !req.groundId.startsWith(SITE_GROUND_PREFIX)) return;
+      const zone = zoneDefFor(state.siteEcology, req.groundId.slice(SITE_GROUND_PREFIX.length));
+      if (zone) {
+        consumeReturnRequest(req.nonce);
+        setSiteGroundZone(zone);
+      }
+    };
+    open();
+    return subscribeReturnRequests(open);
+  }, [state.siteEcology]);
+  // THE MACHINE DOOR (boarding fix, Nov 23 2026): a cockpit's GET
+  // IN named a machine standing on a site ground — open that
+  // site's ground with the board intent held for its GroundView.
+  // Consumed here so it can never replay.
+  const [boardIntent, setBoardIntent] = useState<BoardMachine | null>(null);
+  useEffect(() => {
+    const open = () => {
+      const req = boardRequestSnapshot();
+      if (!req || !req.groundId.startsWith(SITE_GROUND_PREFIX)) return;
+      const zone = zoneDefFor(state.siteEcology, req.groundId.slice(SITE_GROUND_PREFIX.length));
+      if (zone) {
+        consumeBoardRequest(req.nonce);
+        setBoardIntent(req.machine);
+        setSiteGroundZone(zone);
+      }
+    };
+    open();
+    return subscribeBoardRequests(open);
+  }, [state.siteEcology]);
+  // CIRCUIT SIGNPOST ARRIVAL (owner 2026-10-24): the node a site's button
+  // carried the player to — ringed on arrival, cleared by the player's
+  // next interaction (tap, drag, zoom) so it never becomes clutter.
+  const [focusNodeId, setFocusNodeId] = useState<string | null>(null);
+  const focusAppliedRef = useRef(false);
+  const centeredForRef = useRef<string | null>(null);
   const selNode = sel ? nodeById(circuit, sel) : undefined;
   const [isDesktop, setIsDesktop] = useState(false);
   const [legendSheetOpen, setLegendSheetOpen] = useState(false);
@@ -229,6 +333,7 @@ export function CircuitPage({
   const scale = baseScale * zoom;
 
   const zoomBy = (dir: 1 | -1) => {
+    setFocusNodeId(null);
     const stage = stageRef.current;
     const inner = innerRef.current;
     if (stage && inner) {
@@ -244,6 +349,7 @@ export function CircuitPage({
   };
 
   const resetView = () => {
+    setFocusNodeId(null);
     pendingReset.current = true;
     setZoom(1);
   };
@@ -269,6 +375,85 @@ export function CircuitPage({
       stage.scrollTop = Math.max(0, a.y * inner.clientHeight - stage.clientHeight / 2);
     }
   }, [scale]);
+
+  // SIGNPOST ARRIVAL (owner 2026-10-24): a site's button named a zone —
+  // find its node, ring it, and zoom to it. Runs once per arrival, after
+  // the stage has measured its fit; a zone with no node on this atlas
+  // simply lands on the map plain. Centering is the layout effect below.
+  useEffect(() => {
+    if (!focusZoneId || focusAppliedRef.current || fit <= 0) return;
+    focusAppliedRef.current = true;
+    onFocusConsumed?.();
+    // LIVING SITES: a risen site's signpost names the risen id — its
+    // node is the SLOT's node (the atlas is catalog-authored), so a
+    // miss on the risen id falls back to the slot's node.
+    const node = circuit.nodes.find((n) => n.zoneId === focusZoneId)
+      ?? circuit.nodes.find((n) => n.zoneId === slotIdOf(focusZoneId));
+    if (!node) return;
+    setFocusNodeId(node.id);
+    setZoom(2);
+  }, [focusZoneId, fit, circuit, onFocusConsumed]);
+
+  // PREPARE RETURN (owner 2026-10-24): a Prepare trip filed its site —
+  // reopen that node's sheet as it was left, so the walk back lands on
+  // the same pad the player left (its numbers now re-read from the live
+  // state). Consumed as it applies; the request survives this page
+  // unmounting because the host holds it, not this component.
+  const sheetAppliedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!sheetZoneId || sheetAppliedRef.current === sheetZoneId) return;
+    sheetAppliedRef.current = sheetZoneId;
+    onSheetZoneConsumed?.();
+    const node = circuit.nodes.find((n) => n.zoneId === sheetZoneId);
+    if (node) setSel(node.id);
+  }, [sheetZoneId, circuit, onSheetZoneConsumed]);
+
+  // SIGNPOST CENTERING: draw the ringed node into the center of the
+  // stage — same scroll idiom as the reset, aimed at the node. Keyed on
+  // the focus node itself (not a one-shot pending flag): a mid-switch
+  // layout pass can measure the map at a transient size, and a pending
+  // flag gets consumed by that pass at the wrong scale (proven in the
+  // first drive — the branch fired at a 149px-wide inner and scrolled
+  // nowhere; the second drive caught the focus commit itself measuring
+  // a 79px inner). The attempt retries on animation frames until the
+  // inner carries the true zoomed size, then centers exactly once.
+  useLayoutEffect(() => {
+    if (!focusNodeId || centeredForRef.current === focusNodeId) return;
+    // The map's first frames are transient (the focus commit can measure
+    // the inner at a fraction of its true size while the view draws in),
+    // and no state change follows to re-fire this effect — so retry on
+    // animation frames until the inner carries the true zoomed size,
+    // then center exactly once. Giving up leaves the node ringed and
+    // zoomed-to: degraded, never broken.
+    let raf = 0;
+    let tries = 0;
+    const attempt = () => {
+      if (centeredForRef.current === focusNodeId) return;
+      const stage = stageRef.current;
+      const inner = innerRef.current;
+      if (!stage || !inner) return;
+      if (Math.abs(inner.clientWidth - ISLAND_W * scale) > 2) {
+        if (++tries <= 30) raf = requestAnimationFrame(attempt);
+        return;
+      }
+      const node = nodeById(circuit, focusNodeId);
+      if (!node) return;
+      const c = islandPos(node.id);
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const tx = Math.min(
+        Math.max(0, (c.x / ISLAND_W) * inner.clientWidth - stage.clientWidth / 2),
+        Math.max(0, inner.clientWidth - stage.clientWidth),
+      );
+      const ty = Math.min(
+        Math.max(0, (c.y / ISLAND_H) * inner.clientHeight - stage.clientHeight / 2),
+        Math.max(0, inner.clientHeight - stage.clientHeight),
+      );
+      stage.scrollTo({ left: tx, top: ty, behavior: reduced ? "auto" : "smooth" });
+      centeredForRef.current = focusNodeId;
+    };
+    attempt();
+    return () => cancelAnimationFrame(raf);
+  }, [focusNodeId, scale, circuit]);
 
   // §1.4 label zoom tiers — on the island, names are ALWAYS on: the tier
   // never drops to "low" (which hides labels), and the type size keeps the
@@ -357,6 +542,7 @@ export function CircuitPage({
         <div className="ms-auto flex flex-none items-center gap-1.5">
           {isDesktop && (
             <SegmentedControl
+              size="tap"
               ariaLabel={t("circuit.segAria", "Circuit view — map or world")}
               options={SEG_OPTIONS}
               value={seg}
@@ -404,6 +590,14 @@ export function CircuitPage({
               {isFullscreen ? "🗗" : "⛶"}
             </button>
           </Tooltip>
+          {/* THE LEARN DOOR (owner 2026-10-17): the circuit is a
+              full-screen scene with its own chrome — the door rides in
+              the header cluster, one tap to the Learn home. */}
+          <LearnDoorButton />
+          {/* THE SETTINGS DOOR (owner, Nov 8 2026): the same labeled
+              door as the ribbon's — gear + the word — in this scene's
+              own header cluster, one tap from where the player stands. */}
+          <SettingsDoorButton onClick={onSettings} />
           <LedgerButton scrip={state.currency.scrip} votives={state.currency.votives} onClick={onLedger} />
         </div>
       </header>
@@ -442,6 +636,7 @@ export function CircuitPage({
               tabIndex={-1}
               aria-label={t("circuit.mapAria", "The Circuit — world map")}
               className="circuit-stage relative min-h-0 flex-1 overflow-auto bg-surf-0 outline-none"
+              onPointerDown={() => { if (focusNodeId) setFocusNodeId(null); }}
             >
               <div className="flex h-full min-h-full w-full min-w-full">
                 <div
@@ -605,6 +800,86 @@ export function CircuitPage({
                                 <text x={nx} y={ny - r - 14} textAnchor="middle" fontSize={16}>🚨</text>
                               </g>
                             )}
+                            {/* SIGNPOST ARRIVAL (owner 2026-10-24): the node
+                                the player was carried to RINGS — an expanding
+                                cyan pulse in the alert ring's own SMIL idiom,
+                                friendly color — so the site they clicked is
+                                findable at a glance. Clears on next touch. */}
+                            {n.id === focusNodeId && (
+                              <g data-testid="circuit-focus-ring">
+                                <circle cx={nx} cy={ny} r={r + 6} fill="none" stroke="#22d3ee" strokeWidth={3.5}>
+                                  <animate attributeName="r" values={`${r + 4};${r + 20};${r + 4}`} dur="1.6s" repeatCount="indefinite" />
+                                  <animate attributeName="stroke-opacity" values="0.95;0.25;0.95" dur="1.6s" repeatCount="indefinite" />
+                                </circle>
+                                <circle cx={nx} cy={ny} r={r + 3} fill="none" stroke="#22d3ee" strokeWidth={2.5} opacity={0.9}>
+                                  <animate attributeName="opacity" values="0.95;0.4;0.95" dur="0.8s" repeatCount="indefinite" />
+                                </circle>
+                              </g>
+                            )}
+                            {/* SITE TERRAIN SIGNATURE (owner Nov 4 2026 —
+                                topography in everything): the site's form,
+                                from the SAME derivation that builds its
+                                ground (game/ground/site-terrain.ts), drawn
+                                around the pin — ember ground glows, a dig
+                                shows its pit rim + spoil, slab ground
+                                glints, dead ground stays plain. The map
+                                read and the ground truth cannot disagree:
+                                both read siteFormForZone(zone). */}
+                            {n.zoneId && (() => {
+                              // The CURRENT zone for the slot (a risen
+                              // living site carries its own yields) — the
+                              // same read the node sheet makes (line ~1363).
+                              const zoneNow = state.siteEcology
+                                ? currentZoneForSlot(state.siteEcology, n.zoneId) ?? getZone(n.zoneId)
+                                : getZone(n.zoneId);
+                              const glyph = siteFormGlyph(siteFormForZone(zoneNow));
+                              if (glyph === "ember-halo") {
+                                return (
+                                  <g data-testid="site-form-glyph" data-glyph={glyph} aria-hidden="true">
+                                    <circle cx={nx} cy={ny} r={r * 1.55} fill="rgba(249,115,22,0.16)" />
+                                    <circle cx={nx} cy={ny} r={r * 1.3} fill="none" stroke="rgba(255,138,42,0.65)" strokeWidth={2} strokeDasharray={`${r * 0.5} ${r * 0.34}`} />
+                                  </g>
+                                );
+                              }
+                              if (glyph === "dig-ring") {
+                                return (
+                                  <g data-testid="site-form-glyph" data-glyph={glyph} aria-hidden="true">
+                                    <circle cx={nx} cy={ny} r={r * 1.34} fill="none" stroke="rgba(214,164,96,0.8)" strokeWidth={2.4} strokeDasharray={`${r * 0.9} ${r * 0.22}`} />
+                                    {[0, 1, 2].map((i) => {
+                                      const a = hash01(`${n.id}:glyph:${i}`) * Math.PI * 2;
+                                      return (
+                                        <circle key={i} cx={nx + Math.cos(a) * r * 1.52} cy={ny + Math.sin(a) * r * 1.52} r={r * 0.16} fill="rgba(214,164,96,0.55)" />
+                                      );
+                                    })}
+                                  </g>
+                                );
+                              }
+                              if (glyph === "chip-glint") {
+                                return (
+                                  <g data-testid="site-form-glyph" data-glyph={glyph} aria-hidden="true">
+                                    {[0, 1, 2, 3].map((i) => {
+                                      const a = (i * Math.PI) / 2 + hash01(`${n.id}:glint`) * 0.6;
+                                      const gx = nx + Math.cos(a) * r * 1.42;
+                                      const gy = ny + Math.sin(a) * r * 1.42;
+                                      return (
+                                        <rect key={i} x={gx - r * 0.13} y={gy - r * 0.13} width={r * 0.26} height={r * 0.26} fill="rgba(165,243,252,0.85)" transform={`rotate(45 ${gx} ${gy})`} />
+                                      );
+                                    })}
+                                  </g>
+                                );
+                              }
+                              return (
+                                <g data-testid="site-form-glyph" data-glyph={glyph} aria-hidden="true">
+                                  {[0, 1, 2].map((i) => {
+                                    const a = hash01(`${n.id}:rubble:${i}`) * Math.PI * 2;
+                                    const d = r * (1.25 + hash01(`${n.id}:rubble:${i}:d`) * 0.35);
+                                    return (
+                                      <circle key={i} cx={nx + Math.cos(a) * d} cy={ny + Math.sin(a) * d} r={r * 0.11} fill="rgba(214,211,209,0.4)" />
+                                    );
+                                  })}
+                                </g>
+                              );
+                            })()}
                             {/* zone fill — tier wash over terrain (denser than
                                 the old 22%-over-surf-0 recipe, which vanishes
                                 over ice and farmland) */}
@@ -702,10 +977,11 @@ export function CircuitPage({
                             tabIndex={0}
                             aria-pressed={sel === n.id}
                             aria-label={title}
-                            onClick={() => { setSel(n.id === sel ? null : n.id); sound.tab(); }}
+                            onClick={() => { setFocusNodeId(null); setSel(n.id === sel ? null : n.id); sound.tab(); }}
                             onKeyDown={(e) => {
                               if (e.key === "Enter" || e.key === " ") {
                                 e.preventDefault();
+                                setFocusNodeId(null);
                                 setSel(n.id === sel ? null : n.id);
                                 sound.tab();
                               }
@@ -732,6 +1008,7 @@ export function CircuitPage({
           {!isDesktop && (
             <div className="flex h-14 shrink-0 items-center gap-2 border-t border-line bg-surf-1 px-2">
               <SegmentedControl
+                size="tap"
                 ariaLabel={t("circuit.segAria", "Circuit view — map or world")}
                 options={SEG_OPTIONS}
                 value={seg}
@@ -803,7 +1080,18 @@ export function CircuitPage({
       </Sheet>
 
       {/* node Sheet — the territory's story + published ground data (no war state) */}
-      <NodeSheet node={selNode} state={state} now={now} satCovered={satCovered} onOpenLab={onOpenLab} onBeginResearch={onBeginResearch} onLaunchExpedition={onLaunchExpedition} onRespondToRaid={onRespondToRaid} onClose={() => { setSel(null); }} />
+      <NodeSheet node={selNode} state={state} now={now} satCovered={satCovered} onOpenLab={onOpenLab} onBeginResearch={onBeginResearch} onLaunchExpedition={onLaunchExpedition} onQueueExpedition={onQueueExpedition} onDropQueuedRun={onDropQueuedRun} onClearExplorationQueue={onClearExplorationQueue} onCraft={onCraft} onPrepareExpedition={onPrepareExpedition} onBuySupplies={onLedger} onRespondToRaid={onRespondToRaid} onEnterSite={(zone) => { setSiteGroundZone(zone); setSel(null); }} onClose={() => { setSel(null); }} />
+
+      {/* THE SITE BUILD: the site's own ground, walked in person. */}
+      {siteGroundZone && (
+        /* Keyed by zone (THE SITE DOOR, Nov 14 2026): a refusal's
+           GO door swaps this zone under a MOUNTED page — unkeyed,
+           React reuses the instance and the new site's page is born
+           wearing the old site's refusal (the proof drive's
+           Franken-page: Cinder's card under Hearth Lanes' banner).
+           A different site's page is a different page. */
+        <SiteGroundPage key={siteGroundZone.id} state={state} now={now ?? Date.now()} token={token} zone={siteGroundZone} boardIntent={boardIntent} onBoardIntentSettled={() => setBoardIntent(null)} onClose={() => { setSiteGroundZone(null); setBoardIntent(null); }} />
+      )}
     </div>
   );
 
@@ -873,7 +1161,7 @@ function FloatingControls({ onLegend, onReset, onZoomIn, onZoomOut }: { onLegend
 function WhosHereCard() {
   const t = useT();
   return (
-    <section aria-label={t("circuit.whosHere", "Who's here")} className="min-h-[168px] rounded-s border border-line bg-surf-2 p-4">
+    <section aria-label={t("circuit.whosHere", "Who's here")} className="min-h-[168px] rounded-s border border-line bg-surf-2 dial-plate">
       <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-text-3">{t("circuit.whosHere", "Who's here")}</h3>
       <p className="mt-2 text-xs leading-relaxed text-text-3">
         {t("circuit.whosHereNote", "The frontier is quiet — no colonies hold ground here yet. When the war comes, holders and top colonies appear in this space.")}
@@ -894,6 +1182,35 @@ function ContributionTab({ state, token }: { state: GameState; token: string }) 
   // The colony whose record the member sheet shows (a snapshot taken at tap
   // time, so the 4s re-fetch never swaps the sheet's contents under the user).
   const [selected, setSelected] = useState<ContributionRow | null>(null);
+  // THE HALL OF RECORDS (transparency, Nov 6 2026): the full directory of
+  // colonies + the colony whose full record is open (by colony id — the
+  // owner's own record opens through the same state, the same sheet, and
+  // the same server fn: one record, two doors).
+  const [recordFor, setRecordFor] = useState<string | null>(null);
+  const [directory, setDirectory] = useState<RecordDirectoryRow[] | null>(null);
+  const [recordQuery, setRecordQuery] = useState("");
+  // PRESENCE — THE POKE (Nov 9 2026): the Hall's rows carry the
+  // presence-grade summary; where a colony's avatar stands
+  // unattended, a Poke door stands beside the row. The server
+  // judges the poke (unattended-only, cooldown) — this only asks
+  // and reports its answer in one bare line.
+  const [pokeNote, setPokeNote] = useState<string | null>(null);
+  const doPoke = async (row: RecordDirectoryRow) => {
+    if (!token) return;
+    const res = await pokePlayerFn({ data: { token, targetGameId: row.colonyId } }).catch(() => null);
+    if (res?.ok) {
+      setPokeNote(t("presence.pokeSent", "Poked {name} — he'll hear it wherever his attention is.", { name: row.colonyName }));
+    } else {
+      setPokeNote(res?.error ?? t("presence.pokeFailed", "The poke didn't land — try again in a moment."));
+    }
+  };
+  useEffect(() => {
+    let dead = false;
+    getRecordDirectoryFn({ data: { token } })
+      .then((r) => { if (!dead && r && r.ok) setDirectory(r.rows ?? []); })
+      .catch(() => { /* the Hall reads quiet; the board above carries the failure line */ });
+    return () => { dead = true; };
+  }, [state, token]);
   // Re-fetch whenever the parent's 4s state refresh lands, so score and rank stay
   // live without a second timer. The server computes everything from the SAME
   // contributionScore() the Unbound gate uses — this panel only renders it.
@@ -979,7 +1296,101 @@ function ContributionTab({ state, token }: { state: GameState; token: string }) 
           </ol>
         )}
       </div>
-      <ColonySheet row={selected} total={view?.total ?? 0} onClose={() => setSelected(null)} />
+      {/* The Hall of Records — every colony on the world, searchable.
+          Deeds are public; stores never are (game/player-record.ts). */}
+      <div className="mt-6 rounded-xl border border-white/10 bg-black/30 p-5">
+        <div className="flex flex-wrap items-center gap-3">
+          <h3 className="font-semibold text-white">{t("record.hallTitle", "The Hall of Records")}</h3>
+          {directory ? (
+            <span className="text-xs text-text-3">{t("record.hallCount", "{n} colonies stand on this world", { n: directory.length })}</span>
+          ) : null}
+          {state.gameId ? (
+            <button
+              type="button"
+              onClick={() => setRecordFor(state.gameId ?? null)}
+              className="ms-auto min-h-[44px] shrink-0 rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 text-sm font-semibold text-amber-200 transition-colors hover:bg-amber-400/20"
+            >
+              {t("record.myRecord", "My record")}
+            </button>
+          ) : null}
+        </div>
+        <p className="mt-1 text-[11px] text-text-3">{t("record.hallSub", "Every colony on this world, in the open. Deeds are public — stores never are.")}</p>
+        {pokeNote ? (
+          <p className="mt-2 text-sm font-semibold text-sky-200 [text-shadow:0_1px_3px_rgba(0,0,0,0.9)]" data-testid="hall-poke-note">
+            {pokeNote}
+          </p>
+        ) : null}
+        <label className="sr-only" htmlFor="record-search">{t("record.searchLabel", "Search the Hall of Records")}</label>
+        <input
+          id="record-search"
+          type="search"
+          value={recordQuery}
+          onChange={(e) => setRecordQuery(e.target.value)}
+          placeholder={t("record.searchPlaceholder", "Search colonies by name…")}
+          className="mt-3 min-h-[44px] w-full rounded-xl border border-white/10 bg-black/40 px-3 text-sm text-white placeholder:text-text-3"
+        />
+        {directory === null ? (
+          <p className="mt-3 text-sm text-text-3">{t("record.loading", "Reading the record…")}</p>
+        ) : directory.length === 0 ? (
+          <p className="mt-3 text-sm text-text-3">{t("record.emptyDirectory", "No colonies stand on this world yet.")}</p>
+        ) : (
+          (() => {
+            const q = recordQuery.trim().toLowerCase();
+            const shown = directory
+              .map((row, i) => ({ row, rank: i + 1 }))
+              .filter(({ row }) => q === "" || row.colonyName.toLowerCase().includes(q));
+            if (shown.length === 0) {
+              return <p className="mt-3 text-sm text-text-3">{t("record.noMatches", "No colony matches that name.")}</p>;
+            }
+            return (
+              <ol className="mt-3 divide-y divide-white/5">
+                {shown.map(({ row, rank }) => {
+                  const isMe = !!state.gameId && row.colonyId === state.gameId;
+                  const away = !isMe && row.presence?.unattended === true;
+                  return (
+                    <li key={row.colonyId} className={`flex items-center ${isMe ? "text-amber-200" : ""}`}>
+                      <button
+                        type="button"
+                        onClick={() => setRecordFor(row.colonyId)}
+                        aria-label={t("circuit.memberOpenLabel", "See {name}'s colony record", { name: row.colonyName })}
+                        className="flex min-h-[44px] min-w-0 flex-1 items-center gap-3 py-2 text-start transition-colors hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-amber-300"
+                      >
+                        <span className={`w-9 shrink-0 text-center font-bold ${rank === 1 ? "text-amber-300" : rank <= 3 ? "text-white" : "text-text-3"}`}>{rank === 1 ? "🥇" : rank === 2 ? "🥈" : rank === 3 ? "🥉" : t("circuit.rankShort", "#{rank}", { rank })}</span>
+                        <span className="shrink-0" aria-hidden="true">{raceEmoji(row.race)}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate font-semibold">
+                            {row.colonyName}
+                            {isMe ? <span className="ms-2 rounded bg-amber-400/20 px-1.5 py-0.5 text-[11px] font-semibold uppercase text-amber-200">{t("circuit.youBadge", "You")}</span> : null}
+                          </span>
+                          {away ? (
+                            <span className="block truncate text-xs font-normal text-sky-300">
+                              {t("presence.rowAway", "Avatar stands on {ground} — away", { ground: row.presence?.groundLabel ?? "" })}
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="shrink-0 text-sm text-gray-400">{t("circuit.scoreLine", "{score} score", { score: row.score.toLocaleString() })}</span>
+                      </button>
+                      {away ? (
+                        <button
+                          type="button"
+                          data-testid={`hall-poke-${row.colonyId}`}
+                          onClick={() => void doPoke(row)}
+                          title={t("presence.pokeTitle", "Poke {name} — it reaches him wherever his attention is", { name: row.colonyName })}
+                          className="me-1 min-h-[44px] shrink-0 rounded-lg border border-sky-300/40 bg-sky-400/10 px-3 text-sm font-semibold text-sky-200 transition-colors hover:bg-sky-400/20"
+                        >
+                          {t("presence.poke", "👉 Poke")}
+                        </button>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ol>
+            );
+          })()
+        )}
+      </div>
+      <ColonySheet row={selected} total={view?.total ?? 0} onClose={() => setSelected(null)} onOpenRecord={(id) => { setSelected(null); setRecordFor(id); }} />
+      <PlayerRecordSheet colonyId={recordFor} token={token} onClose={() => setRecordFor(null)} />
     </main>
   );
 }
@@ -993,7 +1404,7 @@ const LOCALE_FOR_LANG: Record<string, string> = {
   fa: "fa-IR",
 };
 
-function ColonySheet({ row, total, onClose }: { row: ContributionRow | null; total: number; onClose: () => void }) {
+function ColonySheet({ row, total, onClose, onOpenRecord }: { row: ContributionRow | null; total: number; onClose: () => void; onOpenRecord?: (colonyId: string) => void }) {
   const t = useT();
   const lang = useLang();
   const race = row?.race ? getRace(row.race) : null;
@@ -1045,6 +1456,16 @@ function ColonySheet({ row, total, onClose }: { row: ContributionRow | null; tot
               </ul>
               <p className="mt-2 text-[11px] leading-relaxed text-text-3">{t("circuit.memberFormula", "Score = explorations × 2 + deeds × 10 + codices + research × 5 — measured objectively, never by spend or votes.")}</p>
             </div>
+
+            {onOpenRecord ? (
+              <button
+                type="button"
+                onClick={() => onOpenRecord(row.colonyId)}
+                className="min-h-[44px] w-full rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 text-sm font-semibold text-amber-200 transition-colors hover:bg-amber-400/20"
+              >
+                {t("record.fullRecord", "Full record")}
+              </button>
+            ) : null}
           </div>
         )}
       </div>
@@ -1136,7 +1557,7 @@ function CircuitAlertStrip({ raid, nodeName, now, onRespond, onOpenNode }: {
 }
 
 /* ---------------- node Sheet (the territory's story — no war state) ---------------- */
-function NodeSheet({ node, state, now, satCovered, onOpenLab, onBeginResearch, onLaunchExpedition, onRespondToRaid, onClose }: {
+function NodeSheet({ node, state, now, satCovered, onOpenLab, onBeginResearch, onLaunchExpedition, onQueueExpedition, onDropQueuedRun, onClearExplorationQueue, onCraft, onPrepareExpedition, onBuySupplies, onRespondToRaid, onEnterSite, onClose }: {
   node?: AtlasNode;
   state: GameState;
   now?: number;
@@ -1144,19 +1565,49 @@ function NodeSheet({ node, state, now, satCovered, onOpenLab, onBeginResearch, o
   onOpenLab?: () => void;
   onBeginResearch?: (techId: string, leaderId: string) => void;
   onLaunchExpedition?: (zoneId: string, scientists: number) => void;
+  onQueueExpedition?: (zoneId: string, scientists: number) => void;
+  onDropQueuedRun?: (itemId: string) => void;
+  onClearExplorationQueue?: () => void;
+  /** The pad's shortage pop-up BUILD step — the page's craft verb. */
+  onCraft?: (kind: import("../game/engine").CraftKind, count: number) => Promise<unknown> | unknown;
+  /** PREPARE WALKS (owner 2026-10-24): the pad's Prepare door, hosted. */
+  onPrepareExpedition?: (zoneId: string, scientists: number) => void;
+  /** The pad's supplies remedy — the store (the page's Ledger door). */
+  onBuySupplies?: () => void;
   onRespondToRaid?: (input: { raidId: string; nodeName: string; landsAt: number }) => Promise<string | null>;
+  /** THE SITE BUILD (Nov 7 2026): walk this site in person — the
+   *  sheet's door to the site's own ground (SiteGroundPage). */
+  onEnterSite?: (zone: Zone) => void;
   onClose: () => void;
 }) {
   const t = useT();
+  // Vaskar points at what he names (tutorial, Nov 12 2026): while
+  // the Loadout Run's road step stands, the Walk-this-site door
+  // carries his light.
+  const doorLit = useTutFocus() === "site-door";
   // CIRCUIT ALERTS: is THIS node the ground a live raid is inbound to?
   const liveRaid = (state.worldMap?.incomingRaids ?? []).find((r) => !r.resolved) ?? null;
   const myNodeId = state.homeNodeId ?? nodeForColonyId(state.gameId || state.playerName || "colony");
   const underAttack = !!node && !!liveRaid && node.id === myNodeId;
   // SITE LAUNCH PAD: the node's zone, when it is one (the Cradle is not).
-  const padZone = node?.zoneId ? (ZONES.find((z) => z.id === node.zoneId) ?? null) : null;
+  // LIVING SITES: the node is a SLOT — the sheet presents the site that
+  // holds it NOW (risen ground included), under its own living name.
+  const padZone = node?.zoneId
+    ? (state.siteEcology ? currentZoneForSlot(state.siteEcology, node.zoneId) ?? null : ZONES.find((z) => z.id === node.zoneId) ?? null)
+    : null;
+  // WARPLATE SIGN (owner walk, Nov 25 2026): the yields line names the
+  // per-day ground but could not name the per-run warplate drop — the
+  // numbers read from the same FORGE_CONFIG rows the drop rolls from.
+  const padWarplate = padZone ? warplateOffering(padZone) : null;
+  const sheetTitle = padZone?.name ?? node?.name ?? "";
+  // A predecessor that retired inside its grace window is named here —
+  // the sheet tells the slot's whole story.
+  const slotGhost = node?.zoneId
+    ? snapshotGhosts(state.siteEcology, now ?? Date.now()).find((g) => slotIdOf(g.zone.id) === node.zoneId) ?? null
+    : null;
   return (
-    <Sheet open={!!node} onClose={onClose} labelledBy="circuit-node-sheet-title" title={node?.name ?? t("circuit.titleFallback", "The Circuit")}>
-      <SheetHeader id="circuit-node-sheet-title" title={node?.name ?? ""} onClose={onClose} />
+    <Sheet open={!!node} onClose={onClose} labelledBy="circuit-node-sheet-title" title={sheetTitle || t("circuit.titleFallback", "The Circuit")}>
+      <SheetHeader id="circuit-node-sheet-title" title={sheetTitle} onClose={onClose} />
       <div className="sheet-body px-4 py-3 md:px-5">
         {node && (
           <div className="space-y-2">
@@ -1170,6 +1621,12 @@ function NodeSheet({ node, state, now, satCovered, onOpenLab, onBeginResearch, o
                 </span>
               )}
             </div>
+            {/* SITE ARTWORK (owner 2026-10-25): the node's ground leads
+                its story — the same face the site wears on the globe,
+                the brief and the cards, yield painted in the dirt. */}
+            {padZone && (
+              <SiteArt zone={padZone} playerRace={state.race} variant="banner" className="h-28 w-full rounded-xl border border-white/10" />
+            )}
             {underAttack && liveRaid && (
               <div role="alert" className="rounded-xl border border-red-500/60 bg-red-950/50 p-3">
                 <p className="animate-pulse text-sm font-bold text-red-200">
@@ -1194,12 +1651,38 @@ function NodeSheet({ node, state, now, satCovered, onOpenLab, onBeginResearch, o
             </p>
             {node.zoneId && (
               <p className="text-xs leading-relaxed text-gray-300">
-                {zoneFlavor(t, getZone(node.zoneId))}
+                {zoneFlavor(t, padZone ?? getZone(node.zoneId))}
                 {node.heart && (
                   <span className="mt-1 block text-orange-300/90">{t("circuit.heartNote", "The Chorus holds this ground. The war's arc reads inward — footholds, then the chain, then this: the closer you get, the harder it hunts.")}</span>
                 )}
               </p>
             )}
+            {slotGhost && (
+              <p className="text-xs leading-relaxed text-gray-400" data-testid="circuit-spent-note">
+                🪦 {slotGhost.zone.name} · {t("sites.spentNote", "Spent — this ground has retired. New ground rises on its slot.")}
+              </p>
+            )}
+            {slotGhost && sectionRuinFor(state, slotGhost.zone.id) && (
+              // RUINS (owner Oct 27 2026): the owner arrives to see the
+              // aftermath — the battery that went down with the ground,
+              // named. Not a silent deletion.
+              <p className="text-xs leading-relaxed text-orange-200/85" data-testid="section-ruin-note">
+                {t("sections.ruins", "🏚️ Ruins — your section battery went down with the ground: {list}.", {
+                  list: sectionRuinFor(state, slotGhost.zone.id)!.lostGuns.join(", "),
+                })}
+              </p>
+            )}
+            {padZone && !onLaunchExpedition && (
+              // No pad on this surface — the stability read still shows
+              // (with the pad, the pad itself carries it).
+              <SiteStabilityRead state={state} zoneId={padZone.id} />
+            )}
+            {/* THE SECTION SHEET (Site Sections — owner Oct 27 2026):
+                the site's ground as a true section — a mile of ground,
+                its deposits, its working parties, its guns. Detail
+                lives here on the Circuit Map (SITE KNOWLEDGE law);
+                picker rows stay clean. */}
+            {padZone && <SectionSheet state={state} zone={padZone} now={now} />}
             {node.importance && (
               <div className="space-y-1 rounded-xl border border-white/10 bg-black/30 p-3 text-xs">
                 <div className="flex items-center justify-between">
@@ -1219,6 +1702,7 @@ function NodeSheet({ node, state, now, satCovered, onOpenLab, onBeginResearch, o
                     {t("circuit.yieldsChipsets", "🧠 chipsets ≈{v}", { v: node.profile.chipsetsPerDay.toFixed(2) })} ·{" "}
                     {node.profile.plasmaPerDay ? <>{t("circuit.yieldsPlasma", "⚡ plasma {min}–{max}", { min: node.profile.plasmaPerDay[0], max: node.profile.plasmaPerDay[1] })} · </> : null}
                     {node.profile.mat ? t("circuit.yieldsMat", "📦 war-captured territory mat") : t("circuit.noMat", "📦 no mat")}
+                    {padWarplate ? <> · {t("circuit.yieldsWarplate", "⚔️ warplate {pct}% per run ({min}–{max})", { pct: padWarplate.chancePct, min: padWarplate.min, max: padWarplate.max })}</> : null}
                   </p>
                 )}
               </div>
@@ -1240,7 +1724,31 @@ function NodeSheet({ node, state, now, satCovered, onOpenLab, onBeginResearch, o
                 this node's site can be explored from right here —
                 eligibility, the bill, and the commit in place. */}
             {padZone && onLaunchExpedition && (
-              <SiteLaunchPad state={state} zone={padZone} onLaunch={onLaunchExpedition} />
+              <SiteLaunchPad
+                state={state}
+                zone={padZone}
+                onLaunch={onLaunchExpedition}
+                onQueueRun={onQueueExpedition}
+                onDropQueuedRun={onDropQueuedRun}
+                onClearExplorationQueue={onClearExplorationQueue}
+                onCraft={onCraft}
+                onPrepare={onPrepareExpedition ? (zone, sci) => onPrepareExpedition(zone.id, sci) : undefined}
+                onBuySupplies={onBuySupplies}
+              />
+            )}
+            {/* THE SITE BUILD: the site is a PLACE now — walk it in
+                person. The door stands whether or not the launch pad
+                is wired on this surface. */}
+            {padZone && onEnterSite && (
+              <button
+                type="button"
+                data-testid="site-enter-door"
+                data-tut-lit={doorLit ? "yes" : undefined}
+                onClick={() => { sound.click(); onEnterSite(padZone); }}
+                className={`mt-3 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-amber-300/40 bg-amber-400/10 px-4 text-sm font-bold text-amber-100 hover:bg-amber-400/20 ${doorLit ? "ring-2 ring-amber-300/80" : ""}`}
+              >
+                {t("site.enterDoor", "Walk this site — step onto its ground")}
+              </button>
             )}
           </div>
         )}

@@ -29,7 +29,7 @@ function fakeState(): GameState {
 
 function withAlliance(): { st: GameState; aid: string; a: Alliance } {
   const st = fakeState();
-  const r = createAlliance(st, { id: "col-a", name: "Alpha" }, 3, { name: "War Band" }, NOW);
+  const r = createAlliance(st, { id: "col-a", name: "Alpha" }, { name: "War Band" }, NOW);
   expect(r.ok).toBe(true);
   const a = allianceOf(st, "col-a")!;
   return { st, aid: a.id, a };

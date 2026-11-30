@@ -13,6 +13,8 @@ import {
   allOracleBonuses,
   oracleForRace,
   noteCrossServerBattle,
+  noteCrossServerLanding,
+  raceForWorldId,
   donateCodices,
   noteBetrayal,
   performCleansing,
@@ -29,6 +31,7 @@ import {
   type OracleId,
 } from "./oracles";
 import { FAVOR_THRESHOLDS } from "./daily";
+import { WORLD_CONFIG_PUBLIC } from "./world-config";
 import type { GameState } from "./types";
 
 function mockState(race: GameState["race"] = "draconians"): GameState {
@@ -385,5 +388,41 @@ describe("the Unbound's Oracle", () => {
     trustedSix(st);
     meetUnboundOracle(st, 5000);
     expect(meetUnboundOracle(st, 6000).ok).toBe(false);
+  });
+});
+
+describe("the introduction gate at touchdown (Oracles build, Oct 31 2026)", () => {
+  test("a landing on the Draconians' world meets Cinder", () => {
+    const st = mockState("watchers");
+    const res = noteCrossServerLanding(st, "draconians-world", 1000);
+    expect(res.ok).toBe(true);
+    expect(res.metOracle).toBe("draconians");
+    expect(res.greeting).toBeTruthy();
+    const s = (st as unknown as { oracles: ReturnType<typeof freshOracles> }).oracles;
+    expect(s.oracles.draconians.met).toBe(true);
+    expect(s.crossServerBattles).toBe(1);
+  });
+
+  test("the naming convention resolves unregistered race worlds", () => {
+    expect(raceForWorldId("grays-world")).toBe("grays");
+    expect(raceForWorldId("nephilim-world")).toBe("nephilim");
+    expect(raceForWorldId("anunnaki-world")).toBe("anunnaki");
+    expect(raceForWorldId("ashtar-world")).toBe("ashtar");
+    expect(raceForWorldId("watchers-world")).toBe("watchers");
+    expect(raceForWorldId("draconians-world")).toBe("draconians");
+    expect(raceForWorldId("nowhere-realm")).toBeNull();
+  });
+
+  test("your own soil is not the gate, and unknown soil meets no one", () => {
+    const st = mockState("watchers");
+    ensureOracles(st); // production advance() ensures the block up front
+    const own = noteCrossServerLanding(st, WORLD_CONFIG_PUBLIC.worldId, 1000);
+    expect(own.metOracle).toBeUndefined();
+    const none = noteCrossServerLanding(st, undefined, 1000);
+    expect(none.metOracle).toBeUndefined();
+    const unknown = noteCrossServerLanding(st, "nowhere-realm", 1000);
+    expect(unknown.metOracle).toBeUndefined();
+    const s = (st as unknown as { oracles: ReturnType<typeof freshOracles> }).oracles;
+    expect(s.crossServerBattles).toBe(0);
   });
 });

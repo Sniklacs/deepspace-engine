@@ -462,6 +462,29 @@ describe("troop tiers — power", () => {
 // ============================================================================
 import { weaponKindFor } from "./troops";
 
+// ============================================================================
+// THE CONSISTENT RANGE TABLE (owner 2026-11-02): one living table of
+// troop weapon ranges, read by every scene. The flat 45 m troop truth
+// is dead; the hero's own gun is NOT in this table.
+// ============================================================================
+import { TROOP_RANGE_M, troopRangeM } from "./troops";
+
+describe("TROOP_RANGE_M — the Consistent Range table (owner 2026-11-02)", () => {
+  test("carries the ruled numbers, kind by kind", () => {
+    expect(TROOP_RANGE_M.longeye).toBe(1000);
+    expect(TROOP_RANGE_M.thunder).toBe(500);
+    expect(TROOP_RANGE_M.warden).toBe(200);
+    expect(TROOP_RANGE_M.bulwark).toBe(100);
+    expect(TROOP_RANGE_M.reaver).toBe(100);
+  });
+  test("troopRangeM reads the same table; non-troop kinds fall back to 100", () => {
+    expect(troopRangeM("longeye")).toBe(TROOP_RANGE_M.longeye);
+    expect(troopRangeM("thunder")).toBe(TROOP_RANGE_M.thunder);
+    expect(troopRangeM("turret")).toBe(100);
+    expect(troopRangeM("dropship")).toBe(100);
+  });
+});
+
 describe("weaponKindFor", () => {
   test("line infantry shoot kinetic", () => {
     expect(weaponKindFor("bulwark")).toBe("kinetic");

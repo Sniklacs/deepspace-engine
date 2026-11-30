@@ -5,7 +5,9 @@
 import { describe, expect, test } from "bun:test";
 import {
   BEACHHEAD_CONFIG,
+  BEACHHEAD_LAYOUT_V,
   advanceBeachhead,
+  bunkerCapacity,
   assaultBunker,
   beachheadSummary,
   bunkerViewState,
@@ -15,8 +17,10 @@ import {
   forceCounts,
   garrisonBunker,
   generateBeachheadLayout,
+  relayoutBeachhead,
   relieveBunker,
   seedFirstStripBeachhead,
+  withdrawBunker,
   type Beachhead,
   type ControllerRef,
 } from "./beachheads";
@@ -58,6 +62,13 @@ function chorusBunker(bh: Beachhead) {
   return b;
 }
 
+/** Slice 2: march every column on the beachhead to its arrival (one
+ *  advance to the latest ETA resolves them all, in departAt order). */
+function arriveAll(bh: Beachhead) {
+  if (bh.columns.length === 0) return;
+  advanceBeachhead(bh, Math.max(...bh.columns.map((c) => c.arriveAt)));
+}
+
 describe("layout (§3 — designed sectors, scale is data)", () => {
   test("first strip: 50 bunkers in 2 sectors", () => {
     const { sectors, bunkers } = generateBeachheadLayout("bh-x", 50);
@@ -89,6 +100,38 @@ describe("layout (§3 — designed sectors, scale is data)", () => {
     expect(JSON.stringify(a)).toBe(JSON.stringify(b));
   });
 
+  test("spread (owner, Oct 20 2026): no two bunkers share ground — the node grid keeps every pair in a sector separated", () => {
+    const { bunkers } = generateBeachheadLayout("bh-x", 50);
+    for (const s of ["sec-bh-x-0", "sec-bh-x-1"]) {
+      const inSec = bunkers.filter((b) => b.sectorId === s);
+      for (let i = 0; i < inSec.length; i++) {
+        for (let j = i + 1; j < inSec.length; j++) {
+          const d = Math.hypot(inSec[i].x - inSec[j].x, inSec[i].y - inSec[j].y);
+          expect(d >= 0.03).toBe(true);
+        }
+      }
+    }
+  });
+
+  test("relayout: positions move to the current geometry, the war does not", () => {
+    const bh = freshStrip();
+    const chorusIds = bh.bunkers.filter((b) => b.garrison).map((b) => b.id);
+    expect(chorusIds.length).toBeGreaterThan(0);
+    // Simulate a v1-stamped world: scramble positions onto three lines.
+    bh.layoutV = 1;
+    bh.bunkers.forEach((b, i) => { b.x = (i % 25) / 25; b.y = [0.02, 0.5, 0.98][i % 3]; });
+    relayoutBeachhead(bh);
+    expect(bh.layoutV).toBe(BEACHHEAD_LAYOUT_V);
+    const fresh = generateBeachheadLayout(bh.id, bh.bunkers.length);
+    for (const b of bh.bunkers) {
+      const f = fresh.bunkers.find((x) => x.id === b.id)!;
+      expect(b.x).toBe(f.x);
+      expect(b.y).toBe(f.y);
+    }
+    // The Chorus still holds exactly the bunkers it held before the move.
+    expect(bh.bunkers.filter((b) => b.garrison).map((b) => b.id)).toEqual(chorusIds);
+  });
+
   test("seeded strip: Chorus holds pickets + strongpoint, rest empty (§6)", () => {
     const bh = freshStrip();
     const held = bh.bunkers.filter((b) => b.garrison?.owner.colonyId === "chorus");
@@ -102,12 +145,38 @@ describe("layout (§3 — designed sectors, scale is data)", () => {
 });
 
 describe("occupancy (§2 — presence = control)", () => {
-  test("garrisoning an empty bunker holds it instantly — no timer", () => {
+  test("garrisoning an empty bunker launches a column — it holds on arrival, no conversion timer", () => {
     const bh = freshStrip();
     const b = emptyBunker(bh);
     const roster = rosterWith({ bulwark: 10, warden: 4 });
     const res = garrisonBunker(bh, b.id, ME, roster, { bulwark: 6, warden: 2 }, T0);
     expect(res.ok).toBe(true);
+    // Slice 2: the order is a LAUNCH — a column exists with a
+    // distance-derived ETA (ME holds nothing, so it marches from the
+    // rear staging point (b.x, 1.08)), and the bunker still stands
+    // empty while the column is on the road.
+    expect(bh.columns.length).toBe(1);
+    const col = bh.columns[0];
+    expect(col.intent).toBe("occupy");
+    expect(col.toBunkerId).toBe(b.id);
+    expect(col.fromX).toBe(b.x);
+    expect(col.fromY).toBe(1.08);
+    const dist = Math.hypot(b.x - col.fromX, b.y - col.fromY);
+    const travel = Math.max(BEACHHEAD_CONFIG.columnMinMs, dist * BEACHHEAD_CONFIG.columnMsPerUnit);
+    expect(col.departAt).toBe(T0);
+    expect(col.arriveAt).toBe(T0 + travel);
+    expect(res.note).toBe(
+      `Column marching to ${b.id} — about ${Math.max(1, Math.ceil(travel / 60000))} min on the road.`,
+    );
+    expect(bunkerViewState(b)).toBe("empty");
+    expect(b.garrison).toBeNull();
+    // Not yet: advancing to just before the ETA changes nothing.
+    advanceBeachhead(bh, col.arriveAt - 1);
+    expect(bunkerViewState(b)).toBe("empty");
+    expect(bh.columns.length).toBe(1);
+    // On arrival the position is held — presence = control, no timer.
+    advanceBeachhead(bh, col.arriveAt);
+    expect(bh.columns.length).toBe(0);
     expect(bunkerViewState(b)).toBe("held");
     expect(b.controller?.colonyId).toBe("colony-a");
     expect(forceCount(b.garrison)).toBe(8);
@@ -150,17 +219,25 @@ describe("occupancy (§2 — presence = control)", () => {
     const roster = rosterWith({ reaver: 5 });
     const res = garrisonBunker(bh, b.id, ME, roster, { reaver: 5 }, T0);
     expect(res.ok).toBe(true);
+    expect(bh.columns[0]?.intent).toBe("occupy");
+    arriveAll(bh);
     expect(b.controller?.colonyId).toBe("colony-a");
     expect(b.conversion).toBeNull(); // nobody was beaten HERE — no conversion
   });
 
-  test("reinforcing your own garrison merges the force", () => {
+  test("reinforcing your own garrison merges the force — on the column's arrival", () => {
     const bh = freshStrip();
     const b = emptyBunker(bh);
     const roster = rosterWith({ bulwark: 20 });
     garrisonBunker(bh, b.id, ME, roster, { bulwark: 5 }, T0);
-    const res = garrisonBunker(bh, b.id, ME, roster, { bulwark: 5 }, T0 + 1000);
+    arriveAll(bh);
+    expect(forceCounts(b.garrison).bulwark).toBe(5);
+    const res = garrisonBunker(bh, b.id, ME, roster, { bulwark: 5 }, bh.lastAdvanceAt + 1000);
     expect(res.ok).toBe(true);
+    expect(bh.columns.length).toBe(1);
+    expect(bh.columns[0].intent).toBe("reinforce");
+    expect(forceCounts(b.garrison).bulwark).toBe(5); // still marching
+    arriveAll(bh);
     expect(forceCounts(b.garrison).bulwark).toBe(10);
   });
 });
@@ -193,10 +270,15 @@ describe("assault + conversion (§4A — capture is work, not a flag)", () => {
     expect(before).toBeGreaterThan(0);
     const roster = rosterWith({ bulwark: 60, warden: 20 });
     assaultBunker(bh, b.id, ME, roster, { bulwark: 60, warden: 20 }, T0);
-    // Crew = survivors of 80 attackers: winner toll is 4–12% by the curve.
+    // Crew = survivors of 80 attackers (winner toll is 4–12% by the
+    // curve), CAPPED at the bunker's capacity (slice 1): the survivors
+    // over capacity marched home at conversion start, so crew + home
+    // together are the tolled survivors.
     const crew = forceCount(b.conversion?.crew);
-    expect(crew).toBeLessThan(80);
-    expect(crew).toBeGreaterThan(60);
+    expect(crew).toBe(bunkerCapacity(b));
+    expect(crew + rosterCount(roster)).toBeLessThan(80);
+    expect(crew + rosterCount(roster)).toBeGreaterThan(60);
+    expect(rosterCount(roster)).toBeGreaterThan(0); // the overflow came home
   });
 
   test("a losing assault comes home tolled and the position holds", () => {
@@ -233,17 +315,24 @@ describe("assault + conversion (§4A — capture is work, not a flag)", () => {
     expect(bunkerViewState(b)).toBe("held");
   });
 
-  test("defender re-entry pauses the clock (§4A; SEAM Q3 = pause)", () => {
+  test("defender re-entry pauses the clock (§4A; SEAM Q3 = pause) — the re-entry marches first", () => {
     const { bh, b } = takenBunker();
     const half = BEACHHEAD_CONFIG.conversionMs / 2;
     advanceBeachhead(bh, T0 + half);
     expect(conversionProgress(bh, b, T0 + half)).toBeCloseTo(0.5, 1);
-    // The defender (Chorus) re-enters with real bodies.
+    // The defender (Chorus) re-enters with real bodies — as a column.
     const defRoster = rosterWith({ bulwark: 8, warden: 4 }, T0);
     const chorus = chorusController(bh.worldId);
     const res = garrisonBunker(bh, b.id, chorus, defRoster, { bulwark: 8, warden: 4 }, T0 + half);
     expect(res.ok).toBe(true);
+    expect(bh.columns.length).toBe(1);
+    expect(bh.columns[0].intent).toBe("reenter");
+    expect(bunkerViewState(b)).toBe("converting"); // nobody is inside yet
+    // The column arrives: the defenders are inside and the clock froze
+    // in the very tick they arrived (progress still exactly half).
+    arriveAll(bh);
     expect(bunkerViewState(b)).toBe("contested");
+    expect(conversionProgress(bh, b, bh.lastAdvanceAt)).toBeCloseTo(0.5, 1);
     // Far past the original deadline: still converting — the clock froze.
     advanceBeachhead(bh, T0 + BEACHHEAD_CONFIG.conversionMs * 2);
     expect(b.conversion).not.toBeNull();
@@ -262,13 +351,14 @@ describe("assault + conversion (§4A — capture is work, not a flag)", () => {
     const chorus = chorusController(bh.worldId);
     const defRoster = rosterWith({ bulwark: 4 }, T0);
     garrisonBunker(bh, b.id, chorus, defRoster, { bulwark: 4 }, T0 + half);
+    arriveAll(bh); // the re-entry column marches in
     expect(bunkerViewState(b)).toBe("contested");
     // Taker assaults the re-entered force with overwhelming strength.
-    const res = assaultBunker(bh, b.id, ME, roster, { bulwark: 40 }, T0 + half + 1000);
+    const res = assaultBunker(bh, b.id, ME, roster, { bulwark: 40 }, bh.lastAdvanceAt + 1000);
     expect(res.ok).toBe(true);
     expect(b.conversion?.defenderForce).toBeNull();
     expect(bunkerViewState(b)).toBe("converting");
-    advanceBeachhead(bh, T0 + half + BEACHHEAD_CONFIG.conversionMs);
+    advanceBeachhead(bh, bh.lastAdvanceAt + BEACHHEAD_CONFIG.conversionMs);
     expect(bunkerViewState(b)).toBe("held");
     expect(b.garrison?.owner.colonyId).toBe("colony-a");
   });
@@ -311,7 +401,8 @@ describe("relief (§4 — the blessed release)", () => {
     const roster = rosterWith({ bulwark: 10, longeye: 6 });
     garrisonBunker(bh, b.id, ME, roster, { bulwark: 8 }, T0);
     expect(rosterByType(roster).bulwark).toBe(2);
-    const res = relieveBunker(bh, b.id, ME, roster, { longeye: 6 }, T0 + 1000);
+    arriveAll(bh); // the garrison column marches in (relief itself keeps phase-1 timing)
+    const res = relieveBunker(bh, b.id, ME, roster, { longeye: 6 }, bh.lastAdvanceAt + 1000);
     expect(res.ok).toBe(true);
     expect(forceCounts(b.garrison).longeye).toBe(6);
     expect(forceCounts(b.garrison).bulwark).toBe(0);
@@ -323,8 +414,114 @@ describe("relief (§4 — the blessed release)", () => {
     const b = emptyBunker(bh);
     const roster = rosterWith({ bulwark: 10 });
     garrisonBunker(bh, b.id, ME, roster, { bulwark: 5 }, T0);
+    arriveAll(bh);
     const stranger = rosterWith({ bulwark: 5 });
-    expect(relieveBunker(bh, b.id, OTHER_WORLD, stranger, { bulwark: 5 }, T0).ok).toBe(false);
+    expect(relieveBunker(bh, b.id, OTHER_WORLD, stranger, { bulwark: 5 }, bh.lastAdvanceAt).ok).toBe(false);
+  });
+});
+
+describe("withdraw (§4 — the disband door, owner Oct 21 2026)", () => {
+  test("withdraw returns the exact bodies to the home roster", () => {
+    const bh = freshStrip();
+    const b = emptyBunker(bh);
+    const roster = rosterWith({ bulwark: 10, longeye: 6 });
+    garrisonBunker(bh, b.id, ME, roster, { bulwark: 5, longeye: 4 }, T0);
+    expect(rosterByType(roster).bulwark).toBe(5);
+    expect(rosterByType(roster).longeye).toBe(2);
+    arriveAll(bh); // the garrison must be IN the bunker before it can disband
+    const res = withdrawBunker(bh, b.id, ME, roster, bh.lastAdvanceAt + 1000);
+    expect(res.ok).toBe(true);
+    expect((res.note ?? "").includes("garrison disbanded — the troops marched home")).toBe(true);
+    expect(rosterByType(roster).bulwark).toBe(10); // every body came home
+    expect(rosterByType(roster).longeye).toBe(6);
+    expect(rosterCount(roster)).toBe(16);
+  });
+
+  test("after withdraw the bunker stands empty — no garrison, no claim", () => {
+    const bh = freshStrip();
+    const b = emptyBunker(bh);
+    const roster = rosterWith({ bulwark: 10 });
+    garrisonBunker(bh, b.id, ME, roster, { bulwark: 5 }, T0);
+    arriveAll(bh);
+    expect(withdrawBunker(bh, b.id, ME, roster, bh.lastAdvanceAt + 1000).ok).toBe(true);
+    expect(b.garrison).toBeNull();
+    expect(b.controller).toBeNull();
+    expect(bunkerViewState(b)).toBe("empty");
+    // And an empty position refuses a second disband.
+    expect(withdrawBunker(bh, b.id, ME, roster, bh.lastAdvanceAt + 2000).ok).toBe(false);
+  });
+
+  test("withdraw refuses a non-owner and leaves the garrison untouched", () => {
+    const bh = freshStrip();
+    const b = emptyBunker(bh);
+    const roster = rosterWith({ bulwark: 10 });
+    garrisonBunker(bh, b.id, ME, roster, { bulwark: 5 }, T0);
+    arriveAll(bh);
+    const stranger = rosterWith({ bulwark: 3 });
+    const res = withdrawBunker(bh, b.id, OTHER_WORLD, stranger, bh.lastAdvanceAt + 1000);
+    expect(res.ok).toBe(false);
+    expect(forceCount(b.garrison)).toBe(5);
+    expect(rosterCount(stranger)).toBe(3); // nobody marched anywhere
+    expect(rosterByType(roster).bulwark).toBe(5);
+  });
+
+  test("own-conversion withdraw cancels cleanly — crew home, position empty", () => {
+    const bh = freshStrip();
+    const b = chorusBunker(bh);
+    const roster = rosterWith({ bulwark: 60, warden: 20 });
+    assaultBunker(bh, b.id, ME, roster, { bulwark: 60, warden: 20 }, T0);
+    expect(b.conversion).not.toBeNull();
+    const crewHome = forceCount(b.conversion!.crew);
+    expect(crewHome).toBeGreaterThan(0);
+    // Slice 1: any crew overflow already marched home at conversion
+    // start; withdraw adds the crew itself on top of that.
+    const homeBefore = rosterCount(roster);
+    const res = withdrawBunker(bh, b.id, ME, roster, T0 + 1000);
+    expect(res.ok).toBe(true);
+    expect((res.note ?? "").includes("conversion abandoned")).toBe(true);
+    expect(b.conversion).toBeNull();
+    expect(b.garrison).toBeNull();
+    expect(b.controller).toBeNull();
+    expect(rosterCount(roster)).toBe(homeBefore + crewHome); // the crew's bodies, home again
+  });
+
+  test("own-conversion withdraw with defenders inside leaves them holding", () => {
+    const bh = freshStrip();
+    const b = chorusBunker(bh);
+    const roster = rosterWith({ bulwark: 60, warden: 20 });
+    assaultBunker(bh, b.id, ME, roster, { bulwark: 60, warden: 20 }, T0);
+    expect(b.conversion).not.toBeNull();
+    const chorus = chorusController("world-a");
+    const chorusRoster = rosterWith({ bulwark: 10 });
+    const reentry = garrisonBunker(bh, b.id, chorus, chorusRoster, { bulwark: 5 }, T0 + 500);
+    expect(reentry.ok).toBe(true);
+    expect(bh.columns[0]?.intent).toBe("reenter");
+    arriveAll(bh); // the defenders march back in before the taker folds
+    expect(b.conversion!.defenderForce).not.toBeNull();
+    const res = withdrawBunker(bh, b.id, ME, roster, bh.lastAdvanceAt + 1000);
+    expect(res.ok).toBe(true);
+    expect(b.conversion).toBeNull();
+    expect(b.garrison?.owner.colonyId).toBe("chorus");
+    expect(b.controller?.colonyId).toBe("chorus");
+    expect(forceCount(b.garrison)).toBe(5);
+  });
+
+  test("withdraw is refused while an enemy conversion is in progress", () => {
+    const bh = freshStrip();
+    const b = emptyBunker(bh);
+    const mine = rosterWith({ bulwark: 5 });
+    garrisonBunker(bh, b.id, ME, mine, { bulwark: 5 }, T0);
+    arriveAll(bh); // my garrison is inside before the enemy strikes it
+    const enemy = rosterWith({ bulwark: 60, warden: 20 });
+    assaultBunker(bh, b.id, OTHER_WORLD, enemy, { bulwark: 60, warden: 20 }, bh.lastAdvanceAt + 500);
+    expect(b.conversion).not.toBeNull();
+    expect(b.conversion!.by.colonyId).toBe(OTHER_WORLD.colonyId);
+    // The beaten defender cannot "disband" the enemy's conversion…
+    expect(withdrawBunker(bh, b.id, ME, mine, bh.lastAdvanceAt + 1000).ok).toBe(false);
+    // …and neither can a third world.
+    const third = rosterWith({ bulwark: 5 });
+    expect(withdrawBunker(bh, b.id, THIRD_WORLD, third, bh.lastAdvanceAt + 1000).ok).toBe(false);
+    expect(b.conversion).not.toBeNull(); // the fight for it is untouched
   });
 });
 
@@ -338,6 +535,8 @@ describe("threat model (§5 — many worlds, one beachhead)", () => {
     expect(garrisonBunker(bh, b1.id, ME, rA, { bulwark: 5 }, T0).ok).toBe(true);
     expect(garrisonBunker(bh, b2.id, OTHER_WORLD, rB, { bulwark: 5 }, T0).ok).toBe(true);
     expect(garrisonBunker(bh, b3.id, THIRD_WORLD, rC, { bulwark: 5 }, T0).ok).toBe(true);
+    expect(bh.columns.length).toBe(3); // three columns on the road
+    arriveAll(bh);
     const sum = beachheadSummary(bh, ME);
     expect(sum.heldByViewer).toBe(1);
     expect(sum.heldByOthers >= 2).toBe(true); // other worlds + Chorus
@@ -352,6 +551,7 @@ describe("threat model (§5 — many worlds, one beachhead)", () => {
     const third = rosterWith({ bulwark: 10 });
     const res = garrisonBunker(bh, b.id, THIRD_WORLD, third, { bulwark: 5 }, T0 + 1000);
     expect(res.ok).toBe(false);
+    expect(bh.columns.length).toBe(0); // a refused order launches nothing
   });
 });
 

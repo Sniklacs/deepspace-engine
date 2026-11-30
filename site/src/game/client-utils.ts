@@ -1,6 +1,7 @@
 // Client-side helpers exposing engine-derived values for display.
 // engine.ts is pure (no node imports) so it is safe to import on the client.
 import type { DomainId, GameState, Leader, Zone } from "./types";
+import type { CraftKind } from "./engine";
 import {
   suppliesPerMinute,
   suppliesCostForZone,
@@ -14,13 +15,18 @@ import {
   ORDNANCE_EMBERS_PER_UNIT,
   RUNG_ENTRY_R,
   studyDurationMs,
-  STUDY_EMBER_COST,
+  studyDurationForBurn,
+  studyEmberCost,
+  studyInsightGranted,
+  STUDY_BATCH_MAX,
   insightFor,
   deployCost,
   domainAtMaxLevel,
   scientistCapacity,
   isDeepZone,
+  deepSiteSuitNeed,
   requiredGear,
+  convoyNeeds,
   lossPct,
   baseMaxLoss,
   hasStepOutGear,
@@ -61,6 +67,8 @@ import { keyifySegment } from "./i18n/keyify";
 import { REVELATION_TREE, getRevelation } from "./research";
 import { ARMORY_TREE, getArmoryTech } from "./research";
 import { MUSTER_TIER_TREE, getMusterTech, isMusterTech } from "./research";
+import { DEFENSE_SYSTEMS_TREE, getDefenseTech, isDefenseTech, defenseSystemsLevel } from "./research";
+import { turretCapForLevel, turretKindsForLevel } from "./defense-systems";
 import { isSatelliteTech, parseSatelliteTech } from "./satellites";
 import {
   isRevelationId,
@@ -76,6 +84,8 @@ import {
   armoryFamilyState,
   musterTechAvailable,
   musterTechInProgress,
+  defenseTechAvailable,
+  defenseTechInProgress,
   satelliteTechAvailable,
   satelliteTechInProgress,
 } from "./engine";
@@ -152,17 +162,23 @@ export function codicesLedger(state: GameState, cost: number): SpendLedger {
 export interface StudyLedger extends SpendLedger {
   kind: "ember" | "chipset";
   /** whether beginning the study CONSUMES the resource. An Ember study
-   *  burns `STUDY_EMBER_COST` Embers. A Chipset study does NOT consume:
+   *  burns its batch (the tier's burn, or the player's chosen batch up
+   *  to 100). A Chipset study does NOT consume:
    *  `beginStudy` requires one Chipset in hand and deducts nothing (a filed
    *  engine defect, priced around by the valuation). The ledger states the
    *  truth the engine will actually do. */
   consumes: boolean;
 }
 
-export function studyLedger(state: GameState, kind: "ember" | "chipset"): StudyLedger {
+export function studyLedger(state: GameState, kind: "ember" | "chipset", burn?: number): StudyLedger {
   if (kind === "ember") {
     const held = Math.floor(state.resources.embers);
-    return { kind, ...spendLedger(held, STUDY_EMBER_COST), consumes: true };
+    // BUILDING TIERS (§5): the burn is the Lab tier's throughput
+    // (2 → 4 → 6 → 10 → 14) — the engine's studyEmberCost is the
+    // one source, so the Ledger always matches the charge.
+    // LAB BATCH BURN (owner Nov 19 2026): with a batch chosen, the
+    // ledger prices THAT batch — the same number beginStudy charges.
+    return { kind, ...spendLedger(held, burn ?? studyEmberCost(state)), consumes: true };
   }
   const held = state.resources.chipsets;
   return { kind, held, cost: 1, after: held, affordable: held >= 1, consumes: false };
@@ -181,6 +197,25 @@ export function researchProgress(
       ? Math.min(100, Math.max(0, Math.floor(((now - job.startedAt) / job.durationMs) * 100)))
       : 100;
   return { pct, remainingMs: Math.max(0, job.startedAt + job.durationMs - now) };
+}
+
+/** A program deploy's progress (owner 2026-10-17: the Lab showed NOTHING
+ *  while a deploy ran — the bar existed only on the Cradle overview). The
+ *  effective finish is the engine's own convention (time-tokens.ts, the
+ *  Cradle TimerRow): startedAt + durationMs − timeTokenMs already applied.
+ *  Percent is measured against the full duration, the same arithmetic the
+ *  overview's TimerRow draws, so Lab and Cradle never disagree. */
+export function deployProgress(
+  job: { startedAt: number; durationMs: number; timeTokenMs?: number },
+  now: number,
+): { pct: number; remainingMs: number } {
+  const finish = job.startedAt + job.durationMs - (job.timeTokenMs ?? 0);
+  const remainingMs = Math.max(0, finish - now);
+  const pct =
+    job.durationMs > 0
+      ? Math.min(100, Math.max(0, Math.floor(((job.durationMs - remainingMs) / job.durationMs) * 100)))
+      : 100;
+  return { pct, remainingMs };
 }
 
 /** A launch refusal, in the engine's own refusal order — the FIRST gate
@@ -285,6 +320,145 @@ export function expeditionEligibility(state: GameState, zone: Zone): ExpeditionE
   return { ...base, ok: true };
 }
 
+/** The refusals whose remedy is the Workshop bench: the missing thing
+ *  is bench-made (Tier-0 kits, convoy fuel / battery / mechanics).
+ *  Raw supplies are NOT bench-made — their remedy is the store (or
+ *  income), a different door. */
+export const EXPEDITION_BENCH_REASONS: ReadonlySet<ExpeditionRefusal> = new Set(["stepOut", "fuel", "battery", "mechanics"]);
+
+/** THE REFUSAL, IN PLAIN WORDS — one wording for every surface that
+ *  states why a run cannot go (the launch pad, the Operations Room's
+ *  launch face, the site-box shortage pop-up). Moved here from
+ *  SiteLaunchPad (Nov 25 2026) so the pop-up speaks the pad's exact
+ *  words instead of growing a second dialect; SiteLaunchPad re-exports
+ *  it as padReasonLine for its standing importers. */
+export function expeditionReasonLine(
+  t: T,
+  reason: ExpeditionRefusal,
+  need: number,
+  have: number,
+  active: number,
+  max: number,
+): string {
+  switch (reason) {
+    case "noRace":
+      return t("pad.reason.noRace", "Choose a race first — no colony, no expeditions.");
+    case "slots":
+      return t("pad.reason.slots", "All field teams are out ({active}/{max} exploring). Deploy Logistics AI for more slots.", { active, max });
+    case "supplies":
+      return t("pad.reason.supplies", "Not enough supplies — this run needs {need} 📦, you hold {have} 📦.", { need: need.toLocaleString(), have: have.toLocaleString() });
+    case "embers":
+      return t("pad.reason.embers", "The ordnance this rung needs costs {need} 🧯 Embers — you hold {have} 🧯.", { need, have });
+    case "energy":
+      return t("pad.reason.energy", "Not enough energy — this run draws {need} ⚡ and the pool holds {have}. It refills daily.", { need, have });
+    case "stepOut":
+      return t("pad.reason.stepOut", "The Cradle hasn't stepped out yet — forge a Medical kit, a Mechanics kit and an Armor kit in the Workshop before any team leaves.");
+    case "fuel":
+      return t("pad.reason.fuel", "The convoy can't carry that run far enough with what's in the depot — pack more vehicle fuel ({have}/{need} ⛽).", { have, need });
+    case "battery":
+      return t("pad.reason.battery", "The engines won't run silent out there with what's charged — pack more battery packs ({have}/{need} 🔋).", { have, need });
+    case "mechanics":
+      return t("pad.reason.mechanics", "The machinery out there outranks your mechanics — forge Skilled Mechanics first ({have}/{need} 👷).", { have, need });
+  }
+}
+
+/** One bench-made shortfall for a planned run: the Workshop craft kind
+ *  and how many more the colony needs. */
+export interface BenchShort {
+  kind: CraftKind;
+  short: number;
+}
+
+/**
+ * THE BENCH SHORTFALLS — everything the Workshop bench makes that this
+ * run is short of, in walking order: the Tier-0 step-out kits (they gate
+ * fielding ANY team), the radiation gear (requiredGear — the RiskModal's
+ * own table), then the convoy stores (convoyNeeds, with the same tech
+ * easings eligibility applies). Supplies, Embers and energy are NOT
+ * bench-made and never appear here. This is the one computation behind
+ * every "what do I need to build?" answer: the pad's Prepare walk, the
+ * hangar's prepare flash, and the trip brief's bench line all read it,
+ * so the words a player is sent to the bench with can never disagree
+ * with the gates that refused him. Disclosure only.
+ */
+export function expeditionBenchShorts(state: GameState, zone: Zone, scientists: number): BenchShort[] {
+  const r = state.resources;
+  const out: BenchShort[] = [];
+  const push = (kind: CraftKind, have: number, need: number) => {
+    if (need > have) out.push({ kind, short: need - Math.floor(have) });
+  };
+  if (!hasStepOutGear(state)) {
+    push("medkit", r.medkit, 1);
+    push("mechkit", r.mechkit, 1);
+    push("armorkit", r.armorkit, 1);
+  }
+  const gear = requiredGear(zone, scientists);
+  push("hazmat", r.hazmat, gear.hazmat);
+  push("shots", r.shots, gear.shots);
+  push("alloy", r.alloys, gear.alloys);
+  const convoy = convoyNeeds(state, zone);
+  push("gas", r.gas, convoy.gas);
+  push("battery", r.battery, convoy.battery);
+  push("skmech", r.skmech, convoy.skmech);
+  return out;
+}
+
+/** THE DEEP-SITE SUIT GATE — how many hazmat suits a deep site's
+ *  hangar lock is short: the suit set a recon team needs standing in
+ *  colony stores (deepSiteSuitNeed), against what's held. Zero for
+ *  mild ground and for a deep site whose set is complete. Launch
+ *  eligibility never counts the suits (an under-geared run is legal
+ *  and pays in radiation) — this gate is the HANGAR's, and it is the
+ *  one count behind the locked boxes' ledgers and the commit flow's
+ *  build-the-missing-suits door, so the two can never disagree about
+ *  why the site is shut or what opens it. */
+export function expeditionDeepSuitShort(state: GameState, zone: Zone): number {
+  if (!isDeepZone(zone.radiationLevel)) return 0;
+  return Math.max(0, deepSiteSuitNeed(zone) - Math.floor(state.resources.hazmat));
+}
+
+/** THE BLOCKING BENCH CRAFTS — the bench-made items whose absence is
+ *  the CURRENT first refusal (the build half of BUILD-AND-COMMIT):
+ *  step-out kits for the stepOut gate, convoy stores for the fuel /
+ *  battery / mechanics gates. Radiation gear (hazmat/shots/alloy)
+ *  never gates a launch — an under-geared run is allowed and pays in
+ *  radiation — so it is never force-built here. Supplies, Embers,
+ *  energy and field slots are not bench-made: no crafts. */
+export function expeditionBlockingBenchCrafts(state: GameState, zone: Zone, scientists: number): BenchShort[] {
+  const elig = expeditionEligibility(state, zone);
+  if (elig.ok || !elig.reason) return [];
+  const kinds: CraftKind[] =
+    elig.reason === "stepOut" ? ["medkit", "mechkit", "armorkit"]
+    : elig.reason === "fuel" ? ["gas"]
+    : elig.reason === "battery" ? ["battery"]
+    : elig.reason === "mechanics" ? ["skmech"]
+    : [];
+  if (kinds.length === 0) return [];
+  return expeditionBenchShorts(state, zone, scientists).filter((s) => kinds.includes(s.kind));
+}
+
+/** A bench craft kind's player-facing label (the gear/kit names every
+ *  surface already uses), resolved at render time like domainEffectT. */
+export function benchShortLabel(t: T, kind: CraftKind): string {
+  switch (kind) {
+    case "medkit": return t("play.exp.kitMedical", "Medical kit");
+    case "mechkit": return t("play.exp.kitMech", "Mechanics kit");
+    case "armorkit": return t("play.exp.kitArmor", "Armor kit");
+    case "hazmat": return t("play.gear.hazmatLabel", "Hazmat suits");
+    case "shots": return t("play.gear.shotsLabel", "Radiation shots");
+    case "alloy": return t("play.gear.alloyArmedLabel", "Alloy-armed diggers");
+    case "gas": return t("play.gear.fuelLabel", "Vehicle fuel");
+    case "battery": return t("play.gear.batteryLabel", "Battery packs");
+    case "skmech": return t("play.gear.skmechLabel", "Skilled mechanics");
+  }
+}
+
+/** The shortfall list as one line of items — "Alloy-armed diggers ×2 ·
+ *  Radiation shots ×1" — for remedy lines and flashes. */
+export function benchShortItems(t: T, shorts: BenchShort[]): string {
+  return shorts.map((s) => `${benchShortLabel(t, s.kind)} ×${s.short}`).join(" · ");
+}
+
 export const engineHelpers = {
   suppliesPerMinute,
   spendLedger(held: number, cost: number) {
@@ -293,11 +467,31 @@ export const engineHelpers = {
   codicesLedger(state: GameState, cost: number) {
     return codicesLedger(state, cost);
   },
-  studyLedger(state: GameState, kind: "ember" | "chipset") {
-    return studyLedger(state, kind);
+  studyLedger(state: GameState, kind: "ember" | "chipset", burn?: number) {
+    return studyLedger(state, kind, burn);
+  },
+  /** LAB BATCH BURN (owner Nov 19 2026): the picker's numbers, all read
+   *  from the engine — the tier's base burn (the minimum batch), the
+   *  batch ceiling, and for any chosen batch its real duration and its
+   *  expected yield, so the card's TIME and YIELD lines are the same
+   *  numbers the engine will keep. */
+  studyBaseBurn(state: GameState) {
+    return studyEmberCost(state);
+  },
+  studyBatchMax() {
+    return STUDY_BATCH_MAX;
+  },
+  studySecsForBurn(state: GameState, burn: number) {
+    return Math.round(studyDurationForBurn(state, burn) / 1000);
+  },
+  studyYieldForBurn(state: GameState, burn: number) {
+    return studyInsightGranted(state, "ember", burn);
   },
   researchProgress(job: { startedAt: number; durationMs: number }, now: number) {
     return researchProgress(job, now);
+  },
+  deployProgress(job: { startedAt: number; durationMs: number; timeTokenMs?: number }, now: number) {
+    return deployProgress(job, now);
   },
   studySecs(state: GameState, kind: "ember" | "chipset") {
     return Math.round(studyDurationMs(state, kind) / 1000);
@@ -318,6 +512,38 @@ export const engineHelpers = {
   // The cap itself, for the surfaces that must SAY so rather than show a price.
   domainAtMax(state: GameState, domain: DomainId): boolean {
     return domainAtMaxLevel(state, domain);
+  },
+  // The advance shortfall in the owner's ledger form (Nov 3 2026): one
+  // segment per purse that is actually short — "Embers NEED n · HAVE n ·
+  // SHORT n" — shared by the Cradle advance bar and the slot sheet so the
+  // two surfaces can never disagree about what is missing. `null` when the
+  // stores cover the advance (nothing is short). HAVE reads floored: the
+  // gate compares raw balances, and a fraction of an Ember buys nothing, so
+  // NEED − HAVE = SHORT exactly as printed.
+  advanceShortfall(t: T, state: GameState, domain: DomainId): string | null {
+    const cost = deployCost(state, domain);
+    const parts: string[] = [];
+    const haveEmbers = Math.floor(state.resources.embers);
+    if (haveEmbers < cost.embers) {
+      parts.push(
+        t("cradle.advanceShortEmbers", {
+          need: cost.embers.toLocaleString(),
+          have: haveEmbers.toLocaleString(),
+          short: (cost.embers - haveEmbers).toLocaleString(),
+        }),
+      );
+    }
+    const haveInsight = Math.floor(state.insight);
+    if (haveInsight < cost.insight) {
+      parts.push(
+        t("cradle.advanceShortInsight", {
+          need: cost.insight.toLocaleString(),
+          have: haveInsight.toLocaleString(),
+          short: (cost.insight - haveInsight).toLocaleString(),
+        }),
+      );
+    }
+    return parts.length > 0 ? parts.join(" · ") : null;
   },
   // ONE source for "can this family be built/upgraded?" (§11.1, same reason):
   // the Armory's Build/Upgrade button and the nav's Armory badge share it.
@@ -358,6 +584,17 @@ export const engineHelpers = {
   eligibility(state: GameState, zone: Zone) {
     return expeditionEligibility(state, zone);
   },
+  /** THE BENCH SHORTFALLS: what the Workshop makes that this run lacks.
+   *  See `expeditionBenchShorts`. */
+  benchShorts(state: GameState, zone: Zone, scientists: number) {
+    return expeditionBenchShorts(state, zone, scientists);
+  },
+  /** THE BLOCKING BENCH CRAFTS: the bench items behind the current
+   *  first refusal — what BUILD-AND-COMMIT builds. See
+   *  `expeditionBlockingBenchCrafts`. */
+  blockingBenchCrafts(state: GameState, zone: Zone, scientists: number) {
+    return expeditionBlockingBenchCrafts(state, zone, scientists);
+  },
   /** RE-TIME: the energy pool, charges held vs capacity per day. */
   energy(state: GameState) {
     const cap = energyCapacity(state);
@@ -388,6 +625,7 @@ export const engineHelpers = {
     if (isRevelationId(techId)) return getRevelation(techId).name;
     if (isArmoryTech(techId)) return getArmoryTech(techId).name;
     if (isMusterTech(techId)) return getMusterTech(techId).name;
+    if (isDefenseTech(techId)) return getDefenseTech(techId).name;
     if (isSatelliteTech(techId)) {
       const p = parseSatelliteTech(techId)!;
       return `🛰️ ${p.nodeId} satellite — stage ${p.stage}`;
@@ -425,6 +663,17 @@ export const engineHelpers = {
   musterName(techId: string) { return getMusterTech(techId).name; },
   musterAvailable(state: GameState, techId: string) { return musterTechAvailable(state, techId); },
   musterInProgress(state: GameState, techId: string) { return musterTechInProgress(state, techId); },
+  // ---- Defense Systems line (Lab tree surface; Wave 2, Hans Oct 26 2026) ----
+  defenseTree: DEFENSE_SYSTEMS_TREE,
+  isDefense(techId: string) { return isDefenseTech(techId); },
+  defenseName(techId: string) { return getDefenseTech(techId).name; },
+  defenseAvailable(state: GameState, techId: string) { return defenseTechAvailable(state, techId); },
+  defenseInProgress(state: GameState, techId: string) { return defenseTechInProgress(state, techId); },
+  /** The colony's Defense Systems level (0..5) — THE state the packs /
+   *  deploy gate reads; cap + kinds come off the contract helpers. */
+  defenseLevel(state: GameState) { return defenseSystemsLevel(state.techsResearched); },
+  defenseCap(state: GameState) { return turretCapForLevel(defenseSystemsLevel(state.techsResearched)); },
+  defenseKinds(state: GameState) { return turretKindsForLevel(defenseSystemsLevel(state.techsResearched)); },
   // ORBITAL WATCH: single-source satellite availability / in-progress checks
   // for the Lab's Orbital Watch section.
   satelliteAvailable(state: GameState, techId: string) { return satelliteTechAvailable(state, techId); },

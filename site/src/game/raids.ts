@@ -12,7 +12,7 @@
 // test worlds the warning rides the same record).
 
 import type { TroopType } from "./war/troops";
-import { WORLD_JUMP_FUEL, WORLD_JUMP_SUPPLIES, type ShipClass } from "./worldmap";
+import { WORLD_JUMP_FUEL, WORLD_JUMP_SUPPLIES, type ColonyLoot, type ShipClass } from "./worldmap";
 import type { ManeuverVector } from "./war/war-types";
 import type { TacticalBattle, OrdersMap } from "./war/tactical-combat";
 import { startTacticalBattle, resolveRound, quickResolve } from "./war/tactical-combat";
@@ -25,10 +25,17 @@ import type { Specialty } from "./types";
  *  the zerg lives. */
 export const RAID_MAX_MEMBERS = 5;
 
-/** How long a jump takes, one way.
- *  TEST VALUE: 60s for expedited testing (Hans Oct 2 2026).
- *  PRODUCTION: hours — restore before launch. */
-export const RAID_TRAVEL_MS = 60_000;
+/** How long a jump takes, OUTBOUND (attacker world → target world).
+ *  OWNER RULED (Hans, Nov 3 2026): "Five minutes, flat, both ways" —
+ *  flat, no distance component. Supersedes the 60s test value (Oct 2
+ *  2026). One named constant per leg so the out and back legs can be
+ *  re-ruled separately if his word ever splits them. */
+export const RAID_TRAVEL_OUT_MS = 300_000;
+
+/** How long the return jump takes (target world → home).
+ *  OWNER RULED (Hans, Nov 3 2026): five minutes, flat — equal to the
+ *  outbound leg by the same ruling, independently settable. */
+export const RAID_TRAVEL_BACK_MS = 300_000;
 
 /** Jump charge is fuel/supplies, never real money (forward-base.md §4).
  *  Charged PER SHIP — a bigger fleet costs more to jump. */
@@ -44,6 +51,7 @@ export const SHIP_TROOP_CAP: Record<ShipClass, number> = {
   vanguard: 1200,
   fatcat: 500,
   herald: 300,
+  tender: 400, // PENCIL (ships-program wave 1): a working crew, not an army
 };
 
 /** Loot capacity per ship class (loot units). The Fat Cat earns its name —
@@ -55,6 +63,10 @@ export const SHIP_LOOT_CAP: Record<ShipClass, number> = {
   vanguard: 6_000,
   fatcat: 25_000,
   herald: 2_000,
+  // PENCIL (ships-program wave 1): the spec's "deep hold for supplies and
+  // parts" — under the fatcat (the freight hull), above the bulwark. This
+  // is what makes her the fleet's salvage anchor: hold is the limit.
+  tender: 10_000,
 };
 
 /** Ship combat stats (owner 2026-10-03): firepower = damage output in power
@@ -67,6 +79,7 @@ export const SHIP_FIREPOWER: Record<ShipClass, number> = {
   vanguard: 140, // the heavy hitter
   fatcat: 10, // a loot truck with a peashooter
   herald: 40, // support guns for the fleet
+  tender: 20, // PENCIL (ships-program wave 1): light guns only — she is not a fighter
 };
 
 /** Ship combat stats (owner 2026-10-03): hull = armor that soaks ground
@@ -78,7 +91,15 @@ export const SHIP_HULL: Record<ShipClass, number> = {
   vanguard: 220,
   fatcat: 200, // thick-skinned hauler
   herald: 120,
+  tender: 180, // PENCIL (ships-program wave 1): built to survive the work, not the duel
 };
+
+/** Ship MASS (owner, Nov 21 2026: "we have to give our ships
+ *  Mass and that's just part of the specs") lives in
+ *  game/ship-mass.ts — THE one mass source (merge wave 2
+ *  convergence, Nov 21 2026): the hull table, the as-fitted
+ *  breakdown, and the wormhole pass debit all read there.
+ *  This module keeps NO mass table — never two mass numbers. */
 
 // ---------------------------------------------------------------------------
 // Turret-fed ship stats (owner 2026-10-04, Hans: turret modifiers are REAL —
@@ -130,6 +151,7 @@ export type RaidStatus =
   | "in_transit" // jumped: flying to the target
   | "deploying" // touched down: player assigns troops to entry vectors (owner 2026-10-03)
   | "tactical" // battle in progress: player issues orders per round (owner 2026-10-03)
+  | "working" // GLEANING only: touched down and the crew is working the husk — no battle, nobody home (owner Nov 13 2026)
   | "landed" // battle resolved: defender warned, loot secured
   | "returning" // exfil: flying home with the loot
   | "done"; // delivered: loot in the attacker's stores
@@ -162,6 +184,26 @@ export const EMPTY_RAID_LOOT: RaidLoot = {
   hazmat: 0,
   shots: 0,
 };
+
+/** The salvage receipt a GLEANING party brings home (owner Nov 13 2026).
+ *  Written at work completion, against the husk's CURRENT truth and
+ *  the intel snapshot the party sailed on (observedLoot): the
+ *  staleness race made legible. taken < observed means another
+ *  gleaner worked the husk first — said plainly, never papered over
+ *  with a fake payout; what didn't fit stayed in the husk and the
+ *  receipt says that too. */
+export interface GleanReceipt {
+  /** Total units actually loaded into the hold. */
+  takenTotal: number;
+  /** Total units the party's last look (intel) promised. */
+  observedTotal: number;
+  /** Units still in the husk afterwards because the hold was full. */
+  leftBehind: number;
+  /** Nothing at all came home — the husk was already picked clean. */
+  pickedClean: boolean;
+  /** Less came home than the last look promised (someone beat us). */
+  shortfall: boolean;
+}
 
 /** A deserter band encountered during a raid (owner 2026-10-03). */
 export interface RaidDeserterBand {
@@ -209,6 +251,12 @@ export interface RaidParty {
   /** Supplies loaded for the raid (owner 2026-10-03): for hiring deserters,
    *  field expenses, emergency use. Moved OUT of home stockpile on commit. */
   supplies: number;
+  /** Chipsets loaded for the ride (owner report Nov 13 2026: "I can't
+   *  carry chips" — there was no door at all). Plain cargo under the
+   *  Loot Rule: moved OUT of the colony's chipset stock on load, back
+   *  on unload; they ride at risk exactly like supplies. Optional —
+   *  raids formed before this field existed simply carry none. */
+  chipsets?: number;
   /** Deserter encounter (owner 2026-10-03): rolled at touchdown. If a band
    *  is waiting, the player can hire them (supplies) or dismiss them. */
   deserters?: RaidDeserterBand | null;
@@ -223,6 +271,22 @@ export interface RaidParty {
    *  (safe from ground defenses, fast extract); false = ships land with
    *  troops (participate in battle, higher risk/reward). Default true. */
   shipsHoldOrbit?: boolean;
+  /** What this party is FOR (owner Nov 13 2026 — gleaning rides the
+   *  raid machinery): "glean" parties fly to a husk, work it, and haul
+   *  salvage home — no defender, no battle, no warning. Absent =
+   *  "raid" (every party formed before this field existed). */
+  purpose?: "raid" | "glean";
+  /** GLEANING: when the crew's work on the husk finishes (status
+   *  "working"). The take is computed at that moment, against the
+   *  husk's truth as it stands THEN — the staleness race. */
+  workEndsAt?: number;
+  /** GLEANING: the intel snapshot the party sailed on — the target's
+   *  lootObserved at targeting time. Forming and targeting judge
+   *  THIS (fog law), never the husk's authoritative loot; the truth
+   *  is read once, at work completion. */
+  observedLoot?: ColonyLoot;
+  /** GLEANING: the salvage receipt, written at work completion. */
+  gleanReceipt?: GleanReceipt;
   /** Tactical battle (owner 2026-10-03): the live round-based battle entity
    *  once deployment is committed. Lives on the raid so rounds can be
    *  resolved across ticks/saves. Set when status → "tactical". */
@@ -235,6 +299,13 @@ export interface RaidParty {
    *  standby formation, the formation id rides along so the raid's
    *  completion can retire the formation. */
   formationId?: string;
+  /** GT2 Piece 1: the deployed formation's SAVED PLAN rides the raid, so
+   *  the battle staging can run the arrangement the player built
+   *  (formation-entry.ts placedUnitsFromPlan) instead of doctrine
+   *  defaults. A snapshot — later Builder edits never rewrite a raid
+   *  already on the road. Absent for raids not deployed from a
+   *  formation, or formations never taken into the Builder. */
+  formationPlan?: import("./formations").FormationPlan | null;
   /** Hero leader (owner 2026-10-04): the formation's assigned leader who
    *  marches with the raid. Display only in v1 — the tactical battle's
    *  defender AI doesn't counter heroes yet. */
@@ -243,8 +314,35 @@ export interface RaidParty {
   /** Battle outcome (filled when landed resolves). */
   won?: boolean;
   attackerLosses?: Partial<Record<TroopType, number>>;
-  defenderLosses?: number; // approx headcount
+  defenderLosses?: number; // defender's REAL garrison losses (from the grounded battle)
   lootTaken?: RaidLoot;
+  /** DEFENDER GROUNDING (cross-world infra, Nov 3 2026): the defender's
+   *  real fight card — real garrison, real stores at risk — computed by
+   *  the DEFENDER's side from its own save (same-world: read locally by
+   *  the api layer; cross-world: answered by the defender's server via
+   *  /api/raid-grounding). The api layer writes this; the engine starts
+   *  NO battle against a player colony without it. Null/absent = not
+   *  grounded yet. */
+  defenderGrounding?: import("./raid-protocol").DefenderGroundingCard | null;
+  /** SUB-COLONY FIGHT RECORD (Nov 4 2026): when the target was a sub
+   *  colony, the judged fight's record against the place — the kitty
+   *  draw per gun, the dry round, the fall facts — written by the
+   *  engine at battle end from the battle's battery. The result
+   *  delivery carries it to the defender's server, whose application
+   *  debits the real kitty by exactly these amounts. */
+  subColonyFight?: import("./raid-protocol").SubColonyFightRecord | null;
+  /** Set by the api layer when the defender's side definitively refuses
+   *  to ground this raid (no such colony / no raid on file). The engine
+   *  stands the raid down on this plain reason — it never invents a
+   *  defender to fight. */
+  groundingRefused?: string | null;
+  /** True when the raid stood down without a fight (grounding refused).
+   *  The result delivery carries a zero verdict so the defender's
+   *  klaxon stands down and their report says the raiders turned back. */
+  stoodDown?: boolean;
+  /** When the defender's server confirmed the verdict and the exact loot
+   *  amounts it deducted (the symmetric transfer's settlement stamp). */
+  lootSettledAt?: number;
   /** Set when the battle resolves and the result needs delivery to the
    *  defender's server. The api layer picks this up and POSTs to
    *  /api/raid-result, then clears it. (Cross-server, owner 2026-10-03.) */
@@ -304,22 +402,30 @@ export function makeInviteCode(): string {
 // Pure helpers
 // ---------------------------------------------------------------------------
 
-/** Total troops committed to a raid (heads). */
+/** Total troops committed to a raid (heads). Total over scarred shapes
+ *  (Nov 23 2026): an unreadable troop ledger counts as no troops rather
+ *  than throwing inside advanceRaids. */
 export function raidTroopCount(raid: RaidParty): number {
   let n = 0;
-  for (const byType of Object.values(raid.troops)) {
-    for (const c of Object.values(byType)) n += c ?? 0;
+  if (!raid || typeof raid !== "object") return 0;
+  for (const byType of Object.values(raid.troops ?? {})) {
+    if (!byType || typeof byType !== "object") continue;
+    for (const c of Object.values(byType)) n += typeof c === "number" && Number.isFinite(c) ? c : 0;
   }
   return n;
 }
 
 /** Total troop capacity of the raid's ships. */
 export function raidTroopCapacity(raid: RaidParty): number {
+  // SCAR GUARD (Nov 23 2026): an unreadable class list carries nobody.
+  if (!raid || typeof raid !== "object" || !Array.isArray(raid.shipClasses)) return 0;
   return raid.shipClasses.reduce((n, c) => n + (SHIP_TROOP_CAP[c] ?? 0), 0);
 }
 
 /** Total loot capacity of the raid's ships. */
 export function raidLootCapacity(raid: RaidParty): number {
+  // SCAR GUARD (Nov 23 2026): an unreadable class list carries nothing.
+  if (!raid || typeof raid !== "object" || !Array.isArray(raid.shipClasses)) return 0;
   return raid.shipClasses.reduce((n, c) => n + (SHIP_LOOT_CAP[c] ?? 0), 0);
 }
 
@@ -379,6 +485,7 @@ export function createRaidParty(
     shipClasses: [],
     troops: { [leaderId]: {} },
     supplies: 0,
+    chipsets: 0,
     targetServerId: "",
     targetColonyId: "",
     targetOwnerName: "",
@@ -516,14 +623,40 @@ export function deployRaidTroops(
 // tacticalRaidRound(), and when the battle ends the result converts to the
 // raid's won/loot/losses exactly like the old resolution did.
 
+/** Composition fractions for the tactical engine's defender deployment,
+ *  emitted in the engine's canonical mix order (bulwark, reaver, longeye,
+ *  warden, thunder) so a grounded garrison deploys deterministically.
+ *  Returns undefined for an empty garrison (zero troops deploy as zero
+ *  under any mix). Fractions are of the REAL by-type counts — this is a
+ *  view of the defender's actual roster, never an invention. */
+export function garrisonComposition(
+  byType: Partial<Record<TroopType, number>>,
+): Partial<Record<TroopType, number>> | undefined {
+  const total = (Object.values(byType) as number[]).reduce((n, c) => n + (c ?? 0), 0);
+  if (total <= 0) return undefined;
+  const out: Partial<Record<TroopType, number>> = {};
+  for (const t of ["bulwark", "reaver", "longeye", "warden", "thunder"] as TroopType[]) {
+    const n = byType[t] ?? 0;
+    if (n > 0) out[t] = n / total;
+  }
+  return out;
+}
+
 /** Start the tactical battle for a raid. Called by the engine tick when a
  *  "tactical" raid has no battle yet. The defender's strength comes from
- *  the map (same source the old auto-resolve used). */
+ *  the grounding (same source the old auto-resolve used). */
 export function startTacticalRaidBattle(
   raid: RaidParty,
   defenderTroops: number,
   now: number,
   leaderSpecialty?: Specialty,
+  defenderComposition?: Partial<Record<TroopType, number>>,
+  placeDefense?: {
+    /** The target place's LIVE guns (sub-colony assault). */
+    defenderTurrets?: { id: string; kind: string }[];
+    /** The feed stock the place's guns draw from (its kitty). */
+    defenderFeedStock?: number;
+  },
 ): { ok: boolean; error?: string } {
   if (raid.status !== "tactical") return { ok: false, error: "That raid isn't fighting a tactical battle." };
   if (raid.tacticalBattle) return { ok: false, error: "That battle is already underway." };
@@ -534,12 +667,40 @@ export function startTacticalRaidBattle(
     raidId: raid.id,
     deployment: raid.deployment,
     defenderTroops,
+    defenderComposition,
     shipsHoldOrbit: raid.shipsHoldOrbit ?? true,
     shipFirepower: fp,
     leaderSpecialty,
+    defenderTurrets: placeDefense?.defenderTurrets,
+    defenderFeedStock: placeDefense?.defenderFeedStock,
     now,
   });
   return { ok: true };
+}
+
+/** The judged fight's record against a sub colony, read off the
+ *  finished battle's battery (sub-colony assault, Nov 4 2026): the
+ *  exact kitty draw per gun and the round the feed ran dry. Null
+ *  when the battle fielded no battery (a main-colony fight, or a
+ *  place whose guns never stood). The engine completes the record
+ *  with the fall facts (decisive, the taker) at battle end. */
+export function subColonyFightFromBattle(
+  battle: TacticalBattle | null | undefined,
+): import("./raid-protocol").SubColonyFightRecord | null {
+  const battery = battle?.turretBattery;
+  if (!battery) return null;
+  return {
+    kittyDrawn: battery.totalDrawn,
+    shotsByGun: battery.guns
+      .filter((g) => g.shotsFired > 0)
+      .map((g) => ({
+        turretId: g.id,
+        kind: g.kind,
+        shots: g.shotsFired,
+        drawn: g.shotsFired * g.cost,
+      })),
+    ...(battery.driedAtRound != null ? { kittyDriedAtRound: battery.driedAtRound } : {}),
+  };
 }
 
 /** Resolve one tactical round for a raid. Attacker orders required; the
@@ -620,6 +781,16 @@ export function tacticalRaidResult(
 // ---------------------------------------------------------------------------
 // Deserter encounters (owner 2026-10-03)
 // ---------------------------------------------------------------------------
+
+/** Deterministic 32-bit hash (stable per-input values, no Math.random). */
+function hash32(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
 //
 // After touchdown, there's a chance a deserter/mercenary band is waiting.
 // They offer to join for an UNKNOWN amount of supplies — the player only
@@ -893,36 +1064,11 @@ export function resolveRaidBattle(input: RaidBattleInput): RaidBattleResult {
 }
 
 // ---------------------------------------------------------------------------
-// Mock defender stores (test worlds; the server provides real ones later)
+// Defender stores — REAL since Nov 3 2026 (defender-judged resolution)
 // ---------------------------------------------------------------------------
-
-/** Deterministic 32-bit hash (for stable mock values). */
-function hash32(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-
-/**
- * Mock lootable stores for an ACTIVE colony. Deterministic per colonyId.
- * The real server provides the defender's actual stores later; until then
- * this gives the test world honest, stable numbers to raid. Artifacts are
- * NEVER in here (locked rule).
- */
-export function mockDefenderLoot(colonyId: string): RaidLoot {
-  const h = hash32(`raid-loot:${colonyId}`);
-  return {
-    supplies: 5_000 + (h % 45_000),
-    embers: 100 + ((h >>> 7) % 900),
-    fuel: 50 + ((h >>> 13) % 450),
-    battery: 20 + ((h >>> 17) % 180),
-    medkit: 10 + ((h >>> 21) % 90),
-    mechkit: 10 + ((h >>> 25) % 90),
-    armorkit: 5 + (h % 45),
-    hazmat: 5 + ((h >>> 3) % 45),
-    shots: 5 + ((h >>> 11) % 45),
-  };
-}
+//
+// The hash-invented mock stores that used to stand here are DEAD. A raid's
+// loot pool is now the defender's REAL cargo, computed by the defender's
+// own side into a DefenderGroundingCard (raid-resolution.ts) before the
+// battle may start. A raid that cannot be grounded in a real defender
+// refuses — it never invents one.

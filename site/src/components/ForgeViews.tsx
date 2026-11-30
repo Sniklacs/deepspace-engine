@@ -16,11 +16,13 @@
 // from the shared config tables (forge.ts), never invented here.
 //
 // Every player-facing string is a catalogue key (five languages, same commit).
+import { useState } from "react";
 import { Panel, PanelHeader } from "./ui/Panel";
 import PageBanner from "./PageBanner";
 import { ActionButton } from "./ui/ActionButton";
 import { RowButton } from "./ui/RowButton";
 import { useT } from "./i18n/I18n";
+import type { T } from "../game/i18n/types";
 import { weaponThumbUrl } from "./HeroCard";
 import { MaterialTag } from "./MaterialSheet";
 import { openMaterialSheet } from "../game/material-sheet";
@@ -36,6 +38,14 @@ import {
 } from "../game/forge";
 import { DOMAIN_BY_ID } from "../game/zones";
 import type { GameState } from "../game/types";
+import {
+  NAMING_WARNING,
+  barrelLabel,
+  leverDef,
+  leverLabel,
+  type RelicAttribute,
+  type RelicPublicView,
+} from "../game/relics";
 
 /** A unique-ish request id for one roll: the server keys idempotency on it, so a
  *  double-submit replays the FIRST result instead of buying a second roll. */
@@ -139,6 +149,23 @@ function RecipeCard({
     : !enough
       ? t("forge.none")
       : undefined;
+  const costSub = t("forge.rollSub", {
+    warplate: recipe.cost.warplate,
+    supplies: recipe.cost.supplies,
+    embers: recipe.cost.embers,
+  });
+  // LEDGER RULE (owner, Oct 22 2026): a locked card shows the ledger AND
+  // the lock — the ActionButton swaps sub→reason when locked, which used
+  // to hide the cost numerals behind the reason alone. The locked reason
+  // therefore carries both lines: what the roll costs first, then why it
+  // can't be pressed. A player reads the price without unlocking anything.
+  const lockedReason =
+    locked && reason ? (
+      <>
+        {costSub}
+        <span className="block">{reason}</span>
+      </>
+    ) : undefined;
   return (
     <div className="rounded-xl border border-white/10 bg-black/40 p-3">
       <div className="flex items-start gap-3">
@@ -184,14 +211,10 @@ function RecipeCard({
         <ActionButton
           full
           label={t("forge.roll")}
-          sub={t("forge.rollSub", {
-            warplate: recipe.cost.warplate,
-            supplies: recipe.cost.supplies,
-            embers: recipe.cost.embers,
-          })}
+          sub={costSub}
           icon="flame"
           locked={locked}
-          reason={reason}
+          reason={lockedReason}
           busy={busy}
           sound="forge"
           onClick={() => onRoll(recipe.id, forgeRequestId())}
@@ -213,12 +236,19 @@ export function ForgeRoom({
   onRoll,
   onMelt,
   busy,
+  onRelicDraw,
+  onRelicRename,
 }: {
   state: GameState;
   now: number;
   onRoll: (recipeId: string, requestId: string) => void;
   onMelt: (itemId: string) => void;
   busy?: boolean;
+  /** THE RELIC BARREL (owner, Oct 27 2026): wired from play.tsx to the
+   *  server doors in api.ts. Absent only where the room is embedded
+   *  without them — the panel then does not render at all. */
+  onRelicDraw?: () => Promise<{ ok: boolean; relic?: { id: string }; error?: string } | undefined>;
+  onRelicRename?: (relicId: string, name: string) => Promise<{ ok: boolean; error?: string } | undefined>;
 }) {
   const t = useT();
   const items = state.forgeItems ?? [];
@@ -291,14 +321,27 @@ export function ForgeRoom({
         {items.length === 0 ? (
           <p className="mt-2 text-sm text-text-3">{t("forge.rackEmpty")}</p>
         ) : (
-          /* same inner scroll as the Armory rack above (owner 2026-10-01) */
-          <div className="mt-2 max-h-[55vh] space-y-2 overflow-y-auto overscroll-contain pe-1">
+          /* THE RACK STANDS IN THE ROOM'S OWN FLOW — this list used to
+             live in a max-h-[55vh] nested scroller walled off by
+             overscroll-contain ("same inner scroll as the Armory rack",
+             owner 2026-10-01). Convicted by drive (2026-10-24, 390×844,
+             12 pieces seeded): a 464px window over 3,034px of pieces —
+             two pieces already overflow it — and every thumb-drag on the
+             rack scrolled the box or died at its edge while the room
+             never moved: the same trap that froze the Exploration bench
+             (WorkshopShelf, a1b6709). The room is one scroll; the rack
+             is a section on it, never a trap. */
+          <div className="mt-2 space-y-2">
             {items.map((it) => (
               <ForgedPieceCard key={it.id} item={it} now={now} onMelt={onMelt} busy={busy} />
             ))}
           </div>
         )}
       </Panel>
+
+      {onRelicDraw && onRelicRename ? (
+        <RelicBarrelPanel state={state} busy={busy} onRelicDraw={onRelicDraw} onRelicRename={onRelicRename} />
+      ) : null}
     </div>
   );
 }
@@ -340,14 +383,347 @@ export function ForgedRack({
         }
       />
       <p className="mt-1 text-[11px] text-text-3">{t("forge.ceiling", { power: ceiling, ceiling })}</p>
-      {/* the rack scrolls inside the box (owner 2026-10-01): header and count
-          stay put; a long legend shelf no longer pushes the page down. */}
-      <div className="mt-2 max-h-[55vh] space-y-2 overflow-y-auto overscroll-contain pe-1">
+      {/* THE RACK STANDS IN THE PAGE'S OWN FLOW — this list used to
+          scroll inside its own box (owner 2026-10-01: header and count
+          stay put; a long legend shelf no longer pushes the page down),
+          a max-h-[55vh] nested scroller walled off by overscroll-contain.
+          Convicted by drive (2026-10-24, 390×844, 12 pieces seeded): a
+          464px window over 3,034px of pieces — two pieces already
+          overflow it — and thumb-drags starting on the rack at its top
+          edge moved the page 0px across four drags: the same trap that
+          froze the Exploration bench (WorkshopShelf, a1b6709), and the
+          Forge room rack was copied from it. The page is one scroll; the
+          rack is a section on it, never a trap. */}
+      <div className="mt-2 space-y-2">
         {items.map((it) => (
           <ForgedPieceCard key={it.id} item={it} now={now} onMelt={onMelt} busy={busy} />
         ))}
       </div>
     </Panel>
+  );
+}
+
+/** The client view of a relic: the record as the public view ships it
+ *  (relics.relicPublicView) — raw/veiled truth included; the XP, the
+ *  readings book and the hidden fourth never ship. */
+type RelicView = RelicPublicView;
+
+/** THE DESCRIPTOR LINE (forge doc §9): barrel + purse — the gamble's
+ *  shape. For a raw relic this IS its presentation (it has no name);
+ *  for a cooked relic it is the line under the name: where it was
+ *  drawn from, and the purse it was born to. */
+function relicDescriptorLine(r: RelicView, t: T): string {
+  return t("forge.relic.barrelLine", "{barrel} · {tier} purse · {points} points", {
+    barrel: barrelLabel(r.barrelId),
+    tier: r.purseTier,
+    points: r.purse,
+  });
+}
+
+/** One attribute as a plain shelf line — lever label (the engine's own
+ *  words), magnitude in the lever's honest unit, scope, trigger. A rider
+ *  riding the attribute is spoken too — by its PRESENCE, on any host
+ *  (owner ruling, Oct 27 03:26: a converted rider fights, so the shelf
+ *  names it exactly as it names a counter-born one). */
+function relicAttrLine(attr: RelicAttribute): string {
+  const unit = leverDef(attr.lever).unit;
+  const mag = unit === "pct" ? `+${attr.magnitude}%` : `${attr.magnitude} ${unit}`;
+  const scope = attr.scope.troopKind
+    ? `${attr.scope.kind} · ${attr.scope.troopKind}`
+    : attr.scope.flank || attr.scope.kind;
+  const trig = attr.trigger.pct != null ? `${attr.trigger.kind} ${attr.trigger.pct}%` : attr.trigger.kind;
+  let line = `${leverLabel(attr.lever)} — ${mag} · ${scope} · ${trig}`;
+  if (attr.rider) {
+    const rUnit = leverDef(attr.rider.lever).unit;
+    const rMag = rUnit === "pct" ? `+${attr.rider.magnitude}%` : `${attr.rider.magnitude} ${rUnit}`;
+    line += ` · rider: ${leverLabel(attr.rider.lever)} — ${rMag}`;
+  }
+  return line;
+}
+
+/** The name the SYSTEM once dealt this relic (old-law records only —
+ *  the migration struck it into the name history). A new-law relic
+ *  never had one: the system names nothing. */
+function relicSystemName(r: RelicView): string | null {
+  return r.nameHistory[r.nameHistory.length - 1] ?? null;
+}
+
+// ===========================================================================
+// THE RELIC BARREL & THE VAULT (owner, Oct 27 2026 — the wiring that makes
+// the Forge ready to fire a relic to name). The engine has held relics
+// since Oct 22 (the barrel draw, the Vault, the Naming Law) but shipped
+// with NO surface: the public view reached the client and no component
+// read it, and renameRelic had no door. This panel is that surface, in
+// the Forge room where the owner asked for it:
+//   • the barrel — one draw button; a pull is a FIND, never a purchase,
+//     so the ledger line says so plainly: no cost, no choosing;
+//   • the Vault — every relic the colony holds, birth name and spoken
+//     name kept distinct, attributes in the open (hidden XP never ships);
+//   • the naming — the ceremony popup below.
+// ===========================================================================
+function RelicBarrelPanel({
+  state,
+  busy,
+  onRelicDraw,
+  onRelicRename,
+}: {
+  state: GameState;
+  busy?: boolean;
+  onRelicDraw: () => Promise<{ ok: boolean; relic?: { id: string }; error?: string } | undefined>;
+  onRelicRename: (relicId: string, name: string) => Promise<{ ok: boolean; error?: string } | undefined>;
+}) {
+  const t = useT();
+  const rs = state.relics;
+  const relics = ((rs?.relics ?? []) as unknown as RelicView[]).slice().sort((a, b) => a.bornAt - b.bornAt);
+  const dust = Math.floor(rs?.dust ?? 0);
+  const [drawnId, setDrawnId] = useState<string | null>(null);
+  const [namingId, setNamingId] = useState<string | null>(null);
+  const [drawing, setDrawing] = useState(false);
+  const drawn = drawnId ? relics.find((r) => r.id === drawnId) : undefined;
+  const naming = namingId ? relics.find((r) => r.id === namingId && !r.keeperName) : undefined;
+
+  const draw = async () => {
+    if (drawing || busy) return;
+    setDrawing(true);
+    try {
+      const res = await onRelicDraw();
+      if (res?.ok && res.relic?.id) setDrawnId(res.relic.id);
+    } finally {
+      setDrawing(false);
+    }
+  };
+
+  return (
+    <Panel testid="relic-vault">
+      <PanelHeader
+        eyebrow={t("forge.relic.eyebrow", "The Vault")}
+        title={t("forge.relic.title", "The Relic Barrel")}
+        sub={t("forge.relic.sub", "What the barrel gives, the Vault keeps — season after season.")}
+        right={
+          <span data-testid="relic-dust" className="pill border border-purple-400/40 bg-purple-400/10 text-purple-100">
+            <b className="num">{dust.toLocaleString()}</b>
+            <span className="ms-1">{t("forge.relic.dust", "Relic Dust")}</span>
+          </span>
+        }
+      />
+      <p className="mt-2 text-[11px] text-text-3">
+        {t("forge.relic.law", "A pull is a find, never a purchase — no cost, no choosing, nothing sold. What the barrel gives is what you carry.")}
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <ActionButton
+          testid="relic-draw"
+          label={t("forge.relic.draw", "Draw from the barrel")}
+          busy={drawing || !!busy}
+          onClick={draw}
+        />
+        <span className="text-[11px] text-text-2">
+          {t("forge.relic.count", "{n} relics in the Vault", { n: relics.length })}
+        </span>
+      </div>
+
+      {drawn ? (
+        <div data-testid="relic-pulled" className="mt-3 rounded-lg border border-purple-400/40 bg-purple-400/10 p-3">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-purple-200">
+            {t("forge.relic.pulledEyebrow", "The barrel gives")}
+          </p>
+          <p className="mt-1 text-base font-semibold text-text-1">
+            {drawn.keeperName ?? t("forge.relic.rawTitle", "A raw relic — unnamed, sealed")}
+          </p>
+          <p className="mt-0.5 text-[11px] font-semibold text-amber-100/80">{relicDescriptorLine(drawn, t)}</p>
+          {drawn.raw ? (
+            <p className="mt-1 text-xs text-text-2">
+              {t("forge.relic.rawNote", "It carries nothing yet — its tribute is unfixed. Name it to cook it: its attributes attach at the naming, and an Oracle's reading will show you what woke.")}
+            </p>
+          ) : (
+            <ul className="mt-1 space-y-0.5 text-xs text-text-2">
+              {drawn.attributes.map((a, i) => (
+                <li key={i}>{relicAttrLine(a)}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : null}
+
+      {relics.length === 0 ? (
+        <p className="mt-3 text-sm text-text-3">{t("forge.relic.empty", "The Vault is empty — no relic has answered the barrel yet.")}</p>
+      ) : (
+        <div className="mt-3 space-y-2">
+          {relics.map((r) => (
+            <RelicCard key={r.id} relic={r} onName={() => setNamingId(r.id)} />
+          ))}
+        </div>
+      )}
+
+      {naming ? (
+        <RelicNamingPopup
+          relic={naming}
+          busy={busy}
+          onClose={() => setNamingId(null)}
+          onRename={onRelicRename}
+        />
+      ) : null}
+    </Panel>
+  );
+}
+
+/** One relic on the Vault shelf (forge doc §9). RAW: no name — the
+ *  descriptor is its presentation, its attribute area says plainly
+ *  that nothing has settled, and the cooking door stands open.
+ *  COOKED: its keeper's name, its descriptor line, and its attributes
+ *  — veiled until an Oracle reads it, open forever after. The naming
+ *  door exists only while raw: cooking is once, ever. */
+function RelicCard({ relic: r, onName }: { relic: RelicView; onName: () => void }) {
+  const t = useT();
+  const systemName = relicSystemName(r);
+  return (
+    <div data-testid={`relic-card-${r.id}`} data-naming={r.keeperName ? "cooked" : "raw"} className="rounded-lg border border-line p-3">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <b className="text-sm text-text-1">{r.keeperName ?? t("forge.relic.rawTitle", "A raw relic — unnamed, sealed")}</b>
+        <span className="chip border border-line text-text-2">
+          {t("forge.relic.purse", "{tier} purse · {points} points", { tier: r.purseTier, points: r.purse })}
+        </span>
+        {r.rackedHeroId ? (
+          <span className="chip border border-line text-text-2">{t("forge.relic.racked", "Racked")}</span>
+        ) : null}
+      </div>
+      <p className="mt-1 text-[11px] text-text-3">
+        {r.keeperName
+          ? t("forge.relic.namedKeeper", "Cooked — named by its keeper")
+          : t("forge.relic.unnamed", "Raw — no keeper has named it")}
+        {systemName ? ` · ${t("forge.relic.systemName", "The system once called it")}: ${systemName}` : ""}
+      </p>
+      <p className="mt-0.5 text-[11px] font-semibold text-amber-100/80">{relicDescriptorLine(r, t)}</p>
+      {r.raw ? (
+        <p className="mt-1 text-xs text-text-2">
+          {t("forge.relic.rawNote", "It carries nothing yet — its tribute is unfixed. Name it to cook it: its attributes attach at the naming, and an Oracle's reading will show you what woke.")}
+        </p>
+      ) : r.veiled ? (
+        <p className="mt-1 text-xs text-text-2">
+          {t("forge.relic.veiled", "Three attributes ride in it, sealed to your eyes — an Oracle's reading opens them.")}
+        </p>
+      ) : (
+        <ul className="mt-1 space-y-0.5 text-xs text-text-2">
+          {r.attributes.map((a, i) => (
+            <li key={i}>{relicAttrLine(a)}</li>
+          ))}
+        </ul>
+      )}
+      {!r.keeperName ? (
+        <button
+          type="button"
+          data-testid={`relic-name-open-${r.id}`}
+          onClick={onName}
+          className="mt-2 min-h-[44px] rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-xs font-semibold text-amber-100"
+        >
+          {t("forge.relic.nameBtn", "Cook it — give it a name")}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** THE NAMING — the ceremony popup (owner rulings, Oct 22 2026). It puts
+ *  the raw relic's descriptor and the owner's own warning (NAMING_WARNING, engine
+ *  copy, verbatim) in front of the keeper BEFORE he speaks, states the
+ *  shape of a name, and gives him TWO ways out that speak nothing: the
+ *  ✕ and "Not yet" (the Exit Law — a naming is never forced). Only the
+ *  confirm button calls the server, and the engine's verdict — spoken
+ *  or refused, with its reason — is what the popup shows. */
+function RelicNamingPopup({
+  relic,
+  busy,
+  onClose,
+  onRename,
+}: {
+  relic: RelicView;
+  busy?: boolean;
+  onClose: () => void;
+  onRename: (relicId: string, name: string) => Promise<{ ok: boolean; error?: string } | undefined>;
+}) {
+  const t = useT();
+  const [value, setValue] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [speaking, setSpeaking] = useState(false);
+  const words = value.trim() ? value.trim().split(/\s+/).filter(Boolean).length : 0;
+
+  const submit = async () => {
+    if (speaking || busy) return;
+    setSpeaking(true);
+    setError(null);
+    try {
+      const res = await onRename(relic.id, value);
+      if (res && res.ok) {
+        onClose();
+        return;
+      }
+      setError(res?.error || t("forge.relic.nameFailed", "The name was refused."));
+    } finally {
+      setSpeaking(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[120] flex items-end justify-center bg-black/75 p-3 sm:items-center" role="dialog" aria-modal="true">
+      <button
+        type="button"
+        aria-label={t("forge.relic.close", "Close")}
+        className="absolute inset-0 h-full w-full cursor-default"
+        onClick={onClose}
+      />
+      <div data-testid="relic-name-popup" className="relative w-full max-w-md rounded-xl border border-line bg-[#12101d] p-4 shadow-2xl">
+        <div className="flex items-start justify-between gap-2">
+          <h3 className="text-base font-semibold text-text-1">{t("forge.relic.nameTitle", "Cook this relic")}</h3>
+          <button
+            type="button"
+            aria-label={t("forge.relic.close", "Close")}
+            onClick={onClose}
+            className="min-h-[44px] min-w-[44px] rounded-lg border border-line px-2 text-text-2"
+          >
+            ✕
+          </button>
+        </div>
+        <p className="mt-1 text-sm text-text-2">
+          {t("forge.relic.rawTitle", "A raw relic — unnamed, sealed")} · <b className="text-text-1">{relicDescriptorLine(relic, t)}</b>
+        </p>
+        <p className="mt-3 rounded-lg border border-amber-400/40 bg-amber-400/10 p-3 text-sm text-amber-100">
+          {NAMING_WARNING}
+        </p>
+        <p className="mt-2 text-[11px] text-text-3">
+          {t("forge.relic.nameRules", "At most three words — first, middle, last. No titles, no suffixes. Once spoken, a name is never changed.")}
+        </p>
+        <input
+          data-testid="relic-name-input"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder={t("forge.relic.namePlaceholder", "Speak its name")}
+          maxLength={40}
+          className="mt-3 min-h-[44px] w-full rounded-lg border border-line bg-black/40 px-3 py-2 text-sm text-text-1"
+        />
+        <p className="mt-1 text-[11px] text-text-3">{words}/3</p>
+        {error ? (
+          <p data-testid="relic-name-error" className="mt-2 text-sm text-red-300">{error}</p>
+        ) : null}
+        <div className="mt-4 flex gap-2">
+          <button
+            type="button"
+            data-testid="relic-name-cancel"
+            onClick={onClose}
+            className="min-h-[44px] flex-1 rounded-lg border border-line px-4 py-2.5 text-sm text-text-2"
+          >
+            {t("forge.relic.cancel", "Not yet")}
+          </button>
+          <button
+            type="button"
+            data-testid="relic-name-confirm"
+            onClick={submit}
+            disabled={speaking || !!busy || words === 0}
+            className="min-h-[44px] flex-1 rounded-lg bg-ember px-4 py-2.5 text-sm font-semibold text-black disabled:opacity-50"
+          >
+            {t("forge.relic.confirm", "Speak the name")}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

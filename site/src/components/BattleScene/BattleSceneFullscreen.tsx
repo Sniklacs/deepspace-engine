@@ -43,6 +43,9 @@ export function BattleSceneFullscreen({
   onSaveFormation,
   onSaveDoctrine,
   crew,
+  escort,
+  squadModifiers,
+  commsHost,
   attackerRace,
   defenderRace,
   liveCasualties,
@@ -53,6 +56,12 @@ export function BattleSceneFullscreen({
   onSaveDoctrine?: (draft: DoctrineDraft) => void;
   /** the player's heroes — the cockpit's bridge crew (owner 2026-10-12) */
   crew?: CrewMember[];
+  /** the helm Escort (owner 2026-10-22) — passed through to BattleScene */
+  escort?: import("../../game/escort").EscortHelmView | null;
+  /** the squads' fitted modifier lines (Nov 21 2026) — passed through to BattleScene */
+  squadModifiers?: Record<string, import("../../game/modifiers").SquadModifierFx> | null;
+  /** the comms host (owner 2026-10-22) — passed through to BattleScene */
+  commsHost?: import("../../game/comms").CommsHost | null;
   /** the two sides' races — per-race directional unit sprites (owner 2026-10-12) */
   attackerRace?: string | null;
   defenderRace?: string | null;
@@ -92,7 +101,8 @@ export function BattleSceneFullscreen({
       /* history unavailable (SSR/embedded webview) — the in-game exits
          still work; only the back-button courtesy is lost. */
     }
-    // BattleScene itself opens the squads window on mount and closes it on
+    // BattleScene no longer opens any window on mount (owner ruling
+    // 2026-11-05: point, don't open) and closes this battle's set on
     // unmount; the controls window is fullscreen-only chrome here.
     return () => {
       try {
@@ -110,5 +120,5 @@ export function BattleSceneFullscreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return <BattleScene scene={scene} variant="fullscreen" onClose={onClose} onSaveFormation={onSaveFormation} onSaveDoctrine={onSaveDoctrine} crew={crew} attackerRace={attackerRace} defenderRace={defenderRace} liveCasualties={liveCasualties} />;
+  return <BattleScene scene={scene} variant="fullscreen" onClose={onClose} onSaveFormation={onSaveFormation} onSaveDoctrine={onSaveDoctrine} crew={crew} escort={escort ?? null} squadModifiers={squadModifiers ?? null} commsHost={commsHost ?? null} attackerRace={attackerRace} defenderRace={defenderRace} liveCasualties={liveCasualties} />;
 }

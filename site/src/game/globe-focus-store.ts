@@ -8,6 +8,7 @@
  */
 
 import type { GlobeFocusTarget } from "../components/WorldGlobe";
+import type { GlobeLayerId } from "./globe-layers";
 
 let pending: GlobeFocusTarget | null = null;
 const listeners = new Set<() => void>();
@@ -16,9 +17,11 @@ function emit(): void {
   for (const fn of listeners) fn();
 }
 
-/** Ask the globe to fly to (lat, lon). Safe to call from anywhere. */
-export function requestGlobeFocus(lat: number, lon: number): void {
-  pending = { lat, lon, nonce: Date.now() + Math.random() };
+/** Ask the globe to fly to (lat, lon). Safe to call from anywhere.
+ *  `layer` names the layer the destination lives on; the landing forces
+ *  it standing so the place is in view on arrival. */
+export function requestGlobeFocus(lat: number, lon: number, layer?: GlobeLayerId): void {
+  pending = { lat, lon, layer, nonce: Date.now() + Math.random() };
   emit();
 }
 

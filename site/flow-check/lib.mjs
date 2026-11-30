@@ -4,12 +4,35 @@
 import { spawn } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { writeFile } from "node:fs/promises";
+import { startEgressForwarder } from "./egress-proxy.mjs";
 
 const CHROME = "/home/hatch/.cache/puppeteer/chrome/linux-152.0.7977.75/chrome-linux64/chrome";
 const PORT = Number(process.env.FLOW_CDP_PORT || 9555);
 
-export async function launchChrome(profileDir = "/home/hatch/workspace/.flow-profile") {
-  const proc = spawn(CHROME, [
+export async function launchChrome(profileDir = "/home/hatch/workspace/.flow-profile", opts = {}) {
+  // ZOMBIE GUARD (flow-probe-fix, Nov 21 2026): if the CDP port already
+  // answers BEFORE we spawn, an orphaned Chrome from a crashed run is
+  // squatting on it. Its egress forwarder died with its parent process,
+  // so steering it manufactures convincing network failures that read
+  // as product defects (the Nov 21 verification crew lost three drive
+  // attempts to exactly this). Refuse, loudly — never steer a browser
+  // this run did not launch.
+  try {
+    const squat = await fetch(`http://127.0.0.1:${PORT}/json/version`, { signal: AbortSignal.timeout(800) });
+    if (squat.ok) throw new Error(`CDP port ${PORT} already answers /json/version before launch — an orphaned Chrome is squatting on it; refusing to steer a browser this run did not launch (kill the orphan by PID, or set FLOW_CDP_PORT to a free port)`);
+  } catch (e) {
+    if (/already answers/.test(e.message)) throw e;
+    // connection refused / timeout: the port is free, as expected
+  }
+  // Chrome cannot use the lab box's egress proxy directly (the gateway
+  // refuses Chrome's own CONNECT exchanges), so every in-browser call to a
+  // live world read "offline" and founding stalled six mornings running.
+  // Route Chrome through a loopback forwarder that re-issues its requests
+  // to the real egress proxy (see egress-proxy.mjs). Loopback + the local
+  // game server stay direct via the bypass list.
+  const fwd = await startEgressForwarder().catch(() => null);
+  const bypass = ["localhost", "127.0.0.1", "[::1]"];
+  const args = [
     "--headless=new",
     "--no-sandbox",
     `--remote-debugging-port=${PORT}`,
@@ -20,10 +43,34 @@ export async function launchChrome(profileDir = "/home/hatch/workspace/.flow-pro
     "--disable-gpu",
     "--no-zygote",
     "--window-size=420,900",
-    "about:blank",
-  ], { stdio: ["ignore", "ignore", "pipe"] });
+  ];
+  if (opts.worldHost) {
+    // Emulate being ON that world's deployment: the name resolves to the
+    // local TLS front (flow-check/tls-front.mjs) and never to the proxy.
+    bypass.push(opts.worldHost);
+    args.push(
+      `--host-resolver-rules=MAP ${opts.worldHost} ${process.env.FLOW_BIND_IP || "127.0.0.1"}`,
+      "--ignore-certificate-errors",
+    );
+  }
+  if (fwd) {
+    args.push(
+      `--proxy-server=http://127.0.0.1:${fwd.port}`,
+      `--proxy-bypass-list=${bypass.join(",")}`,
+    );
+  }
+  args.push("about:blank");
+  const proc = spawn(CHROME, args, { stdio: ["ignore", "ignore", "pipe"] });
+  if (fwd) {
+    proc.once("exit", () => { fwd.close().catch(() => {}); });
+    console.log(`[flow] browser egress via loopback forwarder 127.0.0.1:${fwd.port}`);
+  }
   let wsUrl = null;
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 180; i++) {
+    // A Chrome that loses the port race (or dies for any other reason)
+    // exits during startup — notice that instead of polling on until
+    // some other browser's endpoint answers.
+    if (proc.exitCode !== null) break;
     try {
       const r = await fetch(`http://127.0.0.1:${PORT}/json/version`);
       const j = await r.json();
@@ -31,7 +78,18 @@ export async function launchChrome(profileDir = "/home/hatch/workspace/.flow-pro
       break;
     } catch { await sleep(500); }
   }
-  if (!wsUrl) throw new Error("chrome devtools did not come up");
+  if (!wsUrl) {
+    if (fwd) await fwd.close().catch(() => {});
+    if (proc.exitCode !== null) throw new Error(`chrome exited during startup (exitCode ${proc.exitCode}) — the CDP endpoint on port ${PORT} does not belong to this run's browser; aborting rather than steering an orphan`);
+    throw new Error("chrome devtools did not come up");
+  }
+  // Settle, then assert liveness once more: /json/version may have
+  // been answered in the gap before a doomed Chrome finished exiting.
+  await sleep(750);
+  if (proc.exitCode !== null) {
+    if (fwd) await fwd.close().catch(() => {});
+    throw new Error(`chrome died during startup (exitCode ${proc.exitCode}) — aborting rather than steering whatever answers on port ${PORT}`);
+  }
   return { proc, wsUrl };
 }
 

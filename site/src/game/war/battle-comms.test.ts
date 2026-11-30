@@ -100,6 +100,11 @@ describe("comms event specs", () => {
       "clock-end": true,
       phase: false,
       reserve: false,
+      siege: false,
+      // The Adjutant's lines are a person's voice, never an alarm
+      // (the Adjutant build, Nov 1 2026; "siege" completes a map the
+      // siege kind itself never got added to).
+      adjutant: false,
     };
     for (const kind of COMMS_EVENT_KINDS) {
       expect(commsFor(kind, "Flank L").critical).toBe(critical[kind]);

@@ -8,12 +8,178 @@
 // user gesture (see start()) — the manager is inert until then, so nothing plays
 // without interaction.
 
+import { commsDuckFactor, subscribeCommsDuck } from "./audio/comms-duck";
+
 type Ctx = AudioContext;
+
+// The mute is a DEVICE setting (like the chat chime): a player who muted
+// the game finds it still muted after a reload — the toggle writes the
+// device record, the manager reads it at birth. Guarded for non-browser
+// contexts (tests, SSR) and private modes where storage throws.
+const MUTE_STORAGE_KEY = "unbound.muted.v1";
+function readPersistedMute(): boolean {
+  try {
+    return typeof window !== "undefined" && window.localStorage.getItem(MUTE_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+function persistMute(muted: boolean): void {
+  try {
+    if (typeof window !== "undefined") window.localStorage.setItem(MUTE_STORAGE_KEY, muted ? "1" : "0");
+  } catch {
+    /* storage unavailable — the mute lasts the session only */
+  }
+}
+
+// --- The unlock keeper (owner field report 2026-10-25: TOTAL SILENCE
+// on Android) -----------------------------------------------------------
+// Browsers only unlock WebAudio inside a user gesture, and Android
+// re-suspends/interrupts contexts mid-session (audio-focus loss, screen
+// off, an incoming call). Before this keeper, a context was resumed only
+// when a sound method happened to run inside a tap handler — surfaces
+// that schedule from timers/frame loops (the battle mix, the star map's
+// timer-fired entrance) could sit on a suspended context forever and
+// play into silence with no recovery. The keeper makes EVERY tap and
+// keypress anywhere re-resume EVERY live context: the SoundManager's
+// own (via start()) plus any registered by the other audio modules
+// (audio-core registers its separate context on creation).
+const extraResumes = new Set<() => void>();
+
+/** Register a sibling context's resume with the unlock keeper. */
+export function registerAudioResume(fn: () => void): void {
+  extraResumes.add(fn);
+}
+
+let unlockInstalled = false;
+/** Install the gesture keeper once. Called from SoundManager.start()
+ *  and audio-core's ensure() — whichever makes sound first arms it. */
+export function installAudioUnlock(): void {
+  if (unlockInstalled || typeof window === "undefined") return;
+  unlockInstalled = true;
+  const wake = () => {
+    sound.start();
+    for (const fn of extraResumes) {
+      try { fn(); } catch { /* a sibling's resume must not break the tap */ }
+    }
+  };
+  window.addEventListener("pointerdown", wake, { capture: true, passive: true });
+  window.addEventListener("keydown", wake, { capture: true });
+  // Returning to the tab is worth one (gestureless, possibly refused)
+  // attempt — the next tap lands it for certain via the listeners above.
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) wake();
+  });
+}
+
+// Master staging (the LOUDNESS LAW, measured 2026-10-25): the drive
+// measured the UI click family reaching the destination at ≈0.04 peak
+// while the star-map entrance hit 0.81 — the SoundManager's recipes were
+// the quiet half of the game on a small speaker.
+//
+// MAXED (owner's order, 2026-11-01: "the sound is way too low still —
+// max it all out, max it to the max so I can hear it"): the master now
+// runs the speaker-master chain the treated rack was built under (the
+// v4 explosion master, itself the C1 v8 LIMIT recipe — the whole mix AT
+// the ceiling, limited, full blast):
+//   master gain → HP 55 (strip sub no phone speaker can play)
+//   → lowshelf 110 Hz −5 dB → +3 dB @ 200 Hz (the body lift; the v4
+//   retune dropped the 320/500 boosts — the treated recipes own the core
+//   now, a stacked EQ double-counts it) → highshelf 7 kHz −4 dB
+//   → density comp 2.5:1 @ −24 dB → MASTER_DRIVE of post-comp drive
+//   → limiter (the ceiling: −1.5 dB threshold, 20:1, ~brickwall)
+//   → destination.
+// MASTER_LEVEL is the front gain (the mute toggle zeroes/restores it);
+// MASTER_DRIVE sets how hard the mix rides into the limiter. Both
+// contexts (this manager and audio-core's) run the same chain — one
+// master recipe for the whole game (buildSpeakerMaster below).
+const MASTER_LEVEL = 2.0;
+const MASTER_DRIVE = 4.0; // +12 dB post-density drive into the limiter
+
+/** The speaker master, built on a context: { input, output } — connect
+ *  the program bus to input; output is the final trim node (post
+ *  limiter), already connected to the destination. Exported for
+ *  audio-core (the star map's separate context runs the identical
+ *  chain) and for the measurement harness, which taps `output` to
+ *  capture what actually reaches the speaker.
+ *  `postEq` is the STRAIGHT ROAD tap (sound-landing, 2026-11-02): the
+ *  density comp's input node — downstream of the whole EQ stack (HP 55
+ *  + shelves), upstream of density/drive/limiter/trim. A source
+ *  connected here skips both EQ racks (the battle-family insert and
+ *  this master's) but keeps the comp + limiter guard. It was built for
+ *  exactly one tenant: the produced explosion files, which the owner
+ *  graded AS FILES — the two EQ stacks measured ≈ −16 dB at 35 Hz
+ *  between them, so routing the files through them would deliver a
+ *  different, thinner sound than the one he picked (the intro boom,
+ *  his reference, bypasses the chain entirely as a raw element).
+ *  `ceiling` is the road's end (sound-proof, 2026-11-06): the limiter
+ *  node itself, as a connection target. The produced files moved here
+ *  from postEq — they are already mastered to the ceiling, so the
+ *  density comp and the +12 dB MASTER_DRIVE no longer pre-crush them
+ *  on the way in; what reaches the speaker measures as the file, with
+ *  the limiter + final trim still guarding the summed mix. postEq
+ *  remains for the measurement harness. */
+export function buildSpeakerMaster(c: Ctx): { input: GainNode; output: GainNode; postEq: AudioNode; ceiling: AudioNode } {
+  const input = c.createGain();
+  input.gain.value = 1;
+  const hp = c.createBiquadFilter();
+  hp.type = "highpass"; hp.frequency.value = 55;
+  const ls = c.createBiquadFilter();
+  ls.type = "lowshelf"; ls.frequency.value = 110; ls.gain.value = -5;
+  const pk = c.createBiquadFilter();
+  pk.type = "peaking"; pk.frequency.value = 200; pk.Q.value = 0.9; pk.gain.value = 3;
+  const hs = c.createBiquadFilter();
+  hs.type = "highshelf"; hs.frequency.value = 7000; hs.gain.value = -4;
+  const comp = c.createDynamicsCompressor();
+  comp.threshold.value = -24;
+  comp.knee.value = 18;
+  comp.ratio.value = 2.5;
+  comp.attack.value = 0.004;
+  comp.release.value = 0.26;
+  const drive = c.createGain();
+  drive.gain.value = MASTER_DRIVE;
+  const lim = c.createDynamicsCompressor();
+  lim.threshold.value = -1.5;
+  lim.knee.value = 0;
+  lim.ratio.value = 20;
+  lim.attack.value = 0.001;
+  lim.release.value = 0.15;
+  // Final trim −2 dB: a DynamicsCompressor is not a true brickwall —
+  // fast transients overshoot its threshold (sample peaks parked at
+  // 0.0 dBFS, and loudnorm true-peak read +1.1 dBTP of inter-sample
+  // overshoot on the fastest knock transients in the sound-max
+  // captures). The trim guarantees the delivered ceiling the v4 master
+  // promised instead of DAC-clipped overshoot: loudest legal sample
+  // is also the loudest reconstructed one.
+  const trim = c.createGain();
+  trim.gain.value = 0.79;
+  input.connect(hp);
+  hp.connect(ls);
+  ls.connect(pk);
+  pk.connect(hs);
+  hs.connect(comp);
+  comp.connect(drive);
+  drive.connect(lim);
+  lim.connect(trim);
+  trim.connect(c.destination);
+  return { input, output: trim, postEq: comp, ceiling: lim };
+}
 
 class SoundManager {
   private ctx: Ctx | null = null;
   private master: GainNode | null = null;
-  muted = false;
+  /** The speaker master's output trim — the last node before the
+   *  destination. The measurement harness taps this to capture what
+   *  actually reaches the speaker (post EQ / density / limiter). */
+  masterOut: GainNode | null = null;
+  /** The speaker master's ceiling tap (the limiter node — see
+   *  buildSpeakerMaster): where the boom tap hangs since the
+   *  sound-proof fix (2026-11-06). The chain's postEq point still
+   *  exists on the buildSpeakerMaster return for measurement
+   *  tooling; nothing in the game hangs off it now. */
+  private masterCeiling: AudioNode | null = null;
+  private boomTap: GainNode | null = null;
+  muted = readPersistedMute();
   // Raid-alarm siren nodes (started/stopped as a unit).
   private siren: { osc: OscillatorNode; lfo: OscillatorNode; gain: GainNode } | null = null;
   // Battle SFX sub-mix (owner 2026-10-05): the battle soundscape runs through
@@ -39,26 +205,24 @@ class SoundManager {
       if (!AC) return;
       this.ctx = new AC();
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : 1;
-      // Limiter (2026-10-14): the action layer runs HOT by the owner's order
-      // ("turn them up") — master now feeds a gentle compressor before the
-      // destination so stacked receipts glue instead of clipping.
-      const comp = this.ctx.createDynamicsCompressor();
-      comp.threshold.value = -8;
-      comp.knee.value = 18;
-      comp.ratio.value = 12;
-      comp.attack.value = 0.003;
-      comp.release.value = 0.24;
-      this.master.connect(comp);
-      comp.connect(this.ctx.destination);
+      this.master.gain.value = this.muted ? 0 : MASTER_LEVEL;
+      // The speaker master (see MASTER_LEVEL): EQ + density + drive into
+      // the limiter ceiling. Supersedes the 2026-10-14 single gentle
+      // compressor (−8 dB / 12:1) — the mix now rides AT the ceiling,
+      // limited, per the owner's max order.
+      const chain = buildSpeakerMaster(this.ctx);
+      this.master.connect(chain.input);
+      this.masterOut = chain.output;
+      this.masterCeiling = chain.ceiling;
     }
+    installAudioUnlock();
     if (this.ctx.state === "suspended") this.ctx.resume();
   }
 
   private tone(
     freq: number,
-    { type = "sine", dur = 0.09, gain = 0.12, delay = 0, ramp = "exp" }:
-      { type?: OscillatorType; dur?: number; gain?: number; delay?: number; ramp?: "exp" | "lin" }
+    { type = "sine", dur = 0.09, gain = 0.12, delay = 0, ramp = "exp", dest }:
+      { type?: OscillatorType; dur?: number; gain?: number; delay?: number; ramp?: "exp" | "lin"; dest?: AudioNode }
   ): void {
     if (!this.ctx || !this.master || this.muted) return;
     const t = this.ctx.currentTime + delay;
@@ -71,7 +235,7 @@ class SoundManager {
     else g.gain.linearRampToValueAtTime(gain, t + 0.008);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     osc.connect(g);
-    g.connect(this.master);
+    g.connect(dest ?? this.master);
     osc.start(t);
     osc.stop(t + dur + 0.02);
   }
@@ -83,6 +247,23 @@ class SoundManager {
   // master limiter keeps the lift clean. The rich action recipes live in
   // game/audio/action-sounds.ts and peak higher still.
   click(): void { this.start(); this.tone(660, { type: "triangle", dur: 0.06, gain: 0.15 }); }
+
+  /** THE WARD — the barrier's answer when the hero's own body meets
+   *  the field's edge (the True Barrier, Oct 26 2026): a soft low
+   *  thud with a short hum above it. Felt more than heard — the
+   *  ground saying "the world ends here" through the boots. */
+  ward(): void {
+    this.start();
+    this.tone(84, { type: "sine", dur: 0.24, gain: 0.17 });
+    this.tone(168, { type: "sine", dur: 0.3, gain: 0.055, delay: 0.015 });
+    // TREATED RACK ported 2026-11-01 (owner's max-it-out order): the audit
+    // measured this cue at core 0.1% (one 84 Hz tone = 98.7% of it, sim
+    // −47 — silence on a tablet). A 300–500 Hz knock beside the thud: the
+    // barrier answers in a band the speaker can play; the thud stays for
+    // big speakers.
+    this.tone(392, { type: "triangle", dur: 0.12, gain: 0.19, delay: 0.005 });
+    this.tone(308, { type: "sine", dur: 0.2, gain: 0.16, delay: 0.012 });
+  }
 
   tab(): void {
     this.start();
@@ -128,6 +309,146 @@ class SoundManager {
     this.start();
     this.tone(880, { type: "sine", dur: 0.16, gain: 0.15 });
     this.tone(1174.66, { type: "sine", dur: 0.22, gain: 0.13, delay: 0.11 });
+  }
+
+  // --- Arrival announcements (owner 2026-10-24: "we need freaking
+  // notifications — BAD. We need ding ding ding ding ding") -----------------
+  // Every asynchronous completion in the game (a team home, research done, a
+  // tier standing, a patient healed…) announces itself through this pair: ONE
+  // warm ding for a batch of report-carrying arrivals, a softer tick when
+  // only mail landed. The collapse rule lives in game/announce.ts — callers
+  // never ding per event, so a burst can never machine-gun. Muted players
+  // hear nothing (the visual flag — the reports bell / mailbox badge — is
+  // the other channel and is complete alone; see the Dual-Channel Law in
+  // game/announce.ts). The counters are the layer's observable record: the
+  // driven harness reads them to prove a ding fired (or was mute-dropped).
+  announceStats = { dinged: 0, ticked: 0, mutedDrops: 0, lastAt: 0 };
+
+  /** True when an AudioContext exists AND is running — a gesture has
+   *  unlocked sound on this page. The missed-completion catch-up checks
+   *  this on arrival: with a locked (never-created or suspended) context
+   *  its ding waits for the player's first tap rather than being
+   *  scheduled into a context the browser is holding silent. */
+  audioUnlocked(): boolean {
+    return !!this.ctx && this.ctx.state === "running";
+  }
+
+  /** The arrival ding: two warm sine notes (E6 → A6), pitched above the
+   *  chat chime so a completion never reads as a message. */
+  ding(): void {
+    if (this.muted) { this.announceStats.mutedDrops++; return; }
+    this.announceStats.dinged++;
+    this.announceStats.lastAt = Date.now();
+    this.start();
+    this.tone(1318.5, { type: "sine", dur: 0.16, gain: 0.15 });
+    this.tone(1760, { type: "sine", dur: 0.24, gain: 0.12, delay: 0.1 });
+  }
+
+  /** The minor-arrival tick: one soft high note (mail landing). */
+  tick(): void {
+    if (this.muted) { this.announceStats.mutedDrops++; return; }
+    this.announceStats.ticked++;
+    this.announceStats.lastAt = Date.now();
+    this.start();
+    this.tone(1567.98, { type: "triangle", dur: 0.08, gain: 0.08 });
+  }
+
+  // --- THE DOOR BEACON (owner ruling, Nov 20 2026; corrected the
+  // same night) ------------------------------------------------------
+  // "When the player comes WITHIN the exit radius, a DINGER sounds —
+  // under heavy fire he is not watching for the door; the sound has
+  // to tell him the exit is in reach." The first shape rang ONCE on
+  // the crossing, and the owner graded it a failure in his own
+  // words — "that little ding dong didn't do shit": too short, too
+  // easy to miss. The corrected law: the doorbell REPEATS as a
+  // steady beacon the whole time the player stands inside the
+  // door's reach, and STOPS the moment he steps out — no tail, no
+  // extra final ding. Its own voice, deliberately unlike every
+  // other signal in the game: NOT the arrival ding (E6→A6 sines,
+  // high and warm), NOT the chat chime, NOT a comms blip — a
+  // DOORBELL's falling major third (E5 → C5) on a triangle body,
+  // low enough to read as a place, not an event. The caller
+  // (GroundView's frame loop) owns the positional law: it asserts
+  // doorBeaconStart() every frame in range and doorBeaconStop()
+  // every frame out of it, so unmuting mid-stand resumes the beacon
+  // and leaving silences it, each within a frame. Muted players get
+  // the door's flare and guidance pillar instead (each channel is
+  // complete alone). The counters are the layer's observable
+  // record, like announceStats: the driven harness reads them to
+  // prove the beacon rang, repeated, and stopped.
+  doorStats = { rung: 0, mutedDrops: 0, lastAt: 0 };
+
+  /** The doorbell pair itself: E5 → C5, triangle, a door's voice.
+   *  `dest` routes the pair through a bus instead of the master —
+   *  the beacon hangs its pair off its own gain so a stop can cut
+   *  a ring mid-pair (no tail). */
+  private doorPair(dest?: AudioNode): void {
+    this.tone(659.25, { type: "triangle", dur: 0.22, gain: 0.16, dest });
+    this.tone(523.25, { type: "triangle", dur: 0.36, gain: 0.14, delay: 0.13, dest });
+  }
+
+  /** The single doorbell ring (kept as the beacon's one voice and
+   *  the counters' unit: one ring = one rung). */
+  doorDing(): void {
+    if (this.muted) { this.doorStats.mutedDrops++; return; }
+    this.doorStats.rung++;
+    this.doorStats.lastAt = Date.now();
+    this.start();
+    this.doorPair();
+  }
+
+  // The beacon's sounding state: its own gain bus (the stop cut)
+  // and the cycle timer. Null = silent.
+  private doorBeacon: { gain: GainNode; timer: ReturnType<typeof setInterval> } | null = null;
+
+  /** Start the door beacon: the doorbell pair, rung at once and
+   *  then on a steady 1.4 s cycle (the pair itself runs ≈0.5 s —
+   *  ring, a breath, ring: a place announcing itself, not an
+   *  alarm). Idempotent — calling it every frame is the intended
+   *  drive, and a second beacon can never stack on the first.
+   *  Silent when muted (toggleMute also kills a sounding beacon,
+   *  like the klaxon); the caller's next frame restarts it after
+   *  an unmute. */
+  doorBeaconStart(): void {
+    if (this.doorBeacon) return; // already sounding — never stack
+    this.start();
+    if (!this.ctx || !this.master || this.muted) return;
+    const gain = this.ctx.createGain();
+    gain.gain.value = 1;
+    gain.connect(this.master);
+    const ring = () => {
+      if (this.muted) { this.doorStats.mutedDrops++; return; }
+      this.doorStats.rung++;
+      this.doorStats.lastAt = Date.now();
+      this.doorPair(gain);
+    };
+    ring(); // entering range speaks at once — no waiting a cycle
+    const timer = setInterval(ring, 1400);
+    this.doorBeacon = { gain, timer };
+  }
+
+  /** Stop the door beacon: the cycle ends and a pair caught
+   *  mid-ring is cut where it stands — no tail, no final ding.
+   *  Safe to call when already silent (the frame loop does, every
+   *  frame out of range). */
+  doorBeaconStop(): void {
+    const b = this.doorBeacon;
+    this.doorBeacon = null;
+    if (!b) return;
+    clearInterval(b.timer);
+    if (!this.ctx) return;
+    try {
+      const t = this.ctx.currentTime;
+      b.gain.gain.setTargetAtTime(0.0001, t, 0.03);
+      setTimeout(() => { try { b.gain.disconnect(); } catch { /* already gone */ } }, 250);
+    } catch {
+      /* context already torn down */
+    }
+  }
+
+  /** True while the door beacon is sounding. */
+  get doorBeaconOn(): boolean {
+    return this.doorBeacon !== null;
   }
 
   /** RAID KLAXON (owner 2026-10-03): a wailing siren — sawtooth carrier swept
@@ -191,9 +512,31 @@ class SoundManager {
    *  battle bus exists — ducking a silent bed is free. */
   duckBed(on: boolean): void {
     this.duckCount = Math.max(0, this.duckCount + (on ? 1 : -1));
-    if (!this.ctx || !this.battleBus) return;
-    const target = this.duckCount > 0 ? this.battleBusBase * 0.42 : this.battleBusBase;
-    this.battleBus.gain.setTargetAtTime(target, this.ctx.currentTime, 0.06);
+    this.applyBusGains();
+  }
+
+  /** THE AUDIO PRIORITY LAW (owner 2026-11-11): while comms is live
+   *  (mic listening, or a voice room joined), the battle bed AND the
+   *  boom tap — where the battle-sfx files play — sit at
+   *  COMMS_DUCK_LEVEL under it, with the same short fade everything
+   *  here uses. The claims live in game/audio/comms-duck.ts; this
+   *  folds the factor into the one place the gains are computed, so
+   *  duckBed's action dip and the comms duck compose instead of
+   *  fighting over the node. */
+  applyCommsDuck(): void {
+    this.applyBusGains();
+  }
+
+  private applyBusGains(): void {
+    if (!this.ctx) return;
+    const duck = commsDuckFactor();
+    if (this.battleBus) {
+      const bed = this.duckCount > 0 ? this.battleBusBase * 0.42 : this.battleBusBase;
+      this.battleBus.gain.setTargetAtTime(bed * duck, this.ctx.currentTime, 0.06);
+    }
+    if (this.boomTap) {
+      this.boomTap.gain.setTargetAtTime(duck, this.ctx.currentTime, 0.06);
+    }
   }
 
   // --- Action-feedback primitives (the sound map's instrument) --------------
@@ -203,14 +546,32 @@ class SoundManager {
   // mute-governed (private tone() already refuses when muted; the bus hangs
   // under master, which the mute toggle zeroes).
 
-  /** The action bus, created lazily like the battle bus. */
+  /** The action bus, created lazily like the battle bus. Since the
+   *  sound-max build it carries the rack's KNOCK family EQ (treat.py's
+   *  knock build, live): HP 100 + lowshelf 160 Hz −6 dB strips the low
+   *  punch that eats these cues, +5 @ 320 / +3 @ 500 grows the knock's
+   *  body in the band a phone speaker plays — the action recipes are
+   *  low-thud-heavy by design and measured core 10–33% raw. */
   private ensureActionBus(): GainNode | null {
     this.start();
     if (!this.ctx || !this.master) return null;
     if (!this.actionBus) {
-      this.actionBus = this.ctx.createGain();
+      const ctx = this.ctx;
+      this.actionBus = ctx.createGain();
       this.actionBus.gain.value = 1;
-      this.actionBus.connect(this.master);
+      const hp = ctx.createBiquadFilter();
+      hp.type = "highpass"; hp.frequency.value = 100;
+      const ls = ctx.createBiquadFilter();
+      ls.type = "lowshelf"; ls.frequency.value = 160; ls.gain.value = -6;
+      const p1 = ctx.createBiquadFilter();
+      p1.type = "peaking"; p1.frequency.value = 320; p1.Q.value = 1.0; p1.gain.value = 5;
+      const p2 = ctx.createBiquadFilter();
+      p2.type = "peaking"; p2.frequency.value = 500; p2.Q.value = 1.2; p2.gain.value = 3;
+      this.actionBus.connect(hp);
+      hp.connect(ls);
+      ls.connect(p1);
+      p1.connect(p2);
+      p2.connect(this.master);
     }
     return this.actionBus;
   }
@@ -279,11 +640,16 @@ class SoundManager {
 
   toggleMute(): boolean {
     this.muted = !this.muted;
+    persistMute(this.muted);
     if (this.ctx && this.master) {
-      this.master.gain.setTargetAtTime(this.muted ? 0 : 1, this.ctx.currentTime, 0.02);
+      this.master.gain.setTargetAtTime(this.muted ? 0 : MASTER_LEVEL, this.ctx.currentTime, 0.02);
     }
     // Muting kills the klaxon immediately — the alarm stays visible, silent.
     if (this.muted) this.sirenStop();
+    // Muting kills the door beacon on the same law — and the frame
+    // loop's standing doorBeaconStart() restarts it on unmute if
+    // the player is still standing in the door's reach.
+    if (this.muted) this.doorBeaconStop();
     for (const fn of this.muteListeners) {
       try { fn(this.muted); } catch { /* listener error must not break the toggle */ }
     }
@@ -297,6 +663,35 @@ class SoundManager {
   onMuteChange(fn: (muted: boolean) => void): () => void {
     this.muteListeners.add(fn);
     return () => { this.muteListeners.delete(fn); };
+  }
+
+  /** The explosions' straight road: { ctx, tap } — a unity gain hung off
+   *  the speaker master's CEILING tap (see buildSpeakerMaster).
+   *  Produced files connect here so what reaches the speaker measures
+   *  as the file the owner graded: they skip both EQ racks (the
+   *  sound-landing road) AND — since the sound-proof fix, 2026-11-06 —
+   *  the density comp and the +12 dB master drive, which pre-crushed
+   *  files that are already mastered to the ceiling. The limiter and
+   *  final trim still guard the road (summed voices can still meet
+   *  the ceiling; a single file arrives at its own dynamics).
+   *  Two governances move with the road and are stated plainly: the
+   *  master LEVEL does not scale it (the file is its own master; the
+   *  per-event blastGain sets level), and mute is enforced by the
+   *  caller's per-event gate (battle-sfx's live() refuses every event
+   *  while muted) rather than by the master gain. Battle-SFX is the
+   *  only tenant. Like getBattleBus, call only from a gesture handler. */
+  getBoomTap(): { ctx: Ctx; tap: GainNode } | null {
+    this.start();
+    if (!this.ctx || !this.masterCeiling) return null;
+    if (!this.boomTap) {
+      const tap = this.ctx.createGain();
+      // Born at the live comms-duck factor — a tap created mid-comms
+      // starts ducked, never loud (Audio Priority Law, 2026-11-11).
+      tap.gain.value = commsDuckFactor();
+      tap.connect(this.masterCeiling);
+      this.boomTap = tap;
+    }
+    return { ctx: this.ctx, tap: this.boomTap };
   }
 
   /** The battle soundscape's sub-mix: { ctx, bus }. Creates the context on a
@@ -314,9 +709,29 @@ class SoundManager {
       comp.attack.value = 0.004;
       comp.release.value = 0.24;
       comp.connect(this.master);
-      const bus = this.ctx.createGain();
-      bus.gain.value = this.battleBusBase;
-      bus.connect(comp);
+      // The battle family's bus EQ (sound-max build): the treated rack
+      // ran every battle cue through the HEAVY bus — +6 @ 200/320,
+      // +3 @ 500 over a sub strip. The master chain already strips sub
+      // and lifts 200; this insert adds the family's 320/500 body lift
+      // (the plate-body and chaingun-bark bands) plus a touch more low
+      // cut, so battle cues get their rack treatment without touching
+      // the UI/action families sharing the master.
+      const ctx = this.ctx;
+      const ls = ctx.createBiquadFilter();
+      ls.type = "lowshelf"; ls.frequency.value = 110; ls.gain.value = -3;
+      const p1 = ctx.createBiquadFilter();
+      p1.type = "peaking"; p1.frequency.value = 320; p1.Q.value = 1.0; p1.gain.value = 5;
+      const p2 = ctx.createBiquadFilter();
+      p2.type = "peaking"; p2.frequency.value = 500; p2.Q.value = 1.2; p2.gain.value = 3;
+      const hs = ctx.createBiquadFilter();
+      hs.type = "highshelf"; hs.frequency.value = 7000; hs.gain.value = -2;
+      ls.connect(p1);
+      p1.connect(p2);
+      p2.connect(hs);
+      hs.connect(comp);
+      const bus = ctx.createGain();
+      bus.gain.value = this.battleBusBase * commsDuckFactor();
+      bus.connect(ls);
       this.battleBus = bus;
     }
     return { ctx: this.ctx, bus: this.battleBus };
@@ -324,3 +739,8 @@ class SoundManager {
 }
 
 export const sound = new SoundManager();
+
+// AUDIO PRIORITY LAW wiring (owner 2026-11-11): the comms-duck claims
+// live in game/audio/comms-duck.ts; the manager re-folds its bus gains
+// whenever a claim stands or falls.
+subscribeCommsDuck(() => sound.applyCommsDuck());

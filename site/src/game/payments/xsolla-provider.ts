@@ -39,6 +39,22 @@ export const XSOLLA_PAY_STATION_URL = "https://secure.xsolla.com/paystation4/?to
 export const XSOLLA_PAY_STATION_SANDBOX_URL = "https://sandbox-secure.xsolla.com/paystation4/?token=";
 export const XSOLLA_TOKEN_API = "https://store.xsolla.com/api/v3";
 
+/** The one bound on the outbound token-mint request: 15 seconds. The
+ *  mint used to await Xsolla with NO timeout (store diagnostic, Nov 8
+ *  2026) — a stalled upstream left the server function, and behind it
+ *  the player's Buy button, hanging forever. At the bound the fetch is
+ *  aborted AND the wait is raced, so the mint answers with a truthful
+ *  MintFailure even if the fetch implementation ignores the signal.
+ *  Shorter than the client's bound (checkout-timeout.ts, 20s) so in the
+ *  common stall the server's own answer reaches the player first. */
+export const XSOLLA_TOKEN_REQUEST_TIMEOUT_MS = 15_000;
+
+/** What a mint that hit the bound reports. Truthful on both halves:
+ *  Xsolla did not answer in time, and minting is not charging — money
+ *  moves only at Pay Station, which never opened. */
+export const XSOLLA_TIMEOUT_ERROR =
+  "Xsolla took too long to answer — nothing was charged; try again.";
+
 export interface XsollaProviderOptions {
   /** The Xsolla Publisher project id (Project ID in Publisher Account). */
   projectId?: string;
@@ -86,6 +102,9 @@ export async function mintXsollaPaymentToken(input: {
   returnUrl?: string | null;
   sandbox?: boolean;
   fetchImpl?: typeof fetch;
+  /** Override for the request bound (tests pin the bound without
+   *  waiting it out). Defaults to XSOLLA_TOKEN_REQUEST_TIMEOUT_MS. */
+  timeoutMs?: number;
 }): Promise<MintedCheckout | MintFailure> {
   const row = xsollaCatalogRow(input.skuId);
   if (!row) return { ok: false, error: `Unknown SKU: ${input.skuId}` };
@@ -116,67 +135,97 @@ export async function mintXsollaPaymentToken(input: {
   };
 
   const url = `${XSOLLA_TOKEN_API}/project/${encodeURIComponent(input.projectId)}/admin/payment/token`;
-  let res: Response;
+
+  // THE BOUND (see XSOLLA_TOKEN_REQUEST_TIMEOUT_MS): one timer guards the
+  // whole upstream conversation — the request AND both body reads. It
+  // aborts the fetch (the real fetch tears its socket down) and settles
+  // a raced guard promise, so the mint returns within the bound even if
+  // the fetch implementation ignores the abort signal entirely.
+  const timeoutMs = input.timeoutMs ?? XSOLLA_TOKEN_REQUEST_TIMEOUT_MS;
+  const controller = new AbortController();
+  let timedOut = false;
+  let rejectOnTimeout: (err: Error) => void = () => {};
+  const timeoutGuard = new Promise<never>((_, reject) => {
+    rejectOnTimeout = reject;
+  });
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+    rejectOnTimeout(new Error("xsolla token request timed out"));
+  }, timeoutMs);
+  const timeoutFailure: MintFailure = { ok: false, error: XSOLLA_TIMEOUT_ERROR };
   try {
-    res = await (input.fetchImpl ?? fetch)(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: xsollaBasicAuth(input.projectId, input.apiKey),
-      },
-      body: JSON.stringify({
-        user,
-        purchase: { items: [{ sku: xsollaSkuFor(input.skuId), quantity: 1 }] },
-        sandbox: input.sandbox === true,
-        settings,
-        custom_parameters: {
-          dse_account_ref: encodeAccountRef(input.accountId),
-          dse_sku: input.skuId,
-        },
-      }),
-    });
-  } catch (e) {
-    return { ok: false, error: `Could not reach Xsolla: ${e instanceof Error ? e.message : String(e)}` };
-  }
-  if (!res.ok) {
-    let detail = "";
+    let res: Response;
     try {
-      const j = (await res.json()) as {
-        message?: string;
-        errorMessage?: string;
-        errorMessageExtended?: unknown;
-      };
-      detail = j.message ?? j.errorMessage ?? "";
-      // Xsolla's 422s name the offending property in errorMessageExtended —
-      // surface it so the store banner says WHAT failed, not just that it did.
-      if (j.errorMessageExtended !== undefined && j.errorMessageExtended !== null) {
-        const ext =
-          typeof j.errorMessageExtended === "string"
-            ? j.errorMessageExtended
-            : JSON.stringify(j.errorMessageExtended);
-        if (ext && !detail.includes(ext)) detail += ` ${ext}`;
-      }
-    } catch {
-      detail = "";
+      res = await Promise.race([
+        (input.fetchImpl ?? fetch)(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+        Authorization: xsollaBasicAuth(input.projectId, input.apiKey),
+          },
+          body: JSON.stringify({
+            user,
+            purchase: { items: [{ sku: xsollaSkuFor(input.skuId), quantity: 1 }] },
+            sandbox: input.sandbox === true,
+            settings,
+            custom_parameters: {
+              dse_account_ref: encodeAccountRef(input.accountId),
+              dse_sku: input.skuId,
+            },
+          }),
+          signal: controller.signal,
+        }),
+      timeoutGuard,
+    ]);
+    } catch (e) {
+      if (timedOut) return timeoutFailure;
+      return { ok: false, error: `Could not reach Xsolla: ${e instanceof Error ? e.message : String(e)}` };
     }
-    return { ok: false, error: `Xsolla refused the checkout (HTTP ${res.status}${detail ? `: ${detail}` : ""}).` };
+    if (!res.ok) {
+      let detail = "";
+      try {
+        const j = (await Promise.race([res.json(), timeoutGuard])) as {
+          message?: string;
+          errorMessage?: string;
+          errorMessageExtended?: unknown;
+        };
+        detail = j.message ?? j.errorMessage ?? "";
+        // Xsolla's 422s name the offending property in errorMessageExtended —
+        // surface it so the store banner says WHAT failed, not just that it did.
+        if (j.errorMessageExtended !== undefined && j.errorMessageExtended !== null) {
+          const ext =
+            typeof j.errorMessageExtended === "string"
+              ? j.errorMessageExtended
+              : JSON.stringify(j.errorMessageExtended);
+          if (ext && !detail.includes(ext)) detail += ` ${ext}`;
+        }
+      } catch {
+        if (timedOut) return timeoutFailure;
+        detail = "";
+      }
+      return { ok: false, error: `Xsolla refused the checkout (HTTP ${res.status}${detail ? `: ${detail}` : ""}).` };
+    }
+    let data: { token?: string; order_id?: number };
+    try {
+      data = (await Promise.race([res.json(), timeoutGuard])) as { token?: string; order_id?: number };
+    } catch {
+      if (timedOut) return timeoutFailure;
+      return { ok: false, error: "Xsolla answered in a shape we don't recognise." };
+    }
+    if (typeof data.token !== "string" || data.token.length === 0) {
+      return { ok: false, error: "Xsolla returned no checkout token." };
+    }
+    const base = input.sandbox === true ? XSOLLA_PAY_STATION_SANDBOX_URL : XSOLLA_PAY_STATION_URL;
+    return {
+      ok: true,
+      token: data.token,
+      orderId: typeof data.order_id === "number" ? data.order_id : 0,
+      payUrl: base + encodeURIComponent(data.token),
+    };
+  } finally {
+    clearTimeout(timer);
   }
-  let data: { token?: string; order_id?: number };
-  try {
-    data = (await res.json()) as { token?: string; order_id?: number };
-  } catch {
-    return { ok: false, error: "Xsolla answered in a shape we don't recognise." };
-  }
-  if (typeof data.token !== "string" || data.token.length === 0) {
-    return { ok: false, error: "Xsolla returned no checkout token." };
-  }
-  const base = input.sandbox === true ? XSOLLA_PAY_STATION_SANDBOX_URL : XSOLLA_PAY_STATION_URL;
-  return {
-    ok: true,
-    token: data.token,
-    orderId: typeof data.order_id === "number" ? data.order_id : 0,
-    payUrl: base + encodeURIComponent(data.token),
-  };
 }
 
 /**

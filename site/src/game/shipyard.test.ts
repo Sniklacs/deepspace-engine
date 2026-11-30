@@ -8,6 +8,7 @@ import {
   emptyShipyard,
   ensurePersonalShipyard,
   ensureShipyard,
+  ensureStarterScout,
   orderAllianceShip,
   payShipCost,
   recalcBuildDoneAt,
@@ -15,6 +16,7 @@ import {
   shipCostBlocker,
   shipFromBuild,
   type AllianceLike,
+  type PersonalShipyard,
 } from "./shipyard";
 import { SHIP_BUILD_MS } from "./worldmap";
 
@@ -305,5 +307,117 @@ describe("applyTithe", () => {
     const { applyTithe } = await import("./shipyard");
     const { tithed } = applyTithe(150, { supplies: 1000, alloys: 0, raceMats: 0 });
     expect(tithed.supplies).toBe(1000);
+  });
+});
+
+// THE STARTER SCOUT (owner, Nov 10 2026): the command ship is universal
+// — every colony is granted one Scout, once, ever, free.
+describe("ensureStarterScout — the starter grant", () => {
+  const NOW = 1_700_000_000_000;
+
+  function holder(psy?: Partial<PersonalShipyard>, race: string | null = "draconians") {
+    const state: { worldMap: { shipyard?: PersonalShipyard }; race: string | null } = {
+      worldMap: {},
+      race,
+    };
+    if (psy) state.worldMap.shipyard = { queue: [], ships: [], seq: 1, ...psy };
+    return state;
+  }
+
+  test("an empty roster is granted exactly one Scout + the stamp", () => {
+    const s = holder();
+    const ship = ensureStarterScout(s, NOW);
+    expect(ship).not.toBeNull();
+    expect(ship!.class).toBe("scout");
+    expect(ship!.status).toBe("ready");
+    expect(ship!.raceId).toBe("draconians");
+    expect(ship!.name.length).toBeGreaterThan(0);
+    const roster = s.worldMap.shipyard!.ships;
+    expect(roster.length).toBe(1);
+    expect(roster[0]).toBe(ship!);
+    expect(s.worldMap.shipyard!.starterGrantedAt).toBe(NOW);
+  });
+
+  test("idempotent: a second call grants nothing", () => {
+    const s = holder();
+    ensureStarterScout(s, NOW);
+    expect(ensureStarterScout(s, NOW + 1000)).toBeNull();
+    expect(s.worldMap.shipyard!.ships.length).toBe(1);
+  });
+
+  test("a colony with any ship gets nothing — but the stamp lands", () => {
+    const frigate = shipFromBuild(
+      { id: "b1", shipClass: "frigate", raceId: "draconians", startedAt: 0, doneAt: 0, contributors: [], orderedBy: "c", orderedByName: "C" },
+      NOW,
+    );
+    const s = holder({ ships: [frigate] });
+    expect(ensureStarterScout(s, NOW)).toBeNull();
+    expect(s.worldMap.shipyard!.ships.length).toBe(1);
+    expect(s.worldMap.shipyard!.ships[0].class).toBe("frigate");
+    expect(s.worldMap.shipyard!.starterGrantedAt).toBe(NOW);
+  });
+
+  test("a queued scout build blocks the grant (no double) — stamp lands", () => {
+    const build = createShipBuild("scout", "draconians", "c", "C", 0, 1, NOW);
+    const s = holder({ queue: [build] });
+    expect(ensureStarterScout(s, NOW)).toBeNull();
+    expect(s.worldMap.shipyard!.ships.length).toBe(0);
+    expect(s.worldMap.shipyard!.starterGrantedAt).toBe(NOW);
+  });
+
+  test("a granted-then-emptied roster does NOT re-grant (the stamp holds)", () => {
+    const s = holder();
+    ensureStarterScout(s, NOW);
+    s.worldMap.shipyard!.ships = []; // she was lost/sold — the yard replaces, not the grant
+    expect(ensureStarterScout(s, NOW + 60_000)).toBeNull();
+    expect(s.worldMap.shipyard!.ships.length).toBe(0);
+  });
+
+  test("a missing worldMap grants nothing and never throws", () => {
+    expect(ensureStarterScout({}, NOW)).toBeNull();
+    expect(ensureStarterScout({ worldMap: undefined, race: "grays" }, NOW)).toBeNull();
+  });
+});
+
+describe("the starter Scout on the founding + backfill seams", () => {
+  const NOW = 1_700_000_000_000;
+
+  test("a founding colony is born with exactly one Scout + the stamp, resources untouched", async () => {
+    const { newGame } = await import("./engine");
+    const s = newGame("Scout Tester", "draconians", NOW);
+    const psy = s.worldMap?.shipyard;
+    expect(psy).toBeDefined();
+    expect(psy!.ships.length).toBe(1);
+    expect(psy!.ships[0].class).toBe("scout");
+    expect(psy!.ships[0].status).toBe("ready");
+    expect(psy!.starterGrantedAt).toBe(NOW);
+    expect(s.resources.supplies).toBe(10000);
+    expect(s.resources.alloys).toBe(0);
+    expect(Object.values(s.resources.mats).every((m) => m === 0)).toBe(true);
+  });
+
+  test("an existing shipless colony backfills once on advance; the grant itself debits nothing", async () => {
+    const { newGame, advance } = await import("./engine");
+    const s = newGame("Backfill Tester", "watchers", NOW);
+    // Strip the founding grant: an old save from before she existed.
+    s.worldMap!.shipyard = { queue: [], ships: [], seq: 1 };
+    const suppliesBefore = s.resources.supplies;
+    const alloysBefore = s.resources.alloys;
+    const matsBefore = JSON.stringify(s.resources.mats);
+    const out = advance(s, NOW + 60_000);
+    const psy = out.worldMap!.shipyard!;
+    expect(psy.ships.length).toBe(1);
+    expect(psy.ships[0].class).toBe("scout");
+    expect(psy.ships[0].raceId).toBe("watchers");
+    expect(typeof psy.starterGrantedAt).toBe("number");
+    // The grant is FREE: nothing was taken. (Supplies only ever GROW
+    // across an advance — passive income — they never drop by a cost;
+    // alloys and race material, which the tick never mints, are exact.)
+    expect(out.resources.supplies >= suppliesBefore).toBe(true);
+    expect(out.resources.alloys).toBe(alloysBefore);
+    expect(JSON.stringify(out.resources.mats)).toBe(matsBefore);
+    // And never twice.
+    advance(out, NOW + 120_000);
+    expect(out.worldMap!.shipyard!.ships.length).toBe(1);
   });
 });

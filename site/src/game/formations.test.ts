@@ -1,7 +1,9 @@
 // Tests for game/formations.ts — the loadout/formation model + reverb rating.
 //
 // A formation is a pre-built battle group ready to roll: a name, a type,
-// a REQUIRED hero leader, reserved jump ships each loaded with troops
+// a hero leader (part of the design — Hans's correction, Nov 24 2026: a
+// formation saves leaderless and short; the leader gate stands at the
+// field door), reserved jump ships each loaded with troops
 // (capacity-respecting), and staged supplies.
 //
 // Reverb (owner 2026-10-04): every troop, ship, and piece of equipment
@@ -20,10 +22,12 @@ import {
   formationSiteReadiness,
   formationTroopCapacity,
   formationDeployBlocker,
+  formationShortages,
   formationTroopCount,
   formationTroopsByType,
   loadFormationShipTroops,
   removeFormationShip,
+  sanitizeFormationPlan,
   shipReverb,
   troopReverb,
   unloadFormationShipTroops,
@@ -49,10 +53,10 @@ describe("createFormation", () => {
     expect(f.supplies).toBe(0);
   });
 
-  test("rejects a formation with no hero (no hero = no formation)", () => {
+  test("accepts a formation with no hero (Hans's correction, Nov 24 2026 — the old 'no hero = no formation' gate is superseded: she saves leaderless; the field door holds the leader gate)", () => {
     const res = createFormation("Nameless", "raid", "", "", 0, Date.now());
-    expect(res.ok).toBe(false);
-    expect(res.error).toMatch(/hero/i);
+    expect(res.ok).toBe(true);
+    expect(res.formation?.heroId).toBe("");
   });
 
   test("rejects a formation with a blank name", () => {
@@ -146,12 +150,16 @@ describe("loadFormationShipTroops / unloadFormationShipTroops", () => {
 });
 
 describe("formationDeployBlocker", () => {
-  test("requires a hero, a ship, and troops", () => {
+  // HANS'S CORRECTION (Nov 24 2026): the field door has exactly ONE
+  // formation gate — the leader. Troops never block the call: a
+  // short formation deploys short and the shortage is reported.
+  test("the leader is the gate; troops never block; a ship is her ride", () => {
     const f = freshFormation();
     expect(formationDeployBlocker(f)).toMatch(/ship/i);
 
     assignFormationShip(f, "ship-1", "frigate");
-    expect(formationDeployBlocker(f)).toMatch(/troop/i);
+    // No troops aboard at all — she still goes out (deploys short).
+    expect(formationDeployBlocker(f)).toBeNull();
 
     loadFormationShipTroops(f, "ship-1", "reaver", 40);
     expect(formationDeployBlocker(f)).toBeNull();
@@ -163,10 +171,16 @@ describe("formationDeployBlocker", () => {
     expect(formationDeployBlocker(f)).toMatch(/already deployed/i);
   });
 
-  test("still requires the hero on the model", () => {
+  test("the one gate: no leader, she doesn't go out", () => {
     const f = freshFormation();
     f.heroId = "";
-    expect(formationDeployBlocker(f)).toMatch(/hero/i);
+    expect(formationDeployBlocker(f)).toMatch(/No leader/i);
+  });
+
+  test("creation takes a leaderless, troopless design (Hans's correction)", () => {
+    const res = createFormation("Paper Wing", "raid", "", "", 3, Date.now());
+    expect(res.ok).toBe(true);
+    expect(res.formation?.heroId).toBe("");
   });
 });
 
@@ -243,5 +257,56 @@ describe("emptyFormationsState", () => {
     const s = emptyFormationsState();
     expect(s.formations).toEqual([]);
     expect(s.seq).toBe(1);
+  });
+});
+
+describe("the squad record on the plan (Hans, Nov 24 2026)", () => {
+  const rawGroup = (over: Record<string, unknown> = {}) => ({
+    id: "g1", type: "reaver", count: 4, x: 0.5, y: 0.5, role: "MAIN", enterAtS: 0, ...over,
+  });
+
+  test("category, name, duties and custom lists survive the sanitizer", () => {
+    const plan = sanitizeFormationPlan({
+      groups: [rawGroup({
+        category: "reserve",
+        name: "Gate Watch",
+        duties: ["hold", "cover"],
+        customLists: [{ name: "Gate drill", actions: ["hold", "charge"] }],
+      })],
+    }, 1000);
+    const g = plan.groups[0];
+    expect(g.category).toBe("reserve");
+    expect(g.name).toBe("Gate Watch");
+    expect(g.duties).toEqual(["hold", "cover"]);
+    expect(g.customLists).toEqual([{ name: "Gate drill", actions: ["hold", "charge"] }]);
+  });
+
+  test("one reserve per formation — the first carrier keeps it", () => {
+    const plan = sanitizeFormationPlan({
+      groups: [rawGroup({ category: "reserve" }), rawGroup({ id: "g2", category: "reserve" })],
+    }, 1000);
+    expect(plan.groups[0].category).toBe("reserve");
+    expect(plan.groups[1].category).toBeUndefined();
+  });
+
+  test("unknown categories and actions are struck; twin names are numbered", () => {
+    const plan = sanitizeFormationPlan({
+      groups: [
+        rawGroup({ category: "siege", name: "Twins", duties: ["hold", "dance"] }),
+        rawGroup({ id: "g2", name: "Twins" }),
+      ],
+    }, 1000);
+    expect(plan.groups[0].category).toBeUndefined();
+    expect(plan.groups[0].duties).toEqual(["hold"]);
+    expect(plan.groups[0].name).toBe("Twins");
+    expect(plan.groups[1].name).toBe("Twins 2");
+  });
+
+  test("the fill ledger: NEED from the plan, HAVE from the ships, SHORT the difference", () => {
+    const f = freshFormation();
+    assignFormationShip(f, "ship-1", "frigate");
+    loadFormationShipTroops(f, "ship-1", "reaver", 3);
+    f.plan = sanitizeFormationPlan({ groups: [rawGroup({ count: 5 })] }, 1000);
+    expect(formationShortages(f)).toEqual([{ type: "reaver", need: 5, have: 3, short: 2 }]);
   });
 });

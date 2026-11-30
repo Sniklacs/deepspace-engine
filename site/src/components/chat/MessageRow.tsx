@@ -27,6 +27,8 @@ import { requestGlobeFocus } from "../../game/globe-focus-store";
 import { sound } from "../../game/sound";
 import { MemberAvatar } from "../alliance/MemberAvatar";
 import { TranslatedText } from "./TranslatedText";
+import { parseReinforceCall } from "../../game/chat/reinforce-call";
+import { ReinforceCallCard } from "./ReinforceCallCard";
 
 /** The initial on the author plate — the ribbon's identity idiom, at 24px. */
 function initialOf(name: string): string {
@@ -61,6 +63,10 @@ export function MessageRow({
   const t = useT();
   const lang = useLang();
   const tappable = !!member && !!onMemberTap;
+  // CALL FOR REINFORCEMENTS (owner 2026-11-11): a body carrying the
+  // call marker renders its headline as the bubble and the JOIN card
+  // under it — the call overrides, it is never just another line.
+  const reinforceCall = parseReinforceCall(message.body);
   return (
     <div className={`flex flex-col gap-1 ${mine ? "ms-auto" : "me-auto"} w-fit max-w-[85%]`}>
       {!grouped ? (
@@ -110,7 +116,7 @@ export function MessageRow({
             format render as a chip — tap it and the globe flies there.
             The parser is strict (tagged X/Y, in-range), so ordinary
             numbers in chat never linkify. */}
-        {splitCoordSegments(message.body).map((seg, i) =>
+        {splitCoordSegments(reinforceCall ? reinforceCall.headline : message.body).map((seg, i) =>
           seg.coords ? (
             <button
               key={i}
@@ -133,6 +139,7 @@ export function MessageRow({
           ),
         )}
       </p>
+      {reinforceCall && <ReinforceCallCard call={reinforceCall} />}
       {/* Never auto-translated: on-device inference on exactly the phones this
           beta targets is the player's choice to make, one line at a time. */}
       <TranslatedText message={message} mine={mine} />

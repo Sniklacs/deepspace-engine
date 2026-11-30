@@ -216,6 +216,17 @@ export function forgeDropChance(tier: number): number {
   return FORGE_CONFIG.dropChanceByTier[Math.max(0, Math.min(3, tier))] ?? 0;
 }
 
+/** THE WARPLATE SIGN (owner walk, Nov 25 2026): what a site's offering
+ *  line may promise about warplate — read from the SAME FORGE_CONFIG
+ *  rows the drop itself rolls from (engine resolveExpedition), so the
+ *  sign cannot drift from the table. null = the ground holds none. */
+export function warplateOffering(zone: Pick<Zone, "radiationLevel" | "risk">): { tier: number; chancePct: number; min: number; max: number } | null {
+  const tier = forgeDepthTier(zone);
+  if (tier <= 0) return null;
+  const band = FORGE_CONFIG.dropQtyByTier[tier] ?? [0, 0];
+  return { tier, chancePct: Math.round(forgeDropChance(tier) * 100), min: band[0], max: band[1] };
+}
+
 /** Warplate a successful drop yields at a depth tier (deterministic given rand). */
 export function forgeDropAmount(tier: number, rand: () => number = Math.random): number {
   const band = FORGE_CONFIG.dropQtyByTier[Math.max(0, Math.min(3, tier))] ?? [0, 0];
@@ -342,12 +353,18 @@ export function rollForgeItem(args: {
   seq: number;
   now: number;
   rand?: () => number;
+  /** BUILDING TIERS §7 (the Forge tier's kinder fire): adjusted grade
+   *  draw weights. Default: the recipe's own chances, untouched. */
+  gradeChances?: readonly number[];
+  /** BUILDING TIERS §7: lean the in-band power target toward the top
+   *  of the band (0 = today's honest draw, 1 = always the band's top). */
+  bandLean?: number;
 }): ForgeItem {
   const rand = args.rand ?? Math.random;
   const { recipe } = args;
   const ceiling = forgeCeilingPower();
   // 1 · the grade, weighted, never below the recipe's floor
-  const chances = forgeGradeChances(recipe);
+  const chances = args.gradeChances ?? forgeGradeChances(recipe);
   const roll = rand();
   let acc = 0;
   let gradeIndex = forgeGradeIndex(recipe.minGrade);
@@ -359,9 +376,14 @@ export function rollForgeItem(args: {
     }
   }
   const grade = FORGE_GRADES[gradeIndex];
-  // 2 · the power band of that grade, over the EARNED ceiling
+  // 2 · the power band of that grade, over the EARNED ceiling. The
+  // tier's lean (BUILDING TIERS §7) pulls the draw toward the band's
+  // top — the odds only ever move UP (no-nerf), the band never moves.
   const band = forgeBand(grade.id, ceiling);
-  const target = band.low + Math.floor(rand() * Math.max(1, band.high - band.low + 1));
+  const span = Math.max(1, band.high - band.low + 1);
+  const draw = rand();
+  const leaned = draw + (args.bandLean ?? 0) * (1 - draw);
+  const target = band.low + Math.min(span - 1, Math.floor(leaned * span));
   // 3 · the stats that realize it
   const stats = rollStatsFor(recipe.family, target, rand);
   const power = weightedPower(stats);

@@ -76,7 +76,7 @@ function fakeState(supplies = 5000): GameState {
 /** Alliance with two members (col-a leader, col-b member), troops mustered. */
 function withRallySetup() {
   const st = fakeState();
-  createAlliance(st, { id: "col-a", name: "Alpha" }, 3, { name: "War Band" }, NOW);
+  createAlliance(st, { id: "col-a", name: "Alpha" }, { name: "War Band" }, NOW);
   const aid = allianceOf(st, "col-a")!.id;
   // col-b joins
   (st.alliances![aid].members as unknown[]).push({
@@ -347,7 +347,7 @@ describe("launchRally", () => {
 describe("resolveRally", () => {
   test("victory: loot splits strictly by contribution; losses recorded per colony", async () => {
     const st = fakeState();
-    createAlliance(st, { id: "col-a", name: "Alpha" }, 3, { name: "War Band" }, NOW);
+    createAlliance(st, { id: "col-a", name: "Alpha" }, { name: "War Band" }, NOW);
     const aid = allianceOf(st, "col-a")!.id;
     (st.alliances![aid].members as unknown[]).push({
       colonyId: "col-b", colonyName: "Beta", role: "member", joinedAt: NOW,

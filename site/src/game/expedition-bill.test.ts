@@ -23,6 +23,8 @@ import {
   ORDNANCE_EMBERS_PER_UNIT,
   ORDNANCE_SUPPLIES_PER_UNIT,
   ordnanceUnitsForZone,
+  RUNG_ENTRY_R,
+  rungEntryDemandInIncomeDays,
 } from "./engine";
 import { engineHelpers, expeditionBill } from "./client-utils";
 import type { GameState } from "./types";
@@ -102,6 +104,38 @@ describe("expedition bill — itemization", () => {
     const exact = expeditionBill(stocked(total, true), zone);
     expect(exact.affordable).toBe(true);
     expect(exact.afterSupplies).toBe(0);
+  });
+});
+
+describe("the demand identity at R = 1 — the 12-week season fit (owner re-ratification 2026-10-16)", () => {
+  // R was 6 (2026-09-26 re-time): the ladder summed to 329.1 income-days,
+  // more than a whole 84-day season's earnings — unclimbable by construction.
+  // At R = 1 the same formula sums to 54.84 income-days: rung 0 costs its own
+  // 4 h of income (1/6 day), the deepest rung 7.0 days.
+  test("R is 1 and the 29 rungs sum to 54.84 income-days — inside the 84-day season", () => {
+    expect(RUNG_ENTRY_R).toBe(1);
+    const sum = ZONES.reduce((s, z) => s + rungEntryDemandInIncomeDays(z), 0);
+    expect(Math.abs(sum - 54.84)).toBeLessThan(0.01);
+    expect(sum).toBeLessThan(84);
+    const rim = ZONES.find((z) => rungOfZone(z.id) === 0)!;
+    const deepest = ZONES.find((z) => rungOfZone(z.id) === 28)!;
+    expect(Math.abs(rungEntryDemandInIncomeDays(rim) - 1 / 6)).toBeLessThan(1e-9);
+    expect(Math.abs(rungEntryDemandInIncomeDays(deepest) - 7.0)).toBeLessThan(0.01);
+  });
+
+  test("the owner's screenshot prices at his income (12,393 📦/day): Sumps ≈ 39,000, Shard Fields ≈ 44,500", () => {
+    // The figures quoted to the owner on 2026-10-16, recomputed from the
+    // formula: demand = round(income-days × income); ops and ordnance read
+    // from a bare Watchers colony (they do not depend on income).
+    const bare = stocked(10_000_000);
+    const at = (id: string) => {
+      const zone = getZone(id);
+      const demand = Math.round(rungEntryDemandInIncomeDays(zone) * 12_393);
+      const total = engineHelpers.suppliesCost(bare, zone) + demand + ordnanceUnitsForZone(id) * ORDNANCE_SUPPLIES_PER_UNIT;
+      return { demand, total };
+    };
+    expect(at("murmur-sumps")).toEqual({ demand: 38_938, total: 39_095 });
+    expect(at("shard-fields")).toEqual({ demand: 44_498, total: 44_676 });
   });
 });
 

@@ -44,7 +44,7 @@ import { useLang, useT } from "../i18n/I18n";
 
 const ROW = "text-[11px] leading-snug text-text-3";
 const BTN =
-  "rounded-md border border-line bg-surf-2 px-2 py-1 text-[11px] text-text-1 hover:bg-surf-3 disabled:opacity-50";
+  "inline-flex min-h-tap items-center rounded-md border border-line bg-surf-2 px-2 py-1 text-[11px] text-text-1 hover:bg-surf-3 disabled:opacity-50";
 
 function useTranslatorStatus(): TranslatorStatus | null {
   const [status, setStatus] = useState<TranslatorStatus | null>(null);

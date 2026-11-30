@@ -108,14 +108,29 @@ export function SquadQuickPick({ squad }: { squad: SceneSquad }) {
       squadName: supplier.name,
       dest: squad.name,
       verdict: "accepted",
-      kind: "comms",
+      kind: "order",
       reason: `covering ${squad.name}`,
     });
     setCoverPickOpen(false);
   };
-  // Weapon range: best-effort from the squad's registered kinds. The store
-  // doesn't carry per-unit kinds, so fall back to a sensible default band.
-  const rangeM = squadWeaponRangeM([]);
+  // Weapon range: the squad's longest living reach, struck at
+  // registration from the ONE living range table (troops.ts
+  // TROOP_RANGE_M — the Consistent Range doctrine, owner Nov 2 2026)
+  // and carried on the summary as rangeM. History: this label once
+  // read the Oct 12 WEAPON_RANGE_M table through an empty kind list
+  // (always 0); P1 killed that table and stood the label on the flat
+  // 45 m engagement radius the same day the doctrine superseded the
+  // flat 45 — the label reads the living per-kind truth now. The
+  // fallback (a summary registered without rangeM) derives from the
+  // flags the summary does carry, through the same living reader.
+  const rangeM =
+    squad.rangeM ??
+    squadWeaponRangeM([
+      ...(squad.hasThunders ? ["thunder"] : []),
+      ...(squad.eyes ? ["longeye"] : []),
+      "bulwark",
+      "reaver",
+    ]);
 
   const setFire = (mode: SquadFireMode) => {
     battleSfx.uiClick();
@@ -124,6 +139,17 @@ export function SquadQuickPick({ squad }: { squad: SceneSquad }) {
     // stance still agrees: stop/hold/cease = silent, free/bombard = live.
     const silent = mode === "stop" || mode === "hold" || mode === "cease";
     setSquadWeaponsHold(squad.id, silent);
+    // A fire-discipline order is an ORDER (Nov 10 2026): it lands in the
+    // orders log like every other door — before this it wrote store
+    // state only, invisible in the log and unable to wake a guided
+    // scene whose first order was "weapons free".
+    logOrder({
+      squadName: squad.name,
+      dest: silent ? "HOLD FIRE" : mode === "bombard" ? "BOMBARD" : "WEAPONS FREE",
+      verdict: "accepted",
+      kind: "order",
+      reason: `fire discipline — ${mode}`,
+    });
   };
 
   return (

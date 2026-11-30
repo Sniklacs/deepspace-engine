@@ -8,6 +8,15 @@
 > work. Where this spec meets locked doctrine, locked doctrine wins unless
 > Hans rules otherwise; everything he has not yet ruled on is listed under
 > **§8 Open Questions** — do not invent answers to those.
+>
+> **Status addendum (Oct 21 2026):** the "nothing is built" line above is
+> the original Oct 13 header, kept for history (same convention as
+> `arena-market.md`). Beachhead slices have since shipped to the test
+> server — sector grid / Beachhead v2 (Oct 20) and the garrison WITHDRAW
+> verb (Oct 21, commit `b57628b`). The Oct 21 doctrine additions are
+> entered at the end of this document under **"Oct 21 2026 — doctrine
+> additions"**; the status tag on each item there says what is BUILT,
+> what is RULED, and what is still SEED.
 
 ---
 
@@ -312,3 +321,195 @@ GRADES, BATTLE PLAYBOOK, Fallen Hero Recovery (all owner-locked, Oct 2026);
 Hans's beachhead rulings of Oct 13 2026 as quoted above. Companion docs:
 `design/forward-base.md`, `design/battle-side-rvr-spec.md`,
 `design/fallen-hero-recovery.md`, `design/war-room-walls.md`.*
+
+## Bunker takeover & reinforcements — owner ruling (Oct 19 2026)
+
+Ruled live by Hans while designing the formation builder; the builder's
+freedom law and the bunker's takeover law are the same principle: the
+player has the last say on the field.
+
+- **A fight at a bunker is never sealed.** While any fight is going on
+  and bullets are being exchanged, there are chances for reinforcements
+  to arrive — for either side.
+- **The 30-minute cleanup.** When the fight ends and the winner is the
+  one who did NOT own the bunker, the winner has a **30-minute cleanup**
+  before he can dig in and receive the bunker's extra tribute. During
+  that window the one who lost the bunker has his chance: bring
+  reinforcements and take it back before the winner consolidates.
+- **After the timer, the advantage flips.** Once the cleanup is up, the
+  one who holds the bunker has the reinforcement advantage — the bunker
+  is his now, dug in, paying tribute, and the posture of the fight
+  around it favors the holder.
+- **Reinforcements travel — they don't teleport.** Reinforcements do
+  not come at a click. They come from forward bases, barracks, and the
+  like, and their arrival is governed by **how far away they are in XY
+  coordinates** from where they're needed. Distance is the clock
+  (same law as exploration times scaled to distance).
+
+---
+
+## Oct 21 2026 — doctrine additions (Hans, live beachhead session)
+
+Entered Oct 21 2026 on the owner's order that the day's design session be
+"put into working... take our time and make sure it is all checked over
+and entered properly." Source: the owner's rulings made live from the
+beachhead on his phone, ~09:17–10:12 EDT. Each item carries its status:
+**BUILT** (shipped to test, commit named), **RULED** (decided, not
+built), **SEED** (direction named, specs open).
+
+### Disband garrison / withdraw crew — Status: BUILT (commit `b57628b`)
+
+The morning opened with a live defect: a bunker garrison could be
+reinforced and relieved but never disbanded — there was no way to bring
+the troops home, on the beachhead or from the Formation Hall (verified
+in code first: `beachheadOrderFn` accepted only
+`garrison` / `assault` / `relieve`). Built the same morning:
+
+- Engine `withdrawBunker` (`site/src/game/war/beachheads.ts`): owner-only
+  (same-controller check); the real bodies march home via the existing
+  `returnForce`, tiers intact.
+- `"withdraw"` added to the API verb enum; the BeachheadView button is
+  **"🏠 Disband garrison — troops march home"**, plus **"Withdraw crew"**
+  for the owner's own conversions. The withdraw button is never disabled
+  at zero counts.
+- Builder decisions recorded with the build: disband clears the
+  controller claim **entirely** — the bunker returns to never-claimed
+  (the owner's words: "get rid of it"). Withdrawing a contested own
+  conversion cancels the conversion and leaves re-entered defenders
+  holding as garrison/controller.
+- Finding recorded with the build: formations and beachhead garrisons
+  are **not** linked in state (garrisons are raw roster counts, no
+  formation id). The Formation Hall instead gained a "Your beachhead
+  garrisons" section listing live garrisons/crews with a
+  "Go to beachhead →" path.
+
+This closes **§8 Q7 (garrison release)** in the form the owner hit it
+live: release is a recall whose troops march home, at no stated cost.
+Rotation schedules (also asked in Q7) remain open.
+
+### Special defenses — emplaced kit and the capture rule — Status: RULED
+
+Garrisoning a bunker today takes men + supplies — in the owner's words,
+"there's nothing that I'm unpacking." New provision class: **special
+defenses** the garrison hauls in and **emplaces** at the bunker. His
+example: a **tripod plasma gun** — crew-served, set up at the bunker for
+more defense.
+
+**Capture rule (owner's words):** "if you take the bunker over — or if
+you're killing everybody in the bunker — and their tripod's still
+standing, they go to your side." Emplaced kit that survives the fight
+**changes hands with the bunker**. This is the gear-stakes doctrine
+(see `design/hero-gear.md` — gear riding on a lost hero passes to the
+winner) extended to emplacements. Design gravity noted in session:
+equipped bunkers become prizes — the more kit a defender unpacks, the
+more reason others have to attack his position.
+
+Open (not ruled): where emplacements are forged/bought, how they are
+hauled (with the garrison force or by convoy under the
+travel-by-distance law), emplacement time against the §4A conversion /
+30-minute cleanup window. Relates to **§8 Q2 (fortification)**: emplaced
+kit is an upgrade path for a position, but Q2's built-position questions
+(cost, build time, building under fire) are not answered by this ruling.
+
+### Ranked bunkers — Status: RULED
+
+Bunkers are **ranked by depth**: the toughest bunkers stand on the
+**outside** — the shell is the defense — and positions get progressively
+weaker further in, "as the attrition builds." The defender's strength is
+front-loaded; the attacker's question is whether he can crack the shell
+before his force melts on it.
+
+This speaks to **§8 Q9 (layout geometry)** — the depth structure now has
+a ruled strength ordering (hard crust, softer heart) — but it does not
+settle the exact layout: rank bands over the sector grid as built
+(Beachhead v2, per-sector 5×5) are an implementation mapping still to be
+specified.
+
+### The breakthrough objective — Status: RULED
+
+A beachhead assault is won by **breakthrough, and nothing else**:
+
+- The attacker must push, **bust through the line, and reach the other
+  side** — "you don't bust through that line and get the other side, you
+  have not achieved your goal."
+- Explicitly **NOT** most-territory. Explicitly **NOT** sustain/hold.
+- **No time limit** on the beachhead fight itself. (The 48-hour clock
+  below governs the raze window that a breakthrough *opens* — it is not
+  a timer on the fight.)
+
+### The raze window — 48 hours, ended by the Oracle — Status: RULED
+
+Breaking through earns the **exploitation window**: the time and room to
+**raze** the planet — the owner spelled it **R-A-Z-E** — and take the
+spoils. Only after the breakthrough can the attacker bring in **"the fat
+cats"** (his term: the heavy lift / heavy assets that cannot land under
+fire) and start loading up.
+
+- The window runs a full **48 hours**. Inside it, the attacker may raze
+  and attack **other players' colonies** on that planet — in the owner's
+  words, "kind of like a free-for-all, it is what it is."
+- **The Oracle ends it.** The window terminates when the planet's Oracle
+  turns the raiders back — her words: **"be gone with you."** The Oracle
+  expels the invaders, consistent with her canon power: she decides who
+  stays on her planet. (An earlier assistant proposal — the window ends
+  early if defenders retake the line — was **not** taken up; the
+  Oracle's expulsion is the ruled ending. Do not build the proposal.)
+- Bounds noted in session: spoils are capped in practice by hauler
+  capacity + loading time; 48 hours spans every timezone's waking day
+  twice, so defenders get real response time (Built-for-a-World
+  doctrine).
+- A raid that breaks through, works the window, and leaves under her
+  expulsion with cargo intact is a successful raid, and it "should bring
+  back a whole shitload of stuff" — the spoils payoff is deliberately
+  **large**.
+
+### War goes in the Books; the planet's reverb drops — Status: RULED
+
+- Every planet-vs-planet raid is recorded permanently in **the Books** —
+  the interplanetary war record. (Naming note: the Game Hall also keeps
+  a Book — the competitions' book of record, `design/planetary-
+  competitions.md`. Same word, two records; whether they are one system
+  or two is not ruled.)
+- A planet carries a **reverb** reading that attackers scout to judge
+  whether they can get in. After a successful raze, the planet's reverb
+  **drops** — plundered defenses and stores read as a measurably
+  weakened world — until it rebuilds. Reverb is both the lock and the
+  loot. (Same word as the loadout reverb rating; the planet-scale
+  reading is this ruling's extension of it.)
+- **Open tuning number (owner-named):** how much a planet **gives up**
+  when razed — its yield — read together with the planet's reverb drop.
+  The drop and the haul are two readings of the same wound; neither
+  number is set.
+
+How the spoils divide — personal contribution, the alliance ladder, the
+automatic floor + active rating split, and Oracle respect — is entered
+in `design/contribution-and-plunder.md`. Where the spoils land (the
+alliance kitty) is in `design/alliances.md` §12.
+
+### Raid modes on a foreign planet — Status: RULED
+
+Two distinct ways to work another race's world:
+
+1. **The beachhead invasion** (above): armies, the ranked shell, the
+   breakthrough, the 48-hour raze.
+2. **Small-party stealth raids**: parties of **one to five** land on a
+   foreign planet **without hitting the beachhead** — probe-guided
+   touchdowns, gambling they stay off **satellite coverage** on the way
+   in (detection geography: `design/satellites.md` — blind spots are
+   real, arrivals there are mechanically invisible). Parties are
+   **hostable anytime** — player-initiated, no scheduling — which feeds
+   both sides: the raiders get their run, and every quiet touchdown
+   abroad is a **klaxon** at home for the defender-lifestyle players
+   whose game is holding the walls and answering the alarm.
+
+**Relics live abroad (owner ruling, same session):** cross-race AI tech
+**can** appear in home exploration sites — the owner is fine with that.
+But **relics** are gated behind going to another race's planet in
+person: probing foreign worlds, raiding **husks** (the abandoned ones
+are prized — supplies, mercenaries, and their sites left to mine and
+work), and planet raids. No relics from home sites. The scarcity abroad
+is what feeds the live market's demand, the buy-back price, and the
+bounty loop (see `design/arena-market.md` addendum and
+`design/hero-gear.md`). One dictation phrase in the ruling (presence
+"for detergent") could not be reconstructed; the gate's exact form —
+sustained presence vs. a successful raid — is **open**, not ruled.

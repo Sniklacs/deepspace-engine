@@ -462,6 +462,36 @@ export async function sendChannelChatMessage(body: string, lang: string): Promis
   }
 }
 
+/**
+ * Post one line to MY Covenant (alliance) channel WITHOUT touching the
+ * open view (owner 2026-11-11, Call for Reinforcements): the broadcast
+ * must reach the alliance floor even while the player is looking at
+ * another channel — or has chat closed entirely. The store already
+ * knows my covenant from the sync answer; a bandless player gets an
+ * honest no-covenant outcome, never a silent drop. When the covenant
+ * channel IS the open one, the line joins its feed locally like any
+ * other send.
+ */
+export async function postToCovenantChannel(body: string, lang: string): Promise<SendOutcome> {
+  if (!token) return { ok: false, errorKey: "chat.loggedOut" };
+  const channel = state.covenant?.channel;
+  if (!channel) return { ok: false, errorKey: "chat.noCovenant" };
+  try {
+    const res = await sendChannelFn({ data: { token, channel, body, lang } });
+    if (res.signedOut) {
+      set({ signedOut: true });
+      return { ok: false, errorKey: "chat.loggedOut" };
+    }
+    if (!res.ok || !res.message) return { ok: false, errorKey: res.errorKey ?? "chat.sendFailed" };
+    if (state.activeChannel === channel) {
+      set({ channelMessages: [...state.channelMessages, res.message] });
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, errorKey: "chat.sendFailed" };
+  }
+}
+
 /** Open (or start) a personal thread with a colony, by exact name. */
 export async function startThread(colonyName: string): Promise<SendOutcome> {
   if (!token) return { ok: false, errorKey: "chat.loggedOut" };
