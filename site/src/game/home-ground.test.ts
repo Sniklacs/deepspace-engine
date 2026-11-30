@@ -97,4 +97,19 @@ describe("ensureHomeGround (engine)", () => {
     ensureHomeGround(st, 9_999);
     expect(JSON.stringify(st.homeGround)).toBe(snapshot);
   });
+
+  test("an empty shell (field present, no plots, no sectors) is re-seeded whole", () => {
+    const st = {
+      race: "grays",
+      gameId: "game-2",
+      playerName: "Hanska",
+      beachheads: [],
+      homeGround: { id: "bh-home", bunkers: [], sectors: [], columns: [] },
+    } as unknown as GameState;
+    ensureHomeGround(st, 7_000);
+    const hg = homeGroundOf(st);
+    expect(hg).not.toBeNull();
+    expect(hg!.bunkers).toHaveLength(5);
+    expect(hg!.sectors).toHaveLength(1);
+  });
 });
