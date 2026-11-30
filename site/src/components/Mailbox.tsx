@@ -258,7 +258,9 @@ export default function MailboxSheet({
                     <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-text-1">
                       {openMsg.body}
                     </p>
-                    {openMsg.report ? <BattleReportMail report={openMsg.report} /> : null}
+                    {openMsg.report ? (
+                      <BattleReportMail report={openMsg.report} state={state} mailMessageId={openMsg.id} />
+                    ) : null}
                     {openMsg.compensationPackageId ? (
                       <div className="mt-2">
                         {(() => {

@@ -18,6 +18,10 @@
 //     level on a round dial; the projection is labelled REHEARSAL —
 //     NOT THE FILED RESULT, everywhere it appears.
 import { useMemo, useState } from "react";
+import type { GameState } from "../game/types";
+import type { BattleReportOrigin } from "../game/battle-report-link";
+import BattleReportDoor from "./BattleReportDoor";
+import BattleReportBattleView from "./BattleReportBattleView";
 import {
   BENCH_CONDITION_ORDER,
   BENCH_CONDITIONS,
@@ -178,7 +182,19 @@ function SideTotals({
   );
 }
 
-export default function BattleReportMail({ report }: { report: MailBattleReport }) {
+export default function BattleReportMail({
+  report,
+  state,
+  mailMessageId,
+}: {
+  report: MailBattleReport;
+  /** The game state, when the host can give it (the Mailbox can):
+   *  the battle door resolves the battle's read from it. Absent =
+   *  no door (the face still reads whole). */
+  state?: GameState;
+  /** The mail message carrying this report — the back path's memory. */
+  mailMessageId?: string;
+}) {
   const hasShapes = reportHasShapes(report);
   // Axis labels ride the report: REAL axes (Kinetic/Beam/Pulse/
   // Explosive/Chorus) when the filing carried real damage-by-family
@@ -188,6 +204,13 @@ export default function BattleReportMail({ report }: { report: MailBattleReport 
   const mySide: "attacker" | "defender" = report.mySide ?? "attacker";
   const mine = mySide === "attacker" ? report.attacker : report.defender;
   const foe = mySide === "attacker" ? report.defender : report.attacker;
+  /** The battle view's origin, when this report's battle door is
+   *  open. The view stacks above the mail; Back clears this and the
+   *  message stands open exactly as it was. Battle-built reports
+   *  carry shapeSource; raid-wire reports (a raidId, no battle) do
+   *  not, and stand no battle door. */
+  const [battleOrigin, setBattleOrigin] = useState<BattleReportOrigin | null>(null);
+  const isBattleReport = report.shapeSource != null;
   const [sel, setSel] = useState<{ side: "attacker" | "defender"; idx: number } | null>(null);
   const [condition, setCondition] = useState<BenchCondition>("fresh");
   const [heroDelta, setHeroDelta] = useState(0);
@@ -413,6 +436,25 @@ export default function BattleReportMail({ report }: { report: MailBattleReport 
             Rehearsal — not the filed result
           </p>
         </div>
+      ) : null}
+
+      {/* THE BATTLE DOOR (owner, Nov 29 2026): this report opens its
+          battle in the battle design — the fight itself, read against
+          these very lines. Back returns to this message. */}
+      {isBattleReport && state ? (
+        <div className="mt-3 border-t pt-2 text-center" style={{ borderColor: CREAM.line }}>
+          <BattleReportDoor
+            state={state}
+            battleId={report.battleId}
+            origin={{ surface: "mail", mailMessageId }}
+            onOpen={setBattleOrigin}
+            idPrefix="mail"
+            tone="cream"
+          />
+        </div>
+      ) : null}
+      {battleOrigin && state ? (
+        <BattleReportBattleView state={state} origin={battleOrigin} onBack={() => setBattleOrigin(null)} />
       ) : null}
     </div>
   );
