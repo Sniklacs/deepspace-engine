@@ -230,6 +230,7 @@ import ArrivalPage from "../components/ArrivalPage";
 import WorldMapView from "../components/WorldMapView";
 import type { GlobeFocusTarget } from "../components/WorldGlobe";
 import { requestGlobeFocus, subscribeGlobeFocus, takeGlobeFocus } from "../game/globe-focus-store";
+import { subscribeGlobeWaypointOpen, subscribeGlobeWaypointSet, takeGlobeWaypointOpen } from "../game/globe-waypoint-store";
 import { feedCallInFormations, subscribeFormationCallIn } from "../game/formation-callin-store";
 import { formationShortages, formationTroopsByType } from "../game/formations";
 import { pushCommsLine } from "../game/comms-store";
@@ -1330,6 +1331,20 @@ function PlayPage() {
     // tab directly and never passes through here), never to a fresh
     // entry.
     if (t === "circuit") { setCircuitFocusZoneId(null); setCircuitOrigin(null); setCircuitSheetZoneId(null); }
+    // THE SIGNPOST RETURN IS ONE TRIP (nav-chain audit, Nov 30 2026):
+    // opsReturn belongs to the signpost trip that filed it —
+    // openCircuitForSite enters Operations by setTab, never through
+    // here. A PLAIN entry into Operations through this door (camp
+    // tile, turntable, nav, the officer's directions) is a fresh
+    // visit: a return filed by an older trip is spent, or the
+    // room's leave door would teleport the player back to a surface
+    // they left long ago and reopen its picker. Leaving Operations
+    // by ANY door spends it too — the room's own leave door reads
+    // it before it switches, so its trip is untouched.
+    if (t === "room-operations" || from === "room-operations") {
+      setOpsReturn(null);
+      if (t === "room-operations") setOpsFocusZoneId(null);
+    }
     setTab(t);
     // Mobile-game convention (§1.1 rule 5): a tab switch lands at the top of the
     // new screen. Focus stays on the nav slot the player pressed (native), so
@@ -1479,6 +1494,43 @@ function PlayPage() {
     [],
   );
 
+  // THE WIRE — WAYPOINT (Hans Nov 29 2026): ONE opening, every surface.
+  // "The door is just opening up to the command center. That's the wire.
+  // And then the wire holds same way." A cockpit — buggy or ship — asks
+  // for the floating world via globe-waypoint-store; this host performs
+  // the same switchTab("world") the focus wire uses, so the Origin Law
+  // files the seat the player left. The Globe opens in waypoint mode;
+  // when the waypoint is SET, the Globe closes straight back through
+  // goBack to exactly that seat, destination in effect. No per-surface
+  // door exists — this is the only wire.
+  const [waypointNonce, setWaypointNonce] = useState<number | undefined>(undefined);
+  const waypointVisitRef = useRef(false);
+  // goBack reads the live origin stack — reach the CURRENT one through a
+  // render-time ref (the helpNavRef pattern), never a stale closure.
+  const waypointNavRef = useRef<{ goBack: () => void } | null>(null);
+  waypointNavRef.current = { goBack };
+  useEffect(
+    () =>
+      subscribeGlobeWaypointOpen(() => {
+        if (!takeGlobeWaypointOpen()) return;
+        waypointVisitRef.current = true;
+        setWaypointNonce(Date.now() + Math.random());
+        switchTab("world");
+      }),
+    // switchTab is a stable closure over setTab/sound — subscribe once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  useEffect(
+    () =>
+      subscribeGlobeWaypointSet(() => {
+        if (!waypointVisitRef.current) return;
+        waypointVisitRef.current = false;
+        waypointNavRef.current?.goBack();
+      }),
+    [],
+  );
+
   // FORMATION CALL-IN (Hans, Nov 24 2026): play.tsx feeds the field
   // comms' formation list from state and answers CALL requests on
   // the comms rail with the truth. No engine verb summons a standby
@@ -1577,7 +1629,7 @@ function PlayPage() {
       : null;
     if (existing) {
       await act(() => acknowledgeRaidAlarmFn({ data: { token: token! } }), "alarm");
-      switchTab("battles");
+      switchTab("alliance");
       return null;
     }
     const res = await act(
@@ -1600,9 +1652,12 @@ function PlayPage() {
       return res?.error || t("play.errors.serverUnreachable", "Failed to reach the server.");
     }
     // Rally called — clear the klaxon and take them to the war band where the
-    // rally is mustering pledges.
+    // rally is mustering pledges: the Alliance page, where the muster board
+    // stands (RallyMusterPanel). The Battles tab holds no muster surface —
+    // landing there stranded the pledge this call exists to muster
+    // (nav-chain audit, Nov 30 2026).
     await act(() => acknowledgeRaidAlarmFn({ data: { token: token! } }), "alarm");
-    switchTab("battles");
+    switchTab("alliance");
     return null;
   };
 
@@ -2641,9 +2696,16 @@ function PlayPage() {
           backTarget={backTarget}
           onOpenCircuitSite={(z) => openCircuitForSite(z)}
           onLaunchSite={(z, s) => act(() => launchFn({ data: { token: token!, zoneId: z, scientists: s } }), "launch")}
+          // THE EXPLORATION QUEUE ON THE GLOBE (Hans, Nov 26 2026): the globe pad's
+          // line-up door posts through queuesFn, same as the CircuitPage mount —
+          // without these props the queue block never renders on the Globe's pad.
+          onQueueExpedition={(z, s) => act(() => queuesFn({ data: { token: token!, queue: "exploration", op: "add", zoneId: z, scientists: s } }), "queue run")}
+          onDropQueuedRun={(itemId) => act(() => queuesFn({ data: { token: token!, queue: "exploration", op: "drop", itemId } }), "drop queued run")}
+          onClearExplorationQueue={() => act(() => queuesFn({ data: { token: token!, queue: "exploration", op: "clear" } }), "clear exploration queue")}
           onCraftSite={(k, n) => act(() => craftFn({ data: { token: token!, kind: k, count: n, eventId: `sitebox-${Date.now()}` } }), "success")}
           onPrepareSite={goPrepareAtBench}
           externalFocus={worldFocus}
+          waypointNonce={waypointNonce}
           onRelocateColony={relocateColony}
           onBuildProbe={() => act(() => buildProbeFn({ data: { token: token! } }), "buildProbe")}
           onLaunchProbe={(sid) => act(() => launchProbeFn({ data: { token: token!, serverId: sid } }), "launchProbe")}

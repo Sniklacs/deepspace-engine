@@ -2007,10 +2007,14 @@ export default function WorldMapView({
   onOpenLab,
   onExploreSite,
   onLaunchSite,
+  onQueueExpedition,
+  onDropQueuedRun,
+  onClearExplorationQueue,
   onCraftSite,
   onPrepareSite,
   onOpenCircuitSite,
   externalFocus,
+  waypointNonce,
   onRelocateColony,
   onBuildProbe,
   onLaunchProbe,
@@ -2115,6 +2119,9 @@ export default function WorldMapView({
   /** SITE LAUNCH PAD (owner 2026-10-16): commit a launch from the globe's
    *  site sheet itself, through the same launchFn the hangar uses. */
   onLaunchSite?: (zoneId: string, scientists: number) => void;
+  onQueueExpedition?: (zoneId: string, scientists: number) => void;
+  onDropQueuedRun?: (itemId: string) => void;
+  onClearExplorationQueue?: () => void;
   /** The globe pad's shortage pop-up BUILD step — the page's craft verb. */
   onCraftSite?: (kind: CraftKind, count: number) => Promise<unknown> | unknown;
   /** PREPARE WALKS (owner 2026-10-24): the globe pad's Prepare door —
@@ -2127,6 +2134,9 @@ export default function WorldMapView({
    *  coordinate chip) handed down from the Play page — flown to on
    *  arrival, exactly like an in-page snap-to-site. */
   externalFocus?: GlobeFocusTarget | null;
+  /** THE WIRE — WAYPOINT (Hans Nov 29 2026): the Play page hands down
+   *  the waypoint-open nonce; the Globe enters waypoint mode on it. */
+  waypointNonce?: number;
 }) {
   const t = useT();
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -2468,6 +2478,7 @@ export default function WorldMapView({
         state={state}
         now={now}
         focusTarget={globeFocus ?? undefined}
+        waypointNonce={waypointNonce}
         onRelocateColony={onRelocateColony}
         selectedPlanetId={selectedPlanetId}
         onSelectPlanet={setSelectedPlanetId}
@@ -2478,6 +2489,9 @@ export default function WorldMapView({
         onEnterBeachhead={onEnterBeachhead}
         onExploreSite={onExploreSite}
         onLaunchExpedition={onLaunchSite}
+        onQueueExpedition={onQueueExpedition}
+        onDropQueuedRun={onDropQueuedRun}
+        onClearExplorationQueue={onClearExplorationQueue}
         onCraftSite={onCraftSite}
         onPrepareSite={onPrepareSite}
         onOpenCircuitSite={onOpenCircuitSite}

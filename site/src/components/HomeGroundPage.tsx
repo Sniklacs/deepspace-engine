@@ -49,7 +49,7 @@ import { shipArtUrl, shipName } from "../game/worldmap";
 import { gravimetricLevel, orbitalLevel } from "../game/research";
 import { mechLevelOf } from "../game/mech-skills";
 import { normToMeters } from "../game/ground/ground-model";
-import { groundShipArt } from "../game/ground/buggy-skins";
+import { landedShipArt } from "../game/ground/buggy-skins";
 import { sound } from "../game/sound";
 import { requestDoorGuide } from "../game/ground-mode";
 import GroundView, { createGroundSession, type GroundExitReport, type GroundSession } from "./GroundView";
@@ -382,7 +382,7 @@ export default function HomeGroundPage({
                 if (!s || !race) return null;
                 // The GROUND wears the keyed elevation when the class
                 // has one; the card art is the fallback (buggy-skins).
-                return groundShipArt(s.class) ?? shipArtUrl(race, s.class);
+                return landedShipArt(s.class, race) ?? shipArtUrl(race, s.class);
               })()}
               shipLabel={(() => {
                 const s = state.worldMap?.shipyard?.ships[0];
