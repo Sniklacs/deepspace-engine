@@ -305,6 +305,8 @@ import {
 import {
   CANONICAL_HAIL,
   SQUAD_NAME_MAX,
+  TACTIC_IDS,
+  TACTIC_READ,
   createParty,
   giveOrder,
   hail as partyHail,
@@ -313,6 +315,7 @@ import {
   orderCoverMe,
   renameSquad,
   setSquadPatrolRoute,
+  setSquadTactic,
   squadDisplayName,
   stepParty,
   squadAlive,
@@ -320,6 +323,7 @@ import {
   squadHealth01,
   type GroundOrderName,
   type PartyState,
+  type Tactic,
 } from "../game/ground/ground-party";
 import {
   MAX_GROUND_DOORS,
@@ -485,6 +489,7 @@ import {
 } from "../game/ground/longeye-radar";
 import { rangefinderText, terrainRangeM } from "../game/rangefinder";
 import { buildRadarDisc, sceneToNorm, SECTION_M, type RadarDiscModel } from "../game/ground/ground-radar-disc";
+import { radarMarkDoor } from "../game/ground/radar-mark-door";
 import GroundRadarDisc from "./GroundRadarDisc";
 import { HeroHealthBar } from "./HeroHealthBar";
 import { HoloReticle } from "./HoloReticle";
@@ -4259,7 +4264,16 @@ export default function GroundView({
     read();
     const id = window.setInterval(read, 250);
     return () => window.clearInterval(id);
-  }, [camMode, scene]);
+    // THE DEPS MUST NOT NAME `scene` (Nov 30 2026, ground-wall hunt):
+    // the deps array is evaluated during render, but `const scene`
+    // is declared far below (at the scene build) — naming it here
+    // threw a temporal-dead-zone ReferenceError on EVERY GroundView
+    // render, and the StageBoundary caught it as "a record it
+    // couldn't read" on the home ground and every beachhead. The
+    // callback above still reads the render's `scene` closure (safe:
+    // it runs after the render completes). The scene is built from
+    // the beachhead prop, so the record itself is the true dep.
+  }, [camMode, beachhead]);
   // The arrival line — BARE TEXT (owner, Nov 9 2026: transient
   // reports are words, no box): spoken when the route advances.
   const [navNote, setNavNote] = useState<string | null>(null);
@@ -4507,6 +4521,26 @@ export default function GroundView({
     sound.click();
     sendHail(`Squad 1, ${orderText}`);
     sendHail(`Squad 2, ${orderText}`);
+  };
+
+  // THE TACTICS SET (owner, Nov 29 2026): the four standing postures
+  // stand in the command offerings. A tap speaks the tactic hail
+  // through the same radio — to the addressed squad when the panel
+  // is addressed, to both squads otherwise. Clearing back to the
+  // standard posture calls the verb directly, the way COVER ME
+  // calls its order: the panel is a command surface, not a form.
+  const quickTactic = (id: Tactic) => {
+    sound.click();
+    const words = TACTIC_READ[id].name.toLowerCase();
+    if (commsSquad !== null) sendHail(`Squad ${commsSquad}, take ${words}`);
+    else { sendHail(`Squad 1, take ${words}`); sendHail(`Squad 2, take ${words}`); }
+  };
+  const quickTacticClear = () => {
+    sound.click();
+    const party = partyRef.current; if (!party) return;
+    const targets = commsSquad !== null ? [commsSquad] : party.squads.map((sq) => sq.n);
+    for (const n of targets) setSquadTactic(party, n, null);
+    setRadioLog([...party.log]);
   };
 
   // ---------- THE SPOKE WHEEL'S HOST + THE SQUAD DOORS ----------
@@ -6152,9 +6186,11 @@ export default function GroundView({
   //     LAW — no firing solution on an unrevealed hero; the wheel
   //     turns every fire spoke into the presence word.
   //   · his own marks (turret, machine, squad, avatar, base,
-  //     bunker, door): the designation record stands with no verbs
-  //     yet — the spoke framework assigns each class its verb set
-  //     (and its comms spoke) when it lands.
+  //     bunker, door): the designation record stands — and, on the
+  //     STANDING disc, resolveDiscMarkTap below opens the mark's
+  //     own door behind it (owner defect, Nov 30 2026: the record
+  //     alone read as "nothing happens" — the verbs promised here
+  //     land there, through the ground's existing doors).
   const resolveMarkTap = (mark: { kind: string; id: string }) => {
     const fight = fightRef.current;
     if (mark.kind === "waypoint") {
@@ -6174,7 +6210,14 @@ export default function GroundView({
       return;
     }
     if (mark.kind === "contact") {
-      const m = fight && fight.phase === "fighting" ? fight.members.find((mm) => mm.id === mark.id && mm.state !== "dead") : undefined;
+      // The member designates whenever he stands — the wheel
+      // speaks its own "no fight" hints when the fight has ended
+      // under him (owner defect, Nov 30 2026: gating the whole
+      // designation on phase "fighting" made a tap on a plotted
+      // contact land in silence the moment the fight closed).
+      // The bearing-weapons read stays fighting-only: no firing
+      // solution off a closed fight.
+      const m = fight ? fight.members.find((mm) => mm.id === mark.id && mm.state !== "dead") : undefined;
       if (!fight || !m) return;
       const o = opticsRef.current;
       setRadarDesignation({
@@ -6184,14 +6227,56 @@ export default function GroundView({
         presenceId: null,
         x: m.x,
         z: m.z,
-        weapons: o ? bearingWeapons(o, fight) : [],
+        weapons: o && fight.phase === "fighting" ? bearingWeapons(o, fight) : [],
       });
       sound.click();
       return;
     }
-    // His own marks: the record stands; the wheel brings the verbs.
+    // His own marks: the record stands (resolveDiscMarkTap, the
+    // standing disc's resolver, opens the mark's door behind it).
     setRadarDesignation({ entityKind: mark.kind, entityId: mark.id, memberId: null, presenceId: null, x: 0, z: 0, weapons: [] });
     sound.click();
+  };
+
+  // THE STANDING DISC'S RESOLVER (owner defect, Nov 30 2026 —
+  // "I still can't click on anything through the radar"): the
+  // designation alone was the whole answer for his own marks, and
+  // a record a player cannot see working reads as a dead radar.
+  // The standing disc (on foot, the overland POV included) routes
+  // the designation through radarMarkDoor into the SAME door the
+  // ground itself opens in person, with the same identity: his
+  // squad's wheel, his machine's wheel, the turret card, the
+  // forward base's door, the guide for the command door. Kinds
+  // with no door in this surface (bunker, site guns) and the
+  // enemy kinds keep the designation as their answer. THE
+  // COCKPIT DASH keeps plain resolveMarkTap: a seated commander's
+  // tap designates and reads its course — no cards over his fire
+  // controls.
+  const resolveDiscMarkTap = (mark: { kind: string; id: string }) => {
+    resolveMarkTap(mark);
+    const door = radarMarkDoor(mark);
+    if (!door) return;
+    switch (door.door) {
+      case "squad-wheel":
+        openSquadWheel(door.squadN);
+        break;
+      case "vehicle-wheel":
+        openVehWheel(door.vehicle);
+        break;
+      case "turret-card":
+        sound.click();
+        setGroundTurretId(door.fieldedId);
+        break;
+      case "forward-base":
+        if (onForwardBaseDoor) {
+          sound.click();
+          onForwardBaseDoor(door.siteId);
+        }
+        break;
+      case "guide":
+        tapDiscForGuide();
+        break;
+    }
   };
 
   // THE TARGET WHEEL (merge contract, Nov 8 2026): a CONTACT or
@@ -14591,7 +14676,7 @@ export default function GroundView({
             onRestore={() => { sound.click(); setDiscMode("full"); }}
             onClose={() => { sound.click(); setDiscMode("off"); }}
             onGuide={tapDiscForGuide}
-            onMarkTap={resolveMarkTap}
+            onMarkTap={resolveDiscMarkTap}
             onGlassTap={patrolDraft ? addPatrolPoint : doorArm ? addDoorSpot : undefined}
             onGlassLongPress={patrolDraft ? addPatrolPoint : doorArm ? addDoorSpot : (pt) => {
               // The empty-glass long-press (owner, Nov 9 2026):
@@ -16977,6 +17062,55 @@ export default function GroundView({
                 {q.label}
               </button>
             ))}
+          </div>
+          {/* THE TACTICS SET (owner, Nov 29 2026): the four standing
+              postures stand IN THE COMMAND OFFERINGS, beside the
+              orders — each labeled plainly with its trade (survival
+              vs damage vs ground held), no digging. A held posture
+              shows lit; the standing posture line names what is held
+              and offers the road back to standard. */}
+          <div className="mt-3">
+            <p className="text-[12px] font-bold uppercase tracking-wide text-emerald-100/80">
+              {t("ground.comms.tacticsTitle", "Tactics — standing posture")}
+            </p>
+            <p className="mt-0.5 text-[11px] leading-snug text-emerald-100/60">
+              {t("ground.comms.tacticsHint", "A posture colors how a squad fights — its return fire and its engage — until you change it. It replaces no order.")}
+            </p>
+            <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+              {TACTIC_IDS.map((id) => {
+                const shown = commsSquad !== null
+                  ? (partyRef.current?.squads ?? []).filter((sq) => sq.n === commsSquad)
+                  : (partyRef.current?.squads ?? []);
+                const held = shown.some((sq) => sq.tactic === id);
+                return (
+                  <button key={id} type="button" data-testid={`ground-comms-tactic-${id}`}
+                    aria-pressed={held}
+                    onClick={() => quickTactic(id)}
+                    className={`flex min-h-[48px] flex-col items-start justify-center rounded-lg border px-2 py-1.5 text-left active:scale-[0.97] ${held ? "border-amber-200/60 bg-amber-900/60" : "border-emerald-200/30 bg-emerald-950/60"}`}>
+                    <span className="text-[13px] font-bold text-emerald-50">{t(`ground.comms.tactic.${id}`, TACTIC_READ[id].name)}</span>
+                    <span className="text-[11px] leading-snug text-emerald-100/70">{t(`ground.comms.tactic.${id}.trade`, TACTIC_READ[id].trade)}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {(() => {
+              const squads = partyRef.current?.squads ?? [];
+              const shown = commsSquad !== null ? squads.filter((sq) => sq.n === commsSquad) : squads;
+              const heldTactics = [...new Set(shown.map((sq) => sq.tactic).filter((x): x is Tactic => x !== null))];
+              if (heldTactics.length === 0) return null;
+              return (
+                <div className="mt-1.5 flex items-center justify-between gap-2">
+                  <p className="text-[11px] leading-snug text-amber-100/80">
+                    {heldTactics.map((id) => t("ground.comms.tacticNow", "Now: {name}", { name: t(`ground.comms.tactic.${id}`, TACTIC_READ[id].name) })).join(" · ")}
+                  </p>
+                  <button type="button" data-testid="ground-comms-tactic-standard"
+                    onClick={() => quickTacticClear()}
+                    className="flex min-h-[36px] shrink-0 items-center justify-center rounded-md border border-emerald-200/40 bg-emerald-950/60 px-2 text-[12px] font-semibold text-emerald-50">
+                    {t("ground.comms.tacticStandard", "Standard posture")}
+                  </button>
+                </div>
+              );
+            })()}
           </div>
           {/* THE MICROPHONE (item 6): push-to-talk — the press asks for
               the mic if the browser hasn't granted it; a spoken hail

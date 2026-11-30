@@ -21,6 +21,9 @@ import { soloFlightOf } from "../game/solo-flight";
 import { reportRaidTargets, reportRallyRead } from "../game/report-doors";
 import { WORLD_CONFIG_PUBLIC } from "../game/world-config";
 import { useLang, useT } from "./i18n/I18n";
+import type { BattleReportOrigin } from "../game/battle-report-link";
+import BattleReportDoor from "./BattleReportDoor";
+import BattleReportBattleView from "./BattleReportBattleView";
 import GoThereDoor from "./GoThereDoor";
 import { sound } from "../game/sound";
 import { Bdi } from "./ui/Bdi";
@@ -53,6 +56,10 @@ export default function AfterActionShelf({
   const lang = useLang();
   const [openId, setOpenId] = useState<string | null>(null);
   const [gate, setGate] = useState<string | null>(null);
+  /** The battle view's origin, when a battle report's door is open.
+   *  The view stacks above the shelf; Back clears this and the shelf
+   *  stands exactly as it was — same report open, same place. */
+  const [battleOrigin, setBattleOrigin] = useState<BattleReportOrigin | null>(null);
   const groups = afterActionReportsByWorld(state);
   const homeWorldId = WORLD_CONFIG_PUBLIC.worldId;
   const filedLine = (at: number) =>
@@ -262,6 +269,17 @@ export default function AfterActionShelf({
                               {line}
                             </p>
                           ))}
+                          {r.kind === "battle" && (
+                            <div className="mt-2">
+                              <BattleReportDoor
+                                state={state}
+                                battleId={r.opId}
+                                origin={{ surface: "shelf", reportId: r.id }}
+                                onOpen={setBattleOrigin}
+                                idPrefix={`aar-${r.id}`}
+                              />
+                            </div>
+                          )}
                           {foreign && (
                             <div className="mt-2 flex flex-wrap items-start gap-2">
                               {r.targetColonyId && (
@@ -316,6 +334,9 @@ export default function AfterActionShelf({
             </div>
           ))}
         </div>
+      )}
+      {battleOrigin && (
+        <BattleReportBattleView state={state} origin={battleOrigin} onBack={() => setBattleOrigin(null)} />
       )}
     </section>
   );
