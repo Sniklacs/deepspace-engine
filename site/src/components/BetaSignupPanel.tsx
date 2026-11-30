@@ -222,6 +222,11 @@ export default function BetaSignupPanel({
         </p>
       ) : (
         <form onSubmit={submit} className="mt-4" noValidate>
+          {/* Hans Nov 29 2026: the pours line, right by the email field
+              where a visitor reads it before signing up. */}
+          <p className="mb-2.5 text-sm leading-snug text-zinc-200">
+            {t("beta.pours", "Sign up with email and receive up-to-date pours and development progress.")}
+          </p>
           <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400" htmlFor="beta-signup-email">
             {t("beta.emailLabel", "Email address")}
           </label>

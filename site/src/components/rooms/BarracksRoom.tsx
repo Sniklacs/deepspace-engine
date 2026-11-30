@@ -75,6 +75,7 @@ import {
 import { RANK_LEVEL_COUNT, RANK_MAX, ELITE_RANK, rankName, halosAt } from "../../game/war/troop-ranks";
 import {
   TROOP_XP_THRESHOLDS, rankAttackMul, rankDefenseDivisor, rankHealthScale, rankSpeedMul, rankGroupsFor,
+  musterAttackMul, musterDefenseDivisor,
 } from "../../game/war/troop-xp";
 import { cradleTier } from "../../game/engine";
 import { getMusterTech } from "../../game/research";
@@ -541,8 +542,13 @@ function Cave({ state, now, onMuster, onQueueTroops, onDropQueuedTroops, onClear
         </p>
         <dl className="mt-2 space-y-0.5 text-[14px] leading-snug text-white/90" style={{ textShadow: "0 2px 8px rgba(0,0,0,.95)" }}>
           <div className="flex justify-between gap-2"><dt>Yours here</dt><dd className="font-bold text-amber-100">{standingHere}</dd></div>
-          <div className="flex justify-between gap-2"><dt>Attack</dt><dd className="font-bold text-white">{fx(rankAttackMul(stage))}</dd></div>
-          <div className="flex justify-between gap-2"><dt>Guard ÷</dt><dd className="font-bold text-white">{fx(rankDefenseDivisor(stage))}</dd></div>
+          {/* Attack and Guard compose the SELECTED muster tier (the
+              fight's own damage composition — musterAttackMul /
+              musterDefenseDivisor in troop-xp.ts): tap T2 below and
+              these two move to ×1.5, T3 ×2.2, T4 ×3.2. Health and
+              Speed stay rank-only — combat never tier-scales them. */}
+          <div className="flex justify-between gap-2"><dt>Attack</dt><dd className="font-bold text-white">{fx(musterAttackMul(stage, mTier))}</dd></div>
+          <div className="flex justify-between gap-2"><dt>Guard ÷</dt><dd className="font-bold text-white">{fx(musterDefenseDivisor(stage, mTier))}</dd></div>
           <div className="flex justify-between gap-2"><dt>Health</dt><dd className="font-bold text-white">{fx(rankHealthScale(stage))}</dd></div>
           <div className="flex justify-between gap-2"><dt>Speed</dt><dd className="font-bold text-white">{fx(rankSpeedMul(stage))}</dd></div>
           <div className="flex justify-between gap-2"><dt>At home</dt><dd className="font-bold text-white">{count}</dd></div>

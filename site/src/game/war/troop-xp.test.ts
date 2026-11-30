@@ -24,6 +24,8 @@ import {
   cohortXp,
   drawRanked,
   eliteOrAboveCount,
+  musterAttackMul,
+  musterDefenseDivisor,
   rankAttackMul,
   rankDefenseDivisor,
   rankGroupsFor,
@@ -38,7 +40,7 @@ import {
 } from "./troop-xp";
 import { ELITE_RANK, RANK_MAX, VETERAN_RANK, halosAt, isWarmongerRank, rankFactor, rankName } from "./troop-ranks";
 import { dreamDefenseDivisor, dreamHealthScale, dreamLedgerAmount } from "./dream-squad";
-import { addCohort, emptyRoster, type TroopRoster } from "./troops";
+import { TROOPS_CONFIG, TROOP_TYPES, addCohort, emptyRoster, tierPowerMult, type TroopRoster } from "./troops";
 import { resolveRosterCasualties, commitRosterWeight, stampRosterCommit } from "./roster-commit";
 import { createBattle } from "./battle-engine";
 import { buildSquadBookScene, forceReverb, picksReverb } from "./deploy-loadout";
@@ -610,5 +612,62 @@ describe("Dream Squad, end to end on earned ranks", () => {
     const elite = picksReverb([{ type: "reaver", tier: 1, count: 10, rank: ELITE_RANK }]);
     expect(elite).toBe(Math.round(10 * troopReverb("reaver", 1) * 1.2));
     expect(elite).toBeGreaterThan(base);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// MUSTER-TIER COMPOSITION — the carve moves with the tier stones
+// (owner, Nov 30 2026: he tapped the T2 stone on the Warden's muster
+// page and Attack/Guard/Health/Speed all still read ×1.00). The
+// helpers below are the EXACT composition the fight runs — damage
+// dealt × tierPowerMult(shooter), damage taken ÷ tierPowerMult
+// (target), each stacked on the rank factor — and the ones the
+// Barracks carve now reads (wiring pinned in
+// components/rooms/barracks-muster-tier.test.ts).
+// ---------------------------------------------------------------------------
+
+describe("muster-tier composition — the carve moves with the tier stones", () => {
+  test("at Runt, each selected tier shows exactly the config's tier power on Attack and Guard; T1 stays ×1.00", () => {
+    for (const tier of [1, 2, 3, 4] as const) {
+      expect(musterAttackMul(0, tier)).toBe(TROOPS_CONFIG.tierPowerMult[tier]);
+      expect(musterDefenseDivisor(0, tier)).toBe(TROOPS_CONFIG.tierPowerMult[tier]);
+    }
+    expect([1, 2, 3, 4].map((t) => musterAttackMul(0, t))).toEqual([1, 1.5, 2.2, 3.2]);
+    expect([1, 2, 3, 4].map((t) => musterDefenseDivisor(0, t))).toEqual([1, 1.5, 2.2, 3.2]);
+    expect(musterAttackMul(0, 1)).toBe(1);
+    expect(musterDefenseDivisor(0, 1)).toBe(1);
+  });
+
+  test("every troop kind's page reads the same composition at every tier (the carve block is per-kind; the factors are kind-blind)", () => {
+    for (const kind of TROOP_TYPES) {
+      // The block renders once per kind from shared code; supply
+      // weight is the kind's own number, the rank×tier factors are
+      // not — what the Warden's page shows at T3, every kind's shows.
+      expect(TROOPS_CONFIG.supplyWeight[kind]).toBeGreaterThan(0);
+      for (const tier of [1, 2, 3, 4] as const) {
+        expect(musterAttackMul(0, tier)).toBe(tierPowerMult(tier));
+        expect(musterDefenseDivisor(0, tier)).toBe(tierPowerMult(tier));
+      }
+    }
+    expect(TROOP_TYPES).toHaveLength(5);
+  });
+
+  test("rank and tier stack multiplicatively, exactly as the firing lines compose them", () => {
+    for (const rank of [0, 3, ELITE_RANK, RANK_MAX]) {
+      for (const tier of [1, 2, 3, 4] as const) {
+        expect(musterAttackMul(rank, tier)).toBe(rankAttackMul(rank) * tierPowerMult(tier));
+        expect(musterDefenseDivisor(rank, tier)).toBe(rankDefenseDivisor(rank) * tierPowerMult(tier));
+      }
+    }
+  });
+
+  test("the duel moves: a T2 Runt kills a T1 Runt in 2/3 the hits and stands 1.5× the hits back", () => {
+    // Hits-to-kill ∝ target's guard divisor ÷ shooter's attack factor.
+    const t1vsT1 = musterDefenseDivisor(0, 1) / musterAttackMul(0, 1);
+    const t2Dealt = musterDefenseDivisor(0, 1) / musterAttackMul(0, 2);
+    const t2Taken = musterDefenseDivisor(0, 2) / musterAttackMul(0, 1);
+    expect(t1vsT1).toBe(1);
+    expect(t2Dealt).toBeCloseTo(2 / 3);
+    expect(t2Taken).toBe(1.5);
   });
 });

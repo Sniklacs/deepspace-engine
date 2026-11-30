@@ -46,6 +46,7 @@ import {
 } from "./troop-ranks";
 import {
   supplyWeight,
+  tierPowerMult,
   type TroopCohort,
   type TroopRoster,
   type TroopTier,
@@ -154,6 +155,38 @@ export function rankShieldMul(rank: number | null | undefined): number {
 }
 
 export { halosAt, rankFactor };
+
+// ---------------------------------------------------------------------------
+// MUSTER-TIER COMPOSITION — what the Barracks carve reads while the
+// commander picks a tier stone (owner, Nov 30 2026: he tapped the T2
+// stone and the carved stats never moved — the carve read rank alone).
+// The fight composes tier at exactly two choke points, both on the
+// DAMAGE ledger:
+//   • damage DEALT is multiplied by the shooter's tierPowerMult
+//     (BattleScene's firing lines; ground-fight / ground-party rolls
+//     run the same attacker/target tier ratio), and
+//   • damage TAKEN is divided by the target's tierPowerMult (that
+//     ratio's denominator; ground-fight's targetDiv).
+// Tier never enters the movement step (BattleScene's speed line is
+// rank × squad × dream only) and never the hull divisor (the hp line
+// divides by rankHealthScale alone) — a tier's durability IS its
+// damage-taken divisor, carried on the Guard line, never
+// double-counted on Health. So the carve composes Attack and Guard
+// by the selected muster tier, and Health and Speed stay the rank
+// ladder's alone — the display matches the fight math, no wider.
+// ---------------------------------------------------------------------------
+
+/** Attack factor of a troop of this rank mustered at this tier:
+ *  rank factor × tier power — the damage he deals to a T1 peer. */
+export function musterAttackMul(rank: number | null | undefined, tier: number): number {
+  return rankAttackMul(rank) * tierPowerMult(tier);
+}
+
+/** Defense divisor of a troop of this rank mustered at this tier:
+ *  a T1 peer's damage against him is divided by rank × tier. */
+export function musterDefenseDivisor(rank: number | null | undefined, tier: number): number {
+  return rankDefenseDivisor(rank) * tierPowerMult(tier);
+}
 
 // ---------------------------------------------------------------------------
 // THE WARMONGER BONUS — the SHIELD OF AEGIS (owner Oct 22 2026)
