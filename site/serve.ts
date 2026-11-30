@@ -13,7 +13,6 @@ import { createHash } from "node:crypto";
 import { readdirSync, statSync } from "node:fs";
 import { XSOLLA_WEBHOOK_PATH, handleXsollaWebhookRequest, webhookResponse } from "./src/game/payments/webhook-route";
 import { BETA_SIGNUP_PATH, betaSignupCorsHeaders, handleBetaSignupRequest, betaSignupResponse } from "./src/game/beta-signup-route";
-import { BETA_UNSUBSCRIBE_PATH, handleBetaUnsubscribeRequest, betaUnsubscribeResponse } from "./src/game/beta-unsubscribe-route";
 import { HIT_PATH, handleHitRequest, hitResponse } from "./src/game/hit-route";
 import { TICK_PATH, handleTickRequest, tickResponse } from "./src/game/tick-route";
 import { OWNER_PATH, handleOwnerRequest, ownerResponse } from "./src/game/owner-route";
@@ -253,22 +252,6 @@ export async function appFetch(req: Request): Promise<Response> {
     const webRes = betaSignupResponse(await handleBetaSignupRequest({ rawBody: await req.text() }));
     for (const [key, value] of Object.entries(cors)) webRes.headers.set(key, value);
     return webRes;
-  }
-  /**
-   * THE BETA UNSUBSCRIBE DOOR (Nov 29 2026) — the mailed link's landing.
-   * A GET with the token in the query; answers with a plain page, not
-   * the app shell, exactly like the reset page.
-   */
-  if (pathname === BETA_UNSUBSCRIBE_PATH) {
-    if (req.method !== "GET") {
-      return new Response(JSON.stringify({ ok: false, error: "method_not_allowed" }), {
-        status: 405,
-        headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", allow: "GET" },
-      });
-    }
-    return betaUnsubscribeResponse(
-      await handleBetaUnsubscribeRequest({ search: searchParams.toString() }),
-    );
   }
   /**
    * THE TRAFFIC COUNTER (owner 2026-10-26) — the landing page's beacon.

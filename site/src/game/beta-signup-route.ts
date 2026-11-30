@@ -2,16 +2,8 @@
 //
 // Early Access (owner 2026-10-25): the landing page's beta panel POSTs an
 // email here; the list is how the team knows who to let in when the gates
-// open. Nothing about any account is read or written (a visitor is not a
-// player yet).
-//
-// THE WELCOME LETTER (Nov 29 2026): a first signup also receives the
-// welcome email carrying the backlog digest (beta-mailer.ts) — when,
-// and only when, a sender key is configured. Unconfigured, this route
-// behaves exactly as the capture-only original: store, answer, no mail.
-// A welcome that fails never changes the answer: the signup is real the
-// moment it is stored, and mail trouble is logged, never surfaced as a
-// signup failure.
+// open. Capture only — nothing is emailed from this route, and nothing
+// about any account is read or written (a visitor is not a player yet).
 //
 // WHO CALLS IT. `serve.ts` (the production server), the Vite dev-server
 // middleware in `vite.config.ts`, and `vercel-entry.ts` — all three hosts
@@ -35,8 +27,6 @@
 // import it.
 
 import { addBetaSignup } from "./store";
-import { mailConfigured } from "./mailer";
-import { sendBetaWelcome } from "./beta-mailer";
 import { PORTAL_ORIGIN } from "./site-origin";
 
 /** The one path all three servers answer on. `vite.config.ts` repeats this
@@ -64,20 +54,6 @@ export function normalizeBetaEmail(raw: unknown): string | null {
 }
 
 /**
- * The production welcome: gated on the mail adapter's configuration, so
- * an unconfigured deploy sends nothing and the signup flow is untouched.
- * Never throws — sendBetaWelcome already reports instead of throwing,
- * and the belt-and-braces catch lives in the handler.
- */
-async function defaultSendBetaWelcome(email: string): Promise<void> {
-  if (!mailConfigured()) return;
-  const res = await sendBetaWelcome({ to: email });
-  if (!res.sent) {
-    console.error(`[beta-signup] welcome letter not sent (${res.reason ?? "unknown"}).`);
-  }
-}
-
-/**
  * Handle one signup. Never throws: an unexpected store failure becomes a
  * 500 (the panel offers a retry), never a 200 the list cannot back up.
  */
@@ -86,8 +62,6 @@ export async function handleBetaSignupRequest(input: {
   now?: number;
   /** Test seam; production passes nothing and the real store is used. */
   add?: (email: string, createdAt: number) => Promise<{ added: boolean }>;
-  /** Test seam; production passes nothing and the gated welcome is used. */
-  sendWelcome?: (email: string) => Promise<void>;
 }): Promise<BetaSignupHttpResult> {
   let parsed: unknown;
   try {
@@ -102,18 +76,9 @@ export async function handleBetaSignupRequest(input: {
   const add = input.add ?? addBetaSignup;
   try {
     const { added } = await add(email, input.now ?? Date.now());
-    if (!added) {
-      return { status: 200, body: { ok: true, already: true } };
-    }
-    // First time on the list: the welcome letter rides along. Its
-    // failure is logged and swallowed — the signup already succeeded.
-    const welcome = input.sendWelcome ?? defaultSendBetaWelcome;
-    try {
-      await welcome(email);
-    } catch (err) {
-      console.error(`[beta-signup] welcome letter failed: ${(err as Error)?.message ?? err}`);
-    }
-    return { status: 200, body: { ok: true } };
+    return added
+      ? { status: 200, body: { ok: true } }
+      : { status: 200, body: { ok: true, already: true } };
   } catch (err) {
     console.error(`[beta-signup] store failure: ${(err as Error)?.message ?? err}`);
     return { status: 500, body: { ok: false, error: "store_failure" } };

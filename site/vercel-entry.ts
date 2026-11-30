@@ -22,11 +22,6 @@ import {
   handleBetaSignupRequest,
   betaSignupResponse,
 } from "./src/game/beta-signup-route";
-import {
-  BETA_UNSUBSCRIBE_PATH,
-  handleBetaUnsubscribeRequest,
-  betaUnsubscribeResponse,
-} from "./src/game/beta-unsubscribe-route";
 import { HIT_PATH, handleHitRequest, hitResponse } from "./src/game/hit-route";
 import { TICK_PATH, handleTickRequest, tickResponse } from "./src/game/tick-route";
 import { isPortalWorldId } from "./src/game/site-origin";
@@ -1044,24 +1039,6 @@ export default async function vercelHandler(
       for await (const chunk of req) chunks.push(chunk as Buffer);
       const rawBody = Buffer.concat(chunks).toString("utf-8");
       const webRes = betaSignupResponse(await handleBetaSignupRequest({ rawBody }));
-      res.statusCode = webRes.status;
-      webRes.headers.forEach((value, key) => res.setHeader(key, value));
-      res.end(await webRes.text());
-      return;
-    }
-    // The beta unsubscribe door (Nov 29 2026) — the mailed link's
-    // landing, intercepted at the transport layer exactly like serve.ts.
-    if (pathname === BETA_UNSUBSCRIBE_PATH) {
-      res.setHeader("cache-control", "no-store");
-      if (req.method !== "GET") {
-        res.statusCode = 405;
-        res.setHeader("content-type", "application/json; charset=utf-8");
-        res.setHeader("allow", "GET");
-        res.end(JSON.stringify({ ok: false, error: "method_not_allowed" }));
-        return;
-      }
-      const search = new URL(req.url ?? "/", `https://${req.headers.host ?? "localhost"}`).search;
-      const webRes = betaUnsubscribeResponse(await handleBetaUnsubscribeRequest({ search }));
       res.statusCode = webRes.status;
       webRes.headers.forEach((value, key) => res.setHeader(key, value));
       res.end(await webRes.text());

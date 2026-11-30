@@ -37,17 +37,6 @@ const BETA_SIGNUP_PATH = "/api/beta-signup";
 const BETA_SIGNUP_MODULE = "/src/game/beta-signup-route.ts";
 
 /**
- * THE BETA UNSUBSCRIBE DOOR, ON THE DEV SERVER (Nov 29 2026). Same
- * reasoning as the signup above: serve.ts owns this route in the
- * published build, so the dev host gets the same handler or a mailed
- * unsubscribe link can never be tested before it matters. The path
- * literal is repeated for the same reason; `beta-mail.test.ts` pins it
- * to BETA_UNSUBSCRIBE_PATH in beta-unsubscribe-route.ts.
- */
-const BETA_UNSUBSCRIBE_PATH = "/api/beta-unsubscribe";
-const BETA_UNSUBSCRIBE_MODULE = "/src/game/beta-unsubscribe-route.ts";
-
-/**
  * THE TRAFFIC COUNTER + OWNER READOUT, ON THE DEV SERVER (owner
  * 2026-10-26). Same reasoning as the signup above: serve.ts owns these
  * routes in the published build, so the dev host gets the same handlers.
@@ -294,43 +283,6 @@ function betaSignupDevRoute(): Plugin {
   };
 }
 
-function betaUnsubscribeDevRoute(): Plugin {
-  return {
-    name: "deepspace-beta-unsubscribe",
-    configureServer(server) {
-      server.middlewares.use(async (req, res, next) => {
-        const url = new URL(req.url ?? "/", "http://localhost");
-        if (url.pathname !== BETA_UNSUBSCRIBE_PATH) return next();
-        try {
-          const mod = (await server.ssrLoadModule(BETA_UNSUBSCRIBE_MODULE)) as {
-            handleBetaUnsubscribeRequest: (input: { search: string }) => Promise<{
-              status: number;
-              html: string;
-            }>;
-            betaUnsubscribeResponse: (result: { status: number; html: string }) => Response;
-          };
-          if (req.method !== "GET") {
-            res.statusCode = 405;
-            res.setHeader("content-type", "application/json; charset=utf-8");
-            res.end(JSON.stringify({ ok: false, error: "method_not_allowed" }));
-            return;
-          }
-          const result = await mod.handleBetaUnsubscribeRequest({ search: url.search });
-          const webRes = mod.betaUnsubscribeResponse(result);
-          res.statusCode = webRes.status;
-          webRes.headers.forEach((value, key) => res.setHeader(key, value));
-          res.end(await webRes.text());
-        } catch (err) {
-          console.error("[dev beta-unsubscribe]", err);
-          res.statusCode = 500;
-          res.setHeader("content-type", "application/json; charset=utf-8");
-          res.end(JSON.stringify({ ok: false, error: "dev_route_failure" }));
-        }
-      });
-    },
-  };
-}
-
 function xsollaWebhookDevRoute(): Plugin {
   return {
     name: "deepspace-xsolla-webhook",
@@ -431,7 +383,6 @@ export default defineConfig({
     viteReact(),
     xsollaWebhookDevRoute(),
     betaSignupDevRoute(),
-    betaUnsubscribeDevRoute(),
     hitDevRoute(),
     ownerDevRoute(),
     resetPasswordDevRoute(),

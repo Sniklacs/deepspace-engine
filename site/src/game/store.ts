@@ -895,12 +895,9 @@ export async function saveFeedback(file: FeedbackFile): Promise<void> {
   writeJson(FEEDBACK_PATH, file);
 }
 // ------- early access beta signups (owner 2026-10-25) -------
-// The landing page's Early Access list. Capture first — the team reads
-// it here (or in data/beta-signups.json on the filesystem fallback).
-// Since Nov 29 2026 the list also receives mail: the welcome letter and
-// one update per pour, sent by beta-mailer.ts through the mail adapter
-// when (and only when) a sender key is configured; removeBetaSignup is
-// the unsubscribe door's delete. Emails arrive already normalized
+// The landing page's Early Access list. Capture only — no mail is ever
+// sent from this list; the team reads it here (or in data/beta-signups.json
+// on the filesystem fallback). Emails arrive already normalized
 // (trimmed + lowercased) from beta-signup-route.ts; the store's job is
 // dedupe + persistence. A repeat signup reports { added: false } and the
 // route answers the same success, so the player can never tell — or be
@@ -947,25 +944,6 @@ export async function listBetaSignups(): Promise<BetaSignupRecord[]> {
     signups: [],
   });
   return Array.isArray(f?.signups) ? f.signups : [];
-}
-/** The unsubscribe door (beta-unsubscribe-route.ts): take one address
- *  off the list. Reports whether anything was actually removed, so a
- *  repeat click reads the same honest "you're off the list" either way. */
-export async function removeBetaSignup(email: string): Promise<{ removed: boolean }> {
-  if (USE_DB) {
-    await ensureTables();
-    const res = await db().query("DELETE FROM beta_signups WHERE email = $1 RETURNING email", [email]);
-    return { removed: res.rows.length > 0 };
-  }
-  const f = readJson<Partial<BetaSignupsFile>>(BETA_SIGNUPS_PATH, {
-    version: BETA_SIGNUPS_VERSION,
-    signups: [],
-  });
-  const signups = Array.isArray(f?.signups) ? f.signups : [];
-  const kept = signups.filter((s) => s.email !== email);
-  if (kept.length === signups.length) return { removed: false };
-  writeJson(BETA_SIGNUPS_PATH, { version: BETA_SIGNUPS_VERSION, signups: kept });
-  return { removed: true };
 }
 // ------- traffic counter (owner 2026-10-26) -------
 // One row per landing-page hit, read back by the owner readout (/owner).

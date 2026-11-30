@@ -15,10 +15,8 @@ import { readBetaSignupMemory, rememberBetaSignup } from "~/game/beta-signup-mem
  *
  * Self-contained on purpose: it mounts as one overlay on the landing
  * scene (IntroSequence's done phase) and ports to the collage landing
- * unchanged. POST /api/beta-signup stores the email; since Nov 29 2026
- * the route also sends the welcome letter when a sender key is
- * configured (beta-mailer.ts) — the panel itself still sends nothing.
- * Collapsible to a slim bar (Exit Law: a panel
+ * unchanged. Capture only — POST /api/beta-signup stores the email; no
+ * mail is sent from here. Collapsible to a slim bar (Exit Law: a panel
  * is never a trap), and the input opens empty (inputs open empty, game-wide).
  *
  * THE DOOR STAYS CLEAR (owner hit the trap 2026-10-25, minutes after the
