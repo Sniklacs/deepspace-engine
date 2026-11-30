@@ -59,7 +59,7 @@ import {
 import { stagingPostStateOf, stagingPostsOnGround } from "../game/staging-post";
 import { pilotLevelOf } from "../game/pilot-skills";
 import { shipArtUrl, shipName } from "../game/worldmap";
-import { landedShipArt } from "../game/ground/buggy-skins";
+import { groundShipArt } from "../game/ground/buggy-skins";
 import { equippedCosmeticArt } from "../game/cosmetic-art";
 import { registerSiteGroundZone, siteBeachheadRecord, siteGroundDeposits, siteGroundId } from "../game/site-ground";
 import { homeWaypointRead } from "../game/solo-flight";
@@ -857,7 +857,7 @@ export default function SiteGroundPage({
               const s = state.worldMap?.shipyard?.ships[0];
               const race = state.race;
               if (!s || !race) return null;
-              return landedShipArt(s.class, race) ?? shipArtUrl(race, s.class);
+              return groundShipArt(s.class) ?? shipArtUrl(race, s.class);
             })()}
             shipLabel={(() => {
               const s = state.worldMap?.shipyard?.ships[0];

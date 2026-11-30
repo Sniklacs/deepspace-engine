@@ -16,14 +16,8 @@ import {
   buggyModelFineArt,
   frigateRaceArt,
   frigateRaceFineArt,
-  landedShipArt,
-  SHIP_MODEL_ART,
   shipFineArtAngles,
   shipFineArtAnglesFor,
-  shipModelArt,
-  shipModelFineArt,
-  shipModelSet,
-  shipModelSideArt,
   BUGGY_ANGLES,
   BUGGY_FINE_ANGLES,
   SHIP_GROUND_ART,
@@ -411,75 +405,5 @@ describe("the race-aware ship resolver (frigate by race, the rest by class)", ()
         expect(shipFineArtAnglesFor(cls, race)).toBeNull();
       }
     }
-  });
-});
-
-// ============================================================================
-// THE SHIP MODEL TABLE (ship-models build, Nov 29 2026) — the model
-// seam generalized past the frigate. The frigate is the only hull
-// ever cooked, so she is the table's only entry today; these pins
-// hold the two truths the generalization must never break: her reads
-// are the SAME objects the frigate seam always returned, and every
-// uncooked class resolves null so its paintings stand untouched
-// until its own bake lands in the table.
-// ============================================================================
-
-describe("the ship model table — one seam for every class", () => {
-  test("the frigate's table entry IS her standing set — same objects, same paths", () => {
-    for (const race of RACES) {
-      const set = shipModelSet("frigate", race);
-      if (!set) throw new Error(`no model set for frigate/${race}`);
-      expect(set.coarse).toBe(frigateRaceArt(race));
-      expect(set.fine).toBe(frigateRaceFineArt(race));
-      expect(shipModelArt("frigate", race)).toBe(frigateRaceArt(race));
-      expect(shipModelFineArt("frigate", race)).toBe(frigateRaceFineArt(race));
-      expect(SHIP_MODEL_ART.frigate?.[race]).toBe(set);
-    }
-  });
-
-  test("every uncooked class resolves null under every race — no model is invented", () => {
-    for (const cls of ["scout", "bulwark", "vanguard", "fatcat", "herald", "tender", "no-such-class", ""]) {
-      for (const race of [...RACES, null, undefined, "no-such-race"]) {
-        expect(shipModelSet(cls, race)).toBeNull();
-        expect(shipModelArt(cls, race)).toBeNull();
-        expect(shipModelFineArt(cls, race)).toBeNull();
-        expect(shipModelSideArt(cls, race)).toBeNull();
-      }
-    }
-    expect(shipModelSet("frigate", null)).toBeNull();
-    expect(shipModelSet("frigate", "no-such-race")).toBeNull();
-  });
-
-  test("the model side read: a frigate wears her own race's baked side, on disk", () => {
-    for (const race of RACES) {
-      const side = shipModelSideArt("frigate", race);
-      expect(side).toBe(`/art/vehicles/model/ship-frigate-${race}-side.webp`);
-      if (!side) throw new Error("unreachable");
-      expect(existsSync(fileURLToPath(new URL(`../../../public${side}`, import.meta.url)))).toBe(true);
-    }
-  });
-});
-
-describe("the landed read — model side first, the class painting behind her", () => {
-  test("a frigate stands on her race's model side, never the generic painting", () => {
-    for (const race of RACES) {
-      expect(landedShipArt("frigate", race)).toBe(`/art/vehicles/model/ship-frigate-${race}-side.webp`);
-      expect(landedShipArt("frigate", race)).not.toBe(groundShipArt("frigate"));
-    }
-  });
-
-  test("an uncooked class stands on her keyed ground painting, whatever the race", () => {
-    for (const cls of ["scout", "bulwark", "vanguard", "fatcat", "herald"]) {
-      for (const race of [...RACES, null]) {
-        expect(landedShipArt(cls, race)).toBe(`/art/vehicles/ship-${cls}-side.webp`);
-      }
-    }
-  });
-
-  test("the tender — no model, no painting — resolves null, never a placeholder", () => {
-    for (const race of [...RACES, null]) {
-      expect(landedShipArt("tender", race)).toBeNull();
-    }
-    expect(landedShipArt("no-such-class", "grays")).toBeNull();
   });
 });
