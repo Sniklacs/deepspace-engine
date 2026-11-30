@@ -48,7 +48,7 @@ import { assignedEscortId } from "../game/escort";
 import { defenseSystemsLevelOf, turretPackStateOf } from "../game/turret-packs";
 import GroundView, { type GroundExitReport } from "./GroundView";
 import { shipArtUrl } from "../game/worldmap";
-import { groundShipArt } from "../game/ground/buggy-skins";
+import { landedShipArt } from "../game/ground/buggy-skins";
 import SiteGroundPage from "./SiteGroundPage";
 import { CrossingStack } from "./TransitLine";
 import { requestDoorGuide } from "../game/ground-mode";
@@ -409,7 +409,7 @@ export default function ArrivalPage({
               const s = state.worldMap?.shipyard?.ships[0];
               const race = state.race;
               if (!s || !race) return null;
-              return groundShipArt(s.class) ?? shipArtUrl(race, s.class);
+              return landedShipArt(s.class, race) ?? shipArtUrl(race, s.class);
             })()}
             shipClass={state.worldMap?.shipyard?.ships[0]?.class}
             onExit={(report) => {

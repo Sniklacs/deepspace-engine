@@ -433,7 +433,18 @@ export function parseCommandLine(
     return { heard: false, orders: [], personal: true, heardText: normalizePhrase(rawText) };
   }
   const rewritten = rewriteSquadAliases(book, rawText, squads);
-  const standard = parseVoiceCommand(rewritten, lang, squads, selectedSquadId, escortName);
+  let standard = parseVoiceCommand(rewritten, lang, squads, selectedSquadId, escortName);
+  if (!standard.heard && lang !== "en") {
+    // CANONICAL-ENGLISH FALLBACK (owner, Nov 29 2026 — the one
+    // translation engine): the matcher reads the active locale first,
+    // canonical English as fallback, because the command core is one
+    // language and every locale plugs in at the ear. A canonical
+    // English order spoken under another locale's UI is retried in
+    // English before the line is refused — the translation goes
+    // through to the squads instead of dying at the seam.
+    const canonical = parseVoiceCommand(rewritten, "en", squads, selectedSquadId, escortName);
+    if (canonical.heard) standard = canonical;
+  }
   if (standard.heard || !floor || floor.length === 0) return standard;
   // THE COMMUNITY FLOOR — last, by law. Same spending machinery as a
   // personal entry; `community` marks the layer on the receipt.

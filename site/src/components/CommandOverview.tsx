@@ -40,6 +40,8 @@ import { fmtDuration } from "../game/i18n/format";
 import type { T } from "../game/i18n";
 import { useT } from "./i18n/I18n";
 import { Panel, PanelHeader } from "./ui/Panel";
+import { YourCommandsPanel } from "./YourCommandsPanel";
+import { sanitizeSquadBook } from "../game/war/squads";
 
 type CoTab = "expeditions" | "lab" | "armory" | "alliance" | "world" | "battles";
 
@@ -410,6 +412,19 @@ export default function CommandOverview({
         ) : (
           <p className={rowMeta}>{t("cmdov.waitingEmpty", "Nothing waiting for you.")}</p>
         )}
+      </div>
+
+      {/* ---- YOUR COMMANDS --------------------------------------------
+          The Command Center door to the personal command book (owner,
+          Nov 30 2026): Hans named the Command Center and Formations as
+          the two places a player builds his own commands. The builder
+          is the ONE shared panel — Formations and the War Room carry
+          it with the squad-rename door; here it mounts on the same
+          standing SquadBook without that door (renaming stays where
+          the token lives, and the panel says so itself). */}
+      <div className="mt-3" data-testid="command-center-your-commands">
+        <h4 className={sectionTitle}>{t("cmdov.yourCommands", "Your commands")}</h4>
+        <YourCommandsPanel squads={sanitizeSquadBook(state.squads)} />
       </div>
 
       {/* ---- MOVING -------------------------------------------------- */}

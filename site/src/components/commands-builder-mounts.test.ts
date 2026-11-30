@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
 const formations = read("./FormationsTab.tsx");
+const commandOverview = read("./CommandOverview.tsx");
 const warRoom = read("./BattleScene/WarRoom.tsx");
 const arena = read("./ArenaPanel.tsx");
 const guided = read("./tutorial/GuidedBattle.tsx");
@@ -28,6 +29,12 @@ describe("the builder stands on both named pages", () => {
     expect(warRoom.includes('data-testid="warroom-commands"')).toBe(true);
     expect(warRoom.includes("<YourCommandsPanel")).toBe(true);
     expect(arena.includes("onRenameSquad")).toBe(true);
+  });
+
+  test("the Command Center mounts it too (owner, Nov 30 2026 — Command Center or Formations)", () => {
+    expect(commandOverview.includes('data-testid="command-center-your-commands"')).toBe(true);
+    expect(commandOverview.includes("<YourCommandsPanel")).toBe(true);
+    expect(commandOverview.includes("sanitizeSquadBook(state.squads)")).toBe(true);
   });
 
   test("the tutorial gate mounts the same panel in the guided battle", () => {
