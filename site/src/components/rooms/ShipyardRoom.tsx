@@ -60,8 +60,11 @@
 //   · Ohya has no direction of his own in the voice cast table
 //     yet (voice-direction.ts) — the engine lends him the
 //     narrator's direction until casting gives him his own.
-//   · Tender art is owed for every race (shipArtUrl returns null) —
-//     a Tender on the cradle reads by name and specs, no invented art.
+//   · The Tender's FLAT art is still owed for every race (shipArtUrl
+//     returns null; no painting, no bake) — but her true 3D model now
+//     stands on the cradle for the Watchers, Draconians, Ashtar and
+//     Anunnaki (tender-wiring, Nov 30 2026); the Grays and Nephilim
+//     models are still on the bench. No invented flat art stands in.
 //   · Grays and Nephilim hull sets do not exist (shipArtUrl null) —
 //     ART OWED; the cradle reads the honest owed plate, no stand-ins.
 //   · The Lab's bench fits (beam turret / armor skirts / cargo pods
@@ -89,6 +92,7 @@ import { orderShipFn, contributeShipFn } from "../../game/api";
 import type { GameResult } from "../../game/api";
 import { allianceOf } from "../../game/war/alliances";
 import { raceHullOf } from "../../game/race-hulls";
+import { groundShipArt, shipModelSideArt } from "../../game/ground/buggy-skins";
 import { ensureSalvage, salvageItemLine } from "../../game/salvage";
 import { itemDisplayName } from "../../game/production";
 import { shipLoadoutRead } from "../../game/ship-loadout-read";
@@ -99,8 +103,10 @@ import { voiceEngine } from "../../game/voice/voice-engine";
 /** THE CRADLE STANDS — every race's own frigate as a true 3D model
  *  (Nov 29 2026 widening, Hans: "all the skins need to be added").
  *  The Watchers keep their proven v3 gold command ship; the other
- *  five races stand on their painted frigate GLBs. Other classes
- *  have no models yet and keep the flat road — named, not hidden. */
+ *  five races stand on their painted frigate GLBs. The tender
+ *  joined the cradle Nov 30 2026 (TENDER_MODEL_3D below); the other
+ *  classes have no models yet and keep the flat road — named, not
+ *  hidden. */
 const FRIGATE_MODEL_3D: Partial<Record<string, string>> = {
   watchers: "/art/ships/watcher-command-ship-3d.glb",
   grays: "/art/ships/grays-frigate-3d.glb",
@@ -108,6 +114,29 @@ const FRIGATE_MODEL_3D: Partial<Record<string, string>> = {
   anunnaki: "/art/ships/anunnaki-frigate-3d.glb",
   ashtar: "/art/ships/ashtar-frigate-3d.glb",
   draconians: "/art/ships/draconians-frigate-3d.glb",
+};
+
+/** THE TENDER STANDS (Nov 30 2026) — Hans's Rodin bakes, graded
+ *  from the files: the Watchers in ivory (the reduced game pick),
+ *  the Draconian ember-red, the Ashtar and Anunnaki in-family
+ *  straight off the temp-9 recipe. She has NO flat face — no
+ *  painting, no bake yet — so the model is her only face on the
+ *  cradle; her flat surfaces (ground, landed, lists) light up the
+ *  day her bearing masters are baked into SHIP_MODEL_ART. Grays +
+ *  Nephilim are still on the bench (their Rodin run is in flight)
+ *  — one line each here when their hulls land. */
+const TENDER_MODEL_3D: Partial<Record<string, string>> = {
+  watchers: "/art/ships/watchers-tender-3d.glb",
+  draconians: "/art/ships/draconians-tender-3d.glb",
+  ashtar: "/art/ships/ashtar-tender-3d.glb",
+  anunnaki: "/art/ships/anunnaki-tender-3d.glb",
+};
+
+/** The cradle's model table — class → race → her true model. A
+ *  class with no entry keeps the flat road. */
+const CRADLE_MODEL_3D: Partial<Record<ShipClass, Partial<Record<string, string>>>> = {
+  frigate: FRIGATE_MODEL_3D,
+  tender: TENDER_MODEL_3D,
 };
 
 /** Ohya's standing cut — the game's own hero body art (the same
@@ -170,7 +199,14 @@ export default function ShipyardRoom({
   const duration = shipBuildDurationMs(cls, 0, level);
   const hull = raceHullOf(race, cls);
   const needsAlliance = cls !== "scout";
-  const art = shipArtUrl(race, cls);
+  // THE FLAT FACE — the card portrait where a race carries one; where
+  // she does not (grays/nephilim card art was never painted), the
+  // hull's own baked model side stands in, and behind that the class's
+  // keyed ground painting — so a class with ANY true art never reads
+  // "portrait owed" at her own yard (ship-models build, Nov 29 2026).
+  // The tender's flat face is still owed (no painting, no bake) —
+  // her cradle stands on the 3D model alone (see TENDER_MODEL_3D).
+  const art = shipArtUrl(race, cls) ?? shipModelSideArt(cls, race) ?? groundShipArt(cls);
 
   const order = () => {
     if (!token) { setHint("Sign in to order ships."); return; }
@@ -228,9 +264,11 @@ export default function ShipyardRoom({
           race's own frigate stands on this cradle as a real 3D model
           when the wheel rests on her frigate; her flat art is the
           model's loading/failure face, and the other classes (no
-          models exist yet) keep the flat road. */}
+          models exist yet) keep the flat road. THE TENDER (Nov 30
+          2026): four races stand their graded Rodin hulls here too —
+          model only, no flat face exists for her yet. */}
       <CradleHull art={art} name={shipName(race, cls)} cls={cls}
-        modelUrl={cls === "frigate" ? (FRIGATE_MODEL_3D[race] ?? null) : null} />
+        modelUrl={CRADLE_MODEL_3D[cls]?.[race] ?? null} />
 
       {/* yard plate under the glass (Lab: left 50%, top 67.1%, w 58%) */}
       <p className="absolute left-1/2 top-[65.5%] w-[72%] -translate-x-1/2 text-center text-[13px] font-semibold text-teal-50/90"
@@ -377,7 +415,7 @@ function CradleHull({ art, name, cls, modelUrl }: { art: string | null; name: st
   return (
     <div className="absolute left-[8.8%] top-[10.8%] flex h-[52%] w-[58%] touch-none flex-col items-center justify-center"
       data-testid="shipyard-cradle" onPointerDown={onPointer("down")} onPointerMove={onPointer("move")} onPointerUp={onPointer("up")}>
-      {modelUrl && art ? (
+      {modelUrl ? (
         <div className="flex max-h-[82%] w-full items-center justify-center" data-testid="shipyard-cradle-model">
           <Suspense fallback={null}>
             <ModelStage3D

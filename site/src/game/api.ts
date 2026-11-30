@@ -1321,11 +1321,18 @@ const createGameFn = createServerFn({ method: "POST" }).validator(
     // adjutant — assigned staff, granted with the colony itself.
     grantAdjutantPosting(fresh, now);
     fresh.gameId = pending.gameId;
-    saves.games[pending.gameId!] = fresh;
+    // ADVANCE BEFORE ANSWERING: a brand-new colony must pass through
+    // engine.advance (which runs ensureHomeGround) before it is saved
+    // or answered, mirroring the founding-replay path above — otherwise
+    // the client receives a state with no home ground and walls at
+    // "Step onto the home ground".
+    const advancedPending = engine.advance(fresh, Date.now());
+    saves.games[pending.gameId!] = advancedPending;
     saves.activeGameId = pending.gameId!;
     recordFoundingKey(saves, data.foundingKey, pending.gameId!);
     await saveAccountSaves(accountId, saves);
-    return { ok: true, state: publicState(fresh), activeGameId: pending.gameId, username: accountId };
+    await attachEcology(advancedPending);
+    return { ok: true, state: publicState(advancedPending), activeGameId: pending.gameId, username: accountId };
   }
 
   // The Fall's slot is the story's own seat, not a colony — it never consumes
@@ -1341,12 +1348,18 @@ const createGameFn = createServerFn({ method: "POST" }).validator(
   // adjutant — assigned staff, granted with the colony itself.
   grantAdjutantPosting(st, now);
   st.gameId = gameId;
-  saves.games[gameId] = st;
+  // ADVANCE BEFORE ANSWERING: a brand-new colony must pass through
+  // engine.advance (which runs ensureHomeGround) before it is saved
+  // or answered, mirroring the founding-replay path above — otherwise
+  // the client receives a state with no home ground and walls at
+  // "Step onto the home ground".
+  const advanced = engine.advance(st, Date.now());
+  saves.games[gameId] = advanced;
   saves.activeGameId = gameId;
   recordFoundingKey(saves, data.foundingKey, gameId);
   await saveAccountSaves(accountId, saves);
-  await attachEcology(st);
-  return { ok: true, state: publicState(st), activeGameId: gameId, username: accountId };
+  await attachEcology(advanced);
+  return { ok: true, state: publicState(advanced), activeGameId: gameId, username: accountId };
 });
 
 // List game summaries only (never full state).
@@ -8062,7 +8075,15 @@ const beachheadOrderFn = createServerFn({ method: "POST" }).validator(
 ).handler(async ({ data }): Promise<GameResult> =>
   withColony(data.token, async (st, ctx) => {
     engine.ensureBeachheads(st, ctx.now);
-    const bh = (st.beachheads ?? []).find((b) => b.id === data.beachheadId);
+    // THE HOME SECTION (owner Nov 3 2026): the home record resolves
+    // beside the war list, exactly as turretPackDeployFn resolves it —
+    // an order addressed to the home ground must not die "No such
+    // beachhead" for standing on the player's own section.
+    engine.ensureHomeGround(st, ctx.now);
+    let bh = (st.beachheads ?? []).find((b) => b.id === data.beachheadId);
+    if (!bh && st.homeGround && st.homeGround.id === data.beachheadId) {
+      bh = st.homeGround;
+    }
     if (!bh) return { ok: false, error: "No such beachhead." };
     if (!st.troops) return { ok: false, error: "Found your colony and muster a garrison first." };
     // PRESENCE (layout §4.1): the actor's face is stamped HERE, from the

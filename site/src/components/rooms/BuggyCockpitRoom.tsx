@@ -26,6 +26,7 @@ import OperationsRoomShell from "../OperationsRoomShell";
 import type { GameState } from "../../game/types";
 import { BUGGY_COCKPIT_CUTS, ROOM_SHARED_ART, roomSkinResolution } from "../../game/rooms-art";
 import { WORLD_CONFIG_PUBLIC } from "../../game/world-config";
+import { requestGlobeWaypointOpen } from "../../game/globe-waypoint-store";
 
 /** The true 3D machine — lazy, so three.js loads only when her
  *  cockpit opens (the Cave's pattern). */
@@ -154,6 +155,14 @@ export default function BuggyCockpitRoom({
         <p className="mt-1 text-[12px] leading-snug text-white/65" style={shadow}>
           GET IN takes you to the ground where she stands and puts you in her seat — the wheel, the stick and FIRE are live in there. Stepping out leaves you at her side; the walk-up BOARD door by her hull is the other way in.
         </p>
+        {/* THE WIRE (Hans Nov 29 2026): the Globe is the buggy's big
+            waypoint map — the SAME Command Center opening as everywhere
+            (no cockpit-specific door). Set the waypoint on the floating
+            world and the wire brings you straight back to this seat. */}
+        <button type="button" data-testid="buggy-waypoint-door" onClick={() => requestGlobeWaypointOpen()}
+          className="mt-2 min-h-[44px] touch-manipulation bg-transparent text-left text-[12px] font-semibold text-amber-100/90 underline decoration-dotted underline-offset-4" style={shadow}>
+          Set waypoint — open the world →
+        </button>
       </div>
     </OperationsRoomShell>
   );

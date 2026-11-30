@@ -1794,6 +1794,20 @@ export function ensureHomeGround(state: GameState, now: number): void {
   const hg = state.homeGround;
   if (!Array.isArray(hg.bunkers)) hg.bunkers = [];
   if (!Array.isArray(hg.sectors)) hg.sectors = [];
+  // THE EMPTY SHELL (Nov 30 2026, wider ground-gate hunt): a scarred
+  // record that carries the field but no plots and no sectors is not a
+  // home ground — the ground view stands on nothing and every door
+  // that resolves it fails. Re-seed it whole, exactly as a missing
+  // record is seeded; a real record (plots standing) is never touched.
+  if (hg.bunkers.length === 0 && hg.sectors.length === 0 && state.race) {
+    state.homeGround = buildHomeGround({
+      colonyId: myColonyId(state),
+      colonyName: myColonyName(state),
+      worldId: state.gameId ?? "home",
+      now,
+    });
+    return;
+  }
   if (!Array.isArray(hg.columns)) hg.columns = [];
   if (typeof hg.columnSeq !== "number") hg.columnSeq = hg.columns.length;
   if (typeof hg.lastAdvanceAt !== "number") hg.lastAdvanceAt = now;

@@ -35,8 +35,11 @@ export default function ModelStage3D({
   modelUrl: string;
   /** Facing in degrees, owned by the room's drag-spin state. */
   facing: number;
-  /** The flat figure shown until the model stands (and if it can't). */
-  fallbackSrc: string;
+  /** The flat figure shown until the model stands (and if it can't).
+   *  Optional: a hull with no flat face at all (the tender — model
+   *  only) passes null; the stage then stands empty rather than
+   *  inventing a face, and a failed load leaves the stage bare. */
+  fallbackSrc?: string | null;
   alt?: string;
   className?: string;
   style?: CSSProperties;
@@ -206,11 +209,18 @@ export default function ModelStage3D({
   }, [modelUrl, autoTurnDegPerSec]);
 
   if (failed) {
+    if (!fallbackSrc) {
+      return (
+        <div className={className} style={{ ...style, position: "relative" }} aria-label={alt} role="img">
+          <div className="block w-full" style={{ aspectRatio: aspect }} />
+        </div>
+      );
+    }
     return <img src={fallbackSrc} alt={alt} draggable={false} className={className} style={style} />;
   }
   return (
     <div className={className} style={{ ...style, position: "relative" }} aria-label={alt} role="img">
-      {!ready && (
+      {!ready && fallbackSrc && (
         <img src={fallbackSrc} alt="" aria-hidden="true" draggable={false}
           className="block w-full" style={{ position: "absolute", inset: 0, height: "100%", objectFit: "contain" }} />
       )}
