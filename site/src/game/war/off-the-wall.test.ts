@@ -40,8 +40,8 @@ function ctx(partial: Partial<WallContext> = {}): WallContext {
 }
 
 describe("the corpus", () => {
-  test("the playbook board carries all 24 maxims, each with a magnified body", () => {
-    expect(WALL_MAXIMS.length).toBe(24);
+  test("the playbook board carries all 25 maxims, each with a magnified body", () => {
+    expect(WALL_MAXIMS.length).toBe(25);
     for (const m of WALL_MAXIMS) {
       expect(m.chalk.length).toBeGreaterThan(0);
       expect(m.body && m.body.length).toBeGreaterThan(m.chalk.length);
@@ -53,6 +53,26 @@ describe("the corpus", () => {
     expect(byId["clock-45"]).toBe("45 seconds to get your shit straight.");
     expect(byId["commitment"]).toBe("Casualties means commitment.");
     expect(byId["relief"]).toBe("Rescue is a maneuver, not a button.");
+    // The owner's tactical-advance maxim (Nov 1 2026) — his phrase
+    // "guts and the glory" stays intact, pinned exactly as it stands.
+    expect(byId["tactical-advance"]).toBe("Put a true tactical advance into it — take a bunker right, feel the guts and the glory.");
+  });
+
+  test("the clock maxims carry the true clock (owner Oct 21 2026: T+75/T+90 stands)", () => {
+    // 45/60 was the original pre-slowdown design; the engine runs first
+    // contact T+75, weapons T+90 (battle-scene-model.ts). The 45 in
+    // clock-45 is the unload WINDOW (touchdown T+30 → contact T+75),
+    // not a timestamp — it stays.
+    const byId = Object.fromEntries(WALL_MAXIMS.map((m) => [m.id, m]));
+    expect((byId["clock-45"].body ?? "").includes("FIRST CONTACT at T+75")).toBe(true);
+    expect(byId["first-blood-60"].chalk).toBe("Weapons live at ninety.");
+    expect((byId["first-blood-60"].body ?? "").includes("FIRST BLOOD AT T+90")).toBe(true);
+    for (const m of WALL_MAXIMS) {
+      expect((m.body ?? "").includes("T+45")).toBe(false);
+      expect((m.body ?? "").includes("T+60")).toBe(false);
+      expect(m.chalk.includes("T+45")).toBe(false);
+      expect(m.chalk.includes("T+60")).toBe(false);
+    }
   });
 
   test("field marks carry the Oct 11 doctrine additions", () => {

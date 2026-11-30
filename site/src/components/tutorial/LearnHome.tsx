@@ -1,14 +1,19 @@
-// LEARN HOME — the school's front door (War Room tab, next door to the
-// Wall). Every act of the whole-game tutorial listed with its PURPOSE, its
-// honesty label (fully guided / guided / lessons), and its state on this
-// device: done, part-done (resume where you stopped), or new. Starting the
-// battle act hands over to the guided scene (the tutorial host mounts it
+// LEARN HOME — the school's front door. It lives in two places now (owner,
+// Oct 17 2026 — the Learn door): the War Room's Learn tab, and the
+// shell-level Learn overlay the door button opens from anywhere. Every act
+// of the whole-game tutorial listed with its PURPOSE, its honesty label
+// (fully guided / guided / lessons), and its state on this device: done,
+// part-done (resume where you stopped), or new. Starting the battle act
+// hands over to the guided scene (the tutorial host mounts it
 // full-screen); the other acts ride as a card over the game while the
-// player does the steps on the real pages.
+// player does the steps on the real pages. Below the acts, the PLACES
+// section replays any place's first-visit walkthrough on demand.
+import { useEffect } from "react";
 import { useT } from "../i18n/I18n";
-import { isActComplete, recommendedAct, type ActLevel } from "../../game/tutorial/framework";
+import { isActComplete, placeWalked, recommendedAct, type ActLevel } from "../../game/tutorial/framework";
 import { TUT_ACTS } from "../../game/tutorial/acts";
-import { startTutorialAct, useTutorial } from "../../game/tutorial/ui-store";
+import { PLACES } from "../../game/tutorial/walkthroughs";
+import { replayWalkthrough, startTutorialAct, useTutorial } from "../../game/tutorial/ui-store";
 
 const LEVEL_LABEL: Record<ActLevel, string> = {
   full: "Fully guided — do it to advance",
@@ -16,11 +21,20 @@ const LEVEL_LABEL: Record<ActLevel, string> = {
   scripted: "Lessons — read at your pace",
 };
 
-export default function LearnHome() {
+export default function LearnHome({ focusActId }: { focusActId?: string | null }) {
   const t = useT();
   const { progress } = useTutorial();
   const next = recommendedAct(progress, TUT_ACTS);
   const tt = (key: string, fallback: string) => t(`tut.${key}`, fallback);
+
+  // A walkthrough's "Full lessons" deep link lands here: bring the act
+  // into view and ring it, so the player sees exactly where they were sent.
+  useEffect(() => {
+    if (!focusActId) return;
+    document
+      .querySelector(`[data-testid="learn-act-${focusActId}"]`)
+      ?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [focusActId]);
 
   return (
     <div data-testid="learn-home" className="space-y-3">
@@ -45,7 +59,13 @@ export default function LearnHome() {
           <article
             key={act.id}
             data-testid={`learn-act-${act.id}`}
-            className={`rounded-lg border p-3 ${isNext ? "border-amber-300/50 bg-amber-400/5" : "border-line bg-surf-3"}`}
+            className={`rounded-lg border p-3 ${
+              focusActId === act.id
+                ? "border-amber-300 bg-amber-400/10 ring-2 ring-amber-300/60"
+                : isNext
+                  ? "border-amber-300/50 bg-amber-400/5"
+                  : "border-line bg-surf-3"
+            }`}
           >
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h4 className="text-sm font-bold text-text-1">{tt(`${act.id}.title`, act.title)}</h4>
@@ -67,11 +87,45 @@ export default function LearnHome() {
                   ? tt("ui.replay", "Read it again")
                   : started
                     ? tt("ui.resume", "Resume")
-                    : act.id === "battle"
+                    : act.id === "battle" || act.id === "battle-mastery"
                       ? tt("ui.startBattle", "Start the guided battle")
                       : tt("ui.start", "Start")}
               </button>
             </div>
+          </article>
+        );
+      })}
+      <div className="pt-1">
+        <h3 className="text-sm font-bold text-text-1">🗺️ {tt("ui.placesTitle", "Place walkthroughs")}</h3>
+        <p className="mt-1 text-xs leading-snug text-text-3">
+          {tt(
+            "ui.placesIntro",
+            "Every place introduces itself the first time you enter it — purpose first, then what its things do. Walked a place and want the tour again? It's yours, any time, never a nag.",
+          )}
+        </p>
+      </div>
+      {PLACES.map((place) => {
+        const walked = placeWalked(progress, place.id);
+        return (
+          <article
+            key={place.id}
+            data-testid={`learn-place-${place.id}`}
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surf-3 p-3"
+          >
+            <div className="min-w-0">
+              <h4 className="text-sm font-bold text-text-1">{t(`walk.place.${place.id}.name`, place.name)}</h4>
+              <p className="text-[11px] font-semibold text-text-3">
+                {walked ? `✓ ${tt("ui.walked", "Walked")}` : tt("ui.new", "New")}
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid={`learn-replay-${place.id}`}
+              onClick={() => replayWalkthrough(place.id)}
+              className="min-h-[44px] rounded-lg border border-amber-300/50 bg-amber-400/15 px-4 text-sm font-bold text-amber-100 hover:bg-amber-400/25"
+            >
+              {walked ? tt("ui.walkAgain", "Walk me through again") : tt("ui.walkMe", "Walk me through")}
+            </button>
           </article>
         );
       })}

@@ -195,6 +195,14 @@ export const DEED_CATALOG: readonly HeroDeed[] = [
   { id: "hero_clean_march", tier: "t1", name: "Clean March", condition: "First march with zero corruption gain", engineHook: "warLedger + corruption diff", kind: "personal-threshold", unlocks: ["semira-revealer"], finiteTimeWeeks: 3 },
   { id: "hero_haul_10", tier: "t1", name: "The Supplier", condition: "10 supply hauls delivered", engineHook: "warLedger haul events", kind: "personal-threshold", unlocks: ["keeper-mend"], finiteTimeWeeks: 3 },
   { id: "hero_contribution_50", tier: "t1", name: "Contribution 50", condition: "contributionScore ≥ 50", engineHook: "engine contributionScore()", kind: "personal-threshold", unlocks: ["last-lecturer", "unwritten-answer"], finiteTimeWeeks: 3 },
+  // Owner 2026-10-23 — the intro-hero doctrine: a few heroes are won by
+  // simply accomplishing a few things, so a player holds one early, posts
+  // him, and starts enjoying comms — the craving does the recruiting for
+  // the rest. Vesper (Lab fit #3, appointed to Exploration) is the Lab's:
+  // raise the Lab to Tier 2 and he answers. Single-hero pool: the grant
+  // is automatic on completion (completeDeed), like every single-hero
+  // deed; his old signature (Five Marches) stays as an alternate.
+  { id: "hero_lab_tier_2", tier: "t1", name: "The Second Bench", condition: "Raise your Lab to Tier 2", engineHook: "building tier read (building-tiers.ts)", kind: "personal-threshold", unlocks: ["vesper-syllabus"], finiteTimeWeeks: 3 },
   // ---- T2 Veteran (~wk 4–8) ----
   { id: "hero_weeks_4", tier: "t2", name: "Four War Weeks", condition: "≥ 1 scored action in 4 war weeks", engineHook: "warLedger weekly participation", kind: "personal-threshold", unlocks: ["brother-candle"], finiteTimeWeeks: 8 },
   { id: "hero_capture_1", tier: "t2", name: "First Capture", condition: "1 capture (any world)", engineHook: "warLedger capture", kind: "personal-threshold", unlocks: [], finiteTimeWeeks: 8 },
@@ -202,18 +210,49 @@ export const DEED_CATALOG: readonly HeroDeed[] = [
   { id: "hero_escort_10", tier: "t2", name: "Ten Escorts", condition: "10 escorts / supply-lane protections", engineHook: "warLedger escort", kind: "personal-threshold", unlocks: [], finiteTimeWeeks: 8 },
   { id: "hero_comeback_1", tier: "t2", name: "The Turn", condition: "1 scored action under comeback multipliers (your side > 25% down)", engineHook: "warLedger + comeback flags", kind: "personal-threshold", unlocks: [], finiteTimeWeeks: 8 },
   { id: "hero_contribution_150", tier: "t2", name: "Contribution 150", condition: "contributionScore ≥ 150", engineHook: "engine contributionScore()", kind: "personal-threshold", unlocks: ["mahaway", "enlil"], finiteTimeWeeks: 8 },
-  { id: "hero_codex_scholar", tier: "t2", name: "Codex Scholar", condition: "20 Codices earned by deeds (revelationCounters.codicesEarnedByDeeds ≥ 20)", engineHook: "engine counter read", kind: "personal-threshold", unlocks: ["mahaway", "enlil"], finiteTimeWeeks: 8 },
+  { id: "hero_deed_scholar", tier: "t2", name: "Scholar of Deeds", condition: "5 deeds of the revelation family completed (counted from your hero deed ledger)", engineHook: "hero deed ledger count", kind: "personal-threshold", unlocks: ["mahaway", "enlil"], finiteTimeWeeks: 8 },
   // ---- T3 Legend (~1–3 months) ----
   { id: "hero_purify_5", tier: "t3", name: "Five Purifies", condition: "5 completed purifies (Phase-2 ability)", engineHook: "warLedger purify", kind: "personal-threshold", unlocks: [], finiteTimeWeeks: 12 },
   { id: "hero_first_of_cycle", tier: "t3", name: "First of the Cycle", condition: "A History-Book 'first' of a war cycle (personal completion)", engineHook: "History Book firsts ledger", kind: "history-first-with-twin", unlocks: ["semjaza"], finiteTimeWeeks: 12 },
   { id: "hero_climax_3", tier: "t3", name: "Climax Thrice", condition: "Scored contribution in 3 Climax windows", engineHook: "warLedger + goldenWindow flag", kind: "personal-threshold", unlocks: ["gadreel", "ohya", "enki", "ashtar-sheran", "tiamat", "j-rod"], finiteTimeWeeks: 12 },
   { id: "hero_contribution_400", tier: "t3", name: "Contribution 400", condition: "contributionScore ≥ 400", engineHook: "engine contributionScore()", kind: "personal-threshold", unlocks: [], finiteTimeWeeks: 12 },
-  { id: "hero_legend_codex", tier: "t3", name: "Legend Codex", condition: "40 Codices earned by deeds", engineHook: "engine counter", kind: "personal-threshold", unlocks: ["gadreel", "semjaza", "ohya", "enki", "ashtar-sheran", "tiamat", "j-rod"], finiteTimeWeeks: 12 },
+  { id: "hero_legend_deeds", tier: "t3", name: "Legend of Deeds", condition: "9 deeds of the revelation family completed (counted from your hero deed ledger)", engineHook: "hero deed ledger count", kind: "personal-threshold", unlocks: ["gadreel", "semjaza", "ohya", "enki", "ashtar-sheran", "tiamat", "j-rod"], finiteTimeWeeks: 12 },
   // ---- Vouch (not a week-window deed; earned trust, never bought) ----
   { id: "oracle_vouch:watchers", tier: "vouch", name: "Oracle's Vouch", condition: "Oracle attention `engaged` + favor ≥ published threshold", engineHook: "oracleRoster favor/attention", kind: "personal-threshold", unlocks: [], finiteTimeWeeks: null },
 ];
 
 export const DEED_BY_ID: Readonly<Record<string, HeroDeed>> = Object.fromEntries(DEED_CATALOG.map((d) => [d.id, d])) as Record<string, HeroDeed>;
+
+// ---- THE REVELATION DEED FAMILY + THE DEED-COUNT DEEDS ----------------------
+// Owner ruling 2026-10-23: "we can't have heroes earned by codices." The two
+// deeds that once read `revelationCounters.codicesEarnedByDeeds` (20 / 40
+// codices) are re-founded on DEED COMPLETION ITSELF: Scholar of Deeds and
+// Legend of Deeds complete when the colony has completed the requisite
+// number of the family's deeds, counted off the hero deed ledger
+// (hero-earn's deedCompleted). Codices remain a research currency; they no
+// longer stand anywhere in a hero's earn path.
+//
+// THE FAMILY is derived from the catalog, never a second list: every
+// non-vouch deed except the two deed-count deeds themselves (a counter
+// never counts itself or its twin). Today that is 16 deeds — the 6 Herald,
+// 6 substantive Veteran, and 4 substantive Legend deeds.
+// THRESHOLDS (owner's pen may re-price): the old 20/40 codices priced deeds
+// at the engine award table's 1–5 codices each (≈8 / ≈16 deed-equivalents);
+// the family holds only 16 deeds and 10 are fed by live state today
+// (the battle fold + injected contribution score, and the Lab's tier
+// read), the rest reading
+// counters whose streams land later (hauls, shields, escorts, purifies,
+// climaxes, History firsts). 5 = the full Herald set at Veteran pace;
+// 9 = every family deed the live game can feed today — the complete
+// reachable family — at Legend pace, keeping the old ≈1:2 ratio.
+export const DEED_COUNT_DEED_IDS: readonly string[] = ["hero_deed_scholar", "hero_legend_deeds"];
+export const DEED_COUNT_THRESHOLDS: Readonly<Record<string, number>> = {
+  hero_deed_scholar: 5,
+  hero_legend_deeds: 9,
+};
+export const REVELATION_DEED_FAMILY: readonly string[] = DEED_CATALOG.filter(
+  (d) => d.tier !== "vouch" && !DEED_COUNT_DEED_IDS.includes(d.id),
+).map((d) => d.id);
 
 // ============================================================================
 // §4 THE ROSTER — Wave-1 Watchers, owner-ratified (O1). Names, roles, and
@@ -239,7 +278,7 @@ export const HERO_DEFS: readonly HeroDef[] = [
       { id: "gadreel-blows-of-death", name: "The Blows of Death", action: "march", effect: "Offensive skills +15% strength on marches he leads (strength 0.15); he taught the world how a blow lands.", values: { strength: 0.15 } },
       { id: "gadreel-the-wall-holds", name: "The Wall Holds", action: "defense", effect: "Squad takes −15% damage while holding defense actions (damageReduction 0.15); the wall does not move.", values: { damageReduction: 0.15 } },
     ],
-    signatureDeed: "hero_legend_codex",
+    signatureDeed: "hero_legend_deeds",
     alternateDeeds: ["hero_climax_3"],
     oracleVouch: true,
   },
@@ -256,7 +295,7 @@ export const HERO_DEFS: readonly HeroDef[] = [
       { id: "semjaza-seventy-generations", name: "Seventy Generations", action: "defense", effect: "Squad takes −10% damage while holding defense actions (damageReduction 0.10); bound in the valleys, his guard never lapsed.", values: { damageReduction: 0.1 } },
     ],
     signatureDeed: "hero_first_of_cycle",
-    alternateDeeds: ["hero_legend_codex"],
+    alternateDeeds: ["hero_legend_deeds"],
     oracleVouch: true,
   },
   {
@@ -367,8 +406,8 @@ export const HERO_DEFS: readonly HeroDef[] = [
       { id: "vesper-knowledge-scout", name: "Knowledge Scout", action: "escort", effect: "+15% escort scoring; the route is already in the syllabus (scoring 0.15).", values: { scoring: 0.15 } },
       { id: "vesper-walking-fire", name: "Walking Fire", action: "march", effect: "March surprise damage −10% for the squad (damageReduction 0.10).", values: { damageReduction: 0.1 } },
     ],
-    signatureDeed: "hero_march_5",
-    alternateDeeds: [],
+    signatureDeed: "hero_lab_tier_2",
+    alternateDeeds: ["hero_march_5"],
     oracleVouch: true,
   },
   {
@@ -399,7 +438,7 @@ export const HERO_DEFS: readonly HeroDef[] = [
       { id: "ohya-first-giant", name: "The First Giant", action: "defense", effect: "+15% guard on defensive stands (strength 0.15); the line holds where he plants his feet.", values: { strength: 0.15 } },
       { id: "ohya-weight-of-firstborn", name: "Weight of the Firstborn", action: "march", effect: "Squad takes −10% damage on marches he leads (damageReduction 0.10).", values: { damageReduction: 0.1 } },
     ],
-    signatureDeed: "hero_legend_codex",
+    signatureDeed: "hero_legend_deeds",
     alternateDeeds: ["hero_climax_3"],
     oracleVouch: true,
   },
@@ -415,7 +454,7 @@ export const HERO_DEFS: readonly HeroDef[] = [
       { id: "mahaway-wings", name: "Wings of the Messenger", action: "march", effect: "Enemy effective guard −10% for his squad on marches (guardPenalty 0.10); he has seen how the story ends and says where it hurts.", values: { guardPenalty: 0.1 } },
       { id: "mahaway-the-question", name: "He Carried the Question", action: "shield", effect: "Shield assists +15% effectiveness (strength 0.15).", values: { strength: 0.15 } },
     ],
-    signatureDeed: "hero_codex_scholar",
+    signatureDeed: "hero_deed_scholar",
     alternateDeeds: ["hero_contribution_150"],
     oracleVouch: true,
   },
@@ -431,7 +470,7 @@ export const HERO_DEFS: readonly HeroDef[] = [
       { id: "enki-keeper-of-the-me", name: "Keeper of the Me", action: "capture", effect: "+15% capture contribution (scoring 0.15); he hands over the arts by which cities are taken and kept.", values: { scoring: 0.15 } },
       { id: "enki-the-warning", name: "The Warning", action: "shield", effect: "Shield assists +15% effectiveness (strength 0.15); he saved whom he could.", values: { strength: 0.15 } },
     ],
-    signatureDeed: "hero_legend_codex",
+    signatureDeed: "hero_legend_deeds",
     alternateDeeds: ["hero_climax_3"],
     oracleVouch: true,
   },
@@ -447,7 +486,7 @@ export const HERO_DEFS: readonly HeroDef[] = [
       { id: "enlil-lord-of-storm", name: "Lord of the Storm", action: "march", effect: "Offensive skills +15% strength on marches he joins (strength 0.15); the storm does not ask permission.", values: { strength: 0.15 } },
       { id: "enlil-flood-decree", name: "The Flood Decree", action: "capture", effect: "+10% power on captures (strength 0.10); what he decrees, the waters keep.", values: { strength: 0.1 } },
     ],
-    signatureDeed: "hero_codex_scholar",
+    signatureDeed: "hero_deed_scholar",
     alternateDeeds: ["hero_contribution_150"],
     oracleVouch: true,
   },
@@ -463,7 +502,7 @@ export const HERO_DEFS: readonly HeroDef[] = [
       { id: "ashtar-the-command-watches", name: "The Command Watches", action: "shield", effect: "Shield assists +15% effectiveness (strength 0.15); the fleet holds the sky so the ground can hold.", values: { strength: 0.15 } },
       { id: "ashtar-open-channel", name: "The Open Channel", action: "defense", effect: "Squad takes −10% damage while holding defense actions (damageReduction 0.10); his calm is a fortification.", values: { damageReduction: 0.1 } },
     ],
-    signatureDeed: "hero_legend_codex",
+    signatureDeed: "hero_legend_deeds",
     alternateDeeds: ["hero_climax_3"],
     oracleVouch: true,
   },
@@ -479,7 +518,7 @@ export const HERO_DEFS: readonly HeroDef[] = [
       { id: "tiamat-mother-of-monsters", name: "Mother of Monsters", action: "march", effect: "Offensive skills +15% strength on marches she leads (strength 0.15); her brood goes first and the world moves aside.", values: { strength: 0.15 } },
       { id: "tiamat-tablet-of-destinies", name: "The Tablet of Destinies", action: "capture", effect: "+15% capture contribution (scoring 0.15); she decides whose name the ground keeps.", values: { scoring: 0.15 } },
     ],
-    signatureDeed: "hero_legend_codex",
+    signatureDeed: "hero_legend_deeds",
     alternateDeeds: ["hero_climax_3"],
     oracleVouch: true,
   },
@@ -495,7 +534,7 @@ export const HERO_DEFS: readonly HeroDef[] = [
       { id: "jrod-far-descendant", name: "The Far Descendant", action: "march", effect: "Enemy effective guard −10% for his squad on marches (guardPenalty 0.10); he remembers this battle — it did not go well last time.", values: { guardPenalty: 0.1 } },
       { id: "jrod-repair-the-line", name: "Repair the Line", action: "shield", effect: "Shield assists +15% effectiveness (strength 0.15); he is here to fix what broke.", values: { strength: 0.15 } },
     ],
-    signatureDeed: "hero_legend_codex",
+    signatureDeed: "hero_legend_deeds",
     alternateDeeds: ["hero_climax_3"],
     oracleVouch: true,
   },

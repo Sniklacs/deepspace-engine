@@ -28,20 +28,34 @@ import { Icon } from "../icons";
 import { Tooltip } from "../Tooltip";
 import { JournalButton } from "../JournalButton";
 import { engineHelpers } from "../../game/client-utils";
-import { CRADLE_SLOTS, kitsHeld } from "../../game/cradle-slots";
-import { canForgeAlloy, alloyRecipeRaces } from "../../game/engine";
+import { enterPlace } from "../../game/tutorial/ui-store";
+import { homeGroundOf } from "../../game/home-ground";
+import { consumeReturnRequest, requestReturnToAvatar, returnRequestSnapshot, subscribeReturnRequests } from "../../game/presence-return";
+import { boardRequestSnapshot, consumeBoardRequest, subscribeBoardRequests, type BoardMachine } from "../../game/board-request";
+import { resolvePresence, presenceStandLine } from "../../game/presence";
+import { claimSurfaceDoor, releaseSurfaceDoor } from "../../game/surface-door";
+import { useRegisterControlSurface } from "../../game/windows/float-yield";
+import { CRADLE_SLOT_BY_ID, kitsHeld, nextAdvance } from "../../game/cradle-slots";
+import { MAX_DOMAIN_LEVEL } from "../../game/zones";
+import { canForgeAlloy, alloyRecipeRaces, type CraftKind } from "../../game/engine";
+import { devotionDoor } from "../../game/devotion-doors";
+import { requestDoorGuide } from "../../game/ground-mode";
 import { RACES, getRace } from "../../game/races";
 import { slotLabel } from "../../game/i18n";
 // The ONE date formatter: it pins `nu-latn`, so a Persian device cannot turn a
 // dated row into  ۱۴۰۵/۰۷/۰۶  — §11.4's "western digits only" promise.
-import { formatDate } from "../../game/i18n/format";
+import { formatDate, fmtDuration } from "../../game/i18n/format";
 // The render-time splitter: a translated VALUE whose numerals must each be their
 // own isolated run. `joinValue` is the same split for a string-only sink (a
 // `title=`), where there is no element to wrap.
 import { joinValue } from "../../game/i18n/split";
 import { ForgeDoor, ForgeRoom } from "../ForgeViews";
+import { BuildingTierCard } from "../BuildingTierCard";
+import { startBuildingTierFn } from "../../game/api";
 import CradleOverview, { type SpeedupKind } from "../CradleOverview";
+import CommandOverview from "../CommandOverview";
 import CradleScene from "../CradleScene";
+import HomeGroundPage from "../HomeGroundPage";
 import type { Tab } from "../../game/nav-slots";
 import SlotSheet from "../SlotSheet";
 import type { EarnedTimeTokenSizeId } from "../../game/time-tokens";
@@ -71,19 +85,9 @@ const HERO_ROLE_WORD: Record<string, string> = {
   econwar: "Econ war",
 };
 
-/** The next advance the stores can actually pay for, and what it costs. */
-function nextAdvance(state: GameState) {
-  const domains = CRADLE_SLOTS.filter((s) => s.domain);
-  const affordable = domains.find((s) => s.ready(state));
-  const pick = affordable ?? domains.reduce((a, b) => {
-    const ca = engineHelpers.deployCost(state, a.domain as DomainId);
-    const cb = engineHelpers.deployCost(state, b.domain as DomainId);
-    return ca.embers <= cb.embers ? a : b;
-  });
-  const domain = pick.domain as DomainId;
-  const cost = engineHelpers.deployCost(state, domain);
-  return { slot: pick, cost, affordable: !!affordable };
-}
+/** The next advance the stores can actually pay for, and what it costs.
+ *  The picker itself lives in game/cradle-slots.ts (`nextAdvance`) so its
+ *  classification — ready / short / complete — is unit-tested, not eyeballed. */
 
 export default function CradleScreen({
   state,
@@ -100,6 +104,8 @@ export default function CradleScreen({
   onOpenStore,
   onForgeRoll,
   onForgeMelt,
+  onRelicDraw,
+  onRelicRename,
   forgeBusy,
   onField,
   onLeaveHeight,
@@ -107,6 +113,10 @@ export default function CradleScreen({
   token,
   onAction,
   onNavigate,
+  onGoLabView,
+  onGoWorkshop,
+  onCommitSupplies,
+  onCraftExpedition,
 }: {
   state: GameState;
   now: number;
@@ -129,6 +139,10 @@ export default function CradleScreen({
    *  hands up a recipe id and a fresh request id and nothing else. */
   onForgeRoll: (recipeId: string, requestId: string) => void;
   onForgeMelt: (itemId: string) => void;
+  /** THE RELIC BARREL (owner, Oct 27 2026): server doors threaded to the
+   *  Forge room's barrel + naming, same discipline as the roll. */
+  onRelicDraw?: () => Promise<{ ok: boolean; relic?: { id: string }; error?: string } | undefined>;
+  onRelicRename?: (relicId: string, name: string) => Promise<{ ok: boolean; error?: string } | undefined>;
   forgeBusy: boolean;
   /** the Fall's front door (tab battles) */
   onField: () => void;
@@ -140,22 +154,169 @@ export default function CradleScreen({
   onAction: (fn: () => Promise<GameResult>, label: string) => void;
   /** open a nav tab from the colony scene's buildings (Lab, Barracks, …) */
   onNavigate: (tab: Tab) => void;
+  /** DEVOTION DOORS (owner, Nov 3 2026): land a Devotion task's tap on the
+   *  Lab view its work lives on — PlayPage owns the labViewRequest; the
+   *  door table is game/devotion-doors.ts. Absent → plain Lab tab. */
+  onGoLabView?: (view: "deploy" | "research") => void;
+  /** DEVOTION DOORS: land a craft task's tap on the Workshop bench inside
+   *  Exploration — PlayPage owns the benchRequest (kind null = the bench
+   *  itself). Absent → plain Exploration tab. */
+  onGoWorkshop?: (kind: CraftKind | null) => void;
+  /** COMMIT SUPPLIES (owner, Nov 24 2026): the Command Overview's
+   *  landed boxes commit a run again through the page's real launch
+   *  verb — PlayPage owns it (launchFn through act()). Absent → the
+   *  boxes carry no commit block. */
+  onCommitSupplies?: (zoneId: string, scientists: number) => void;
+  /** The commit flow's BUILD step for the overview's landed boxes —
+   *  PlayPage's craft verb (craftFn through act()). */
+  onCraftExpedition?: (kind: CraftKind, count: number) => Promise<unknown> | unknown;
 }) {
   const t = useT();
   const race = getRace(state.race!);
   const r = state.resources;
   const [sheet, setSheet] = useState<null | { kind: "slot" | "leader" | "hero" | "forge"; id: string }>(null);
   const close = () => setSheet(null);
+  // FIRST-VISIT WALKTHROUGH (owner 2026-10-17): the Forge is a place of its
+  // own inside this scene — opening its door in the Great Hall introduces
+  // it, once, through the school's gate (never at the prologue's height:
+  // the story owns the screen there).
+  useEffect(() => {
+    if (sheet?.kind === "forge") {
+      enterPlace("forge", { blocked: state.prologue?.stage === "height" });
+    }
+  }, [sheet, state.prologue?.stage]);
   // The Great Hall door (owner 2026-10-13): null = standing in the scene;
   // "top"/"shipyard" = inside the hall, at the overview / the shipyard berth.
   const [hall, setHall] = useState<null | "top" | "shipyard">(null);
+  // THE HOME GROUND door (owner Nov 3 2026): standing on the Cradle's own
+  // section land — the ground stage replaces the scene while open.
+  const [groundOpen, setGroundOpen] = useState(false);
+  // PRESENCE — RETURN TO AVATAR (Nov 9 2026): when the shell's
+  // return request names the home ground, this door opens. The
+  // request is consumed here so it can never replay.
+  useEffect(() => {
+    const open = () => {
+      const req = returnRequestSnapshot();
+      if (!req) return;
+      if (req.groundId === homeGroundOf(state)?.id) {
+        consumeReturnRequest(req.nonce);
+        setGroundOpen(true);
+      }
+    };
+    open();
+    return subscribeReturnRequests(open);
+  }, [state]);
+  // THE MACHINE DOOR (boarding fix, Nov 23 2026): a cockpit's GET
+  // IN named a machine standing on the home ground — open the
+  // ground with the board intent held for GroundView, which stands
+  // the player at her side and fires the mounting verb. Consumed
+  // here so it can never replay on a later plain visit.
+  const [boardIntent, setBoardIntent] = useState<BoardMachine | null>(null);
+  useEffect(() => {
+    const open = () => {
+      const req = boardRequestSnapshot();
+      if (!req) return;
+      if (req.groundId === homeGroundOf(state)?.id) {
+        consumeBoardRequest(req.nonce);
+        setBoardIntent(req.machine);
+        setGroundOpen(true);
+      }
+    };
+    open();
+    return subscribeBoardRequests(open);
+  }, [state]);
+  // ONE DOOR (owner, Nov 12 2026 — "Clean up the redundancy"): this
+  // scene stands its own door onto the home ground, and the shell's
+  // floating Return to Avatar used to render ON TOP of it whenever
+  // the avatar stood home — two pills, one job, one clipped. While
+  // this door slot stands uncovered (no Great Hall, no sheet, no
+  // ground stage over it), the scene CLAIMS the avatar's return
+  // (game/surface-door.ts): the floater keeps only its alerts, and
+  // the slot below carries the stand line and the door —
+  //   · avatar stands HOME: "Step onto the home ground" IS the
+  //     return — one button, the same verb path (this screen opens
+  //     the ground for a home return request either way);
+  //   · avatar stands on a FOREIGN ground: the slot stacks the
+  //     Return pill over the home door — two different grounds, two
+  //     honest labels, one column, never overlapping.
+  // When the hall or a sheet covers the slot, the claim lapses and
+  // the floater's button stands again, exactly as it always did.
+  const homeId = homeGroundOf(state)?.id ?? null;
+  const presenceView = resolvePresence({ presence: state.presence ?? null }, now);
+  const stand = presenceView.stand;
+  const standLine = presenceStandLine(presenceView, t);
+  const foreignStand = stand && homeId && stand.groundId !== homeId ? stand : null;
+  const doorSlotStands = !groundOpen && hall === null && sheet === null && homeId !== null;
+  const claimId = doorSlotStands ? (stand?.groundId ?? homeId) : null;
+  useEffect(() => {
+    if (!claimId) return;
+    claimSurfaceDoor(claimId);
+    return () => releaseSurfaceDoor(claimId);
+  }, [claimId]);
+  // FLOAT YIELD (owner 2026-11-13, window-priority): while the Return
+  // pill stands — the avatar abroad, this pill his one road back —
+  // the Cradle registers as a control surface, so standing floats
+  // (the first-visit Settings beat above all) YIELD instead of
+  // covering the pill. The drive convicted the beat standing on this
+  // pill (Nov 13 17:25): tapping the pill opened the Settings sheet.
+  // The beat is unconsumed while it hides; it stands again at the
+  // next clear Cradle stand, exactly its standing discipline.
+  useRegisterControlSurface(doorSlotStands && foreignStand ? "cradle-return" : null);
   // The scene art gave up entirely → the business becomes the page (fallback).
   const [sceneGone, setSceneGone] = useState(false);
   const adv = nextAdvance(state);
+  // The lab drives ONE program at a time (deployProgram's own gate): while a
+  // drive is in flight the advance bar is a status readout naming the running
+  // program — the Lab's deploy cards already hold this line ("the buttons say
+  // so instead of eating a tap and answering with a refusal toast").
+  const driving = state.programDeploy ?? null;
+  const drivingSlot = driving ? CRADLE_SLOT_BY_ID[driving.domain] : null;
+  const drivingLeftMs = driving ? engineHelpers.deployProgress(driving, now).remainingMs : 0;
+  // The locked bar's reason, when the refusal is money: the shortfall ledger
+  // for the pick (NEED · HAVE · SHORT per short purse). Null when the pick is
+  // not a money refusal (ready, driving, or complete) — those states carry
+  // their own lines below.
+  const advShortfall =
+    !driving && !adv.affordable && !adv.allMaxed
+      ? engineHelpers.advanceShortfall(t, state, adv.slot.domain as DomainId)
+      : null;
   const recipe = alloyRecipeRaces(state);
   const atHeight = state.prologue?.stage === "height";
   const squad = state.prologue?.squad ?? [];
   const heroes = (state.prologue?.heroes ?? []).filter((h) => squad.includes(h.id));
+
+  // DEVOTION DOORS (owner, Nov 3 2026 — "Click to Go"): a tap on an open
+  // Devotion task lands where the task is done. The door table is
+  // game/devotion-doors.ts (struck from the completion evidence); this only
+  // drives the shell's existing wires — the tab switch, PlayPage's Lab view
+  // request and Workshop bench request, and a scroll when the player is
+  // already home (the Cradle's own two tasks).
+  const goDevotionTask = (id: string) => {
+    const door = devotionDoor(id);
+    if (!door) return;
+    sound.click();
+    if (door.tab === "lab") {
+      if (onGoLabView) onGoLabView(door.view);
+      else onNavigate("lab");
+      return;
+    }
+    if (door.tab === "expeditions" && "bench" in door) {
+      if (onGoWorkshop) onGoWorkshop(door.bench);
+      else onNavigate("expeditions");
+      return;
+    }
+    if (door.tab === "colony") {
+      const sel =
+        door.anchor === "purify"
+          ? '[data-testid="cradle-purify"], [data-testid="status-strip"]'
+          : '[data-testid="advance-bar"]';
+      requestAnimationFrame(() => {
+        document.querySelector(sel)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+      return;
+    }
+    onNavigate(door.tab);
+  };
 
   // ---- B1 · the Act I plate (only at the height): the story's front door.
   // It rides ON the scene as an overlay card — its buttons are deliberate
@@ -207,6 +368,22 @@ export default function CradleScreen({
       <div className="home-columns space-y-3">
         <div className="space-y-3">
 
+          {/* ---- THE COMMAND OVERVIEW (owner, Nov 23 2026 — "I need a
+              fucking overview in the command center. I need to see what
+              the fuck's up."): the ONE board over the whole colony —
+              teams out, what landed and what it brought, every job
+              working or standing idle, the balance waiting at the Post,
+              raids and fights in flight. It takes the top of the Cradle
+              page, above the timer board; every line is a door. ------ */}
+          <CommandOverview
+            state={state}
+            now={now}
+            onNavigate={onNavigate}
+            onOpenTradingPost={() => onNavigate("market")}
+            onCommitSupplies={onCommitSupplies}
+            onCraftExpedition={onCraftExpedition}
+          />
+
           {/* ---- B2 · the Cradle overview (owner 2026-10-01: the name plate +
               its domain tiles moved to the Exploration page; the overview
               takes the top of the Cradle page) --------------------------- */}
@@ -216,6 +393,17 @@ export default function CradleScreen({
             timeTokens={timeTokens}
             onSpeedup={onSpeedup}
             onOpenAlliance={onOpenAlliance}
+          />
+
+          {/* ---- BUILDING TIERS (§4): the Cradle's own house card —
+              the trunk every other house's ladder hangs from. Its Go
+              button is meaningless here (this IS the Cradle), so the
+              forge card below carries the scroll-to-top Go. */}
+          <BuildingTierCard
+            state={state}
+            now={now}
+            buildingId="cradle"
+            onRaise={() => { if (token) onAction(() => startBuildingTierFn({ data: { token, buildingId: "cradle" } }), "build"); }}
           />
 
           {/* ---- B2b · the war band (owner 2026-10-02): join button when
@@ -250,27 +438,72 @@ export default function CradleScreen({
           />
 
           {/* ---- B3 · the advance bar (the screen's middle action) ---------- */}
+          {/* THE BAR TELLS THE TRUTH (owner finding, Nov 3 2026): four states,
+              four honest lines — DRIVING names the running program; READY
+              offers the pick; COMPLETE says every line stands at the cap
+              (a maxed account was told "Not yet — costs 145 Embers and 440
+              insight" while holding ~100k of both: the price was never the
+              refusal); SHORT names the shortfall as a ledger, NEED · HAVE ·
+              SHORT per short purse. The old single price-reason for every
+              refusal is gone. */}
           <div data-testid="advance-bar">
-            <ActionButton
-              full
-              size="md"
-              icon="gear"
-              label={
-                adv.affordable
-                  ? t("cradle.advanceTo", { slot: slotLabel(t, adv.slot), level: adv.slot.level(state) + 1 })
-                  : t("cradle.advance")
-              }
-              sub={t("cradle.advanceSub", {
-                embers: adv.cost.embers.toLocaleString(),
-                insight: adv.cost.insight.toLocaleString(),
-              })}
-              locked={!adv.affordable}
-              reason={t("cradle.advanceLocked", {
-                embers: adv.cost.embers.toLocaleString(),
-                insight: adv.cost.insight.toLocaleString(),
-              })}
-              onClick={() => setSheet({ kind: "slot", id: adv.slot.id })}
-            />
+            {driving && drivingSlot ? (
+              <ActionButton
+                full
+                size="md"
+                icon="gear"
+                label={t("cradle.advanceDriving", { slot: slotLabel(t, drivingSlot) })}
+                locked
+                reason={t("cradle.advanceDrivingSub", { time: fmtDuration(t, drivingLeftMs) })}
+              />
+            ) : (
+              <ActionButton
+                full
+                size="md"
+                icon="gear"
+                label={
+                  adv.affordable
+                    ? t("cradle.advanceTo", { slot: slotLabel(t, adv.slot), level: adv.slot.level(state) + 1 })
+                    : t("cradle.advance")
+                }
+                sub={t("cradle.advanceSub", {
+                  embers: adv.cost.embers.toLocaleString(),
+                  insight: adv.cost.insight.toLocaleString(),
+                })}
+                locked={!adv.affordable}
+                reason={
+                  adv.allMaxed
+                    ? t("cradle.advanceComplete", { cap: MAX_DOMAIN_LEVEL })
+                    : advShortfall
+                      ? t("cradle.advanceShortLead", { detail: advShortfall })
+                      : t("cradle.advanceLocked", {
+                          embers: adv.cost.embers.toLocaleString(),
+                          insight: adv.cost.insight.toLocaleString(),
+                        })
+                }
+                onClick={() => setSheet({ kind: "slot", id: adv.slot.id })}
+              />
+            )}
+            {/* The locked advance names its lack; the Go buttons walk to
+                whichever purse is short (owner, Oct 20 2026 — THE BUTTON
+                IS ALWAYS THERE: one line, then a Go). Insight is earned in
+                the Lab; Embers out on Expeditions. Only in the SHORT state:
+                a complete Cradle has no purse to walk to, and a driving lab
+                is short on time, not money. */}
+            {!driving && !adv.affordable && !adv.allMaxed && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {state.insight < adv.cost.insight && (
+                  <button type="button" onClick={() => { sound.click(); onNavigate("lab"); }} className="min-h-[44px] flex-1 rounded-xl border border-amber-300/40 bg-amber-400/15 px-3 py-2.5 text-sm font-bold text-amber-100 hover:bg-amber-400/25">
+                    {t("cradle.goLab", "Go to the Lab →")}
+                  </button>
+                )}
+                {r.embers < adv.cost.embers && (
+                  <button type="button" onClick={() => { sound.click(); onNavigate("expeditions"); }} className="min-h-[44px] flex-1 rounded-xl border border-amber-300/40 bg-amber-400/15 px-3 py-2.5 text-sm font-bold text-amber-100 hover:bg-amber-400/25">
+                    {t("cradle.goEmbers", "Go earn embers →")}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {/* ---- B4 · the status strip ------------------------------------- */}
@@ -295,6 +528,7 @@ export default function CradleScreen({
                 size="md"
                 variant="secondary"
                 icon="spark"
+                testid="cradle-purify"
                 label={t("cradle.purify")}
                 sub={
                   r.supplies < 10
@@ -312,7 +546,7 @@ export default function CradleScreen({
 
         <div className="space-y-3">
           {/* ---- B5 · Today's Devotion ------------------------------------- */}
-          <DevotionSection state={state} onClaim={onClaim} tokenGrant={tokenGrant} supplyGrant={supplyGrant} />
+          <DevotionSection state={state} onClaim={onClaim} tokenGrant={tokenGrant} supplyGrant={supplyGrant} onTaskGo={goDevotionTask} />
 
           {/* ---- B6 · the roster strip ------------------------------------ */}
           <Panel testid="roster-strip" className="space-y-2">
@@ -533,13 +767,109 @@ export default function CradleScreen({
               <div className="pointer-events-auto w-full max-w-xl">{actOne}</div>
             </div>
           )}
+          {/* THE HOME GROUND DOOR (owner Nov 3 2026): the Cradle scene is
+              the colony's inside; this door steps OUT onto its own
+              section land — real ground, real guns, no teleport: the
+              ground stage opens where the player already stands.
+              ONE DOOR (owner Nov 12 2026): while this slot stands it
+              also carries the presence stand line and — when the
+              avatar stands on a foreign ground — the Return pill,
+              stacked over the home door (see the claim above); the
+              shell's floating Return yields its line and button to
+              this slot, so the two never render on top of each other. */}
+          {/* SCENE PRIMARY (owner, Nov 14 2026 — "Step on the ground
+              is covering"): the slot used to stand as a wide column
+              centred over the picture's bottom middle — the door pill
+              owned the middle of the art at any pan/zoom. It now docks
+              at the stage's BOTTOM-LEFT corner as a compact stack: the
+              stand line a slim left-aligned chip, the doors compact
+              under it, nothing standing over the scene's middle. The
+              width cap keeps a long stand line wrapping inside the
+              left field, clear of the shell's right FAB rail (the
+              Nov 12 drive's "away 5 min" tail under the globe FAB
+              stays impossible). */}
+          <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex max-w-[calc(100%-7rem)] flex-col items-start gap-1.5">
+            {doorSlotStands && standLine && (
+              <p
+                data-testid="cradle-stand-line"
+                className="stand-chip text-left text-xs font-medium text-white/85"
+              >
+                {standLine}
+              </p>
+            )}
+            {doorSlotStands && foreignStand && (
+              <button
+                type="button"
+                data-testid="cradle-return-to-avatar"
+                onClick={() => { sound.click(); requestReturnToAvatar(foreignStand.groundId); }}
+                className="btn-primary-std pointer-events-auto flex items-center justify-center gap-2 rounded-lg border border-amber-300/50 bg-black/75 text-sm font-bold text-amber-100 shadow-lg backdrop-blur-sm"
+              >
+                <span aria-hidden="true">🧍</span>
+                {t("presence.return", "Return to your avatar")}
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="cradle-home-ground-door"
+              onClick={() => { sound.tab(); setGroundOpen(true); }}
+              className="btn-primary-std pointer-events-auto flex items-center justify-center gap-2 rounded-lg border border-emerald-300/40 bg-black/70 text-sm font-bold text-emerald-100 shadow-lg backdrop-blur-sm"
+            >
+              🥾 {t("cradle.homeGround.door", "Step onto the home ground")}
+            </button>
+          </div>
         </div>
       )}
       {sceneGone && (
         <div className="mx-auto w-full max-w-6xl px-3 py-3 sm:px-4">
           {actOne}
+          {/* The home-ground door survives the scene art failing — the
+              ground is a place, not a picture (owner Nov 3 2026). The
+              ONE DOOR claim rides here too (Nov 12 2026): the stand
+              line and, for a foreign stand, the Return pill stack over
+              the door in the same column. The column takes the stage
+              slot's shape (Nov 14 2026): a compact left-aligned stack,
+              never full-width buttons. */}
+          <div className="mt-3 flex flex-col items-start gap-1.5">
+            {doorSlotStands && standLine && (
+              <p
+                data-testid="cradle-stand-line"
+                className="stand-chip text-left text-xs font-medium text-white/85"
+              >
+                {standLine}
+              </p>
+            )}
+            {doorSlotStands && foreignStand && (
+              <button
+                type="button"
+                data-testid="cradle-return-to-avatar"
+                onClick={() => { sound.click(); requestReturnToAvatar(foreignStand.groundId); }}
+                className="btn-primary-std flex items-center justify-center gap-2 rounded-lg border border-amber-300/50 bg-black/75 text-sm font-bold text-amber-100 shadow-lg"
+              >
+                <span aria-hidden="true">🧍</span>
+                {t("presence.return", "Return to your avatar")}
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="cradle-home-ground-door-fallback"
+              onClick={() => { sound.tab(); setGroundOpen(true); }}
+              className="btn-primary-std flex items-center justify-center gap-2 rounded-lg border border-emerald-300/40 bg-black/70 text-sm font-bold text-emerald-100"
+            >
+              🥾 {t("cradle.homeGround.door", "Step onto the home ground")}
+            </button>
+          </div>
           <div className={actOne ? "mt-3" : undefined}>{business}</div>
         </div>
+      )}
+      {groundOpen && (
+        <HomeGroundPage
+          state={state}
+          token={token}
+          onAction={onAction}
+          boardIntent={boardIntent}
+          onBoardIntentSettled={() => setBoardIntent(null)}
+          onClose={() => { setGroundOpen(false); setBoardIntent(null); }}
+        />
       )}
       {hall !== null && !sceneGone && (
         <ColonyHall anchor={hall} onClose={() => setHall(null)}>
@@ -560,11 +890,37 @@ export default function CradleScreen({
           subtitle={t("forge.sub")}
           onClose={close}
         />
-        <ForgeRoom state={state} now={Date.now()} onRoll={onForgeRoll} onMelt={onForgeMelt} busy={forgeBusy} />
+        {/* The room stands in ONE sheet-body scroll, like every sibling
+            sheet — it used to render straight into the panel, which
+            never scrolls: everything below the panel's fold (the rack,
+            the tier card under it) was clipped away and unreachable by
+            touch (drive, 2026-10-24, 390×844: rack at y=1679 inside a
+            717px panel, tier card at y=2246, no gesture moved anything). */}
+        <div className="sheet-body">
+        <ForgeRoom state={state} now={Date.now()} onRoll={onForgeRoll} onMelt={onForgeMelt} busy={forgeBusy} onRelicDraw={onRelicDraw} onRelicRename={onRelicRename} />
+        {/* BUILDING TIERS (§7): the Forge's own house card, inside its
+            room. The trunk gate's Go scrolls back to the Cradle card
+            at the top of the colony page. */}
+        <div className="mt-3">
+          <BuildingTierCard
+            state={state}
+            now={now}
+            buildingId="forge"
+            onRaise={() => { if (token) onAction(() => startBuildingTierFn({ data: { token, buildingId: "forge" } }), "build"); }}
+            onGoCradle={() => {
+              close();
+              requestAnimationFrame(() => {
+                document.querySelector('[data-testid="tier-card-cradle"]')?.scrollIntoView({ behavior: "smooth", block: "start" });
+              });
+            }}
+          />
+        </div>
+        </div>
       </Sheet>
       {/* ---------------- the slot sheets (B2/B3/B7) ---------------- */}
       <SlotSheet
         state={state}
+        now={now}
         slot={sheet?.kind === "slot" ? (sheet.id as CradleSlotId) : null}
         onClose={close}
         onDeploy={(d) => { close(); onDeploy(d); }}
@@ -688,7 +1044,15 @@ function ColonyHall({
   }, [anchor]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      // NO DEATH-DODGE (owner Nov 6 2026): the sub-colony ground stands
+      // INSIDE this hall (CradleSubColonies → SubColonySectionPage), so
+      // an ungated Escape here was a tap-to-leave from anywhere on that
+      // ground — it closed the hall, the section page, and the fight
+      // with one key. Same one-line gate the three stage Return buttons
+      // carry: while a ground stands, Escape ANSWERS with the way
+      // home and nothing closes; off the ground, it closes the hall
+      // as it always did.
+      if (e.key === "Escape" && !requestDoorGuide()) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -707,7 +1071,12 @@ function ColonyHall({
       <div className="flex flex-none items-center gap-2 border-b border-line bg-surf-1 px-3 py-2">
         <button
           type="button"
-          onClick={onClose}
+          onClick={() => {
+            // NO DEATH-DODGE: the same registry gate as this hall's
+            // Escape — while a ground stands under the hall, the tap
+            // answers with the way home; off the ground, it leaves.
+            if (!requestDoorGuide()) onClose();
+          }}
           className="flex min-h-[44px] items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] font-semibold text-text-1 hover:bg-surf-4"
         >
           <span aria-hidden="true">←</span>
@@ -771,6 +1140,11 @@ export function timeTokenRefusalText(t: ReturnType<typeof useT>, key: string): s
       return t("time.refusedNoTokens");
     case "time.refusedSize":
       return t("time.refusedSize");
+    // THE TOKEN LOCK'S REFUSAL (owner ruling, Oct 24 2026): a spend attempted
+    // while the player's speed-ups are locked — named, in their language,
+    // with the way out (the Stash), never a bare "no".
+    case "time.refusedLocked":
+      return t("time.refusedLocked");
     // THE SELL HALF'S ONE REFUSAL (owner ruling signed 2026-09-27): the two sizes
     // the Devotion pays are never for sale. Registered here so the key has a real
     // call site the moment a sale surface exists — the store rows land with the
@@ -782,7 +1156,7 @@ export function timeTokenRefusalText(t: ReturnType<typeof useT>, key: string): s
   }
 }
 
-function DevotionSection({ state, onClaim, tokenGrant, supplyGrant }: { state: GameState; onClaim: () => void; tokenGrant?: Record<string, number> | null; supplyGrant?: number | null }) {
+function DevotionSection({ state, onClaim, tokenGrant, supplyGrant, onTaskGo }: { state: GameState; onClaim: () => void; tokenGrant?: Record<string, number> | null; supplyGrant?: number | null; /** DEVOTION DOORS (owner, Nov 3 2026): an open task row is a door — tap it and go where it's done. */ onTaskGo: (id: string) => void }) {
   const t = useT();
   const daily = state.daily;
   const list = daily?.list ?? [];
@@ -832,8 +1206,8 @@ function DevotionSection({ state, onClaim, tokenGrant, supplyGrant }: { state: G
               const def = DAILY_ITEM_BY_ID[id as keyof typeof DAILY_ITEM_BY_ID];
               const done = completed.includes(id);
               const banked = claimed.includes(id);
-              return (
-                <li key={id} className="flex min-h-tap items-center gap-3 rounded-xl bg-surf-3/50 px-3 py-2">
+              const inner = (
+                <>
                   <span
                     className={`w-4 text-center ${done ? "text-ember-soft" : "text-text-3"}`}
                     aria-hidden="true"
@@ -849,6 +1223,29 @@ function DevotionSection({ state, onClaim, tokenGrant, supplyGrant }: { state: G
                     ) : null}
                   </span>
                   <Bdi dir="ltr" className="num ms-auto text-[11px] text-text-3">+30 · +1 · +250 📦</Bdi>
+                </>
+              );
+              return (
+                <li key={id}>
+                  {done ? (
+                    <div className="flex min-h-tap items-center gap-3 rounded-xl bg-surf-3/50 px-3 py-2">{inner}</div>
+                  ) : (
+                    // CLICK TO GO (owner, Nov 3 2026): an open task is a door,
+                    // not a poster line — same row, same words, same reward
+                    // read, made a real button with the shell's hover lift
+                    // and the game's own "→" Go tail (cf. the advance bar's
+                    // Go buttons above). A finished task stays a plain row;
+                    // its next action is the Claim button below.
+                    <button
+                      type="button"
+                      data-testid={`devotion-go-${id}`}
+                      onClick={() => onTaskGo(id)}
+                      className="flex min-h-tap w-full items-center gap-3 rounded-xl bg-surf-3/50 px-3 py-2 text-start transition-colors hover:bg-surf-3"
+                    >
+                      {inner}
+                      <span className="text-[13px] text-text-3" aria-hidden="true">{"\u2192"}</span>
+                    </button>
+                  )}
                 </li>
               );
             })}

@@ -39,7 +39,7 @@ export function ResourcePill({
       aria-haspopup="dialog"
       aria-label={t("ribbon.pill", { label, value: shown })}
       onClick={onClick}
-      className="pill flex-none gap-1 border border-line bg-surf-2/80 text-text-2 hover:bg-surf-3"
+      className="pill h-tap flex-none gap-1 border border-line bg-surf-2/80 text-text-2 hover:bg-surf-3"
     >
       <Icon
         name={icon}

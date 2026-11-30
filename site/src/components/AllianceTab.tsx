@@ -18,9 +18,11 @@ import {
   type AllianceActivityKind,
   type AllianceRole,
 } from "../game/war/alliances";
-import { setJoinPolicyFn, setTitheFn } from "../game/api";
+import { setJoinPolicyFn, setTitheFn, startAllianceTierFn } from "../game/api";
+import { AllianceTierCard } from "./BuildingTierCard";
 import type { Tab } from "../game/nav-slots";
 import { AllianceHome, NoAlliance } from "./AlliancePanel";
+import DiplomacyPanel from "./DiplomacyPanel";
 import AllianceHallScene from "./AllianceHallScene";
 import { ActionButton } from "./ui/ActionButton";
 import { Bdi } from "./ui/Bdi";
@@ -52,6 +54,10 @@ export default function AllianceTab({
     return (
       <div className="mx-auto w-full max-w-3xl space-y-4 p-4 pb-24">
         <NoAlliance state={state} me={me} token={token} onAction={onAction} />
+        {/* DIPLOMACY (Nov 9 2026): a sovereign colony keeps a stance
+            book too — pacts and war status are not the war band's
+            property. The panel stands here as well as in the band. */}
+        <DiplomacyPanel state={state} token={token} onAction={onAction} />
       </div>
     );
   }
@@ -60,10 +66,22 @@ export default function AllianceTab({
       {/* THE ALLIANCE HALL SCENE (owner 2026-10-04): the war band's home as a
           place — a grandiose valley vista where the buildings ARE the
           navigation. The war band's business panels live below it. */}
-      <AllianceHallScene onNavigate={(tab) => onNavigate?.(tab)} />
+      <AllianceHallScene raceId={state.race} onNavigate={(tab) => onNavigate?.(tab)} />
       <AllianceHeader alliance={alliance} me={me} />
+      {/* BUILDING TIERS (§14): the Hall's own house card — the band's
+          house, raised by its leader, priced on the record itself. */}
+      <AllianceTierCard
+        state={state}
+        now={now}
+        alliance={alliance}
+        buildingId="alliance-hall"
+        onRaise={() => { if (token) void onAction(() => startAllianceTierFn({ data: { token, buildingId: "alliance-hall" } }), "build"); }}
+      />
       <ReverbFeed alliance={alliance} now={now} />
       <AllianceSettings alliance={alliance} me={me} token={token} onAction={onAction} />
+      {/* DIPLOMACY (Nov 9 2026): the stance book — pacts + war status
+          per world, the diplomat hero, leader-permission controls. */}
+      <DiplomacyPanel state={state} token={token} onAction={onAction} />
       <AllianceHome state={state} now={now} me={me} alliance={alliance} token={token} onAction={onAction} />
     </div>
   );
@@ -129,6 +147,9 @@ const KIND_ICON: Record<AllianceActivityKind, string> = {
   demoted: "📉",
   leadership: "👑",
   donated: "🎁",
+  "kitty-contributed": "🐷",
+  "kitty-granted": "🎁",
+  "kitty-distributed": "📤",
   "ship-built": "🚀",
   "rally-called": "📯",
   "rally-launched": "⚔️",
@@ -136,6 +157,7 @@ const KIND_ICON: Record<AllianceActivityKind, string> = {
   "rally-cancelled": "📯",
   policy: "⚙️",
   tithe: "⚙️",
+  "tier-raised": "🏛️",
   sacrifice: "🩸",
 };
 
@@ -154,7 +176,7 @@ function fmtAgo(at: number, now: number): string {
 function ReverbFeed({ alliance, now }: { alliance: Alliance; now: number }) {
   const entries = useMemo(() => allianceActivity(alliance), [alliance]);
   return (
-    <section className="rounded-xl border border-line bg-surf-2/40 p-4" data-testid="alliance-reverb">
+    <section className="rounded-xl border border-line bg-surf-2/40 dial-plate" data-testid="alliance-reverb">
       <h3 className="mb-1 flex items-center gap-1.5 text-[15px] font-semibold text-text-1">
         <Icon name="bell" size={15} aria-hidden="true" />
         Reverb
@@ -210,7 +232,7 @@ function AllianceSettings({
   const role = memberRole(alliance, me);
   const isOfficer = role === "leader" || role === "officer";
   const [hint, setHint] = useState<string | null>(null);
-  const [tithe, setTithe] = useState<string>(String(alliance.titheRate ?? 0));
+  const [tithe, setTithe] = useState<string>(alliance.titheRate ? String(alliance.titheRate) : "");
   const policy = alliance.joinPolicy ?? "apply";
 
   const guard = (): boolean => {
@@ -227,7 +249,7 @@ function AllianceSettings({
   };
 
   return (
-    <section className="rounded-xl border border-line bg-surf-2/40 p-4" data-testid="alliance-settings">
+    <section className="rounded-xl border border-line bg-surf-2/40 dial-plate" data-testid="alliance-settings">
       <h3 className="mb-3 flex items-center gap-1.5 text-[15px] font-semibold text-text-1">
         <Icon name="gear" size={15} aria-hidden="true" />
         War band settings
@@ -273,6 +295,7 @@ function AllianceSettings({
               min={0}
               max={100}
               value={tithe}
+              placeholder="0"
               onChange={(e) => setTithe(e.target.value)}
               aria-label="Shipyard tithe percent"
               data-testid="alliance-tithe-input"

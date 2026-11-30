@@ -3,10 +3,15 @@
 // itself is verified by the parent's live browser run.
 import { describe, expect, test } from "bun:test";
 import {
+  ALLIANCE_HALL_RACES,
   ALLIANCE_HOTSPOTS,
+  ALLIANCE_HOTSPOTS_BY_RACE,
+  SCENE_ART,
   TARGET_CLEAR_PX,
   WORLD_W,
   WORLD_H,
+  allianceHotspotsFor,
+  allianceSceneArtFor,
   clampPan,
   minZoom,
   scrollToTestid,
@@ -76,6 +81,46 @@ describe("ALLIANCE_HOTSPOTS", () => {
   test("ids are unique", () => {
     const ids = ALLIANCE_HOTSPOTS.map((h) => h.id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe("race-fit halls (Nov 22 2026)", () => {
+  test("every hall race resolves to its own stronghold panorama", () => {
+    for (const race of ALLIANCE_HALL_RACES) {
+      expect(allianceSceneArtFor(race)).toBe(`/art/alliance/scene-${race}.webp`);
+    }
+    // case/whitespace-tolerant, like the other race art resolvers
+    expect(allianceSceneArtFor(" Draconians ")).toBe("/art/alliance/scene-draconians.webp");
+  });
+  test("a race with no hall of its own falls back to the shared panorama", () => {
+    expect(allianceSceneArtFor("unbound")).toBe(SCENE_ART);
+    expect(allianceSceneArtFor("martians")).toBe(SCENE_ART);
+    expect(allianceSceneArtFor(null)).toBe(SCENE_ART);
+    expect(allianceSceneArtFor(undefined)).toBe(SCENE_ART);
+    expect(allianceSceneArtFor("")).toBe(SCENE_ART);
+  });
+  test("every hall race has a full hotspot map on the canvas", () => {
+    const wantIds = ALLIANCE_HOTSPOTS.map((h) => h.id).sort();
+    for (const race of ALLIANCE_HALL_RACES) {
+      const map = ALLIANCE_HOTSPOTS_BY_RACE[race];
+      expect(map).toBeDefined();
+      expect(map.map((h) => h.id).sort()).toEqual(wantIds);
+      for (const h of map) {
+        expect(h.x).toBeGreaterThan(-1);
+        expect(h.x).toBeLessThan(101);
+        expect(h.y).toBeGreaterThan(-1);
+        expect(h.y).toBeLessThan(101);
+        // re-seating moves seats, never destinations
+        const base = ALLIANCE_HOTSPOTS.find((b) => b.id === h.id);
+        expect(h.target).toBe(base!.target);
+      }
+    }
+  });
+  test("hotspots follow the art on screen", () => {
+    expect(allianceHotspotsFor("draconians", true)).toBe(ALLIANCE_HOTSPOTS_BY_RACE.draconians);
+    expect(allianceHotspotsFor("draconians", false)).toBe(ALLIANCE_HOTSPOTS);
+    expect(allianceHotspotsFor("unbound", true)).toBe(ALLIANCE_HOTSPOTS);
+    expect(allianceHotspotsFor(null, true)).toBe(ALLIANCE_HOTSPOTS);
   });
 });
 

@@ -34,7 +34,7 @@ const CHIP_POS: Record<CoachMarkId, string> = {
 
 export default function CoachMarks() {
   const t = useT();
-  const { progress } = useTutorial();
+  const { progress, run } = useTutorial();
   const next = nextCoachMark(progress);
 
   // "Appearance" is learned by actually changing the look (tint or global
@@ -50,7 +50,10 @@ export default function CoachMarks() {
     [],
   );
 
-  if (!next) return null;
+  // THE DOOR (spec D6a): while a tutorial act is running, the lesson card
+  // owns the player's attention — window-chrome hints stand down and
+  // resume when the act ends. Their order and persistence are untouched.
+  if (!next || (run && run.status === "active")) return null;
   const mark = COACH_MARKS[next];
   return (
     <div className="pointer-events-none absolute inset-0 z-[80]" aria-hidden={false}>

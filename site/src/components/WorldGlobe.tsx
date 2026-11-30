@@ -18,6 +18,7 @@
 // smoothed pinch/wheel zoom).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GameState, Zone } from "../game/types";
+import type { CraftKind } from "../game/engine";
 import type { KnownColony } from "../game/worldmap";
 import type { IncomingRaidAlert } from "../game/raid-protocol";
 import {
@@ -48,9 +49,23 @@ import {
   clampHiveCandidate,
   hiveMoveBlockers,
   hiveMoveCost,
+  homeSectionOf,
   meanAllyDistanceKm,
+  placedColoniesForState,
 } from "../game/hive-relocation";
+import {
+  DEFAULT_WORLD_SIZE,
+  judgePlacement,
+  sectionCentre,
+  sectionId,
+  sectionOfPosition,
+} from "../game/world-grid";
+import { hiveReadFor, type HiveStanding } from "../game/hive-templates";
+import { allianceOf } from "../game/war/alliances";
+import { crossingsOf } from "../game/crossings";
+import { defenseSystemsLevelOf } from "../game/turret-packs";
 import { racePortrait } from "./HeroCard";
+import SiteArt from "./SiteArt";
 import { useT } from "./i18n/I18n";
 import { playClick, playDeselect, playSelect, playWhoosh } from "../game/audio/ui-sounds";
 // WS5 — real day/night cycle (GLOBE WAVE 3): player-anchored subsolar point
@@ -97,10 +112,41 @@ import {
   stepFlight,
   type CameraFlight,
 } from "../game/world/camera-flights";
+import {
+  seedInertia,
+  stepInertia,
+  type InertiaState,
+} from "../game/world/camera-inertia";
+import {
+  startDescent,
+  stepDescent,
+  continueDescent,
+  type DescentState,
+  type DescentDestination,
+} from "../game/world/descent";
+import {
+  cloudCoverAt,
+  cloudDeckAlpha,
+  cloudPassWash,
+  CLOUD_BLOBS,
+  WATCHED_CLEARING_DEG,
+  type WatchedPoint,
+} from "../game/world/cloud-deck";
+import {
+  publishGlobeDescent,
+  readGlobeDescentMode,
+} from "../game/globe-descent-store";
+import {
+  setGlobeWaypoint,
+  type GlobeWaypointMode,
+} from "../game/globe-waypoint-store";
+import { colonyTabFor } from "../game/world/colony-tab";
+import { homeGroundOf } from "../game/home-ground";
+import { requestReturnToAvatar } from "../game/presence-return";
 // FRAME-TIME TELEMETRY (Phase 2, slice 14, spec §9): the world frame loop
 // feeds the rolling-window sampler AUTO's rung decisions are driven from.
 import { autoLadderTick, recordFrameTime } from "../game/graphics-quality-telemetry";
-import { effectiveDpr, resolveGraphicsLevel, subscribeGraphicsMode } from "../game/graphics-quality";
+import { budgetScale, effectiveDpr, resolveGraphicsLevel, subscribeGraphicsMode } from "../game/graphics-quality";
 // CRADLE ENTRY (Phase 2, slice 10): the tap→focus→hover→descend→inside→
 // ascend state machine (spec §10) — pure kernel; this file wires gestures
 // and the camera to it. Slice 11's module ids double as the ?module= URL
@@ -123,8 +169,10 @@ import { colonyMarkerName } from "../game/worldmap";
 // GLOBE BUILD (owner 2026-10-16): the X/Y coordinate grid + readouts, the
 // everything-index pull-down, and the site launch pad in the site sheet.
 import { formatCoords } from "../game/globe-coords";
+import { globeViewStore } from "../game/globe-view-store";
 import GlobeIndex from "./GlobeIndex";
 import SiteLaunchPad from "./SiteLaunchPad";
+import SiteStabilityRead from "./SiteStabilityRead";
 // MODULE OVERLAY (Phase 2, slice 11): buildings open as overlays over the
 // live world (spec §10) — the canvas never unmounts; the URL syncs via the
 // history API (?module=<id>). See ModuleOverlay.tsx for the pattern.
@@ -171,8 +219,12 @@ const TILT_MAX = 55;
 type ViewState = { spin: number; tilt: number; scale: number; targetScale: number };
 
 /** Snap-to-site request (owner 2026-10-04): center the globe on (lat, lon).
- *  `nonce` re-triggers the ease even for the same target (fresh tap). */
-export type GlobeFocusTarget = { lat: number; lon: number; nonce: number };
+ *  `nonce` re-triggers the ease even for the same target (fresh tap).
+ *  `layer` (Nov 24 2026): the caller may name the layer its destination
+ *  lives on — the landing forces that layer standing (persisted like any
+ *  toggle) so the flown-to place is actually in view, never hidden behind
+ *  a layer the player had toggled off. */
+export type GlobeFocusTarget = { lat: number; lon: number; nonce: number; layer?: GlobeLayerId };
 
 /** Spin/tilt that centers (lat, lon) on screen. From projectGlobe's math,
  *  spin = −lon centers the meridian; tilt = lat centers the latitude,
@@ -307,6 +359,35 @@ export function discBackingFor(diameterPx: number): number {
 let discCanvas: HTMLCanvasElement | null = null;
 let discCtx: CanvasRenderingContext2D | null = null;
 let discKey = "";
+/** Cache key of the disc content currently composited in discCanvas
+ *  (paint diet, Oct 24 2026 — see discCacheKeyFor). The composite is
+ *  ~250 texture-patch blits; it only needs to run when its inputs
+ *  actually changed, not on every rAF frame. */
+let discCacheKey = "";
+/** Sub-pixel pose quantum, in degrees, for the disc cache: at the
+ *  globe's limb, one quantum of spin/tilt moves the texture by at most
+ *  ~0.75 CSS px, so a cache hit at a nearby pose is visually identical
+ *  to a fresh composite. Clamped so tiny globes still cache and huge
+ *  ones still step smoothly. */
+export function discPoseQuantumDeg(radiusPx: number): number {
+  const r = Math.max(16, radiusPx);
+  return Math.min(0.5, Math.max(0.05, (0.75 / r) * (180 / Math.PI)));
+}
+/** The pose the disc is composited at for a given live pose — the
+ *  live pose snapped to the cache quantum, so cached content always
+ *  matches the key it is stored under. */
+export function discQuantizedPose(spinDeg: number, tiltDeg: number, radiusPx: number): { spin: number; tilt: number } {
+  const q = discPoseQuantumDeg(radiusPx);
+  return { spin: Math.round(spinDeg / q) * q, tilt: Math.round(tiltDeg / q) * q };
+}
+/** Identity of a composited disc: texture serial (content), backing
+ *  size (resolution), and the quantized pose cell. Same key = the disc
+ *  already in discCanvas is pixel-for-pixel what a recomposite would
+ *  produce (within the sub-pixel quantum), so the frame just blits it. */
+export function discCacheKeyFor(serial: number, backing: number, spinDeg: number, tiltDeg: number, radiusPx: number): string {
+  const q = discPoseQuantumDeg(radiusPx);
+  return `${serial}|${backing}|${Math.round(spinDeg / q)}|${Math.round(tiltDeg / q)}`;
+}
 /** backingPx / virtualPx for the current disc — the composite applies
  *  it as the disc context's transform so all disc math stays virtual. */
 let discScale = 1;
@@ -327,6 +408,12 @@ function ensureDiscCtx(diameterPx: number): CanvasRenderingContext2D | null {
 let worldTexture: HTMLCanvasElement | null = null;
 let worldTextureBaking = false;
 let worldTextureSkinKey = "";
+/** Monotonic serial of the world texture's CONTENT — bumped on every
+ *  assignment/reset so the disc cache (discCacheKeyFor) never serves a
+ *  disc composited from a stale texture. The race skin loads INTO the
+ *  same canvas after the procedural finish, so that onload assignment
+ *  bumps too. */
+let worldTextureSerial = 0;
 /** The world texture, baked off the frame loop on first need. Null until
  *  the bake lands — the render loop holds a land-colored disc meanwhile.
  *
@@ -342,6 +429,7 @@ function ensureWorldTexture(skinUrl: string | null): HTMLCanvasElement | null {
   if (worldTexture && worldTextureSkinKey === key) return worldTexture;
   if (worldTextureBaking && worldTextureSkinKey === key) return worldTexture;
   worldTexture = null;
+  worldTextureSerial++;
   worldTextureSkinKey = key;
   worldTextureBaking = true;
   // SLICED BAKE (Oct 13 2026): the texture bakes incrementally from a
@@ -366,6 +454,7 @@ function ensureWorldTexture(skinUrl: string | null): HTMLCanvasElement | null {
       const finish = () => {
         g.putImageData(new ImageData(baked.data, baked.width, baked.height), 0, 0);
         worldTexture = c;
+        worldTextureSerial++;
         tileDebugStatus.texture = "ready";
       };
       if (key) {
@@ -385,6 +474,7 @@ function ensureWorldTexture(skinUrl: string | null): HTMLCanvasElement | null {
             g.drawImage(tmp, 0, 0);
             g.globalAlpha = 1;
             worldTexture = c;
+            worldTextureSerial++;
             tileDebugStatus.texture = "ready";
           } catch {
             finish();
@@ -1071,6 +1161,38 @@ const TILE_LEVELS: TileLevel[] = [
 ];
 /** Deep-zoom detail tiles take over at LOW ALT and deeper. */
 export const TILE_DETAIL_SCALE = 6;
+
+/** CLOUD SPRITES (Hans Nov 29 2026): soft radial puffs for the fog-of-war
+ *  cloud deck, pre-rendered once at module level — the deck draws hundreds
+ *  per frame and must stay allocation-free. Four shades, picked by the
+ *  blob's seeded shade (cloud-deck.ts). */
+const cloudSprites: HTMLCanvasElement[] = [];
+function cloudSprite(shade: number): HTMLCanvasElement {
+  if (cloudSprites.length === 0 && typeof document !== "undefined") {
+    for (let s = 0; s < 4; s++) {
+      const c = document.createElement("canvas");
+      c.width = 128;
+      c.height = 128;
+      const cg = c.getContext("2d")!;
+      const light = 198 + s * 13;
+      const puff = (x: number, y: number, r: number, a: number) => {
+        const grad = cg.createRadialGradient(x, y, r * 0.12, x, y, r);
+        grad.addColorStop(0, `rgba(${light},${light + 5},${light + 12},${a})`);
+        grad.addColorStop(0.55, `rgba(${light - 14},${light - 9},${light - 2},${a * 0.6})`);
+        grad.addColorStop(1, "rgba(186,196,210,0)");
+        cg.fillStyle = grad;
+        cg.fillRect(x - r, y - r, r * 2, r * 2);
+      };
+      puff(64, 64, 60, 0.85);
+      puff(38, 52, 34, 0.6);
+      puff(90, 50, 30, 0.55);
+      puff(58, 86, 32, 0.5);
+      cloudSprites.push(c);
+    }
+  }
+  const idx = Math.min(3, Math.max(0, Math.floor(shade * 4)));
+  return cloudSprites[idx];
+}
 /** Ground tiles (L2) take over at the Z4 GROUND band edge. */
 export const TILE_GROUND_SCALE = 14;
 
@@ -1564,7 +1686,10 @@ export default function WorldGlobe({
   selectedPlanetId,
   onSelectPlanet,
   enterHomeNonce,
+  waypointNonce,
   onEnterArena,
+  onOpenWarRoom,
+  onOpenTradingPost,
   onEnterBeachhead,
   onRaidColony,
   onClaimHuskColony,
@@ -1572,6 +1697,9 @@ export default function WorldGlobe({
   onRallyRaid,
   onExploreSite,
   onLaunchExpedition,
+  onCraftSite,
+  onPrepareSite,
+  onOpenCircuitSite,
   fill,
 }: {
   state: GameState;
@@ -1582,6 +1710,14 @@ export default function WorldGlobe({
    *  already runs these flows from its own panels. Unwired = the button
    *  falls back to the honest "wires up in the linking pass" note. */
   onEnterArena?: () => void;
+  /** WAR ROOM SEARCH DOOR (owner's locked room, Oct 24 2026): the
+   *  everything-index gains a War Room row when the search names the
+   *  room; tapping it files the open request and switches to the
+   *  Arena host. Threaded from the World page. */
+  onOpenWarRoom?: () => void;
+  /** TRADING POST SEARCH DOOR: the everything-index gains a Trading
+   *  Post row when the search names it; threaded from the World page. */
+  onOpenTradingPost?: () => void;
   /** BEACHHEAD DOOR (Slice 1): the beachhead marker's sheet Enter goes to
    *  the full-screen Beachhead page (its own tab in play.tsx). */
   onEnterBeachhead?: () => void;
@@ -1596,6 +1732,17 @@ export default function WorldGlobe({
    *  to the hangar. Unwired = the pad doesn't render (the Explore door
    *  above it keeps its linking-pass behavior). */
   onLaunchExpedition?: (zoneId: string, scientists: number) => void;
+  /** The shortage pop-up's BUILD step on the site sheet's pad — the
+   *  page's craft verb. Unwired = the pop-up offers the bench door. */
+  onCraftSite?: (kind: CraftKind, count: number) => Promise<unknown> | unknown;
+  /** PREPARE WALKS (owner 2026-10-24): the pad's Prepare door — the host
+   *  walks the player to the Exploration Workshop bench for this site.
+   *  Unwired = the pad falls back to naming the shortfall in place. */
+  onPrepareSite?: (zoneId: string, scientists: number) => void;
+  /** CIRCUIT SIGNPOST (owner 2026-10-24): the site sheet's pad points to
+   *  the site's full description on the Circuit Map — one tap routes
+   *  there with the site's id carried along. Unwired = no button. */
+  onOpenCircuitSite?: (zoneId: string) => void;
   /** Hive relocation (owner 2026-10-04, WS-E): called with the picked
    *  lat/lon on confirm. Resolves with an inline error message, or null on
    *  success (Hans's UI rule — the button stays tappable and explains).
@@ -1608,6 +1755,11 @@ export default function WorldGlobe({
   /** SOLAR SYSTEM: bump the nonce to ease the zoom back into the home
    *  globe (the home planet sheet's "Enter" button). */
   enterHomeNonce?: number;
+  /** WAYPOINT MODE (Hans Nov 29 2026): bump the nonce to put the Globe
+   *  into waypoint-picking — the wire (play.tsx) raises it when a cockpit
+   *  asks for the floating world; a tap then sets the waypoint and the
+   *  host closes the Globe back to the seat the player left. */
+  waypointNonce?: number;
   /** THE WORLD STAGE (owner 2026-10-14): fill the parent stage edge to
    *  edge instead of the old 62dvh column height. The canvas already
    *  sizes itself from the wrap (ResizeObserver + the graphics ladder's
@@ -1618,7 +1770,13 @@ export default function WorldGlobe({
   const t = useT();
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const view = useRef<ViewState>({ spin: 24, tilt: 14, scale: 1, targetScale: 1 });
+  // THE ORIGIN LAW (owner 2026-10-24): the camera pose is the globe
+  // view store's own object, borrowed by identity — the frame loop
+  // mutates it in place, so the pose survives this component's unmount
+  // (every tab switch) and a return to the World finds the globe as it
+  // was left, never a reset globe. First-ever mount reads the store's
+  // default pose — the pose a first mount has always opened at.
+  const view = useRef<ViewState>(globeViewStore.view);
   const drag = useRef<{
     x: number; y: number; startX: number; startY: number; moved: boolean;
     lastT: number; velSpin: number; velTilt: number;
@@ -1667,9 +1825,19 @@ export default function WorldGlobe({
   // spin/tilt that centers (lat, lon); the render loop eases to it below.
   // Same render-time ref pattern as markersRef/layersOnRef above.
   const focusAnim = useRef<{ spin: number; tilt: number; nonce: number } | null>(null);
-  if (focusTarget && focusTarget.nonce !== focusAnim.current?.nonce) {
+  // THE ORIGIN LAW guard: a focus already consumed (its nonce is in
+  // the globe view store) must not re-fly when this component remounts
+  // — play.tsx / WorldMapView keep the last target alive across the
+  // World's unmount, and replaying it would throw away the restored
+  // pose. A genuinely new focus always carries a fresh nonce.
+  if (
+    focusTarget &&
+    focusTarget.nonce !== focusAnim.current?.nonce &&
+    focusTarget.nonce !== globeViewStore.focusNonce
+  ) {
     const target = focusViewTarget(focusTarget.lat, focusTarget.lon);
     focusAnim.current = { ...target, nonce: focusTarget.nonce };
+    globeViewStore.focusNonce = focusTarget.nonce;
   }
 
   // ---- CINEMATIC FLIGHTS (GEV) ----
@@ -1705,6 +1873,121 @@ export default function WorldGlobe({
     [],
   );
 
+  // ---- MOMENTUM (Hans Nov 29 2026) ----
+  // Post-flick inertia, stepped in the frame loop with the real frame dt —
+  // the shipped side-rAF fling (fixed 16 ms step, fixed per-frame decay)
+  // ran at different speeds on different displays; camera-inertia.ts
+  // carries the exact-integral kernel with the same feel at any rate.
+  const inertiaRef = useRef<InertiaState | null>(null);
+
+  // ---- STAGED DESCENT (Hans Nov 29 2026) ----
+  // The fall to a fight's door: FAST cruise in space, a DELIBERATELY SLOW
+  // descent, a low-orbit REST (the readout shows; the player chooses),
+  // then the cloud pass to the door. descent.ts carries the pure machine;
+  // this block drives it and publishes the destination + mode to
+  // globe-descent-store for the JOIN-crossing build to consume.
+  const descentRef = useRef<DescentState | null>(null);
+  const descentNonceRef = useRef(0);
+  const [descentUi, setDescentUi] = useState<DescentState | null>(null);
+  const descentControlRef = useRef<{ continue: () => void; abort: () => void } | null>(null);
+  const publishDescent = (d: DescentState | null) => {
+    publishGlobeDescent(
+      d ? { destination: d.destination, stage: d.stage, nonce: ++descentNonceRef.current } : null,
+    );
+  };
+  const startDescentTo = (destination: DescentDestination) => {
+    const v = view.current;
+    const target = focusViewTarget(destination.lat, destination.lon);
+    const d = startDescent(
+      { spin: v.spin, tilt: v.tilt, scale: v.scale },
+      { spin: target.spin, tilt: target.tilt },
+      destination,
+      readGlobeDescentMode(),
+    );
+    descentRef.current = d;
+    flightRef.current = null;
+    focusAnim.current = null;
+    inertiaRef.current = null;
+    setDescentUi(null);
+    // Pre-bake the destination's tiles like flyToPose does — L0 always,
+    // L1 for the low-orbit rest, L2 for the door at the bottom.
+    requestTileBake(destination.lat, destination.lon, 0, 1);
+    requestTileBake(destination.lat, destination.lon, 1, 1);
+    requestTileBake(destination.lat, destination.lon, 2, 1);
+    publishDescent(d);
+  };
+  const continueDescentNow = () => {
+    const d = descentRef.current;
+    if (!d) return;
+    const next = continueDescent(d);
+    if (next === d) return;
+    descentRef.current = next;
+    setDescentUi(null);
+    publishDescent(next);
+  };
+  const abortDescent = () => {
+    if (!descentRef.current) return;
+    descentRef.current = null;
+    setDescentUi(null);
+    publishGlobeDescent(null);
+  };
+  descentControlRef.current = { continue: continueDescentNow, abort: abortDescent };
+
+  // ---- WAYPOINT MODE (Hans Nov 29 2026) ----
+  // The Globe as the vehicles' big waypoint map. Entered through the ONE
+  // wire (the Command Center opening) when the wire raises waypointNonce;
+  // a tap sets the waypoint in globe-waypoint-store and the host closes
+  // the Globe back to the seat the player left. Modes: go-now /
+  // on-command (staged, holds for the go) picked on the banner;
+  // come-to-me is the banner's MY WAYPOINT action.
+  const [waypointMode, setWaypointMode] = useState(false);
+  const waypointModeRef = useRef(false);
+  const [waypointPick, setWaypointPick] = useState<GlobeWaypointMode>("go-now");
+  // The tap handler is a stable useCallback — it reads the pick from this
+  // mirror, never from the state it can't see fresh.
+  const waypointPickRef = useRef<GlobeWaypointMode>("go-now");
+  const chooseWaypointPick = (m: GlobeWaypointMode) => {
+    waypointPickRef.current = m;
+    setWaypointPick(m);
+  };
+  const exitWaypointMode = () => {
+    waypointModeRef.current = false;
+    setWaypointMode(false);
+  };
+  useEffect(() => {
+    if (waypointNonce === undefined) return;
+    waypointModeRef.current = true;
+    setWaypointMode(true);
+    setSelectedId(null);
+  }, [waypointNonce]);
+
+  // CLOUD DECK cover cache: cloudCoverAt is O(blobs) per blob, so the 240
+  // covers recompute only when the watched set changes (held ground,
+  // watched battles, the descent destination — those read CLEAR).
+  const cloudCoverCacheRef = useRef<{ key: string; covers: Float32Array } | null>(null);
+  const cloudCoversNow = (): Float32Array => {
+    const watched: WatchedPoint[] = [];
+    for (const m of markersRef.current) {
+      if (m.id === "home" || m.ref.kind === "colony") {
+        watched.push({ lat: m.lat, lon: m.lon, rDeg: WATCHED_CLEARING_DEG });
+      }
+    }
+    for (const f of battleFeedsRef.current) {
+      watched.push({ lat: f.lat, lon: f.lon, rDeg: WATCHED_CLEARING_DEG });
+    }
+    const d = descentRef.current;
+    if (d) watched.push({ lat: d.destination.lat, lon: d.destination.lon, rDeg: WATCHED_CLEARING_DEG });
+    const key = watched.map((w) => `${w.lat.toFixed(1)},${w.lon.toFixed(1)}`).join("|");
+    const cache = cloudCoverCacheRef.current;
+    if (cache && cache.key === key) return cache.covers;
+    const covers = new Float32Array(CLOUD_BLOBS.length);
+    for (let i = 0; i < CLOUD_BLOBS.length; i++) {
+      covers[i] = cloudCoverAt(CLOUD_BLOBS[i].lat, CLOUD_BLOBS[i].lon, watched);
+    }
+    cloudCoverCacheRef.current = { key, covers };
+    return covers;
+  };
+
   const [layersOn, setLayersOn] = useState<Record<GlobeLayerId, boolean>>(() => {
     const init = Object.fromEntries(GLOBE_LAYERS.map((l) => [l.id, l.defaultOn])) as Record<GlobeLayerId, boolean>;
     try {
@@ -1716,9 +1999,21 @@ export default function WorldGlobe({
     } catch { /* corrupted prefs → defaults */ }
     return init;
   });
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // THE ORIGIN LAW (owner 2026-10-24): the selection and the legend's
+  // openness are borrowed from the globe view store — initialised from
+  // it and written through on every change — so leaving the World for
+  // a module and coming back reopens the same site's sheet, with the
+  // legend as it was left. (The legend's layer toggles themselves
+  // already persist in localStorage below and are not duplicated.)
+  const [selectedId, setSelectedId] = useState<string | null>(() => globeViewStore.selectedId);
+  useEffect(() => {
+    globeViewStore.selectedId = selectedId;
+  }, [selectedId]);
   const [linkHint, setLinkHint] = useState<string | null>(null);
-  const [legendOpen, setLegendOpen] = useState(true);
+  const [legendOpen, setLegendOpen] = useState<boolean>(() => globeViewStore.legendOpen);
+  useEffect(() => {
+    globeViewStore.legendOpen = legendOpen;
+  }, [legendOpen]);
   // COORDINATE GRID (owner 2026-10-16): the X/Y graticule rides the globe
   // as its own furniture toggle (not a marker layer), default ON — the
   // grid is how places get names in chat. Persisted like the layers.
@@ -1738,6 +2033,9 @@ export default function WorldGlobe({
   }, []);
   // EVERYTHING-INDEX (owner 2026-10-16): the pull-down directory.
   const [indexOpen, setIndexOpen] = useState(false);
+  // The globe's own search bar shares the index's query (2026-10-19):
+  // one query, two fields (the bar on the globe, the field in the panel).
+  const [indexQuery, setIndexQuery] = useState("");
   // FOCUS PING: a raw-coordinate flight (chat chip / typed coords) has no
   // marker to select — the frame loop draws an expanding ring at the
   // landing point for a few seconds so the eye lands with the camera.
@@ -1784,6 +2082,10 @@ export default function WorldGlobe({
   const [hiveError, setHiveError] = useState<string | null>(null);
   const [hiveDone, setHiveDone] = useState<string | null>(null);
   const [hiveBusy, setHiveBusy] = useState(false);
+  /** HIVE TEMPLATE OVERLAY (Wave 5, Q5): the stamped formation drawn as
+   *  ghost standards on the globe — advice made visible, toggled by
+   *  the player from the home sheet. */
+  const [templateShown, setTemplateShown] = useState(false);
   const hivePickRef = useRef(hivePick);
   hivePickRef.current = hivePick;
 
@@ -1791,8 +2093,80 @@ export default function WorldGlobe({
    *  — shown inline on the home sheet, never a dead button. */
   const hiveBlockers = useMemo(() => hiveMoveBlockers(state, now), [state, now]);
 
+  /** THE HIVE READ (Wave 5): the alliance's stamped template against
+   *  the standings this map knows. Standings come from the placement
+   *  read (own home + own sub-colonies + known colonies at their map
+   *  sections). Loadout scaling uses each standing's Defense Systems
+   *  level where it is a PUBLIC read (Wave 5 wiring, Nov 9 2026):
+   *  the viewer's own real level, and foreign colonies' levels as
+   *  their last census reported them (defenses are public). A colony
+   *  whose level no probe ever reported carries null — the read
+   *  names it unknown and scales nothing for it, never a guess. */
+  const templateRead = useMemo(() => {
+    const alliance = allianceOf(state, state.gameId ?? "");
+    if (!alliance?.hiveStamp) return null;
+    const myLevel = defenseSystemsLevelOf(state);
+    const standings: HiveStanding[] = placedColoniesForState(state).map((c) => ({
+      colonyId: c.id,
+      ownerName: c.ownerName,
+      section: c.section,
+      defenseLevel: c.own ? myLevel : (c.defenseLevel ?? null),
+      // the placement read flags home AND own sub-colonies as `own`;
+      // a standing that is own but not the home colony IS a sub (Q8B)
+      isSubColony: !!c.own && c.id !== (state.gameId ?? ""),
+    }));
+    return hiveReadFor(alliance, standings);
+  }, [state]);
+
+  /** My own line for the home sheet: the stamped formation + my slot
+   *  and job when I stand in the geometry; the honest outside line
+   *  when I don't (free roam is legal — the sheet says so). */
+  const templateSummary = (() => {
+    if (!templateRead) return null;
+    const mine = templateRead.members.find((m) => m.colonyId === (state.gameId ?? ""));
+    if (mine?.slot) {
+      return t(
+        "worldglobe.hiveTemplateLine",
+        "{formation} — your slot: {job} ({section}). The template is advice; your ground is yours.",
+        {
+          formation: templateRead.formation.name,
+          job: mine.slot.jobName,
+          section: sectionId(mine.slot.section),
+        },
+      );
+    }
+    return t(
+      "worldglobe.hiveTemplateOutside",
+      "{formation} is stamped for your band — you stand outside its geometry. Free roam: legal, always.",
+      { formation: templateRead.formation.name },
+    );
+  })();
+
   const markers = useMemo(() => {
     const base = buildGlobeMarkers(state, now);
+    // THE TEMPLATE OVERLAY (Wave 5, Q5): ghost standards on the stamped
+    // formation's slots — a filled slot names its job + holder, an
+    // empty slot is an open invitation (never a claim on the ground).
+    if (templateShown && templateRead) {
+      for (const slot of templateRead.slots) {
+        const centre = sectionCentre(slot.section, DEFAULT_WORLD_SIZE);
+        base.push({
+          id: `hive-slot-${slot.section.col}x${slot.section.row}`,
+          layer: "alliance",
+          lat: centre.lat,
+          lon: centre.lon,
+          label: slot.standing
+            ? t("worldglobe.hiveSlotFilled", "{job} — {name}", { job: slot.jobName, name: slot.standing.ownerName })
+            : t("worldglobe.hiveSlotOpen", "Open slot — {job}", { job: slot.jobName }),
+          sublabel: sectionId(slot.section),
+          color: slot.job === "CORE" ? "#fbbf24" : "#94a3b8",
+          icon: "shield",
+          priority: 40,
+          pulse: false,
+          ref: { kind: "hiveSlot" },
+        });
+      }
+    }
     // The picked hive point rides the globe as a pulsing gold marker while
     // the confirmation panel is open.
     if (hiveCandidate) {
@@ -1811,7 +2185,7 @@ export default function WorldGlobe({
       });
     }
     return base;
-  }, [state, now, hiveCandidate]);
+  }, [state, now, hiveCandidate, templateShown, templateRead]);
   const counts = useMemo(() => countByLayer(markers), [markers]);
   markersRef.current = markers;
   // ORBIT DUST CLOUDS (slice 3): live battles → orbit feeds. Chorus-site
@@ -1831,13 +2205,42 @@ export default function WorldGlobe({
   // relocation re-anchors the phase on the next sun tick.
   homePosRef.current = currentHomeGlobePosition(state);
   const selected = useMemo(() => markers.find((m) => m.id === selectedId) ?? null, [markers, selectedId]);
+  // LOW-ORBIT READOUT data (Hans Nov 29 2026): the panel reads ONLY what
+  // the globe's data already carries — the battle feed for the descent's
+  // destination, or its marker. No health field exists on either today;
+  // the panel omits the row and the seam is flagged in the checkpoint.
+  const descentFeed = descentUi?.destination.kind === "battle"
+    ? battleFeeds.find((f) => f.id === descentUi.destination.id) ?? null
+    : null;
+  const descentMarker = descentUi && descentUi.destination.kind !== "battle"
+    ? markers.find((m) => m.id === descentUi.destination.id) ?? null
+    : null;
 
   // TAP-TO-FLY LANDING (owner 2026-10-16): an external focus request
   // (chat coordinate chip, typed coordinates) drops a ping at the point;
   // when a marker stands on that ground, its sheet opens — the fly-to
   // landing IS a place, with its actions (launch pad included) in reach.
+  // THE ORIGIN LAW guard: this landing is part of consuming a focus —
+  // a remount must not replay an already-consumed target's ping or
+  // overwrite the restored selection with the old flight's landing.
+  const focusLandedNonce = useRef(globeViewStore.focusNonce);
   useEffect(() => {
     if (!focusTarget) return;
+    if (focusTarget.nonce === focusLandedNonce.current) return;
+    focusLandedNonce.current = focusTarget.nonce;
+    // A caller that names its layer (the Chorus alert chip names
+    // "chorus") gets that layer standing on landing — the same force-on
+    // + persist as openHomeSheet — so the destination is in view even
+    // when the player had toggled the layer off.
+    if (focusTarget.layer) {
+      const layer = focusTarget.layer;
+      setLayersOn((prev) => {
+        if (prev[layer]) return prev;
+        const next = { ...prev, [layer]: true };
+        try { localStorage.setItem(LAYER_STORE_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+        return next;
+      });
+    }
     pingRef.current = { lat: focusTarget.lat, lon: focusTarget.lon, startedAt: Date.now() };
     let best: GlobeMarker | null = null;
     let bestD = 2.5; // degrees — a marker "on" the flown-to ground
@@ -1950,13 +2353,19 @@ export default function WorldGlobe({
     let w = 0, h = 0, dpr = 1;
     const resize = () => {
       const rect = wrap.getBoundingClientRect();
-      // GRAPHICS LADDER (spec §9): the DPR cap comes from the player's
-      // quality rung (cinematic 2 / balanced 1.5 / performance 1) — the
-      // renderer's main cost valve. The old flat 2.5 cap let a tablet
-      // push ~2.6× the pixels the ladder ever intended.
-      dpr = effectiveDpr(window.devicePixelRatio || 1, resolveGraphicsLevel());
       w = Math.max(1, rect.width);
       h = Math.max(1, rect.height);
+      // GRAPHICS LADDER (spec §9): the DPR read still comes through
+      // the ladder, but since the FULL RENDERING ruling (owner,
+      // Nov 8 2026) every rung's cap is the device-truth ceiling
+      // (2.625) — the ladder trades fx load, never resolution.
+      // THE PIXEL BUDGET (owner, Nov 9 2026) binds beneath the
+      // ladder: no rung can raise this canvas above the budget, and
+      // the top rung spends the full budget.
+      dpr = Math.min(
+        effectiveDpr(window.devicePixelRatio || 1, resolveGraphicsLevel()),
+        budgetScale(w, h),
+      );
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
     };
@@ -1983,6 +2392,14 @@ export default function WorldGlobe({
         sendCradleRef.current({ type: "PINCH_OUT" });
       } else if (zoomingIn && ce === "ASCENDING") {
         sendCradleRef.current({ type: "SPREAD" });
+      }
+      // DESCENT DWELL (Hans Nov 29 2026): at the low-orbit rest the wheel
+      // speaks to the descent, not the zoom — in = go down through the
+      // fog, out = pull back to a free camera.
+      if (descentRef.current?.stage === "low-orbit") {
+        if (e.deltaY < 0) descentControlRef.current?.continue();
+        else if (e.deltaY > 0) descentControlRef.current?.abort();
+        return;
       }
       v.targetScale = clampZoomScale(v.targetScale * (e.deltaY < 0 ? 1.12 : 0.89));
     };
@@ -2061,6 +2478,11 @@ export default function WorldGlobe({
       const flight = flightRef.current;
       if (flight && !drag.current) {
         const step = stepFlight(flight, dt);
+        // FLIGHT CLOCK (found defect, Nov 29 2026): stepFlight reads
+        // flight.elapsedS but nothing advanced it — every cinematic
+        // flight sat at ~0% of its path forever and `done` never fired.
+        // The kernel's contract is caller-managed elapsed; manage it.
+        flight.elapsedS = Math.min(flight.durationS, flight.elapsedS + dt);
         v.spin = step.pose.spin;
         v.tilt = step.pose.tilt;
         v.scale = step.pose.scale;
@@ -2093,6 +2515,44 @@ export default function WorldGlobe({
             cradleEaseRef.current = false;
             sendCradleRef.current({ type: "EASE_DONE" });
           }
+        }
+      }
+
+      // STAGED DESCENT (Hans Nov 29 2026): while a descent owns the
+      // camera it writes the pose outright — cruise fast, descent slow
+      // on purpose, low-orbit RESTS (the machine holds the pose until
+      // the player speaks), then the cloud pass to the door. A drag
+      // breaks the hold (pointer handlers); wheel/pinch speak to it at
+      // the rest (continue / pull back).
+      const dsc = descentRef.current;
+      if (dsc && !drag.current) {
+        const step = stepDescent(dsc, dt);
+        descentRef.current = step.state;
+        v.spin = step.pose.spin;
+        v.tilt = step.pose.tilt;
+        v.scale = step.pose.scale;
+        v.targetScale = step.pose.scale;
+        lastInteract.current = ms; // ambient drift never fights the fall
+        if (step.stageChanged) publishDescent(step.state);
+        if (step.atLowOrbit) setDescentUi(step.state);
+        else if (step.state.stage === "door") setDescentUi((u) => (u ? null : u));
+      }
+
+      // MOMENTUM (Hans Nov 29 2026): a flicked globe keeps its spin and
+      // settles by exact exponential damping — the same feel at any
+      // frame rate (camera-inertia.ts). Guards are the shipped fling's:
+      // no inertia in the solar system, none once tile detail owns the
+      // view, and never while a flight / ease / descent owns the camera.
+      const inr = inertiaRef.current;
+      if (inr && !drag.current && !flightRef.current && !focusAnim.current && !descentRef.current) {
+        if (isSystemDominant(v.scale) || v.scale >= TILE_DETAIL_SCALE) {
+          inertiaRef.current = null;
+        } else {
+          const step = stepInertia(inr, dt);
+          inertiaRef.current = step.active ? step.next : null;
+          v.spin += step.dSpin;
+          v.tilt = Math.max(-TILT_MAX, Math.min(TILT_MAX, v.tilt + step.dTilt));
+          lastInteract.current = ms;
         }
       }
 
@@ -2283,46 +2743,68 @@ export default function WorldGlobe({
         const D = Math.ceil(R * 2);
         const dg = ensureDiscCtx(D);
         if (dg && discCanvas) {
-          // Virtual disc units -> bounded backing (see ensureDiscCtx):
-          // every draw below (clear, patches, limb mask) is in D units.
-          dg.setTransform(discScale, 0, 0, discScale, 0, 0);
-          dg.clearRect(0, 0, D, D);
-          dg.fillStyle = "#3d5a3f"; // land-colored base under the patches
-          dg.fillRect(0, 0, D, D);
-          const cols = WORLD_PATCH_COLS, rows = WORLD_PATCH_ROWS;
-          const pw = tex.width / cols, ph = tex.height / rows;
-          const patchAng = (360 / cols) * (Math.PI / 180);
           const dc = D / 2;
-          for (let r = 0; r < rows; r++) {
-            const lat = 90 - (r + 0.5) * (180 / rows);
-            for (let c = 0; c < cols; c++) {
-              const lon = -180 + (c + 0.5) * (360 / cols);
-              const p = projectGlobe(lat, lon, v.spin, v.tilt);
-              if (!p.visible) continue;
-              // Exactly 1.0x the projected size, width corrected by cos(lat)
-              // for uniform texel density. Oversizing stretches content and
-              // shifts it, drawing a hard edge at every patch boundary.
-              const cosLat = Math.max(0.15, Math.cos((lat * Math.PI) / 180));
-              const sPxW = patchAng * R * cosLat;
-              const sPxH = patchAng * R;
-              dg.drawImage(
-                tex, c * pw, r * ph, pw, ph,
-                dc + p.x * R - sPxW / 2,
-                dc + p.y * R - sPxH / 2,
-                sPxW,
-                sPxH,
-              );
+          // PAINT DIET (Oct 24 2026, freeze-hunt census): the composite
+          // below is ~250 texture-patch blits + a full-disc mask, and it
+          // re-ran on EVERY rAF frame — the census keyed it at 88% of
+          // all canvas blits on an idle World page (~7,500 blits/s,
+          // ~35 Mpx/s, main thread longtask-blocked ~20-40% at desktop
+          // scale; on a phone budget this is the hard-freeze class).
+          // The composite's inputs change slowly: texture content
+          // (serial), backing size, and pose. Cache the composited disc
+          // and recomposite only when the pose crosses a sub-pixel
+          // quantum cell (discPoseQuantumDeg) or the content/backing
+          // changes; every other frame just blits the cached disc.
+          // The composite is drawn at the QUANTIZED pose so the cache
+          // content matches its key; every overlay below (ice caps,
+          // graticule, night, lights, rim, markers) still draws with
+          // the live pose each frame — the player sees the same art
+          // and the same motion, the disc texture stepping by less
+          // than a pixel at a time under the idle drift.
+          const cacheKey = discCacheKeyFor(worldTextureSerial, discCanvas.width, v.spin, v.tilt, R);
+          if (cacheKey !== discCacheKey) {
+            discCacheKey = cacheKey;
+            const qp = discQuantizedPose(v.spin, v.tilt, R);
+            // Virtual disc units -> bounded backing (see ensureDiscCtx):
+            // every draw below (clear, patches, limb mask) is in D units.
+            dg.setTransform(discScale, 0, 0, discScale, 0, 0);
+            dg.clearRect(0, 0, D, D);
+            dg.fillStyle = "#3d5a3f"; // land-colored base under the patches
+            dg.fillRect(0, 0, D, D);
+            const cols = WORLD_PATCH_COLS, rows = WORLD_PATCH_ROWS;
+            const pw = tex.width / cols, ph = tex.height / rows;
+            const patchAng = (360 / cols) * (Math.PI / 180);
+            for (let r = 0; r < rows; r++) {
+              const lat = 90 - (r + 0.5) * (180 / rows);
+              for (let c = 0; c < cols; c++) {
+                const lon = -180 + (c + 0.5) * (360 / cols);
+                const p = projectGlobe(lat, lon, qp.spin, qp.tilt);
+                if (!p.visible) continue;
+                // Exactly 1.0x the projected size, width corrected by cos(lat)
+                // for uniform texel density. Oversizing stretches content and
+                // shifts it, drawing a hard edge at every patch boundary.
+                const cosLat = Math.max(0.15, Math.cos((lat * Math.PI) / 180));
+                const sPxW = patchAng * R * cosLat;
+                const sPxH = patchAng * R;
+                dg.drawImage(
+                  tex, c * pw, r * ph, pw, ph,
+                  dc + p.x * R - sPxW / 2,
+                  dc + p.y * R - sPxH / 2,
+                  sPxW,
+                  sPxH,
+                );
+              }
             }
+            // Limb mask — soft planetary edge.
+            dg.globalCompositeOperation = "destination-in";
+            const mask = dg.createRadialGradient(dc, dc, dc * 0.7, dc, dc, dc);
+            mask.addColorStop(0, "rgba(0,0,0,1)");
+            mask.addColorStop(0.8, "rgba(0,0,0,1)");
+            mask.addColorStop(1, "rgba(0,0,0,0)");
+            dg.fillStyle = mask;
+            dg.fillRect(0, 0, D, D);
+            dg.globalCompositeOperation = "source-over";
           }
-          // Limb mask — soft planetary edge.
-          dg.globalCompositeOperation = "destination-in";
-          const mask = dg.createRadialGradient(dc, dc, dc * 0.7, dc, dc, dc);
-          mask.addColorStop(0, "rgba(0,0,0,1)");
-          mask.addColorStop(0.8, "rgba(0,0,0,1)");
-          mask.addColorStop(1, "rgba(0,0,0,0)");
-          dg.fillStyle = mask;
-          dg.fillRect(0, 0, D, D);
-          dg.globalCompositeOperation = "source-over";
           g.drawImage(discCanvas, cx - dc, cy - dc, D, D);
         }
       } else {
@@ -2523,6 +3005,30 @@ export default function WorldGlobe({
         g.restore();
       }
 
+      // 10b — CLOUD DECK (Hans Nov 29 2026): the fog of war's face. Cloud
+      // cover sits over ground the player can't see into; watched/held
+      // ground reads clear (cloud-deck.ts carries the law, cloudCoversNow
+      // the watched set). Drawn UNDER the markers: markers are what the
+      // commander knows — the clouds hide the ground itself, not his
+      // knowledge of it.
+      {
+        const deckA = cloudDeckAlpha(v.scale);
+        if (deckA > 0.003) {
+          const covers = cloudCoversNow();
+          for (let i = 0; i < CLOUD_BLOBS.length; i++) {
+            const b = CLOUD_BLOBS[i];
+            const a = deckA * covers[i] * 0.85;
+            if (a < 0.01) continue;
+            const p = projectGlobe(b.lat, b.lon, v.spin, v.tilt);
+            if (!p.visible) continue;
+            const r = Math.max(6, R * Math.sin((b.rDeg * Math.PI) / 180) * (0.55 + 0.45 * p.z));
+            g.globalAlpha = a;
+            g.drawImage(cloudSprite(b.shade), cx + p.x * R - r, cy + p.y * R - r, r * 2, r * 2);
+          }
+          g.globalAlpha = 1;
+        }
+      }
+
       // 11 — markers
       const projected: ScreenMarker[] = [];
       // WS5: night factor in view space per marker, keyed by marker object
@@ -2608,9 +3114,17 @@ export default function WorldGlobe({
           g.arc(s.sx, s.sy, Math.max(4, pr), 0, Math.PI * 2);
           g.stroke();
         }
-        // CRADLE ENTRY (slice 10): the home marker is the entry door — its
-        // touch target is min 44px (spec §10), bigger than the 40px default.
-        const hitR = m.id === "home" ? Math.max(22, base + 8) : isBeachhead ? 32 : Math.max(20, base + 8);
+        // TOUCH FLOOR (Button Law): every marker's hit disc is at least
+        // 44px across — home set the precedent (spec §10), the dust clouds
+        // and planets already floored at 22px radius, and plain site
+        // markers sat at 40px across until the 2026-10-19 sweep.
+        // GLYPH COVER (flow red 2.8, 2026-10-22): the disc must also cover
+        // the DRAWN sprite — the arena and the Chorus heart blit at
+        // 52–68px across, so a 22px disc left the sprite's outer half
+        // dead to taps a player could see land. Disc = max(44px floor,
+        // glyph half-size + slack, the beachhead's standing 32).
+        const floorR = Math.max(22, base + 8);
+        const hitR = Math.max(floorR, iconSize / 2 + 4, isBeachhead ? 32 : 0);
         screenPos.current.set(m.id, { x: s.sx, y: s.sy, r: hitR });
         // label pill for the selected marker
         if (isSel) {
@@ -2648,6 +3162,12 @@ export default function WorldGlobe({
           g.fillText(m.label, px, py);
         }
       }
+
+      // TEST HOOK (StarMap __planets precedent): the live marker hit
+      // positions ride the canvas element so driven checks can aim at a
+      // marker the way a player's eye does, instead of sampling blind
+      // fractions of the disc. Read-only; no behavior change.
+      (canvas as unknown as { __markers?: typeof screenPos.current }).__markers = screenPos.current;
 
       // FOCUS PING (owner 2026-10-16): a raw-coordinate landing (chat
       // chip / typed coords) draws an expanding ring + crosshair for a
@@ -2742,6 +3262,32 @@ export default function WorldGlobe({
         }
       }
 
+      // 11c-pre — CLOUD DECK, region face (Hans Nov 29 2026): the same
+      // fog-of-war deck on the flat map, crossfading with the morph. The
+      // descent's low-orbit rest and the whole cloud pass live at these
+      // scales — the deck the player falls through is THIS one.
+      if (morphT > 0) {
+        const deckA = cloudDeckAlpha(v.scale) * morphT;
+        if (deckA > 0.003) {
+          const covers = cloudCoversNow();
+          const ppdDeck = R / 90;
+          const cosLatDeck = Math.cos((focusLL.lat * Math.PI) / 180);
+          ctx.save();
+          for (let i = 0; i < CLOUD_BLOBS.length; i++) {
+            const b = CLOUD_BLOBS[i];
+            const a = deckA * covers[i] * 0.85;
+            if (a < 0.01) continue;
+            const dx = wrapLon180(b.lon - focusLL.lon) * cosLatDeck * ppdDeck;
+            const dy = (b.lat - focusLL.lat) * ppdDeck;
+            const r = Math.max(8, b.rDeg * ppdDeck);
+            if (dx < -r || dx > w + r || dy < -r || dy > h + r) continue;
+            ctx.globalAlpha = a;
+            ctx.drawImage(cloudSprite(b.shade), cx + dx - r, cy + dy - r, r * 2, r * 2);
+          }
+          ctx.restore();
+        }
+      }
+
       // 11c — COLONY SKINS (Hans, Oct 11 2026): LOD settlement art on the
       // flat map. The globe icon markers fade with the morph; these fade in
       // to replace them — far (Z2) → near (Z3) → ground (Z4). Each skin is a
@@ -2804,6 +3350,19 @@ export default function WorldGlobe({
             ctx.fillText(m.label, px, py - 1);
             ctx.restore();
           }
+        }
+      }
+
+      // 11d — CLOUD PASS WASH (Hans Nov 29 2026): inside the deck the
+      // whole frame fogs over — the handoff at the bottom of the fall
+      // happens in this white, so the eye never catches the seam where
+      // the ground view takes over. cloudPassWash is 0 outside the deck
+      // band (scales 9.5–14), so this costs nothing elsewhere.
+      {
+        const wash = cloudPassWash(v.scale);
+        if (wash > 0.003) {
+          ctx.fillStyle = `rgba(228,233,240,${wash.toFixed(3)})`;
+          ctx.fillRect(0, 0, w, h);
         }
       }
 
@@ -2901,6 +3460,60 @@ export default function WorldGlobe({
             ctx.fill();
             ctx.restore();
           }
+        }
+
+        // MY CROSSINGS (owner, Nov 13 2026 — "I don't see my ship
+        // crossing over to the Nephilim planet — like a probe does"):
+        // the probe's own visual language, in amber — the same dashed
+        // arc, ridden not by a survey dot but by a ship mark on the
+        // curve's tangent. One shared read (game/crossings.ts) feeds
+        // this and the shell's transit line: solo flight, raid
+        // parties out and home, rally jumps.
+        for (const cx of crossingsOf(stateRef.current, Date.now())) {
+          const fp = sysPositions.find((p) => p.serverId === cx.fromWorldId);
+          const tp2 = sysPositions.find((p) => p.serverId === cx.toWorldId);
+          if (!fp || !tp2 || fp === tp2) continue;
+          const prog = cx.progress;
+          const mx = (fp.x + tp2.x) / 2, my = (fp.y + tp2.y) / 2;
+          const ox = mx - sunX, oy = my - sunY;
+          const ol = Math.hypot(ox, oy) || 1;
+          const bow = Math.hypot(tp2.x - fp.x, tp2.y - fp.y) * 0.22;
+          const qx = mx + (ox / ol) * bow, qy = my + (oy / ol) * bow;
+          ctx.save();
+          ctx.strokeStyle = `rgba(251,191,36,${0.65 * sysT})`;
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([4, 5]);
+          ctx.beginPath();
+          ctx.moveTo(fp.x, fp.y);
+          ctx.quadraticCurveTo(qx, qy, tp2.x, tp2.y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const u = 1 - prog;
+          const ix = u * u * fp.x + 2 * u * prog * qx + prog * prog * tp2.x;
+          const iy = u * u * fp.y + 2 * u * prog * qy + prog * prog * tp2.y;
+          // The curve's tangent at prog — the ship's nose rides it.
+          const txv = 2 * u * (qx - fp.x) + 2 * prog * (tp2.x - qx);
+          const tyv = 2 * u * (qy - fp.y) + 2 * prog * (tp2.y - qy);
+          const ang = Math.atan2(tyv, txv);
+          const pulse = prog >= 1 ? 1 + 0.35 * Math.sin(time * 5) : 1;
+          ctx.translate(ix, iy);
+          ctx.rotate(ang);
+          ctx.shadowBlur = 8;
+          ctx.shadowColor = "#f59e0b";
+          ctx.fillStyle = `rgba(251,191,36,${sysT})`;
+          ctx.beginPath();
+          ctx.moveTo(6.5 * pulse, 0);
+          ctx.lineTo(-4.5 * pulse, 3.4 * pulse);
+          ctx.lineTo(-2.6 * pulse, 0);
+          ctx.lineTo(-4.5 * pulse, -3.4 * pulse);
+          ctx.closePath();
+          ctx.fill();
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = `rgba(255,251,235,${sysT})`;
+          ctx.beginPath();
+          ctx.arc(0.6, 0, 1.5 * pulse, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
         }
 
         // Foreign planets + selection rings + labels.
@@ -3132,6 +3745,17 @@ export default function WorldGlobe({
     lastInteract.current = performance.now();
     // GEV cancelFlight reflex: grabbing the camera kills any cinematic flight.
     flightRef.current = null;
+    // MOMENTUM + DESCENT (Hans Nov 29 2026): a grab kills leftover
+    // inertia, and kills a descent still MOVING (cruise / descent /
+    // cloud-pass — same reflex as flights). At the low-orbit REST or the
+    // door a tap alone doesn't break the hold; a real drag does
+    // (onPointerMove's pan-away rule).
+    inertiaRef.current = null;
+    const dscDown = descentRef.current;
+    if (dscDown && dscDown.stage !== "low-orbit" && dscDown.stage !== "door") {
+      descentRef.current = null;
+      publishGlobeDescent(null);
+    }
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.current.size === 2) {
       // PINCH BEGINS — right here, in the pointer stream. Seed the distance
@@ -3191,7 +3815,17 @@ export default function WorldGlobe({
         } else if (zoomingIn && ce === "ASCENDING") {
           sendCradleRef.current({ type: "SPREAD" });
         }
-        v.targetScale = clampZoomScale(v.targetScale * (dist / pinch.current.d));
+        // DESCENT DWELL (Hans Nov 29 2026): at the low-orbit rest a
+        // spread goes down through the fog and a pinch-in pulls back —
+        // the cradle's own gestures, spoken to the descent. While any
+        // descent stage owns the camera the pinch never writes zoom.
+        const dscPinch = descentRef.current;
+        if (dscPinch?.stage === "low-orbit") {
+          if (dist > pinch.current.d + 3) descentControlRef.current?.continue();
+          else if (dist < pinch.current.d - 3) descentControlRef.current?.abort();
+        } else if (!dscPinch) {
+          v.targetScale = clampZoomScale(v.targetScale * (dist / pinch.current.d));
+        }
       }
       pinch.current = { d: dist };
       const pd = drag.current;
@@ -3206,6 +3840,9 @@ export default function WorldGlobe({
     const dx = e.clientX - d.x;
     const dy = e.clientY - d.y;
     if (Math.abs(e.clientX - d.startX) + Math.abs(e.clientY - d.startY) > 6) d.moved = true;
+    // DESCENT DWELL: a real drag at the low-orbit rest pans away — the
+    // hold breaks, the same rule as the cradle's HOVERING pan-away.
+    if (d.moved && descentRef.current?.stage === "low-orbit") descentControlRef.current?.abort();
     if (!d.moved) return;
     lastInteract.current = performance.now();
     const v = view.current;
@@ -3305,6 +3942,33 @@ export default function WorldGlobe({
         }
         return;
       }
+      // WAYPOINT MODE (Hans Nov 29 2026): while the banner is up a tap
+      // PLACES the waypoint — a dust cloud, a marker, or bare ground —
+      // and nothing else. Setting it publishes to globe-waypoint-store;
+      // the wire (play.tsx) hears the set and closes the Globe back to
+      // the seat the player left. A missed tap (open space) keeps the
+      // mode up for another try.
+      if (waypointModeRef.current) {
+        let placed: { lat: number; lon: number; siteId: string | null } | null = null;
+        const cloud = bandForScale(view.current.scale) === "Z1" ? hitTestDust(e.clientX, e.clientY) : null;
+        if (cloud) {
+          placed = { lat: cloud.lat, lon: cloud.lon, siteId: cloud.id };
+        } else {
+          const hitId = hitTest(e.clientX, e.clientY);
+          const m = hitId ? markersRef.current.find((mk) => mk.id === hitId) : undefined;
+          if (m) placed = { lat: m.lat, lon: m.lon, siteId: m.id };
+          else {
+            const pt = tapToGlobe(e.clientX, e.clientY);
+            if (pt) placed = { lat: pt.lat, lon: pt.lon, siteId: null };
+          }
+        }
+        if (placed) {
+          setGlobeWaypoint({ ...placed, mode: waypointPickRef.current });
+          exitWaypointMode();
+          playSelect();
+        }
+        return;
+      }
       // SOLAR SYSTEM: out here, taps choose planets — never globe markers.
       // The jump gate gets its own sheet (the next saga's door).
       if (isSystemDominant(view.current.scale)) {
@@ -3337,10 +4001,12 @@ export default function WorldGlobe({
             sendCradleRef.current({ type: "TAP_ELSEWHERE" });
           }
           playSelect();
-          const target = focusViewTarget(cloud.lat, cloud.lon);
-          // CINEMATIC FLIGHT: dive to the battle in one eased motion —
-          // spin, tilt, and zoom arrive together (GEV flyTo feel).
-          flyToPose(target.spin, target.tilt, bandCenter("Z3"));
+          // STAGED DESCENT (Hans Nov 29 2026): a tapped battle is a fall,
+          // not a flight — fast cruise, slow weighty descent, the
+          // low-orbit REST with its readout, then (on the player's word)
+          // the cloud pass to the fight's door. The destination publishes
+          // to globe-descent-store for the JOIN crossing to consume.
+          startDescentTo({ id: cloud.id, kind: "battle", lat: cloud.lat, lon: cloud.lon });
           return;
         }
       }
@@ -3448,26 +4114,15 @@ export default function WorldGlobe({
     if (isSystemDominant(view.current.scale)) return;
     if (view.current.scale >= TILE_DETAIL_SCALE) return;
     if (Math.abs(d.velSpin) > 30 || Math.abs(d.velTilt) > 30) playWhoosh();
-    // FLING CEILING (Oct 14 2026): a hard deliberate flick tops out around
-    // ~700°/s; anything beyond that is gesture noise (a misread pinch, a
-    // coalesced-event burst), not intent. Clamp so inertia can never explode.
-    const FLING_MAX = 900;
-    let vs = Math.max(-FLING_MAX, Math.min(FLING_MAX, d.velSpin));
-    let vt = Math.max(-FLING_MAX, Math.min(FLING_MAX, d.velTilt));
-    const tick = () => {
-      if (drag.current) return;
-      // A fling started on the globe must die when the view crosses into the
-      // flat map — otherwise the ground keeps spinning under the finger.
-      if (view.current.scale >= TILE_DETAIL_SCALE) return;
-      vs *= 0.94;
-      vt *= 0.94;
-      if (Math.abs(vs) < 2 && Math.abs(vt) < 2) return;
-      const v = view.current;
-      v.spin += (vs * 16) / 1000;
-      v.tilt = Math.max(-TILT_MAX, Math.min(TILT_MAX, v.tilt + (vt * 16) / 1000));
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
+    // MOMENTUM (Hans Nov 29 2026): the flick seeds the inertia state and
+    // the FRAME LOOP steps it with the real dt (camera-inertia.ts). This
+    // replaces the old side-rAF fling (fixed 16 ms step, fixed 0.94/frame
+    // decay), which ran at different speeds on different displays. The
+    // feel is preserved exactly — the kernel's damping IS the shipped
+    // 0.94/frame at 60 Hz, integrated exactly — and seedInertia keeps the
+    // Oct 14 FLING CEILING (900°/s) so gesture noise can never explode.
+    // The frame loop also enforces the flat-map death (scale guard).
+    inertiaRef.current = seedInertia(d.velSpin, d.velTilt);
   }, [hitTest, hitTestDust, hitTestPlanet, tapToGlobe]);
 
   // Pointer CANCEL (browser steals the gesture — notification shade, edge
@@ -3491,6 +4146,14 @@ export default function WorldGlobe({
 
   const zoomBy = useCallback((f: number) => {
     lastInteract.current = performance.now();
+    // DESCENT DWELL (Hans Nov 29 2026): at the low-orbit rest the zoom
+    // buttons speak to the descent like the wheel and pinch do — + goes
+    // down through the fog, − pulls back.
+    if (descentRef.current?.stage === "low-orbit") {
+      if (f > 1) descentControlRef.current?.continue();
+      else if (f < 1) descentControlRef.current?.abort();
+      return;
+    }
     const v = view.current;
     // CRADLE ENTRY: the zoom buttons are gesture-equivalents — + is a
     // spread, − is a pinch-out (spec §10: every gesture has a button).
@@ -3723,6 +4386,41 @@ export default function WorldGlobe({
     }
   }, [sendCradleEvent, flyToPose]);
 
+  // OWN-COLONY TAB (Hans, Nov 29 2026): the doors the tab offers when
+  // the globe centers on the player's own colony. ENTER COLONY rides
+  // enterCradle above. The two ground doors ride THE PRESENCE RETURN
+  // (game/presence-return): the request names the home ground, the
+  // shell routes to the colony tab, and the Cradle screen opens the
+  // ground — the same path the Operations desk's home-ground door
+  // and the shell's Return to Avatar already walk. GO TO POV names
+  // the same ground: the survey stand is DOOR-GATED (owner, Nov 26
+  // 2026 — game/ground/ground-doors), reached only by crossing a
+  // door standing on that ground, so the globe's leg of its existing
+  // entry path is this same return; the crossing itself stays at
+  // the door. No direct globe→stand path exists in the game today,
+  // and none is faked here.
+  const [colonyTabGate, setColonyTabGate] = useState<"founding" | null>(null);
+  useEffect(() => {
+    setColonyTabGate(null);
+  }, [selectedId]);
+  const goHomeGround = useCallback(() => {
+    const hg = homeGroundOf(state);
+    if (!hg) {
+      // Still founding: the door stays visible and explains itself
+      // (the Button Law) instead of flying nowhere.
+      setColonyTabGate("founding");
+      return;
+    }
+    setColonyTabGate(null);
+    playSelect();
+    requestReturnToAvatar(hg.id);
+  }, [state]);
+  const colonyTab = colonyTabFor({
+    selectedId,
+    inSystem,
+    homeGroundId: homeGroundOf(state)?.id ?? null,
+  });
+
   // ---- MODULE OVERLAY (Phase 2, slice 11) ----
   /** Tap a building inside INSIDE → its module opens as an overlay over the
    *  live world (spec §10). The URL mirrors via ?module= (push on open,
@@ -3820,7 +4518,7 @@ export default function WorldGlobe({
           <button
             type="button"
             onClick={() => setLegendOpen((o) => !o)}
-            className="flex min-h-[2.5rem] w-full items-center justify-between gap-2 px-2 py-2 text-[12px] font-bold uppercase tracking-wider text-gray-200"
+            className="flex min-h-[2.75rem] w-full items-center justify-between gap-2 px-2 py-2 text-[12px] font-bold uppercase tracking-wider text-gray-200"
             aria-expanded={legendOpen}
           >
             {t("worldglobe.legend", "Legend")}
@@ -3862,7 +4560,7 @@ export default function WorldGlobe({
                           onClick={() => toggleTier(tier)}
                           aria-pressed={filters.siteTiers[tier]}
                           title={t(`worldglobe.tier.${tier}`, tier === 3 ? "T3 — hard sites (chipsets)" : `T${tier} sites`)}
-                          className={`flex min-h-[2rem] items-center gap-1 rounded-md border px-2 py-1.5 text-[11px] font-bold ${
+                          className={`flex min-h-[2.75rem] items-center gap-1 rounded-md border px-2 py-1.5 text-[11px] font-bold ${
                             filters.siteTiers[tier]
                               ? "border-white/20 bg-white/10 text-gray-100"
                               : "border-white/5 bg-transparent text-gray-500 opacity-50"
@@ -3927,7 +4625,7 @@ export default function WorldGlobe({
                 <button
                   type="button"
                   onClick={() => setGateOpen(false)}
-                  className="rounded-full border border-white/15 px-2 py-1 text-[12px] text-zinc-400"
+                  className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 text-[12px] text-zinc-400"
                   aria-label="Close"
                 >
                   ✕
@@ -3976,7 +4674,7 @@ export default function WorldGlobe({
               <button
                 type="button"
                 onClick={cancelHivePick}
-                className="rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-white"
+                className="flex min-h-[44px] items-center rounded-full border border-white/20 bg-white/10 px-3 text-[11px] font-bold text-white"
               >
                 {t("worldglobe.cancel", "Cancel")}
               </button>
@@ -3993,7 +4691,7 @@ export default function WorldGlobe({
                 type="button"
                 onClick={() => setHiveDone(null)}
                 aria-label={t("worldglobe.close", "Close")}
-                className="flex h-6 w-6 items-center justify-center rounded-full border border-white/20 bg-white/10 text-[11px] text-white"
+                className="flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-white/10 text-[11px] text-white"
               >
                 ✕
               </button>
@@ -4010,7 +4708,7 @@ export default function WorldGlobe({
           <button
             type="button"
             onClick={() => setAltMenuOpen((o) => !o)}
-            className="rounded-full border border-white/15 bg-black/55 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-300 backdrop-blur-sm"
+            className="flex min-h-[44px] items-center rounded-full border border-white/15 bg-black/55 px-3 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-300 backdrop-blur-sm"
             title="Altitude — tap to jump"
             aria-label={`Altitude: ${ZOOM_BAND_LABEL[zoomBand]} — tap to change`}
             aria-expanded={altMenuOpen}
@@ -4031,7 +4729,7 @@ export default function WorldGlobe({
                     setAltMenuOpen(false);
                     zoomToBand(b);
                   }}
-                  className={`block w-full px-4 py-2.5 text-left text-[12px] font-semibold uppercase tracking-wider ${
+                  className={`flex min-h-[44px] w-full items-center px-4 text-left text-[12px] font-semibold uppercase tracking-wider ${
                     b === zoomBand
                       ? "bg-amber-500/20 text-amber-200"
                       : "text-zinc-300 hover:bg-white/10"
@@ -4044,28 +4742,46 @@ export default function WorldGlobe({
           )}
         </div>
 
-        {/* EVERYTHING-INDEX (owner 2026-10-16): the pull-down directory of
-            everything on the globe — pick a place, the camera flies. */}
+        {/* SEARCH + EVERYTHING-INDEX (owner 2026-10-16; search bar on the
+            globe itself 2026-10-19): the navigation doctrine gives every
+            page a search bar at the top — here it rides the globe's own
+            everything-index. Typing filters the index (which flies to the
+            place and opens its sheet); the 🗂️ segment opens the full
+            directory. Both controls meet the 44px touch floor. */}
         {!inSystem && (
-          <div className="absolute right-2 top-11 z-20">
+          <div className="absolute right-2 top-14 z-20 flex h-11 w-[11rem] max-w-[52vw] items-center gap-1 rounded-full border border-white/15 bg-black/55 pl-3 backdrop-blur-sm">
+            <span aria-hidden className="flex-none text-[13px] text-zinc-400">🔍</span>
+            <input
+              type="search"
+              value={indexQuery}
+              onChange={(e) => { setIndexQuery(e.target.value); setIndexOpen(true); }}
+              placeholder={t("worldglobe.index.searchHint", "Search places — or type X 214 · Y 63")}
+              aria-label={t("worldglobe.index.searchHint", "Search places — or type X 214 · Y 63")}
+              className="min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-gray-500"
+            />
             <button
               type="button"
               onClick={() => { setIndexOpen((o) => !o); playClick(); }}
               aria-expanded={indexOpen}
               aria-haspopup="dialog"
-              className="flex min-h-[36px] items-center gap-1.5 rounded-full border border-white/15 bg-black/55 px-3 py-1.5 text-[12px] font-bold text-gray-100 backdrop-blur-sm"
+              aria-label={t("worldglobe.index.title", "Everything on the globe")}
+              title={t("worldglobe.index.open", "Index")}
+              className="flex h-11 w-11 flex-none items-center justify-center rounded-full text-[15px] text-gray-100"
             >
               <span aria-hidden>🗂️</span>
-              {t("worldglobe.index.open", "Index")}
-              <span aria-hidden>{indexOpen ? "▾" : "▸"}</span>
+              <span aria-hidden className="text-[10px]">{indexOpen ? "▾" : "▸"}</span>
             </button>
           </div>
         )}
         {indexOpen && !inSystem && (
           <GlobeIndex
             markers={markers}
+            query={indexQuery}
+            onQueryChange={setIndexQuery}
             onPick={flyToMarker}
             onPickCoords={flyToCoords}
+            onOpenWarRoom={onOpenWarRoom}
+            onOpenTradingPost={onOpenTradingPost}
             onClose={() => setIndexOpen(false)}
           />
         )}
@@ -4076,7 +4792,7 @@ export default function WorldGlobe({
             type="button"
             onClick={() => zoomBy(1.25)}
             aria-label={t("worldglobe.zoomIn", "Zoom in")}
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/55 text-lg text-white backdrop-blur-sm"
+            className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/55 text-lg text-white backdrop-blur-sm"
           >
             +
           </button>
@@ -4084,7 +4800,7 @@ export default function WorldGlobe({
             type="button"
             onClick={() => zoomBy(0.8)}
             aria-label={t("worldglobe.zoomOut", "Zoom out")}
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/55 text-lg text-white backdrop-blur-sm"
+            className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/55 text-lg text-white backdrop-blur-sm"
           >
             −
           </button>
@@ -4092,7 +4808,7 @@ export default function WorldGlobe({
             type="button"
             onClick={recenter}
             aria-label={t("worldglobe.recenter", "Recenter the globe")}
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/55 text-base text-white backdrop-blur-sm"
+            className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/55 text-base text-white backdrop-blur-sm"
           >
             ⌂
           </button>
@@ -4105,7 +4821,7 @@ export default function WorldGlobe({
               onClick={centerOnHome}
               aria-label={t("worldglobe.centerHome", "Center on home")}
               title={t("worldglobe.centerHome", "Center on home")}
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/55 text-base text-white backdrop-blur-sm"
+              className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/55 text-base text-white backdrop-blur-sm"
             >
               ⌖
             </button>
@@ -4116,7 +4832,7 @@ export default function WorldGlobe({
             onClick={() => setMapFullscreen((f) => !f)}
             aria-label={mapFullscreen ? t("worldglobe.exitFullscreen", "Exit fullscreen map") : t("worldglobe.fullscreen", "Fullscreen map")}
             title={mapFullscreen ? t("worldglobe.exitFullscreen", "Exit fullscreen map") : t("worldglobe.fullscreen", "Fullscreen map")}
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/55 text-base text-white backdrop-blur-sm"
+            className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/55 text-base text-white backdrop-blur-sm"
           >
             {mapFullscreen ? "✕" : "⤢"}
           </button>
@@ -4162,6 +4878,193 @@ export default function WorldGlobe({
           </div>
         )}
 
+        {/* WAYPOINT BANNER (Hans Nov 29 2026): the Globe as the vehicles'
+            big waypoint map. Pick the order, then tap the world — the
+            wire closes the Globe back to the cockpit on the set. MY
+            WAYPOINT is the come-to-me order: the vehicle comes to where
+            the player stands (his home ground). */}
+        {waypointMode && !inSystem && (
+          <div className="absolute left-1/2 top-2 z-30 w-max max-w-[94%] -translate-x-1/2">
+            <div className="rounded-2xl border border-amber-300/40 bg-black/75 px-3 py-2 backdrop-blur-md">
+              <p className="text-center text-[12px] font-semibold text-amber-100">
+                {t("worldglobe.waypoint.title", "SET WAYPOINT — tap the world")}
+              </p>
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => chooseWaypointPick("go-now")}
+                  className={`flex min-h-[44px] items-center rounded-full border px-3 text-[11px] font-bold tracking-wider ${waypointPick === "go-now" ? "border-amber-300/60 bg-amber-500/25 text-amber-100" : "border-white/15 bg-white/10 text-zinc-300"}`}
+                >
+                  {t("worldglobe.waypoint.goNow", "GO NOW")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => chooseWaypointPick("on-command")}
+                  className={`flex min-h-[44px] items-center rounded-full border px-3 text-[11px] font-bold tracking-wider ${waypointPick === "on-command" ? "border-amber-300/60 bg-amber-500/25 text-amber-100" : "border-white/15 bg-white/10 text-zinc-300"}`}
+                >
+                  {t("worldglobe.waypoint.onCommand", "ON MY COMMAND")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const home = markersRef.current.find((m) => m.id === "home");
+                    const pos = home ?? currentHomeGlobePosition(state);
+                    setGlobeWaypoint({ lat: pos.lat, lon: pos.lon, siteId: "home", mode: "come-to-me" });
+                    exitWaypointMode();
+                    playSelect();
+                  }}
+                  className="flex min-h-[44px] items-center rounded-full border border-white/15 bg-white/10 px-3 text-[11px] font-bold tracking-wider text-zinc-100"
+                >
+                  {t("worldglobe.waypoint.comeToMe", "MY WAYPOINT · COME TO ME")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { exitWaypointMode(); playDeselect(); }}
+                  className="flex min-h-[44px] items-center rounded-full border border-white/15 bg-white/5 px-3 text-[11px] font-bold tracking-wider text-zinc-400"
+                >
+                  {t("worldglobe.waypoint.cancel", "CANCEL")}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* OWN-COLONY TAB (Hans, Nov 29 2026): when the globe centers
+            on the player's OWN colony, the tab offers all three
+            doors — ENTER COLONY · GO TO GROUND · GO TO POV — the
+            commander's choice, never a forced path past his colony.
+            Enter rides the cradle chain; Ground rides the presence
+            return to the home ground; POV rides the same return —
+            the survey stand is crossed into through a door on that
+            ground (the door-gated law), and the tab says so on its
+            face. The waypoint banner yields the top while it stands:
+            setting a waypoint is the job of that moment. */}
+        {colonyTab && !waypointMode && (
+          <div className="absolute left-1/2 top-14 z-20 w-max max-w-[94%] -translate-x-1/2">
+            <div
+              data-testid="globe-colony-tab"
+              className="rounded-2xl border border-amber-300/40 bg-black/75 px-3 py-2 backdrop-blur-md"
+            >
+              <p className="text-center text-[10px] font-bold uppercase tracking-[0.18em] text-amber-200/90">
+                {t("worldglobe.colonyTab.title", "Your colony — choose your door")}
+              </p>
+              <div className="mt-1.5 flex flex-wrap items-center justify-center gap-2">
+                {cradle.entry !== "INSIDE" && (
+                  <button
+                    type="button"
+                    data-testid="globe-colony-tab-enter"
+                    onClick={enterCradle}
+                    className="flex min-h-[44px] items-center gap-1.5 rounded-full bg-amber-400 px-4 text-[12px] font-black tracking-wider text-zinc-950 hover:bg-amber-300"
+                  >
+                    <span aria-hidden>🏰</span>
+                    {t("worldglobe.colonyTab.enter", "ENTER COLONY")}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="globe-colony-tab-ground"
+                  onClick={goHomeGround}
+                  className="flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-4 text-[12px] font-bold tracking-wider text-zinc-100"
+                >
+                  <span aria-hidden>🥾</span>
+                  {t("worldglobe.colonyTab.ground", "GO TO GROUND")}
+                </button>
+                <button
+                  type="button"
+                  data-testid="globe-colony-tab-pov"
+                  onClick={goHomeGround}
+                  className="flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-4 text-[12px] font-bold tracking-wider text-zinc-100"
+                >
+                  <span aria-hidden>🔭</span>
+                  {t("worldglobe.colonyTab.pov", "GO TO POV")}
+                </button>
+              </div>
+              <p className="mt-1.5 text-center text-[11px] text-gray-300">
+                {t("worldglobe.colonyTab.povNote", "The survey stand is entered through a door on your ground.")}
+              </p>
+              {colonyTabGate === "founding" && (
+                <p
+                  role="status"
+                  data-testid="globe-colony-tab-gate"
+                  className="mt-1.5 rounded-lg border border-amber-300/25 bg-amber-950/40 px-3 py-2 text-center text-[12px] leading-relaxed text-amber-100"
+                >
+                  {t("worldglobe.colonyTab.founding", "Your home ground is still being surveyed — the ground doors open once it stands.")}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* LOW-ORBIT READOUT (Hans Nov 29 2026): the commander's scan at
+            the low-orbit rest — what's down there, in plain words, fed
+            only by data the globe already carries. Going down is the
+            player's choice; staying and watching is the other one. */}
+        {descentUi && !inSystem && (
+          <div className="absolute bottom-24 left-1/2 z-20 w-[21rem] max-w-[92%] -translate-x-1/2">
+            <div className="rounded-2xl border border-white/15 bg-black/70 p-3 backdrop-blur-md">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-amber-200/90">
+                {t("worldglobe.descent.kicker", "Low orbit — over the ground")}
+              </p>
+              <p className="mt-1 text-sm font-semibold text-white">
+                {descentFeed
+                  ? descentFeed.kind === "chorus"
+                    ? t("worldglobe.descent.chorus", "Chorus battle")
+                    : t("worldglobe.descent.fleet", "Fleet battle")
+                  : descentMarker
+                    ? descentMarker.label
+                    : t("worldglobe.descent.destination", "Destination")}
+              </p>
+              {descentMarker?.sublabel ? (
+                <p className="mt-0.5 text-xs text-zinc-300">{descentMarker.sublabel}</p>
+              ) : null}
+              <div className="mt-2 space-y-1 text-xs text-zinc-200">
+                {descentFeed ? (
+                  <>
+                    <p>{t("worldglobe.descent.troops", "Troops committed:")} {descentFeed.troops}</p>
+                    <p>
+                      {t("worldglobe.descent.pressure", "Pressure:")}{" "}
+                      {descentFeed.intensity >= 0.75
+                        ? t("worldglobe.descent.pressureStorm", "Full storm")
+                        : descentFeed.intensity >= 0.5
+                          ? t("worldglobe.descent.pressureHeavy", "Heavy")
+                          : descentFeed.intensity >= 0.25
+                            ? t("worldglobe.descent.pressureSteady", "Steady")
+                            : t("worldglobe.descent.pressureLight", "Light")}
+                    </p>
+                  </>
+                ) : null}
+                {descentUi.destination.kind === "battle" && !descentFeed ? (
+                  <p className="text-amber-200">{t("worldglobe.descent.ended", "The fight below has ended.")}</p>
+                ) : null}
+                <p>{formatCoords(descentUi.destination.lat, descentUi.destination.lon)}</p>
+                <p>
+                  {descentUi.mode.kind === "ship"
+                    ? t("worldglobe.descent.inShip", "Descent: in your ship")
+                    : t("worldglobe.descent.onFoot", "Descent: on foot")}
+                </p>
+              </div>
+              <div className="mt-3 flex gap-2">
+                {!(descentUi.destination.kind === "battle" && !descentFeed) ? (
+                  <button
+                    type="button"
+                    onClick={continueDescentNow}
+                    className="flex min-h-[44px] flex-1 items-center justify-center rounded-full bg-amber-400 px-3 text-[12px] font-black tracking-wider text-zinc-950 hover:bg-amber-300"
+                  >
+                    {t("worldglobe.descent.goDown", "GO DOWN — THROUGH THE FOG")}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={abortDescent}
+                  className="flex min-h-[44px] flex-1 items-center justify-center rounded-full border border-white/20 bg-white/10 px-3 text-[12px] font-bold tracking-wider text-zinc-100"
+                >
+                  {t("worldglobe.descent.pullBack", "PULL BACK")}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Detail sheet */}
         {selected && (
           <DetailSheet
@@ -4171,6 +5074,10 @@ export default function WorldGlobe({
             hint={linkHint}
             onHivePick={selected.ref.kind === "home" ? startHivePick : undefined}
             hiveNote={selected.ref.kind === "home" ? (hiveBlockers[0] ?? null) : null}
+            hiveSection={selected.ref.kind === "home" ? sectionId(homeSectionOf(state)) : undefined}
+            hiveTemplateLine={selected.ref.kind === "home" ? templateSummary : undefined}
+            templateShown={templateShown}
+            onToggleTemplate={() => setTemplateShown((v) => !v)}
             // CRADLE ENTRY (slice 10): the home sheet's Enter button starts
             // the tap→focus→hover→descend chain (spec §10) instead of the
             // linking-pass note — the sheet is the fallback path.
@@ -4187,6 +5094,9 @@ export default function WorldGlobe({
             onExploreSite={onExploreSite}
             globeState={state}
             onLaunchExpedition={onLaunchExpedition}
+            onCraftSite={onCraftSite}
+            onPrepareSite={onPrepareSite}
+            onOpenCircuitSite={onOpenCircuitSite}
           />
         )}
 
@@ -4238,6 +5148,10 @@ function DetailSheet({
   hint,
   onHivePick,
   hiveNote,
+  hiveSection,
+  hiveTemplateLine,
+  templateShown,
+  onToggleTemplate,
   onEnterColony,
   onEnterArena,
   onEnterBeachhead,
@@ -4248,6 +5162,9 @@ function DetailSheet({
   onExploreSite,
   globeState,
   onLaunchExpedition,
+  onCraftSite,
+  onPrepareSite,
+  onOpenCircuitSite,
 }: {
   marker: GlobeMarker;
   onClose: () => void;
@@ -4257,10 +5174,24 @@ function DetailSheet({
    *  launch path, so a site sheet can explore in place. */
   globeState?: GameState;
   onLaunchExpedition?: (zoneId: string, scientists: number) => void;
+  /** The shortage pop-up's BUILD step: passed through to the pad. */
+  onCraftSite?: (kind: CraftKind, count: number) => Promise<unknown> | unknown;
+  /** PREPARE WALKS (owner 2026-10-24): passed through to the pad. */
+  onPrepareSite?: (zoneId: string, scientists: number) => void;
+  /** CIRCUIT SIGNPOST (owner 2026-10-24): passed through to the pad. */
+  onOpenCircuitSite?: (zoneId: string) => void;
   /** Hive relocation (WS-E): opens globe pick-mode from the home sheet. */
   onHivePick?: () => void;
   /** Inline blocker note shown under the relocate button (Hans's UI rule). */
   hiveNote?: string | null;
+  /** THE SECTION (Wave 5): the home colony's grid section id, named on
+   *  the home sheet (the world map reads the new truth). */
+  hiveSection?: string;
+  /** The stamped template's one-line read for this player, or null. */
+  hiveTemplateLine?: string | null;
+  /** Template overlay toggle state + flipper (Wave 5, Q5). */
+  templateShown?: boolean;
+  onToggleTemplate?: () => void;
   /** CRADLE ENTRY (slice 10): the home sheet's Enter button starts the
    *  tap→focus→hover→descend chain instead of the linking-pass note. */
   onEnterColony?: () => void;
@@ -4292,13 +5223,13 @@ function DetailSheet({
         type="button"
         onClick={onClose}
         aria-label={t("worldglobe.close", "Close")}
-        className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-white/5 text-base text-white"
+        className="absolute right-3 top-3 flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-white/5 text-base text-white"
       >
         ✕
       </button>
 
       <div className="flex gap-3 px-4 pb-5 pt-1">
-        <SheetArt marker={marker} />
+        <SheetArt marker={marker} playerRace={globeState?.race} />
         <div className="min-w-0 flex-1">
           <p className="text-[10px] font-bold uppercase tracking-widest" style={{ color: marker.color }}>
             {t(`worldglobe.layer.${marker.layer}`, meta.label)}
@@ -4317,6 +5248,10 @@ function DetailSheet({
       <div className="px-4 pb-4">
         <SheetActions
           marker={marker}
+          hiveSection={hiveSection}
+          hiveTemplateLine={hiveTemplateLine}
+          templateShown={templateShown}
+          onToggleTemplate={onToggleTemplate}
           onAction={onAction}
           onHivePick={onHivePick}
           hiveNote={hiveNote}
@@ -4334,7 +5269,16 @@ function DetailSheet({
             commits the launch right here — the hangar stays as the
             other door for players who prefer it. */}
         {marker.ref.kind === "site" && globeState && onLaunchExpedition && (
-          <SiteLaunchPad state={globeState} zone={marker.ref.zone} onLaunch={onLaunchExpedition} />
+          marker.ref.spent ? (
+            // LIVING SITES: a retired site inside its grace window —
+            // the sheet says so honestly and offers no launch. After
+            // grace the marker is simply gone.
+            <div className="mt-3 rounded-xl border border-white/10 bg-black/40 p-3" data-testid="site-spent-note">
+              <SiteStabilityRead state={globeState} zoneId={marker.ref.zone.id} />
+            </div>
+          ) : (
+            <SiteLaunchPad state={globeState} zone={marker.ref.zone} onLaunch={onLaunchExpedition} onCraft={onCraftSite} onOpenCircuit={onOpenCircuitSite} onPrepare={onPrepareSite ? (zone, sci) => onPrepareSite(zone.id, sci) : undefined} />
+          )
         )}
         {hint && (
           <p role="status" className="mt-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-[12px] text-gray-300">
@@ -4346,8 +5290,23 @@ function DetailSheet({
   );
 }
 
-function SheetArt({ marker }: { marker: GlobeMarker }) {
+function SheetArt({ marker, playerRace }: { marker: GlobeMarker; playerRace?: GameState["race"] }) {
   const r = marker.ref;
+  // SITE ARTWORK (owner 2026-10-25): a world site's sheet wears the
+  // site's own painted ground — the yield in the ground, alive — never
+  // the canvas glyph the zero-dots fallback below still gives kinds
+  // that carry no ground of their own.
+  if (r.kind === "site") {
+    return (
+      <SiteArt
+        zone={r.zone}
+        playerRace={playerRace}
+        variant="sheet"
+        spent={!!r.spent}
+        className="h-24 w-36 shrink-0 rounded-lg border border-white/15"
+      />
+    );
+  }
   let src: string | null = null;
   let alt = "";
   if (r.kind === "chorus") {
@@ -4488,7 +5447,10 @@ function ActionButton({ label, primary, onClick }: { label: string; primary?: bo
     <button
       type="button"
       onClick={onClick}
-      className={`rounded-xl px-4 py-2.5 text-[13px] font-bold ${
+      // BUTTON LAW (44px floor): py-2.5 + 13px text rendered 39.5px tall —
+      // measured by the Oct 22 fix wave on the site sheet's Explore button.
+      // min-h-[44px] is this file's floor utility (globe chrome, red 2.2).
+      className={`flex min-h-[44px] items-center justify-center rounded-xl px-4 py-2.5 text-[13px] font-bold ${
         primary
           ? "bg-red-500/80 text-white shadow-[0_0_16px_rgba(239,68,68,0.45)]"
           : "border border-white/15 bg-white/5 text-gray-100"
@@ -4504,6 +5466,10 @@ function SheetActions({
   onAction,
   onHivePick,
   hiveNote,
+  hiveSection,
+  hiveTemplateLine,
+  templateShown,
+  onToggleTemplate,
   onEnterColony,
   onEnterArena,
   onEnterBeachhead,
@@ -4517,6 +5483,13 @@ function SheetActions({
   onAction: (label: string) => void;
   onHivePick?: () => void;
   hiveNote?: string | null;
+  /** THE SECTION + TEMPLATE (Wave 5): the home sheet names the
+   *  colony's grid section and the stamped template's advice line,
+   *  with the overlay toggle. Home sheets only. */
+  hiveSection?: string;
+  hiveTemplateLine?: string | null;
+  templateShown?: boolean;
+  onToggleTemplate?: () => void;
   /** CRADLE ENTRY (slice 10): the home sheet's Enter button starts the
    *  entry chain — the sheet is the fallback path, the gesture the fast one. */
   onEnterColony?: () => void;
@@ -4567,6 +5540,34 @@ function SheetActions({
             {hiveNote}
           </p>
         )}
+        {/* THE SECTION + THE TEMPLATE (Wave 5 — the world map reads
+            the new truth): the home sheet names the colony's grid
+            section, carries the stamped template's advice line for
+            this player, and flips the overlay that draws the slots. */}
+        {hiveSection && (
+          <div className="rounded-lg bg-white/5 px-3 py-2">
+            <div className="text-[9px] font-bold uppercase tracking-wider text-gray-500">
+              {t("worldglobe.hiveYourGround", "Your ground")}
+            </div>
+            <div className="text-[13px] font-semibold text-gray-100">
+              {t("worldglobe.hiveYourSection", "Your section: {section}", { section: hiveSection })}
+            </div>
+            {hiveTemplateLine && (
+              <p className="mt-0.5 text-[12px] leading-relaxed text-gray-300">{hiveTemplateLine}</p>
+            )}
+            {hiveTemplateLine && onToggleTemplate && (
+              <button
+                type="button"
+                onClick={onToggleTemplate}
+                className="mt-1.5 flex min-h-[44px] items-center rounded-full border border-white/20 bg-white/10 px-3 text-[11px] font-bold text-white"
+              >
+                {templateShown
+                  ? t("worldglobe.hiveTemplateHide", "Hide template")
+                  : t("worldglobe.hiveTemplateShow", "Show template on the globe")}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     );
   }
@@ -4599,6 +5600,9 @@ function SheetActions({
     );
   }
   if (r.kind === "site") {
+    // LIVING SITES: spent ground offers no Explore — the sheet's spent
+    // note below is its whole story.
+    if (r.spent) return null;
     return (
       <div className="flex flex-wrap gap-2">
         <ActionButton
@@ -4675,6 +5679,17 @@ function HiveConfirmPanel({
   const t = useT();
   const from = currentHomeGlobePosition(state);
   const cost = hiveMoveCost(from, candidate);
+  // THE SECTION + THE Q1 WARNING (Wave 5): the pick resolves to its
+  // grid section — the panel names it — and the placement judge's
+  // clearance warnings ride along (a stranger's Trebuchet reach is
+  // named, never a refusal: free roam).
+  const destSection = sectionOfPosition(clampHiveCandidate(candidate), DEFAULT_WORLD_SIZE);
+  const placementWarnings = judgePlacement(
+    DEFAULT_WORLD_SIZE,
+    placedColoniesForState(state),
+    destSection,
+    state.gameId ?? "",
+  ).warnings;
   const allies = alliedKnownColonies(state);
   const meanNow = meanAllyDistanceKm(allies, from);
   const meanNew = meanAllyDistanceKm(allies, candidate);
@@ -4705,6 +5720,20 @@ function HiveConfirmPanel({
             lon: candidate.lon.toFixed(1),
           })}
         </p>
+        <p className="mt-0.5 text-[12px] font-semibold text-amber-200/90">
+          {t("worldglobe.hiveSection", "Section {section} — your colony will stand at its centre.", {
+            section: sectionId(destSection),
+          })}
+        </p>
+        {placementWarnings.map((w) => (
+          <p
+            key={w}
+            role="status"
+            className="mt-1.5 rounded-lg border border-amber-300/25 bg-amber-950/40 px-3 py-2 text-[12px] leading-relaxed text-amber-100"
+          >
+            {w}
+          </p>
+        ))}
 
         <div className="mt-2 grid grid-cols-2 gap-1.5">
           <Stat

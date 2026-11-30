@@ -65,6 +65,15 @@ import {
   removeRemotePledge,
 } from "./war/rallies";
 import {
+  addMusterPledge,
+  addMusterRejoin,
+  applyMusterArrive,
+  applyMusterJump,
+  applyMusterLeaderClose,
+  applyMusterLeave,
+  applyMusterNotice,
+} from "./war/rally-muster";
+import {
   applyArenaAcceptFx,
   applyArenaCancelFx,
   applyArenaChallengeFx,
@@ -416,6 +425,12 @@ function fxIdentity(fx: AllianceFx): string {
     case "release-rally-pledge":
     case "deliver-rally-loot":
     case "unlock-rally-heroes":
+    case "muster-pledge":
+    case "muster-arrive":
+    case "muster-leave":
+    case "muster-jump":
+    case "muster-notice":
+    case "muster-leader-close":
       return fx.key;
     case "bill-foreign-casualties":
       return fx.key ?? `casualty:${fx.battleId}:${fx.segmentId}`;
@@ -506,6 +521,33 @@ export function applyOneFx(target: GameState, fx: AllianceFx, now: number): void
       break;
     case "unlock-rally-heroes":
       applyUnlockRallyHeroes(target, fx.rallyId, fx.heroIds, fx.key);
+      break;
+    case "muster-pledge": {
+      // Canonical muster record: capacity + section caps judged on the
+      // caller's record (addMusterPledge / addMusterRejoin queue the
+      // release fx themselves when a seat is refused).
+      const r = rallyOf(target, fx.rallyId);
+      if (r?.muster?.phase === "field") {
+        addMusterRejoin(target, fx.rallyId, fx.pledge, rallyAudience(target, r), now);
+      } else if (r) {
+        addMusterPledge(target, fx.rallyId, fx.pledge, rallyAudience(target, r));
+      }
+      break;
+    }
+    case "muster-arrive":
+      applyMusterArrive(target, fx.rallyId, fx.memberId, fx.at, fx.key);
+      break;
+    case "muster-leave":
+      applyMusterLeave(target, fx.rallyId, fx.memberId, fx.key);
+      break;
+    case "muster-jump":
+      applyMusterJump(target, fx, now);
+      break;
+    case "muster-notice":
+      applyMusterNotice(target, fx, now);
+      break;
+    case "muster-leader-close":
+      applyMusterLeaderClose(target, fx, now);
       break;
     case "arena-challenge":
       applyArenaChallengeFx(target, fx.challenge);

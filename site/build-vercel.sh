@@ -70,8 +70,24 @@ case "$WORLD" in
     export WORLD_TAGLINE="The Ashtar world — peacekeepers of the Accord. Only Ashtar colonies may be founded here."
     export DEBUG_WORLD="false"
     ;;
+  portal)
+    # THE PORTAL HUB (Nov 12 2026 — owner: "portal, all of it"). The hub is
+    # NOT a seventh world: WORLD_ID="portal" is the identity PORTAL_WORLD_ID
+    # in src/game/site-origin.ts names, RACE_LOCK="null" parses to no lock
+    # (no colonies are founded here — every door hands the player to a
+    # world's own origin), and the hub build carries NO database of its
+    # own: its beta signup posts to production's endpoint (see
+    # src/game/beta-signup-target.ts). The portal Vercel project must carry
+    # these same values as runtime env for /api/health to answer as the
+    # portal (the coordinator's pour recipe sets them).
+    export WORLD_ID="portal"
+    export WORLD_NAME="The Portal"
+    export RACE_LOCK="null"
+    export WORLD_TAGLINE="The Unbound: Shatterlands — six live worlds, one war. Pick a world and claim your colony on its own ground."
+    export DEBUG_WORLD="false"
+    ;;
   *)
-    echo "Unknown world: $WORLD (expected draconians-world, watchers-beta, grays-world, nephilim-world, anunnaki-world or ashtar-world)" >&2
+    echo "Unknown world: $WORLD (expected draconians-world, watchers-beta, grays-world, nephilim-world, anunnaki-world, ashtar-world or portal)" >&2
     exit 1
     ;;
 esac

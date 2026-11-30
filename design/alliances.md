@@ -5,6 +5,14 @@
 > engineer will implement **later**, in the same standard as the other build
 > docs: concrete, buildable, self-contained.
 >
+> **Status addendum (Oct 21 2026):** the header above is the original
+> Sep 2026 frame, kept for history. §11 already records the shipped
+> alliance backend/UI (Sep 30 2026). The alliance **kitty** has since
+> shipped (Oct 16 2026, commit `a0adc3a`) and gained leader-set
+> **auto-distribution** (Oct 21 2026, commit `7b6cddb`) — entered in
+> **§12** below, together with the Oct 21 rulings on what feeds the
+> kitty and what it is for.
+>
 > Owner-approved frame (locked, do not redesign): alliances **rally** together,
 > **reinforce** each other, and **help** each other's builds — help ticks on
 > **buildings and research only**, scaling with the helper's **Cradle tier**.
@@ -398,3 +406,80 @@ launch-resolve-loot-exactly-once, and departure-mid-rally.
 
 **Still missing (no pretending):**
   hygiene only — outbox delivery happens server-side through `commitOutbox`.
+---
+
+## 12. The Kitty — as built, and what war feeds it (Oct 21 2026)
+
+**Status: BUILT.** The Alliance Kitty shipped Oct 16 2026 (commit
+`a0adc3a`): a shared purse members contribute to **from their own
+stockpiles** (the Ledger Rule holds throughout: hold / give / remainder
+shown before the tap). Per the standing kitty laws: only the **leader**
+can award, server-enforced; awards land even when the recipient is
+offline, with a mailbox note; every movement is recorded in the public
+**Kitty Book**. (v1 limit recorded at ship time: the leader CAN
+self-award.)
+
+### What feeds the kitty — Status: RULED (Oct 21 2026)
+
+Raze spoils come home as coffers into **alliance storage** — in the
+owner's words, "that's another way around the whole donation thing."
+The kitty is fed by **conquest**, not only by member donations. How a
+planet's yield and the contribution split produce those coffers:
+`design/contribution-and-plunder.md` and `design/beachhead.md` (Oct 21
+additions — the planet-yield number is open, tied to the reverb drop).
+
+### What the kitty is for — Status: RULED (Oct 21 2026)
+
+Kitty funds **build more ships** and **donations to players** for
+building and for **more soldiers**. The purse is the family's war chest:
+conquest fills it, the leader's hand spends it on the family's growth.
+
+### Auto-distribution — Status: BUILT (commit `7b6cddb`, Oct 21 2026)
+
+Built the same morning on the owner's order ("put this in the build").
+The leader can set a **standing automatic distribution rule** on the
+kitty:
+
+- **Modes:** `daily` | `weekly` | `none` | `manual`. Default is
+  **manual**, which preserves the pre-existing behavior exactly;
+  `none` never fires even with a percentage set.
+- **Percentage:** the leader sets a percentage (1–100) of the kitty
+  balance per run. Each run's pool is `floor(balance × pct/100)` per
+  resource, split **flat across the board — everybody the same amount**
+  (integer shares; the split remainder stays in the purse; a run never
+  overdraws).
+- **Scope (who gets it):** `all` members | `officers` | a leader-picked
+  `list` (stored as colony ids, re-filtered against the live roster at
+  save and at fire time, so departed members drop out silently). Equal
+  shares only — no per-player amounts.
+- **Firing:** server-side, inside the game's time-advance path
+  (`maybeRunKittyDistribution`, called from the `getState` and
+  `withColony` advance seams). No leader needs to be online. The
+  authoritative due-check, payout, and `lastRunAt` stamp happen in a
+  single mutation under the founder lock, so a period pays **exactly
+  once** however many loads race. Daily = new UTC day (the game's
+  `todayKey` convention); weekly = a full 7 days. A no-pay evaluation
+  (empty purse, no eligible members, share rounds to 0) does **not**
+  stamp — the rule stays armed for the next load instead of eating a
+  period.
+- **Records:** each share is a normal kitty `grant` entry (by = leader,
+  note "Auto-distribution (daily|weekly)"), plus **one** `distribution`
+  summary entry per run in the Kitty Book and one reverb-feed line.
+  Recipients are credited through the same delivery path as hand
+  awards, mailbox note included; an undeliverable share returns to the
+  purse (`returnKittyGrant`).
+- Settings live on the canonical alliance record
+  (`AllianceKitty.distribution`); only the leader can change them
+  (server-validated). UI: `site/src/components/AllianceKitty.tsx` —
+  leader settings block, member read-only line.
+
+**Owner-visible decisions recorded with the build:**
+
+1. The leader **is** a recipient under scopes `all` / `officers` —
+   consistent with v1's rule that the leader can receive kitty awards.
+   Excluding the leader from auto-shares would be a one-line scope
+   change if the owner wants it.
+2. If **any** member loads the game, the whole band's due run fires —
+   including a run triggered by a brand-new member's first load. Timing
+   is "first load after the boundary," not a fixed clock time. That is
+   the intended "no leader online needed" semantics.

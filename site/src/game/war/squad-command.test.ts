@@ -35,8 +35,13 @@ describe("coverIneligibility — who can supply cover (owner 2026-10-13)", () =>
   });
 
   test("weapon range reads the doctrine table", () => {
-    expect(squadWeaponRangeM(["thunder"])).toBe(900);
-    expect(squadWeaponRangeM(["bulwark", "longeye"])).toBe(400);
+    // History, both halves owner-ruled Nov 2 2026: P1 KILLED the stale
+    // Oct 12 WEAPON_RANGE_M table this test once pinned (900/400) —
+    // that kill stands. The Consistent Range doctrine then made
+    // TROOP_RANGE_M (troops.ts) the one living table, and
+    // squadWeaponRangeM reads it: thunder 500, longeye 1,000.
+    expect(squadWeaponRangeM(["thunder"])).toBe(500);
+    expect(squadWeaponRangeM(["bulwark", "longeye"])).toBe(1000);
     expect(squadWeaponRangeM([])).toBe(0);
   });
 });

@@ -7,7 +7,7 @@
 // Badge = number of open opportunities. Tapping opens the quick-help panel.
 // Dismisses (unmounts) when nothing needs help. Mounted in AppShell so it
 // outlives tab switches.
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { GameState } from "../game/types";
 import type { GameResult } from "../game/api";
 import { allianceOf, helpRemaining } from "../game/war/alliances";
@@ -15,6 +15,8 @@ import { ensureShipyard } from "../game/shipyard";
 import { helpTickFn } from "../game/api";
 import { useT } from "./i18n/I18n";
 import { Bdi } from "./ui/Bdi";
+import { useSheetMobility } from "./use-sheet-mobility";
+import type { PanelRect } from "../game/windows/sheet-mobility";
 
 type Act = (fn: () => Promise<GameResult>, label: string) => void;
 
@@ -35,6 +37,16 @@ export default function FloatingHelpButton({
   const t = useT();
   const [open, setOpen] = useState(false);
   const [hintFor, setHintFor] = useState<string | null>(null);
+  // MOVABLE + SHRINKABLE (owner 2026-10-24): the panel drags by its
+  // header and parks to the header bar; remembered for the session.
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const mobility = useSheetMobility("floating-help", { grabH: 56, onFlingClose: () => setOpen(false) });
+  const getRect = (): PanelRect | null => {
+    const r = panelRef.current?.getBoundingClientRect();
+    return r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
+  };
+  const drag = mobility.dragProps(getRect);
+  const minimized = mobility.minimized;
   const me = state.gameId ?? "";
   const now = Date.now();
 
@@ -92,21 +104,34 @@ export default function FloatingHelpButton({
 
       {open && (
         <div
+          ref={panelRef}
           className="fixed z-40 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-line bg-surf-1 p-3 shadow-2xl"
           style={{
             bottom: "calc(var(--spacing-nav) + env(safe-area-inset-bottom, 0px) + 80px)",
             insetInlineEnd: "16px",
+            transform: `translate(${mobility.dx}px, ${mobility.dy}px)`,
           }}
           role="dialog"
           aria-label={t("helpFab.title", "Who needs a hand")}
+          data-testid="floating-help-panel"
+          data-minimized={minimized || undefined}
         >
-          <div className="mb-2 flex items-center justify-between">
-            <h4 className="text-[13px] font-semibold text-text-1">
+          <div className="mb-2 flex cursor-grab touch-none items-center justify-between gap-1 active:cursor-grabbing" {...drag}>
+            <h4 className="min-w-0 flex-1 truncate text-[13px] font-semibold text-text-1">
               {t("helpFab.title", "Who needs a hand")}
             </h4>
             <button
               type="button"
-              className="rounded px-2 py-0.5 text-[11px] text-text-3"
+              className="flex min-h-11 min-w-11 items-center justify-center rounded text-[13px] text-text-3"
+              onClick={() => mobility.setMinimized(!minimized)}
+              aria-label={minimized ? t("sheet.restore") : t("sheet.minimize")}
+              data-testid={minimized ? "help-restore" : "help-minimize"}
+            >
+              {minimized ? "▢" : "−"}
+            </button>
+            <button
+              type="button"
+              className="flex min-h-11 min-w-11 items-center justify-center rounded text-[11px] text-text-3"
               onClick={() => setOpen(false)}
               aria-label={t("helpFab.close", "Close")}
             >
@@ -114,6 +139,8 @@ export default function FloatingHelpButton({
             </button>
           </div>
 
+          {!minimized && (
+          <>
           {mates.length > 0 && (
             <>
               <p className="mb-1.5 text-[11px] text-text-3">
@@ -169,6 +196,8 @@ export default function FloatingHelpButton({
                 ))}
               </ul>
             </>
+          )}
+          </>
           )}
         </div>
       )}

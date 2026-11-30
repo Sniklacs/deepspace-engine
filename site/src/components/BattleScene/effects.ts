@@ -64,6 +64,31 @@ export interface Shell {
   /** damage payload + firing side — set by the scene, resolved on landing. */
   dmg?: number;
   side?: string;
+  /** The whistle tag-along's handle (battleSfx.streakStart) when this
+   *  shell flies with one — the scene stops it at the landing splice
+   *  so the whistle sounds only while the shell truly flies. */
+  streakId?: number;
+  /** The firing unit was a Dream Squad member (dream-squad.ts) — the
+   *  impact's damage carries the Dream bonuses. Set by the scene. */
+  dreamSrc?: boolean;
+  /** The firing unit's Halo attack factor (troop-xp.ts rankAttackMul)
+   *  — rides the shell like dreamSrc so siege crews keep their rank
+   *  bonus at impact. Set by the scene. */
+  rankSrcMul?: number;
+  /** The firing Thunder was WARMONGER (war/capstones.ts): radius
+   *  incineration — the impact deals full damage across the whole
+   *  blast radius instead of falling off by ring. Set by the scene. */
+  srcWarmonger?: boolean;
+  /** The landing point in WORLD coordinates — set by the scene beside
+   *  the rest of the payload. x1..y2 above are canvas PIXELS
+   *  (presentation only); the scene's damage falloff is meter-based
+   *  and must read this world point, never the pixel one. (Wreck
+   *  drive, Nov 1 2026: the detonation loops read sh.x2/sh.y2 as
+   *  world coords, so every siege shell in the game fell ~17,000 m
+   *  from everything it should have hurt — siege splash damaged
+   *  nothing, units or turrets, ever.) */
+  wx?: number;
+  wy?: number;
 }
 export interface Beam {
   x1: number; y1: number; x2: number; y2: number; life: number; maxLife: number; color: string;

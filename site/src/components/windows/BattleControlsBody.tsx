@@ -22,9 +22,7 @@ import {
   setCameraMode,
   setBattleSpeed,
   setLabelsOn,
-  setZoomLevel,
   toggleSquadSelection,
-  recenterMap,
   cycleDayNight,
   setTurretMode,
   turretModeOf,
@@ -40,6 +38,7 @@ import { BattleClock } from "../BattleScene/BattleClock";
 import { CockpitThemePicker } from "../BattleScene/CockpitThemePicker";
 import { ToggleSwitch } from "../BattleScene/ToggleSwitch";
 import { SquadQuickPick } from "../BattleScene/SquadQuickPick";
+import { BattleLegendPanel } from "../BattleScene/BattleLegend";
 
 const ART = "/art/battle/units";
 
@@ -283,6 +282,15 @@ export function BattleControlsBody() {
         )}
       </section>
 
+      {/* legend — the icon key's home (owner, Nov 3 2026: the floating
+          bottom-left LEGEND chip on the scene is gone with the other
+          bottom buttons; the key lives here, in the rail's controls
+          window, so nothing is stranded) */}
+      <section aria-label="Legend">
+        <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-zinc-400">Legend</p>
+        <BattleLegendPanel />
+      </section>
+
       {/* squads — the five buses. tap a squad, then tap the map. */}
       <section aria-label="Squads">
         <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-zinc-400">Squads</p>
@@ -398,9 +406,43 @@ export function BattleControlsBody() {
         )}
       </section>
 
-      {/* camera — tactical overhead or down in the dirt */}
+      {/* camera — the view pair + the ground ride. The POV/Map pair
+          MOVED here from the cockpit's bottom deck (owner, Nov 2 2026:
+          the bottom bar is gone — the rail is the single home for
+          controls). The zoom −/+ buttons, the % readout, and the ⌖
+          recenter button that lived in this section are GONE the same
+          day (owner's fingers-only ruling): the camera is worked by
+          drag-scroll + pinch on touch, drag + wheel on desktop. */}
       <section aria-label="Camera">
         <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-zinc-400">Camera</p>
+        <div className="mb-2 flex gap-1.5" role="group" aria-label="View: command ship POV or holomap">
+          <button
+            type="button"
+            onClick={() => { battleSfx.uiClick(); setCameraMode("command"); }}
+            data-testid="controls-cam-pov"
+            aria-pressed={ui.cameraMode === "command"}
+            className={`flex-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold active:scale-[0.98] ${
+              ui.cameraMode === "command"
+                ? "border-cyan-300/50 bg-cyan-950/50 text-cyan-100"
+                : "border-white/15 bg-black/50 text-zinc-300 hover:bg-black/80"
+            }`}
+          >
+            🛸 POV
+          </button>
+          <button
+            type="button"
+            onClick={() => { battleSfx.uiClick(); setCameraMode("tactical"); }}
+            data-testid="controls-cam-map"
+            aria-pressed={ui.cameraMode === "tactical"}
+            className={`flex-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold active:scale-[0.98] ${
+              ui.cameraMode === "tactical"
+                ? "border-cyan-300/50 bg-cyan-950/50 text-cyan-100"
+                : "border-white/15 bg-black/50 text-zinc-300 hover:bg-black/80"
+            }`}
+          >
+            🗺 Map
+          </button>
+        </div>
         <ToggleSwitch
           label={ui.cameraMode === "ground" ? "Ground" : "Tactical"}
           on={ui.cameraMode === "ground"}
@@ -408,49 +450,16 @@ export function BattleControlsBody() {
           accent="#f0abfc"
         />
         <p className="mt-1.5 text-[10px] leading-relaxed text-zinc-500">
-          {ui.cameraMode === "ground"
-            ? "Ground: down in the dirt with the advance — spot your targets, then pull back up."
-            : "Tactical: the overhead view. Flip to ground to ride with the troops."}
+          {ui.cameraMode === "command"
+            ? "POV: the command ship. Drag to scroll the field. Two fingers: drag up or down to tilt, drag sideways — or twist — to swing around the field, pinch to zoom. The camera moves only when your fingers do."
+            : ui.cameraMode === "ground"
+              ? "Ground: down in the dirt with the advance — spot your targets, then pull back up."
+              : "Map: the overhead view. Flip to POV for the command ship, or to ground to ride with the troops."}
         </p>
-        {/* zoom — pinch / wheel work on the map; these are the phone buttons */}
-        <div className="mt-2 flex items-center gap-2">
-          <div
-            className="flex flex-1 overflow-hidden rounded-lg border border-black/60"
-            style={{ background: "linear-gradient(180deg,#1b1d24 0%,#101218 60%,#1b1d24 100%)" }}
-            role="group"
-            aria-label="Map zoom"
-          >
-            <button
-              type="button"
-              aria-label="Zoom out"
-              onClick={() => { battleSfx.uiClick(); setZoomLevel(ui.zoomLevel / 1.3); }}
-              className="flex-1 py-2 text-sm font-bold text-zinc-300 hover:text-white"
-            >
-              −
-            </button>
-            <span className="flex items-center px-2 text-[10px] font-bold tabular-nums text-amber-300">
-              {Math.round(ui.zoomLevel * 100)}%
-            </span>
-            <button
-              type="button"
-              aria-label="Zoom in"
-              onClick={() => { battleSfx.uiClick(); setZoomLevel(ui.zoomLevel * 1.3); }}
-              className="flex-1 py-2 text-sm font-bold text-zinc-300 hover:text-white"
-            >
-              +
-            </button>
-          </div>
-          <button
-            type="button"
-            onClick={() => { battleSfx.uiClick(); recenterMap(); }}
-            title="Back to the full field"
-            className="shrink-0 rounded-lg border border-white/15 bg-black/50 px-2.5 py-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-300 hover:bg-black/80"
-          >
-            ⌖
-          </button>
-        </div>
         <p className="mt-1.5 text-[10px] leading-relaxed text-zinc-500">
-          Drag to pan · pinch or wheel to zoom · double-tap to recenter.
+          Touch: drag to pan · two-finger drag tilts and swings · twist two fingers to rotate · pinch to zoom · double-tap to recenter.
+          <br />
+          Mouse: drag to pan · right-drag tilts and swings · wheel to zoom · double-click to recenter.
         </p>
       </section>
 

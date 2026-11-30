@@ -29,6 +29,36 @@ describe("portal health contract (2026-10-13)", () => {
     expect(healthBlock).toMatch(/WORLD_ACCEPTING/);
   });
 
+  test("relations feed rides the up payload (Hans, Nov 26 2026: wars + pacts on the server page)", () => {
+    expect(healthBlock).toMatch(/relations: agg\.relations/);
+  });
+
+  test("PROBE LAW (Hans, Nov 26 2026): the up payload publishes NO player count", () => {
+    // The account count may be computed for the accepting cap, but the
+    // payload shorthand `playerCount,` must never ship — player totals
+    // are probe information, never public.
+    expect(healthBlock).not.toMatch(/^\s+playerCount,$/m);
+    expect(healthBlock).toMatch(/accepting,/);
+  });
+
+  test("the portal hub answers health as itself — up, surface portal, no database (Nov 12 2026)", () => {
+    // The branch must stand BEFORE the database_not_configured answer:
+    // the hub owns no database and must never read "down" for lacking one.
+    const portalBranch = healthBlock.indexOf("isPortalWorldId(worldId)");
+    const noDbBranch = healthBlock.indexOf("database_not_configured");
+    expect(portalBranch).toBeGreaterThan(-1);
+    expect(noDbBranch).toBeGreaterThan(portalBranch);
+    const portalBlock = healthBlock.slice(portalBranch, noDbBranch);
+    expect(portalBlock).toMatch(/surface: "portal"/);
+    expect(portalBlock).toMatch(/status: "up"/);
+    expect(portalBlock).toMatch(/serverBuild: serverBuildSha\(\)/);
+    // Worlds identify their surface too, so the two can never be confused.
+    expect(healthBlock).toMatch(/surface: "world"/);
+    // The identity comes from the named constant's module, not a literal.
+    expect(entry).toMatch(/from "\.\/src\/game\/site-origin"/);
+    expect(entry).toMatch(/isPortalWorldId/);
+  });
+
   test("StarMap polls the portal monitor — the null war stub is retired", () => {
     const starMap = readFileSync(join(SITE_ROOT, "src", "components", "StarMap.tsx"), "utf-8");
     expect(starMap).not.toMatch(/fetchWarState/);

@@ -10,6 +10,15 @@
 // scripted demo curve.
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { noteTutEvent } from "../../game/tutorial/framework";
+import { HelpGuideButton } from "../tutorial/HelpGuide";
+import { deviceSnapshot } from "../../game/i18n/device";
+import { translate } from "../../game/i18n/translate";
+import { commsDuckFactor } from "../../game/audio/comms-duck";
+import { registerTutDemoDriver } from "../../game/tutorial/demo-driver";
+import { useRegisterControlSurface } from "../../game/windows/float-yield";
+import { usePlayerAdjutant } from "../usePlayerAdjutant";
+import { HoloReticle } from "../HoloReticle";
 import {
   CLOCK_END_S,
   COVER_REDUCTION,
@@ -30,13 +39,13 @@ import {
   WORLD_W,
   METERS_PER_WORLD_UNIT,
   SIEGE_BLAST_R_M,
-  siegeFalloff,
   clampWorldX,
   clampWorldY,
   demoBreakVictor,
   mulberry32,
   sceneNightFactor,
   scenePhaseAt,
+  sceneTurretKind,
   scoutStatusAt,
   VECTOR_LANES,
   VECTOR_LEAN,
@@ -48,6 +57,9 @@ import {
   type SceneUnitKind,
   type ScoutStatus,
 } from "../../game/war/battle-scene-model";
+import { turretSpriteUrl, turretWreckSpriteUrl } from "../../game/turret-art";
+import { rangefinderText } from "../../game/rangefinder";
+import { TREBUCHET_SHELL_DAMAGE, TURRETS, beamRampFactor, type TurretKind } from "../../game/war/beachheads";
 import {
   CHORUS_HOLD_REDUCTION,
   counterattackOrders,
@@ -76,12 +88,14 @@ import {
   setCameraMode,
   cycleDayNight,
   setLabelsOn,
+  setCommsStashed,
   setGunTarget,
   setClock,
   bumpKill,
   registerTurrets,
   registerRoster,
   registerSquads,
+  registerForceStrength,
   registerEnemyUnitIntel,
   setSelectedSquad,
   logOrder,
@@ -90,6 +104,15 @@ import {
   setSiegeAim,
   setSiegeAimArmed,
   setSquadHoldPosition,
+  stampSquadHoldOnArrival,
+  setSquadFireMode,
+  setSquadCover,
+  squadCoverOf,
+  setSquadFollow,
+  setSquadWeaponsHold,
+  pushVoiceReceipt,
+  setVoiceSuggestions,
+  isWakeOrder,
   squadStanceOf,
   setZoomLevel,
   recenterMap,
@@ -98,8 +121,10 @@ import {
   setScoutIntel,
   setMoveArmedFor,
   takePendingMoveDest,
+  setRadarBig,
   // command-ship cockpit (owner 2026-10-12): bridge crew registration
   registerCrew,
+  registerEscort,
   type CrewMember,
   type EnemyUnitIntel,
 } from "../../game/war/battle-scene-ui-store";
@@ -110,10 +135,12 @@ import {
 import {
   buildSquads,
   enemyLineY,
+  hasAllSeeingEye,
   hasLongeyeCover,
   isBehindLines,
   isDrivable,
   commitJumpDrop,
+  isCommitted,
   sectorLabel,
   judgeJumpDrop,
   judgeMoveOrder,
@@ -138,15 +165,80 @@ import {
   type WatchUnit,
 } from "../../game/war/battle-comms";
 import { battleSfx } from "../../game/war/battle-sfx";
+import {
+  VOICE_DEFAULT_PACES,
+  type VoiceDir,
+} from "../../game/war/voice-command";
+import { loadCommandBook, parseCommandLine } from "../../game/war/command-book";
+import { loadCommandFloor } from "../../game/war/command-pool";
+import { refreshCommandFloor } from "../../game/war/command-pool-client";
+import { extractBattleQualifier, routeParsedOrders } from "../../game/war/comms-router";
+import {
+  answerPendingQuestion,
+  consumeStandingOrders,
+  postQuestion,
+  registerSceneDispatcher,
+  resolveHeldExecution,
+  routableBattles,
+} from "../../game/war/comms-router-store";
+import { postToCovenantChannel, sendChatMessage } from "../../game/chat/chat-store";
+import { buildReinforceBody } from "../../game/chat/reinforce-call";
+import {
+  BREAKTHROUGH_DEPTH,
+  CASUALTY_BONUS_S,
+  CHARGE_LANE_HALF_WIDTH,
+  casualtyBonusMult,
+  combatantOf,
+  engagementRangeWorld,
+  resolveCharge,
+} from "../../game/war/charge";
+import {
+  dreamDefenseDivisor,
+  dreamHealthScale,
+  dreamLedgerAmount,
+  dreamSpeedMul,
+} from "../../game/war/dream-squad";
+import {
+  aegisAbsorb,
+  aegisEntryPool,
+  rankAttackMul,
+  rankDefenseDivisor,
+  rankHealthScale,
+  rankShieldMul,
+  rankSpeedMul,
+} from "../../game/war/troop-xp";
+import {
+  applySoak,
+  bulwarkArmorDivisor,
+  bulwarkSoakAtEntry,
+  isWarmonger,
+  livingWallFor,
+  reaverIgnoresAegis,
+  siegeFalloffFor,
+  wardenRegenTick,
+} from "../../game/war/capstones";
+import {
+  routeCommsLine,
+  routeCommsOverhear,
+  type CommsCtx,
+  type CommsHost,
+  type CommsRouteResult,
+} from "../../game/comms";
+import { applyCommsResult, makeCommsCtx } from "../comms-host";
+import { commsChannelSnapshot, touchCommsChannel } from "../../game/comms-store";
+import { useLang } from "../i18n/I18n";
+import { VoiceConsole } from "./VoiceConsole";
 // FRAME-TIME TELEMETRY (Phase 2, slice 14, spec §9): the battle frame loop
 // feeds the rolling-window sampler AUTO's rung decisions are driven from.
 import { recordFrameTime } from "../../game/graphics-quality-telemetry";
+import { renderScale } from "../../game/graphics-quality";
 // Seamless-world camera-origin model (Phase 2, slice 7): the renderer gains
 // a camera origin + tile offset; world units are the engine's, unchanged.
 import {
   audioBandFor,
   bandForContinuumScale,
   detailForBand,
+  MANEUVER_MARGIN,
   screenToWorld,
   softClampX,
   softClampY,
@@ -174,31 +266,64 @@ import {
 import { BattleReplayViewer } from "./BattleReplayViewer";
 // Troop tiers are real (owner 2026-10-05): a T4 genuinely out-hits and
 // out-lasts a T1 — the same power curve the war engine prices forces at.
-import { tierPowerMult, weaponKindFor } from "../../game/war/troops";
+import { tierPowerMult, troopRangeM, weaponKindFor } from "../../game/war/troops";
+// THE FIELDS IN REAL TIME (owner, Nov 3 2026): the EMP + Graviton fields
+// the beachhead judge resolves per-fight, applied continuously here —
+// the shared math lives in war/field-effects.ts and reads the judge's
+// own constants; this scene only converts positions at its edge.
+import {
+  empDealtMul,
+  empDealtMulForKind,
+  fieldStateAt,
+  tornDivisor,
+  tornShieldMax,
+  turretWeaponKindFor,
+  type FieldEmitter,
+} from "../../game/war/field-effects";
 import {
   subscribeWindows,
   windowSnapshot,
   windowServerSnapshot,
-  isWindowOpen,
   openWindow,
-  closeWindowsOfKind,
+  closeWindow,
   closeBattleWindows,
   closeOtherBattleWindows,
 } from "../../game/windows/window-store";
+import {
+  createDoubleTapTracker,
+  isBrowserChord,
+  isTypingTarget,
+  overlayDialogStands,
+  pressTestId,
+} from "../../game/keyboard";
+import {
+  registerBattleReport,
+  unregisterBattleReport,
+  type BattleReportSaveArgs,
+} from "../../game/war/battle-report-host";
 import type { ManeuverVector } from "../../game/war/war-types";
 import { Fx } from "./effects";
 // POV phase 2 (owner 2026-10-12): TRUE perspective projection for the
-// command-ship view — a pinhole camera at 50ft, not a squashed map.
+// command-ship view — a pinhole camera at 140ft (GROUND STANDARD,
+// owner verdict 2026-11-01), not a squashed map.
 import {
+  clampPovPan,
   createPovCamera,
   groundEllipse,
-  hazeFactor,
   horizonY,
   POV_DEFAULTS,
   POV_HOVER_UNITS,
   POV_MAX_DEPTH,
+  POV_ORBIT_AZ_PER_PX,
+  povOrbitCenter,
+  povOrbitDrag,
+  povOrbitHeight,
+  povOrbitReach,
+  povOrbitShip,
+  povVfovForZoom,
   projectPoint,
   unprojectToGround,
+  wrapPovAngle,
 } from "../../game/war/pov-projection";
 // Per-race directional unit sprites (owner 2026-10-12): {race}/{kind}-{dir}
 // art chosen by each unit's heading vs the viewer, with hysteresis and a
@@ -248,7 +373,7 @@ import { ToggleSwitch } from "./ToggleSwitch";
 import { BattleHud } from "./BattleHud";
 import { CockpitFrame } from "./CockpitFrame";
 import { BattleClock } from "./BattleClock";
-import { BattleLegend } from "./BattleLegend";
+import { BattleCommsPanel } from "./BattleSideRail";
 import { SceneHeader } from "../SceneHeader";
 
 const ART = "/art/battle/units";
@@ -261,11 +386,328 @@ const UNIT_ART: Record<string, string> = {
   dropship: `${ART}/dropship.webp`,
   turret: `${ART}/turret.webp`,
 };
-const GROUND_ART = `${ART}/ground-arid.webp`;
 
-// Pre-scaled integer-sized ground tile for the seamless pattern fill.
-// Rebuilt only when the tile size changes (resize), never per-frame.
-let groundTile: { canvas: HTMLCanvasElement | null; size: number } = { canvas: null, size: -1 };
+// ---------------------------------------------------------------------
+// TURRET SKINS (owner 2026-10-31: the approved paintings are the
+// standard — "they look like what they do on the sketch"). A battle
+// turret wears ITS OWN kind's approved cutout — the same clean-alpha
+// sprite the satellite map draws — resolved through sceneTurretKind,
+// so a turret whose scene predates kind-stamping still gets a
+// deterministic, side-appropriate face. Lazy-loaded per kind, cached
+// for the session; until a kind's cutout lands, the race/generic art
+// below stands in (the satellite map's own seam, mirrored).
+// ---------------------------------------------------------------------
+const turretKindImages = new Map<TurretKind, HTMLImageElement>();
+const turretKindReady = new Set<TurretKind>();
+function turretKindImage(kind: TurretKind): HTMLImageElement | null {
+  if (typeof Image === "undefined") return null;
+  let img = turretKindImages.get(kind);
+  if (!img) {
+    img = new Image();
+    img.onload = () => { turretKindReady.add(kind); };
+    img.src = turretSpriteUrl(kind);
+    turretKindImages.set(kind, img);
+  }
+  return turretKindReady.has(kind) ? img : null;
+}
+// TURRET WRECKS (owner 2026-10-31: "I want to see a wrecked one so I
+// know that it's actually wrecked"). A turret whose hp01 hits 0 is
+// DESTROYED — the renderers below draw its own kind's wreck cutout
+// (turret-art.ts TURRET_WRECK_SPRITES) and the hulk PERSISTS on the
+// field for the rest of the fight: it never vanishes, never fires,
+// and is never a target again (every fire/target loop already skips
+// hp01 <= 0). Until a kind's wreck cutout lands, its intact cutout
+// stands in darkened (the draw passes dim it), so a death always
+// reads — the face just sharpens once the ruin art arrives.
+const turretWreckImages = new Map<TurretKind, HTMLImageElement>();
+const turretWreckReady = new Set<TurretKind>();
+function turretWreckImage(kind: TurretKind): HTMLImageElement | null {
+  if (typeof Image === "undefined") return null;
+  let img = turretWreckImages.get(kind);
+  if (!img) {
+    img = new Image();
+    img.onload = () => { turretWreckReady.add(kind); };
+    img.src = turretWreckSpriteUrl(kind);
+    turretWreckImages.set(kind, img);
+  }
+  return turretWreckReady.has(kind) ? img : null;
+}
+// (ground-arid.webp — the X-of-crossed-tracks tile — is GONE from the
+// scene entirely: the tactical map's bake replaced it top-down, and the
+// POV strips now sample that same bake. Nothing in here tiles it.)
+
+// ---------------------------------------------------------------------
+// THE FIELD BAKE (owner 2026-10-25: the repeated ground "just doesn't
+// look like real terrain" — REJECTED). The old tactical ground was ONE
+// square of art whose picture is a giant X of crossed tire tracks,
+// repeated as a pattern fill: every repeat stamped the same crossing,
+// and the whole field read as a diamond lattice. The ground is now
+// baked ONCE over the whole field and drawn exactly once — one
+// photographic plate of natural arid ground (no roads, no tracks, no
+// geometry), married to seeded scrub, rock, ash drifts and worn paths
+// that wander and fade. Nothing tiles, at any zoom, because nothing
+// repeats. The bake is a pure function of a fixed seed, so the ground
+// is the same place on every visit, for every commander.
+// ---------------------------------------------------------------------
+const GROUND_FIELD_ART = `${ART}/ground-field-plate.webp`;
+/** Bake geometry: world [-0.7, 2.2]² — the 1.5 field, the maneuver
+ *  margin (0.5) and the pan pad fit inside with room to spare. */
+const GROUND_BAKE = { min: -0.7, span: 2.9, size: 2560 };
+
+let fieldPlateImg: HTMLImageElement | null = null;
+let fieldPlateReady = false;
+let groundBakeCache: { canvas: HTMLCanvasElement; art: boolean } | null = null;
+
+/** Kick the plate load once; when it lands, the next bake rebuilds
+ *  with the photograph in it (the render loop repaints every frame). */
+function ensureFieldPlate(): void {
+  if (fieldPlateImg || typeof Image === "undefined") return;
+  const img = new Image();
+  img.onload = () => {
+    fieldPlateReady = true;
+    groundBakeCache = null;
+  };
+  img.onerror = () => {
+    fieldPlateImg = null;
+  };
+  img.src = GROUND_FIELD_ART;
+  fieldPlateImg = img;
+}
+
+function buildGroundBake(): HTMLCanvasElement {
+  ensureFieldPlate();
+  const art = fieldPlateReady && fieldPlateImg ? fieldPlateImg : null;
+  if (groundBakeCache && groundBakeCache.art === !!art) return groundBakeCache.canvas;
+  const { min, span, size } = GROUND_BAKE;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const b = canvas.getContext("2d")!;
+  const ppw = size / span;
+  const bx = (wx: number) => (wx - min) * ppw;
+  const by = (wy: number) => (wy - min) * ppw;
+  const rand = mulberry32(0x9e3779);
+
+  // Base tone (also the pre-art fallback): warm dust darkening south.
+  const base = b.createLinearGradient(0, 0, 0, size);
+  base.addColorStop(0, "#6f6046");
+  base.addColorStop(0.55, "#63543c");
+  base.addColorStop(1, "#4c4130");
+  b.fillStyle = base;
+  b.fillRect(0, 0, size, size);
+
+  // The photograph — drawn ONCE over the whole field, never tiled.
+  if (art) {
+    b.globalAlpha = 0.97;
+    b.drawImage(art, 0, 0, size, size);
+    b.globalAlpha = 1;
+  }
+
+  // Large tonal weather — huge soft blotches so no acre of the field
+  // holds one flat tone.
+  for (let k = 0; k < 9; k++) {
+    const cx = rand() * size;
+    const cy = rand() * size;
+    const r = (0.22 + rand() * 0.3) * size;
+    const dark = rand() > 0.45;
+    const g = b.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g.addColorStop(0, dark ? "rgba(38,30,20,0.10)" : "rgba(216,196,150,0.08)");
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    b.fillStyle = g;
+    b.fillRect(cx - r, cy - r, r * 2, r * 2);
+  }
+
+  // Ash drifts — pale, elongated, soft as breath; they lie where the
+  // wind left them, never in rows.
+  for (let k = 0; k < 46; k++) {
+    const cx = rand() * size;
+    const cy = rand() * size;
+    const rx = (0.03 + rand() * 0.09) * ppw;
+    const ry = rx * (0.35 + rand() * 0.3);
+    const rot = rand() * Math.PI;
+    const g = b.createRadialGradient(0, 0, 0, 0, 0, rx);
+    const a = 0.05 + rand() * 0.08;
+    g.addColorStop(0, `rgba(208,200,180,${a})`);
+    g.addColorStop(1, "rgba(208,200,180,0)");
+    b.save();
+    b.translate(cx, cy);
+    b.rotate(rot);
+    b.scale(1, ry / rx);
+    b.fillStyle = g;
+    b.fillRect(-rx, -rx, rx * 2, rx * 2);
+    b.restore();
+  }
+
+  // Dust pans — broad light flats, quieter than the drifts.
+  for (let k = 0; k < 22; k++) {
+    const cx = rand() * size;
+    const cy = rand() * size;
+    const r = (0.05 + rand() * 0.11) * ppw;
+    const g = b.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g.addColorStop(0, `rgba(226,206,164,${0.04 + rand() * 0.05})`);
+    g.addColorStop(1, "rgba(226,206,164,0)");
+    b.fillStyle = g;
+    b.beginPath();
+    b.arc(cx, cy, r, 0, Math.PI * 2);
+    b.fill();
+  }
+
+  // Worn paths — the ground remembers feet and wheels, but a path
+  // WANDERS: a random-walk heading, never a straight line, swelling
+  // in and fading out along its length. Three of them, independent
+  // seeds, crossing nowhere in particular.
+  const wornPath = (seed: number) => {
+    const r = mulberry32(seed);
+    let x = -0.55 + r() * 0.5;
+    let y = r() * 2.9 - 0.7;
+    let heading = r() * 0.9 - 0.45; // generally eastward, loosely
+    const pts: [number, number][] = [[bx(x), by(y)]];
+    for (let step = 0; step < 7; step++) {
+      heading += (r() - 0.5) * 0.85;
+      x += Math.cos(heading) * 0.42;
+      y += Math.sin(heading) * 0.42;
+      pts.push([bx(x), by(y)]);
+    }
+    // Smooth the walk into a curve of samples.
+    const samples: [number, number][] = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x0, y0] = pts[Math.max(0, i - 1)];
+      const [x1, y1] = pts[i];
+      const [x2, y2] = pts[i + 1];
+      const [x3, y3] = pts[Math.min(pts.length - 1, i + 2)];
+      for (let t = 0; t < 1; t += 0.1) {
+        const tt = t * t;
+        const ttt = tt * t;
+        samples.push([
+          0.5 * (2 * x1 + (-x0 + x2) * t + (2 * x0 - 5 * x1 + 4 * x2 - x3) * tt + (-x0 + 3 * x1 - 3 * x2 + x3) * ttt),
+          0.5 * (2 * y1 + (-y0 + y2) * t + (2 * y0 - 5 * y1 + 4 * y2 - y3) * tt + (-y0 + 3 * y1 - 3 * y2 + y3) * ttt),
+        ]);
+      }
+    }
+    samples.push(pts[pts.length - 1]);
+    // Two passes — a pale worn bed, then the darker driven heart —
+    // each segment fading in and out along the path's life.
+    for (const [wMul, style] of [
+      [1, "rgba(198,180,142,0.13)"],
+      [0.42, "rgba(38,30,20,0.10)"],
+    ] as const) {
+      b.lineCap = "round";
+      for (let i = 1; i < samples.length; i++) {
+        const t = i / (samples.length - 1);
+        const fade = Math.pow(Math.sin(Math.PI * Math.min(1, Math.max(0, t))), 0.7);
+        b.globalAlpha = fade;
+        b.strokeStyle = style;
+        b.lineWidth = 0.016 * ppw * wMul * (0.75 + 0.25 * Math.sin(Math.PI * t));
+        b.beginPath();
+        b.moveTo(samples[i - 1][0], samples[i - 1][1]);
+        b.lineTo(samples[i][0], samples[i][1]);
+        b.stroke();
+      }
+      b.globalAlpha = 1;
+    }
+  };
+  wornPath(0x9a711);
+  wornPath(0x9a722);
+  wornPath(0x9a733);
+
+  // Scrub — thickets first (clustered hearts), then lone bushes.
+  // Each tuft: a small dark olive knot with a sun-side fleck.
+  const tuft = (cx: number, cy: number, r: number) => {
+    const tones = ["#4a4526", "#59522e", "#3d3a22", "#66592f"];
+    b.fillStyle = tones[Math.floor(rand() * tones.length)];
+    b.beginPath();
+    b.ellipse(cx, cy, r, r * (0.6 + rand() * 0.3), rand() * Math.PI, 0, Math.PI * 2);
+    b.fill();
+    b.fillStyle = "rgba(190,170,110,0.20)";
+    b.beginPath();
+    b.ellipse(cx - r * 0.25, cy - r * 0.3, r * 0.45, r * 0.25, 0, 0, Math.PI * 2);
+    b.fill();
+  };
+  for (let k = 0; k < 30; k++) {
+    const hx = rand() * size;
+    const hy = rand() * size;
+    const n = 14 + Math.floor(rand() * 26);
+    for (let d = 0; d < n; d++) {
+      const a = rand() * Math.PI * 2;
+      const rr = Math.pow(rand(), 1.6) * 0.075 * ppw;
+      tuft(hx + Math.cos(a) * rr, hy + Math.sin(a) * rr * 0.8, (0.004 + rand() * 0.008) * ppw);
+    }
+  }
+  for (let k = 0; k < 700; k++) {
+    tuft(rand() * size, rand() * size, (0.003 + rand() * 0.007) * ppw);
+  }
+
+  // Rock clusters — angular grey knots, shadow thrown south-east.
+  for (let k = 0; k < 36; k++) {
+    const hx = rand() * size;
+    const hy = rand() * size;
+    const n = 4 + Math.floor(rand() * 6);
+    b.fillStyle = "rgba(20,16,12,0.18)";
+    b.beginPath();
+    b.ellipse(hx + 4, hy + 5, 0.02 * ppw, 0.013 * ppw, 0, 0, Math.PI * 2);
+    b.fill();
+    for (let d = 0; d < n; d++) {
+      const cx = hx + (rand() - 0.5) * 0.035 * ppw;
+      const cy = hy + (rand() - 0.5) * 0.035 * ppw;
+      const r = (0.004 + rand() * 0.009) * ppw;
+      const sides = 5 + Math.floor(rand() * 3);
+      const rot = rand() * Math.PI;
+      b.fillStyle = ["#8a8378", "#767065", "#98917f"][Math.floor(rand() * 3)];
+      b.beginPath();
+      for (let v = 0; v < sides; v++) {
+        const a = rot + (v / sides) * Math.PI * 2;
+        const vr = r * (0.7 + rand() * 0.5);
+        if (v === 0) b.moveTo(cx + Math.cos(a) * vr, cy + Math.sin(a) * vr);
+        else b.lineTo(cx + Math.cos(a) * vr, cy + Math.sin(a) * vr);
+      }
+      b.closePath();
+      b.fill();
+    }
+  }
+
+  // Old scorch — soft burns under today's war, kept quiet (the live
+  // overlays carry the fresh fire).
+  for (let k = 0; k < 16; k++) {
+    const cx = rand() * size;
+    const cy = rand() * size;
+    const r = (0.02 + rand() * 0.05) * ppw;
+    const g = b.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g.addColorStop(0, `rgba(10,8,6,${0.10 + rand() * 0.08})`);
+    g.addColorStop(1, "rgba(10,8,6,0)");
+    b.fillStyle = g;
+    b.beginPath();
+    b.arc(cx, cy, r, 0, Math.PI * 2);
+    b.fill();
+  }
+
+  // Micro-grain — a whisper of grit so close zooms resolve texture
+  // instead of blur.
+  for (let k = 0; k < 9000; k++) {
+    b.fillStyle = rand() > 0.5 ? "rgba(0,0,0,0.05)" : "rgba(255,244,214,0.045)";
+    b.fillRect(rand() * size, rand() * size, 1.6, 1.6);
+  }
+
+  // Edge melt — the bake's rim fades into the surround tone so the
+  // world has no hard frame line where the photograph ends.
+  const rim = Math.round(size * 0.07);
+  const edge = (horizontal: boolean, atStart: boolean) => {
+    const g = horizontal
+      ? b.createLinearGradient(0, atStart ? 0 : size, 0, atStart ? rim : size - rim)
+      : b.createLinearGradient(atStart ? 0 : size, 0, atStart ? rim : size - rim, 0);
+    g.addColorStop(0, "rgba(56,48,36,0.9)");
+    g.addColorStop(1, "rgba(56,48,36,0)");
+    b.fillStyle = g;
+    if (horizontal) b.fillRect(0, atStart ? 0 : size - rim, size, rim);
+    else b.fillRect(atStart ? 0 : size - rim, 0, rim, size);
+  };
+  edge(true, true);
+  edge(true, false);
+  edge(false, true);
+  edge(false, false);
+
+  groundBakeCache = { canvas, art: !!art };
+  return canvas;
+}
 
 // Near-field silhouettes for the ground camera: dark blurred tufts along the
 // bottom of the frame plus drifting dust motes. They slide against the camera
@@ -309,7 +751,17 @@ const CAM_HOME: CameraRig = { zoom: 1, ax: WORLD_CX, ay: WORLD_CY, ysq: 1, fy: 0
 
 // Zoom bounds. Tactical roams the full field (fit zoom frames all 1.5×1.5);
 // ground keeps it sensible so the follow-cam still reads.
-const ZOOM_MIN = 0.4;
+// TELESCOPE (owner 2026-11-10): the tactical pull-back goes BELOW the
+// fit — zoomLevel 0.4 frames the field at 2.5× margin, the whole
+// beachhead line and the country around it, without moving the anchor
+// or tilting anything: a map zoom, not a descent. (At the fit zoom the
+// ui-store clamps the same value; only zoomBy's own floor differs, so
+// the store floor is untouched and the low cams never see this.)
+/** RETURN FIRE window (owner 2026-11-11, pencil): a squad on the
+ *  "return" discipline may answer fire for this many seconds after it
+ *  was last fired upon. Hans's ears/eyes grade the number later. */
+const RETURN_FIRE_WINDOW_S = 6;
+const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 4;
 const GROUND_ZOOM_MAX = 1.6;
 /** Command-ship POV zoom cap — the hover sits higher than the ground cam,
@@ -323,6 +775,29 @@ function clampAnchor(ax: number, half: number, size: number, center: number): nu
   const lo = -FIELD_PAD + half;
   const hi = size + FIELD_PAD - half;
   if (lo >= hi) return center;
+  return Math.max(lo, Math.min(hi, ax));
+}
+
+/** The TACTICAL field — the ground a commander actually fights over: the
+ *  deployment zone PLUS the maneuver margin on every side (orders may
+ *  land anywhere in softClamp range, so the flanks live out there).
+ *  The tactical pan clamp runs against THIS field, not the deployment
+ *  zone alone (owner 2026-10-24: "fully zoomed out I can't even move
+ *  back and forth — like there's nothing there"). At the default
+ *  framing the visible window is exactly the deployment zone; clamped
+ *  to the zone, the anchor pinned to center and every drag was dead.
+ *  Clamped to the field, a drag moves from the first pixel at any zoom
+ *  where anything is off-screen, and only pins when the WHOLE field is
+ *  genuinely in view. */
+const FIELD_LO = -MANEUVER_MARGIN;
+const FIELD_HI_X = WORLD_W + MANEUVER_MARGIN;
+const FIELD_HI_Y = WORLD_H + MANEUVER_MARGIN;
+
+/** Clamp a tactical pan anchor to the field bounds [FIELD_LO, hiBound]. */
+function clampFieldAnchor(ax: number, half: number, hiBound: number): number {
+  const lo = FIELD_LO - FIELD_PAD + half;
+  const hi = hiBound + FIELD_PAD - half;
+  if (lo >= hi) return WORLD_CX;
   return Math.max(lo, Math.min(hi, ax));
 }
 
@@ -400,6 +875,33 @@ interface Props {
    */
   crew?: CrewMember[];
   /**
+   * The helm ESCORT (owner 2026-10-22, game/escort.ts): the hero
+   * assigned to the helm field, resolved by the host from colony state
+   * (escortHelmView). While AUTO drives, they hold the helm — the sim
+   * rides their folded bends, the mode pill names them, and the voice
+   * handover ("turning the helm over to you") answers to their name.
+   * Absent/null = nobody holds the post.
+   */
+  escort?: import("../../game/escort").EscortHelmView | null;
+  /**
+   * MODIFIER LINES (Nov 21 2026, game/modifiers.ts): the standing
+   * squads' fitted lines, resolved by the host from colony state
+   * (squadModifierTable) — per vector, the damage / speed / regen
+   * bends the sim prices for the commander's own units. Absent =
+   * no lines fitted, every squad unbent.
+   */
+  squadModifiers?: Record<string, import("../../game/modifiers").SquadModifierFx> | null;
+  /**
+   * COMMS (owner 2026-10-22, game/comms.ts): the colony's comms host —
+   * a fresh snapshot of the state the fields' Escorts answer from,
+   * plus the real doors comms executions fire through (the Lab's
+   * research door, the time-token speed-up door), built by the parent
+   * from colony state (components/comms-host.ts). Absent = the
+   * channel runs on the empty snapshot: no roster to hail (fail
+   * closed), and field questions meet the honest empty-post answer.
+   */
+  commsHost?: CommsHost | null;
+  /**
    * The two sides' races (owner 2026-10-12): selects the per-race
    * directional sprite sets ({race}/{kind}-{dir}.webp). Null/absent =
    * shared art only, exactly the pre-race behavior. Sprite race keys are
@@ -410,17 +912,16 @@ interface Props {
   defenderRace?: string | null;
 }
 
-interface SpriteSet { [k: string]: HTMLImageElement | null; ground: HTMLImageElement | null }
+interface SpriteSet { [k: string]: HTMLImageElement | null }
 
 function loadSprites(): SpriteSet {
-  const set: SpriteSet = { ground: null };
+  const set: SpriteSet = {};
   const mk = (src: string) => {
     const img = new Image();
     img.src = src;
     return img;
   };
   for (const [k, src] of Object.entries(UNIT_ART)) set[k] = mk(src);
-  set.ground = mk(GROUND_ART);
   return set;
 }
 
@@ -464,7 +965,19 @@ function snapshotFormation(scene: SceneBattle): {
   return { squads, units };
 }
 
-export function BattleScene({ scene: sceneProp, liveCasualties = null, variant = "embedded", onClose, onRequestFullscreen, onSaveFormation, onSaveDoctrine, continuumScale = null, crew, attackerRace = null, defenderRace = null }: Props) {
+/** The keyboard map's mount claim: when two scenes stand at once (a
+ *  demo over a tab), only the newest scene's keys answer. */
+let kbSceneClaim = 0;
+
+export function BattleScene({ scene: sceneProp, liveCasualties = null, variant = "embedded", onClose, onRequestFullscreen, onSaveFormation, onSaveDoctrine, continuumScale = null, crew, escort = null, squadModifiers = null, commsHost = null, attackerRace = null, defenderRace = null }: Props) {
+  // THE PLAYER'S ADJUTANT (per-race postings, Nov 12 2026): his name
+  // tags the adjutant comms and his greeting opens the guided drill —
+  // the race's own hero, not a borrowed Draconian.
+  const adjutant = usePlayerAdjutant();
+  // FLOAT YIELD (owner law, Nov 2 2026): the battle owns the side
+  // rail — the single home for battle controls — plus its minimap;
+  // register as a control surface so standing floats yield here too.
+  useRegisterControlSurface("battle");
   // Retry / re-challenge (owner 2026-10-11): the battle can restart on the
   // same field (retry — same seed) or as a fresh challenge (same forces,
   // new seed). `scene` below is the ACTIVE scene — every downstream read
@@ -624,18 +1137,28 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
   // Ref mirror of the variant for the animation loop (avoids re-subscribing).
   const fullscreenRef = useRef(fullscreen);
   fullscreenRef.current = fullscreen;
+  // Ref mirror of the exit, for the keyboard handler (Esc leaves the view).
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   // Shared UI state: the canvas and the floating glass control window read
   // and write the same store (owner 2026-10-05).
   const ui = useSyncExternalStore(subscribeSceneUI, sceneUISnapshot, sceneUIServerSnapshot);
-  // Whether the floating controls window is open (fullscreen only).
+  // The player's language — the voice-command parser + receipts speak it.
+  const lang = useLang();
   useSyncExternalStore(subscribeWindows, windowSnapshot, windowServerSnapshot);
-  const controlsOpen = isWindowOpen("battle-controls");
 
   // The squads window (owner 2026-10-11): Hans's squad buttons live in an
-  // EVE window, not fixed chrome. Open it when the battle mounts; close it
-  // when the battle unmounts so no stale squads float over other tabs.
-  // openWindow focuses instead of duplicating when already open.
+  // EVE window, not fixed chrome. Close it when the battle unmounts so no
+  // stale squads float over other tabs.
+  // POINT, DON'T OPEN (owner ruling 2026-11-05): the squads window is NOT
+  // opened here anymore. It used to auto-open on mount, and a window is a
+  // near-full-screen fixed layer (z 70+) standing over the whole scene —
+  // it buried the header's EXIT from the battle's first frame on phone
+  // sizes, so a new player "couldn't get out of it" (the only × on screen
+  // closed the window, not the battle). The side rail's squads tab carries
+  // a highlight until the player has opened the window once himself; the
+  // PLAYER opens it. Show the door, never shove him through it.
   // BATTLE PINNING (owner doctrine 2026-10-14): the window is keyed to
   // THIS battle (scene.id). Mounting sweeps every other battle's set —
   // jumping battle to battle swaps the glass, never mixes it — and the
@@ -644,12 +1167,63 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
   // every battle it was opened in.
   useEffect(() => {
     closeOtherBattleWindows(scene.id);
-    openWindow("battle-squads", { titleFallback: "Squads", props: { battleId: scene.id } });
     return () => {
       closeBattleWindows(scene.id);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene.id]);
+
+  // EXIT BAND RESERVE (owner ruling 2026-11-05): while a fullscreen battle
+  // stands, its header (scene name + battle clock + the ✕ Exit) owns a band
+  // at the top of the viewport. Floating windows render above the scene
+  // (z 70+), so the window stylesheet starts every window below this band
+  // via --win-top-reserve — a window the PLAYER opens can never bury the
+  // exit either. The height is measured from the real header element, not
+  // guessed (the script follows the measured thing, owner's standing rule).
+  const headerRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!fullscreen) return;
+    const rootEl = document.documentElement;
+    const apply = () => {
+      const h = headerRef.current?.offsetHeight ?? 0;
+      if (h > 0) rootEl.style.setProperty("--win-top-reserve", `${h}px`);
+    };
+    apply();
+    window.addEventListener("resize", apply);
+    return () => {
+      window.removeEventListener("resize", apply);
+      rootEl.style.removeProperty("--win-top-reserve");
+    };
+  }, [fullscreen]);
+
+  // GUIDED WAKE (owner 2026-11-05): in a guided scene the battle does
+  // not start itself. Weapons-free still arrives on the doctrine clock,
+  // but until the commander gives his first ACCEPTED order nobody fires,
+  // engages, or maneuvers against him — the first shot of the drill is
+  // his too, and a slow reader loses nothing for reading. The wake is
+  // read off the orders log itself (the same record the school observes),
+  // so a voice order wakes it exactly like a tapped one. Every other
+  // scene is untouched: combat wakes at weapons-free, as always.
+  // The predicate is isWakeOrder (ui-store): field reports land in this
+  // log as accepted "comms" entries and must never wake it; every real
+  // order door — move, drop, charge, cover, fire discipline — writes a
+  // non-comms accepted entry. (Nov 10 2026: the charge door filed its
+  // accepted charge as "comms" and the fire doors filed nothing, so a
+  // weapons-free + charge opening never woke the drill and nobody
+  // fired. The doors now kind their receipts honestly — see below.)
+  const guidedWakeRef = useRef(false);
+  useEffect(() => {
+    if (!scene.guided) return;
+    const check = () => {
+      if (guidedWakeRef.current) return;
+      const log = sceneUISnapshot().orderLog ?? [];
+      if (log.some(isWakeOrder)) {
+        guidedWakeRef.current = true;
+      }
+    };
+    check();
+    return subscribeSceneUI(check);
+  }, [scene.guided]);
 
   // BATTLE GAUNTLET PROBE (owner 2026-10-14): the standing phone-size
   // rehearsal harness drives the REAL scene through CDP and reads state
@@ -665,6 +1239,29 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       windows: () => windowSnapshot(),
       feed: () => radarFeed,
       units: () => unitsRef.current,
+      // Camera transform (2026-10-25): the tactical anchor + zoom the
+      // render loop is actually using — the pan proof reads the field's
+      // transform through this, never by poking the rig.
+      cam: () => {
+        const c = camRef.current;
+        return { ax: c.ax, ay: c.ay, zoom: c.zoom, ysq: c.ysq, fy: c.fy, uax: c.uax, uay: c.uay };
+      },
+      // FREE CAMERA proof surface (2026-11-02): the command ship's true
+      // POV position and the player's pan target — the pan / hold-still
+      // proofs read the ship through this, never by poking povRef.
+      pov: () => {
+        const pv = povRef.current;
+        return { x: pv.cam.x, y: pv.cam.y, h: pv.cam.h, heading: pv.cam.heading, pitch: pv.cam.pitch, vfov: pv.cam.vfov, tx: pv.tx, ty: pv.ty, az: pv.az, el: pv.el, cx: pv.cx, cy: pv.cy };
+      },
+      // Audio depth proof surface (2026-10-24): the mix's listener and
+      // the last spatialized one-shots as rendered — gain, cutoff, pan
+      // per event. Read-only, like the rest of the probe.
+      sfx: () => ({ listener: battleSfx.debugListener(), events: battleSfx.spatialEvents() }),
+      // AUDIO PRIORITY proof surface (2026-11-11): the live comms-duck
+      // factor the whole mix is folding right now (1 = full mix,
+      // COMMS_DUCK_LEVEL while any mic listens or a voice room stands
+      // joined). Read-only, like the rest of the probe.
+      duck: () => commsDuckFactor(),
     };
     return () => {
       if ((w.__unboundBattleProbe as { sceneId?: string } | undefined)?.sceneId === scene.id) {
@@ -682,6 +1279,33 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
     if (crew) registerCrew(crew);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [crewKey]);
+
+  // The helm ESCORT (owner 2026-10-22): the standing assignment rides
+  // into the scene store alongside the crew — the sim, the mode pill
+  // and the voice lane all read the holder from there. Registered on
+  // every mount (null clears a stale holder from an earlier scene).
+  const escortKey = escort ? `${escort.id}:${escort.name}:${escort.scale}` : "";
+  useEffect(() => {
+    registerEscort(escort ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [escortKey]);
+
+  // COMMS host (owner 2026-10-22): kept in a ref so the voice dispatch
+  // always reads the FRESHEST colony snapshot the parent rendered —
+  // a Go word must execute against the board as it stands now, not as
+  // it stood when the readback was priced (comms.ts re-plans anyway;
+  // this keeps the snapshot it re-plans from current).
+  const commsHostRef = useRef<CommsHost | null>(commsHost);
+  commsHostRef.current = commsHost;
+
+  // MODIFIER LINES (modifiers.ts): the squads' fitted bends, kept in
+  // a ref so the sim always prices the freshest fit the parent read.
+  const squadFxRef = useRef<Record<string, import("../../game/modifiers").SquadModifierFx> | null>(squadModifiers);
+  squadFxRef.current = squadModifiers;
+  // The battle lane's pending refusal detail (Nov 10 2026): set by
+  // dispatchBattleOrders when a line parses to no order, consumed by
+  // dispatchVoiceCommand if comms doesn't claim the line either.
+  const pendingVoiceRefusalRef = useRef<{ heardText: string; suggestions: string[] } | null>(null);
 
   // The fullscreen battle OPENS in the command-ship POV (owner 2026-10-12):
   // the commander watches from the hover, not the holomap. The deck's MAP
@@ -721,16 +1345,70 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
     if (resolvedSide) closeBattleWindows(scene.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resolvedSide]);
-  const [saveName, setSaveName] = useState("");
-  const [savedInWarRoom, setSavedInWarRoom] = useState(false);
-  // End-of-battle action bar (owner 2026-10-11): retry / re-challenge /
-  // report / save replay / watch replay / save formation(+doctrine).
-  const [resultView, setResultView] = useState<"actions" | "report" | "save">("actions");
+  // THE REPORT IS A WINDOW NOW (defect fix, Nov 19 2026): the fixed
+  // end-of-battle sheet is gone — when the battle resolves, the scene
+  // registers its report record and opens the "battle-report" window
+  // (WindowHost renders it above the scene and its rail; the frame
+  // drags, resizes, minimizes, closes, and its body scrolls). The
+  // record carries the scene's own verbs (retry / re-challenge / save
+  // / watch / exit) and mirrors; the window body owns the view state
+  // the sheet used to keep here (actions/report/save, the save form).
+  // The kind is deliberately NOT one of BATTLE_WINDOW_KINDS:
+  // closeBattleWindows above retires the desk at this very moment,
+  // and the report is the one surface that must survive it (owner
+  // 2026-10-14: "the result sheet is the only battle surface left
+  // standing"). This scene closes its report itself when the battle
+  // leaves — unmount, retry, or re-challenge.
+  useEffect(() => {
+    if (!resolvedSide) return;
+    registerBattleReport({
+      battleId: scene.id,
+      verdict: resolvedSide,
+      attackerName: scene.attackerName,
+      sceneName: scene.name,
+      pvp: !!scene.pvp,
+      durationS: () => simTRef.current,
+      keyMoments: () => commsRef.current.filter((c) => c.critical),
+      replayId: () => replayIdRef.current,
+      replaySaved: () => replaySavedRef.current,
+      canSaveFormation: !!(onSaveFormation || onSaveDoctrine),
+      canSaveDoctrine: !!onSaveDoctrine,
+      actions: {
+        retry: () => retryBattle(),
+        rechallenge: () => rechallengeBattle(),
+        saveReplay: () => saveReplay(),
+        watchReplay: () => {
+          battleSfx.uiClick();
+          setWatchingReplay(true);
+        },
+        saveFormation: (args) => saveFormationAction(args),
+        exit: () => {
+          battleSfx.uiClick();
+          onClose?.();
+        },
+      },
+    });
+    openWindow("battle-report", {
+      key: scene.id,
+      titleFallback: "After-action report",
+      props: { battleId: scene.id },
+    });
+    return () => {
+      closeWindow(`battle-report::${scene.id}`);
+      unregisterBattleReport(scene.id);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolvedSide, scene.id]);
   const [replayId, setReplayId] = useState<string | null>(null);
   const [replaySaved, setReplaySaved] = useState(false);
   const [watchingReplay, setWatchingReplay] = useState(false);
-  const [saveWithReplay, setSaveWithReplay] = useState(true);
-  const [saveDest, setSaveDest] = useState<"personal" | "doctrine">("personal");
+  // Live mirrors for the report record's getters (registered once per
+  // resolution; the getters must read the CURRENT values, not the
+  // render that registered them).
+  const replayIdRef = useRef<string | null>(null);
+  replayIdRef.current = replayId;
+  const replaySavedRef = useRef(false);
+  replaySavedRef.current = replaySaved;
   /** Replay capture: 1Hz keyframes + sparse events, finalized at resolve. */
   const replayFramesRef = useRef<ReplayFrame[]>([]);
   const replayEventsRef = useRef<ReplayEvent[]>([]);
@@ -757,10 +1435,30 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
   const reserveAnnouncedRef = useRef<Set<string>>(new Set());
   /** Last friendly-splash comms warning (sim-s) — throttles the naming. */
   const splashWarnAtRef = useRef(-99);
+  // Trebuchet lob cycle per turret id (sim seconds) — the Trebuchet is
+  // ARCING siege with the roster's slowest cycle (TURRETS cycleS); it
+  // lobs a real shell on that cycle instead of beaming every pass.
+  const trebuchetNextRef = useRef(new Map<string, number>());
+  // Beam Turret holds (Nov 23 2026): turret id → the target its ray
+  // is holding + the sim-second the hold began. The beam's packet
+  // deepens on beachheads' beamRampFactor while the SAME target
+  // holds; a new target (or a lost one) starts the ray cold.
+  const beamHoldRef = useRef(new Map<string, { targetId: string; sinceS: number }>());
   // Cover-follow bookkeeping: coverer squad id → the last cover point
   // stamped + when. The sim re-stamps only when the covered squad has
   // actually moved on, so a covering squad settles instead of jittering.
   const coverFollowRef = useRef<Map<string, { x: number; y: number; atS: number }>>(new Map());
+  // FOLLOW (owner 2026-11-11): per-squad pursuit re-stamp throttle,
+  // riding the cover seam's shape.
+  const followStampRef = useRef<Map<string, { x: number; y: number; atS: number }>>(new Map());
+  // RETURN FIRE (owner 2026-11-11): squadId → sim-second it last took
+  // direct fire. A squad on the "return" discipline answers only while
+  // this stamp is fresh (RETURN_FIRE_WINDOW_S).
+  const squadUnderFireRef = useRef<Map<string, number>>(new Map());
+  // CHARGE breach (owner 2026-10-22): the lane x of a broken charge's
+  // gap in the enemy line. The gap is real while a friendly unit holds
+  // the far side of it; follow-on forces moving in the lane may pass.
+  const breachRef = useRef<{ x: number } | null>(null);
   // Threshold victory (demo): when a side loses >= DEMO_BREAK_FRAC of its
   // force, the field breaks — the other side holds it. Doctrine: casualty
   // thresholds, not mutual annihilation.
@@ -782,7 +1480,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
   // shield max per covering Warden, and regen per sim-second while covered.
   const SHIELD_RADIUS = 0.2;
   const SHIELD_PER_WARDEN = 0.3;
-  const SHIELD_MAX = 0.75;
+  const SHIELD_MAX = 0.6;
   const SHIELD_REGEN = 0.035;
   // Siege (owner 2026-10-11): thunder guns lob shells — cooldown between
   // shots, and the per-shell damage before the governor. Blast radius and
@@ -793,7 +1491,14 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
   const SIEGE_DMG = 0.5;
   // Per-frame damage ledger — every damage source accumulates here and is
   // flushed once per exchange tick through the governor (cap + shields).
-  const dmgLedgerRef = useRef<Array<{ u: SceneUnit; amt: number }>>([]);
+  const dmgLedgerRef = useRef<
+    Array<{ u: SceneUnit; amt: number; srcKind?: SceneUnitKind; srcWarmonger?: boolean }>
+  >([]);
+  // THE FIELDS (owner, Nov 3 2026): this frame's standing field emitters
+  // (live EMP / Graviton turrets), rebuilt per frame beside the sfx
+  // emitter block and read by every firing line — war/field-effects.ts
+  // holds the math; positions ride in METERS (world × METERS_PER_WORLD_UNIT).
+  const fieldEmittersRef = useRef<FieldEmitter[]>([]);
   // Engine-casualty throttle (owner 2026-10-11): live engine ticks match
   // visuals to engine casualties, but never burst-wipe — one engine kill
   // per side per ENGINE_KILL_GAP_S, and per squad per SQUAD_KILL_GAP_S.
@@ -829,28 +1534,66 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
   // Camera rig — the mode lives in the shared store; zoom/anchor ease here
   // so flipping the toggle glides instead of cutting.
   const camRef = useRef<CameraRig>({ ...CAM_HOME });
-  // POV phase 2: the true-perspective command-ship camera. Position eases
-  // behind the friendly advance; tHeading/tPitch are the player's look
-  // offsets (drag), eased toward in the frame loop. povHits mirrors the
-  // last frame's projected sprite boxes so taps can pick big near troops
-  // by their picture, not just their feet.
+  // POV phase 2: the true-perspective command-ship camera. FREE CAMERA
+  // (owner ruling, Nov 2 2026 — stranger run #2: "I'm bound to the
+  // troops… I can't move… everything's fixed"): the ship's position
+  // belongs to the PLAYER. tx/ty are his pan target, written ONLY by
+  // his drag-scroll, by the one-time opening seat, and by his own
+  // Recenter — the frame loop never derives them from the sim: no
+  // follow, no drift, no idle mover of any kind. Position is SNAPPED,
+  // never eased: an ease tail is momentum by another name, and his word
+  // is "not even swipe" — the view stops when his finger stops.
+  // tHeading/tPitch (the old drag-look offsets) remain in the rig as
+  // the fine look on top of the ORBIT state (az/el, below): the frame
+  // loop eases the look to az + tHeading / el + tPitch.
+  // povHits mirrors the last frame's projected sprite boxes so taps can
+  // pick big near troops by their picture, not just their feet.
   const povRef = useRef({
     cam: createPovCamera(WORLD_CX, 1.3),
+    tx: WORLD_CX,
+    ty: 1.3,
+    seatX: WORLD_CX,
+    seatY: 1.3,
+    seated: false,
     tHeading: 0,
     tPitch: 0,
+    // THE ORBIT (owner 2026-11-12 — "that would actually be an X Y
+    // and Z. Can I have that? Of course I can."): az/el are his swing
+    // AROUND the ground point at his screen's center; cx/cy ARE that
+    // point. The ship's position is derived from them every frame
+    // (the hover loop below) — tx/ty hold the derived ship position
+    // for the readers that have always read them (the probe, the pan
+    // drag). Written ONLY by his orbit gesture, his pan (cx/cy via
+    // the fence), the one-time opening seat, and his own Recenter —
+    // the Camera Freedom Law binds the orbit exactly as it binds the
+    // pan: fingers only, no drift, parks where left.
+    az: 0,
+    el: POV_DEFAULTS.pitch as number, // widened: POV_DEFAULTS is as const, the rig's el is a working number
+    cx: WORLD_CX,
+    cy: 1.3 - povOrbitReach(POV_DEFAULTS.pitch),
   });
+  /** FREE CAMERA drag-scroll anchor (command mode): the ground point
+   *  grabbed under the finger at pointer-down — the pan keeps it exactly
+   *  under the finger, 1:1, map-style. Null when no grab is live. */
+  const povDragRef = useRef<{ gx: number; gy: number } | null>(null);
   const povHitsRef = useRef<
     { unit: SceneUnit | null; turret: SceneTurret | null; sx: number; sy: number; hw: number; hh: number; depth: number }[]
   >([]);
-  // Perspective ground atlas: the arid tile repeated so strip draws can
-  // sample any lateral offset without wrapping seams. Built once, lazily.
-  const povAtlasRef = useRef<HTMLCanvasElement | null>(null);
   // Seamless-world continuum scale, read fresh in the frame loop (the main
   // loop effect only re-runs on scene.id, so the prop is mirrored here).
   const continuumScaleRef = useRef<number | null | undefined>(continuumScale);
   continuumScaleRef.current = continuumScale;
   if (unitsRef.current.length === 0) {
-    unitsRef.current = scene.units.map((u) => ({ ...u }));
+    // Battle entry: a Warmonger's SHIELD OF AEGIS is derived here,
+    // sized to the health he walks in with (troop-xp.ts). The same
+    // stamp records his ENTRY health (the Warden regen cap) and a
+    // Warmonger Bulwark's LIVING WALL soak (war/capstones.ts).
+    unitsRef.current = scene.units.map((u) => ({
+      ...u,
+      aegis01: aegisEntryPool(u.rank, u.hp01),
+      entryHp01: u.hp01,
+      soak01: bulwarkSoakAtEntry(u.kind, u.rank, u.hp01),
+    }));
     turretsRef.current = scene.turrets.map((t) => ({ ...t }));
     // First mount: freeze the ORIGINAL squad headcounts for casualty counts.
     squadTotalRef.current = new Map(
@@ -880,14 +1623,35 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
     const key = `${scene.id}#${battleRunId}`;
     if (runKeyRef.current !== key) {
       runKeyRef.current = key;
-      unitsRef.current = scene.units.map((u) => ({ ...u }));
+      unitsRef.current = scene.units.map((u) => ({
+        ...u,
+        aegis01: aegisEntryPool(u.rank, u.hp01),
+        entryHp01: u.hp01,
+        soak01: bulwarkSoakAtEntry(u.kind, u.rank, u.hp01),
+      }));
       turretsRef.current = scene.turrets.map((t) => ({ ...t }));
       camRef.current = { ...CAM_HOME };
+      // FREE CAMERA: a new battle starts unseated — the frame loop seats
+      // the ship ONCE at the opening seat, then the position is the
+      // player's alone. (Before this, povRef was never reset at all.)
+      povRef.current = {
+        cam: createPovCamera(WORLD_CX, 1.3),
+        tx: WORLD_CX,
+        ty: 1.3,
+        seatX: WORLD_CX,
+        seatY: 1.3,
+        seated: false,
+        tHeading: 0,
+        tPitch: 0,
+        az: 0,
+        el: POV_DEFAULTS.pitch as number,
+        cx: WORLD_CX,
+        cy: 1.3 - povOrbitReach(POV_DEFAULTS.pitch),
+      };
+      povDragRef.current = null;
       simTRef.current = 0;
       victorRef.current = null;
       setResolvedSide(null);
-      setSaveName("");
-      setSavedInWarRoom(false);
       phaseRef.current = null;
       counterRef.current = false;
       counterAccRef.current = 0;
@@ -900,6 +1664,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       clockFailRef.current = false;
       reserveAnnouncedRef.current = new Set();
       coverFollowRef.current = new Map();
+      breachRef.current = null;
       // Directional-sprite tracking restarts with the battle (positions
       // teleport on retry/re-challenge — stale velocities would spin units).
       prevPosRef.current.clear();
@@ -966,11 +1731,31 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
             const u = unitsRef.current.find((w) => w.id === id);
             return u !== undefined && u.kind === "thunder" && u.state !== "dead";
           }),
+          // The squad's longest living reach, from the one living
+          // range table (Consistent Range doctrine) — the SQUADS
+          // panel's hold label reads this number, never its own.
+          rangeM: s.unitIds.reduce((r, id) => {
+            const u = unitsRef.current.find((w) => w.id === id);
+            return u !== undefined && u.state !== "dead" ? Math.max(r, troopRangeM(u.kind)) : r;
+          }, 0),
         })),
     );
     // New battle, new intel: reset comms, reveal, and movement watches.
     setComms([]);
     commsIdRef.current = 1;
+    // THE ADJUTANT (owner, Nov 1 2026): the guided first battle is run
+    // by a person — the commander's adjutant is the voice on this
+    // channel, first to speak. One greeting per run; the lessons (the
+    // card) carry his voice from there.
+    if (scene.id === "guided-first-battle") {
+      // His greeting speaks the player's language and names THIS
+      // planet's adjutant (tut.greeting carries {adjutant}; the record's
+      // own English line is the fallback).
+      postComms(
+        "adjutant",
+        translate(deviceSnapshot().lang, "tut.greeting", adjutant.greeting, { adjutant: adjutant.def.name }),
+      );
+    }
     setRevealed(false);
     watchesRef.current = [];
     arrowRef.current = null;
@@ -983,10 +1768,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
     replayStartRef.current = Date.now();
     setReplayId(null);
     setReplaySaved(false);
-    setResultView("actions");
     setWatchingReplay(false);
-    setSaveName("");
-    setSavedInWarRoom(false);
     commsRef.current = [];
     formationSnapshotRef.current = snapshotFormation(scene);
   }, [scene, battleRunId]);
@@ -1006,14 +1788,22 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
     let jamAcc = 0;
     const W = () => canvas.width / dpr();
     const H = () => canvas.height / dpr();
-    const dpr = () => Math.min(2, window.devicePixelRatio || 1);
+    // 2.625 = the owner's phone class DPR (graphics re-render Nov 6 2026).
+    // THE PIXEL BUDGET (owner, Nov 9 2026): the effective scale is a
+    // function of the canvas's CSS size, so resize() computes and
+    // caches it — dpr() serves the cached value to every consumer
+    // (W/H above, the frame transform), always the scale this canvas
+    // was actually sized at, never a fresh size-blind guess.
+    let effDpr = Math.min(2.625, window.devicePixelRatio || 1);
+    const dpr = () => effDpr;
 
     const resize = () => {
       const r = wrap.getBoundingClientRect();
-      const d = dpr();
-      canvas.width = Math.max(320, Math.floor(r.width * d));
       // Fullscreen: the canvas fills the viewport; embedded: 16:10-ish panel.
       const hCss = fullscreenRef.current ? Math.max(200, r.height) : Math.max(200, r.width * 0.62);
+      effDpr = renderScale(r.width, hCss, window.devicePixelRatio || 1, 2.625);
+      const d = effDpr;
+      canvas.width = Math.max(320, Math.floor(r.width * d));
       canvas.height = Math.max(200, Math.floor(hCss * d));
       canvas.style.width = `${r.width}px`;
       canvas.style.height = `${hCss}px`;
@@ -1037,13 +1827,63 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
 
     const enemiesOf = (side: string) => unitsRef.current.filter((u) => u.side !== side && u.state !== "dead" && u.state !== "staging");
     /** Damage-taken multiplier for a unit: the Chorus hold bonus while dug
-     *  in, and the terrain cover bonus — modest each, meaningful together. */
+     *  in, and the terrain cover bonus — modest each, meaningful together.
+     *  A DREAM SQUAD member's +20% defense (owner Oct 22 2026) divides
+     *  incoming damage on top — the same divisor shape as tier ratios.
+     *  TROOP RANKS (design/troop-experience.md): an Elite-or-above
+     *  target's Halo defense divides on top of that (troop-xp.ts) —
+     *  proven in troop-xp.test.ts. */
+    /** ESCORT AT THE HELM (owner 2026-10-22): while AUTO drives — the
+     *  commander has turned the helm over — the helm Escort's folded
+     *  bends (escort.ts: published skills deepened by worn gear, scaled
+     *  by their seasoning step) ride on the command side. The moment
+     *  the commander takes the helm (manual), the bonus stands down:
+     *  his hands replace her seasoning. This scene sim is where AUTO
+     *  literally lives; server-resolved battles have no helm to hold
+     *  and never see this bonus (v1 seam, flagged in the design doc). */
+    const escortHelm = () => {
+      const s = sceneUISnapshot();
+      return s.escort && !s.manual ? s.escort : null;
+    };
     const dmgTakenMul = (v: SceneUnit): number => {
       let m = 1;
+      // CASUALTY BONUS (owner 2026-10-22): a unit stopped in the kill
+      // range by a held charge takes +50% from the opponent while the
+      // exposure lasts (charge.ts resolves the window).
+      m *= casualtyBonusMult(v, simTRef.current);
+      // ESCORT bends on the taken side: her damage reduction shields
+      // the command side's units; her guard penalty opens the enemy's.
+      const esc = escortHelm();
+      if (esc) {
+        if (v.side === "attacker") m *= 1 - (esc.bends.damageReduction ?? 0);
+        else m *= 1 + (esc.bends.guardPenalty ?? 0);
+      }
       if (holdingBonusApplies(v)) m *= 1 - CHORUS_HOLD_REDUCTION;
       if (coverAt(v.x, v.y, scene.terrain)) m *= 1 - COVER_REDUCTION;
-      return m;
+      // THE GRAVITON'S TEAR (owner, Nov 3 2026 — §2.12): inside a hostile
+      // Graviton field the armor divisors are compressed toward nothing
+      // (field-effects tornDivisor) — the field strips protection, it
+      // never touches the hull itself. Cover still counts against the
+      // SHOT; the field is not a shot and does not read the wall.
+      const inGrav = v.gravField === true;
+      return m / tornDivisor(dreamDefenseDivisor(v), inGrav) / tornDivisor(rankDefenseDivisor(v.rank), inGrav);
     };
+    /** Damage DEALT multiplier for a firing side — the helm Escort's
+     *  strength bend while they hold the helm. */
+    const escortDealtMul = (side: string): number => {
+      const esc = escortHelm();
+      return esc && side === "attacker" ? 1 + (esc.bends.strength ?? 0) : 1;
+    };
+    /** MODIFIER LINES (modifiers.ts): a standing squad's fitted line
+     *  rides its own units — damage dealt and march speed, priced per
+     *  unit from the squad table the host registered. The Chorus
+     *  carries no lines (defender reads unbent, always). */
+    const squadDealtMul = (u: SceneUnit): number =>
+      u.side === "attacker" ? (squadFxRef.current?.[u.vector]?.damageMult ?? 1) : 1;
+    const squadSpeedMul = (u: SceneUnit): number =>
+      u.side === "attacker" ? (squadFxRef.current?.[u.vector]?.speedMult ?? 1) : 1;
+    const squadRegenPerMin = (u: SceneUnit): number =>
+      u.side === "attacker" ? (squadFxRef.current?.[u.vector]?.regenPerMin ?? 0) : 0;
     const nearestEnemy = (x: number, y: number, side: string, maxD: number) => {
       let best: SceneUnit | null = null;
       let bd = maxD;
@@ -1102,6 +1942,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       u.state = "dead";
       u.hp01 = 0;
       u.shield01 = 0;
+      u.aegis01 = 0;
       // Deaths cook off (Oct 13 2026 FX rebuild): the main blast pops a
       // smaller secondary a beat later — stored energy going up.
       fx.explode(X(u.x), Y(u.y), u.kind === "thunder" ? 1.5 : 1, { cookoff: true });
@@ -1129,16 +1970,43 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
      * here; flushDamage() applies it once per exchange tick through the
      * governor — global scale, per-squad cap, shields-first. No burst wipes.
      */
-    const dealDamage = (target: SceneUnit, amt: number) => {
+    const dealDamage = (
+      target: SceneUnit,
+      amt: number,
+      srcDream = false,
+      srcAtkMul = 1,
+      srcKind?: SceneUnitKind,
+      srcWarmonger = false,
+    ) => {
       if (target.state === "dead" || amt <= 0) return;
-      dmgLedgerRef.current.push({ u: target, amt: amt * ATTRITION_SCALE });
+      // DREAM SQUAD (owner Oct 22 2026): a Dream shooter's damage runs
+      // ×1.2 and its attrition accrues ×1.4 — both applied here, at the
+      // scene's one damage choke point (dreamLedgerAmount keeps the two
+      // factors distinct and tested). Turret and ambient damage pass no
+      // source flag and stay unscaled.
+      // TROOP RANKS: the shooter's Halo attack factor (troop-xp.ts
+      // rankAttackMul, passed by the firing call sites) scales the
+      // amount before the Dream composition — rank and Dream stack,
+      // exactly as the owner ruled ("on top of everything").
+      // WARMONGER CAPSTONES (war/capstones.ts): the shooter's kind and
+      // top-rung flag ride the entry — the flush reads them for the
+      // Reaver's shield-ignore. Only the rifle seam passes them.
+      dmgLedgerRef.current.push({
+        u: target,
+        amt: dreamLedgerAmount(amt * srcAtkMul, ATTRITION_SCALE, srcDream),
+        srcKind,
+        srcWarmonger,
+      });
     };
     const flushDamage = () => {
       const ledger = dmgLedgerRef.current;
       if (ledger.length === 0) return;
       dmgLedgerRef.current = [];
       // group by squad for the per-squad cap
-      const bySquad = new Map<string, Array<{ u: SceneUnit; amt: number }>>();
+      const bySquad = new Map<
+        string,
+        Array<{ u: SceneUnit; amt: number; srcKind?: SceneUnitKind; srcWarmonger?: boolean }>
+      >();
       for (const e of ledger) {
         const arr = bySquad.get(e.u.squadId) ?? [];
         arr.push(e);
@@ -1150,9 +2018,19 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
         const cap = Math.max(SQUAD_DMG_CAP_MIN, SQUAD_DMG_CAP_FRAC * alive);
         const total = entries.reduce((s, e) => s + e.amt, 0);
         const k = total > cap ? cap / total : 1;
-        for (const { u, amt } of entries) {
+        for (const entry of entries) {
+          const aimed = entry.u;
+          if (aimed.state === "dead") continue;
+          // THE LIVING WALL (owner Oct 22 2026 — war/capstones.ts):
+          // fire aimed at a troop standing behind a Warmonger Bulwark
+          // is intercepted — the wall takes the hit himself, and his
+          // soak burns for it below. The per-squad cap above was
+          // charged to the aimed squad (the shot was aimed there);
+          // the wall pays the body cost. Documented in the design doc.
+          const wall = livingWallFor(aimed, unitsRef.current);
+          const u = wall ?? aimed;
           if (u.state === "dead") continue;
-          let a = amt * k;
+          let a = entry.amt * k;
           // shields absorb first — the bubble shivers where the hit lands
           const sh = u.shield01 ?? 0;
           if (sh > 0 && a > 0) {
@@ -1165,8 +2043,41 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
             // Taking a damaging hit is genuine fire contact — commitment
             // keys on this (owner ruling 2026-10-14), never on proximity.
             u.exchangedAtS = simTRef.current;
-            u.hp01 -= a;
-            if (u.hp01 <= 0) killUnit(u);
+            // DREAM SQUAD +20% health: hp01 is normalized, so the pool
+            // reads as a divisor on applied hull damage (dream-squad.ts).
+            // TROOP RANKS: a Halo unit's health scale (troop-xp.ts)
+            // divides further — the pools stack the same way.
+            // THE LIVING WALL's doubled armor divides alongside them
+            // for a Warmonger Bulwark, whoever's fire he is taking.
+            let hpDmg = a / (dreamHealthScale(u) * rankHealthScale(u.rank) * tornDivisor(bulwarkArmorDivisor(u), u.gravField === true));
+            // THE SOAK (intercepted hits only): the wall's absorb pool
+            // takes the damage on the covered troop's behalf, before
+            // his own Aegis or hull see a point of it.
+            if (wall && hpDmg > 0) {
+              const s = applySoak(u, hpDmg);
+              if (s.soaked > 0.002) fx.shieldHit(X(u.x), Y(u.y));
+              hpDmg = s.rest;
+            }
+            // SHIELD OF AEGIS — the WARMONGER BONUS (owner Oct 22 2026):
+            // the top rung's own pool burns before his HP does
+            // (troop-xp.ts aegisAbsorb, composed in these same units).
+            // The Warden umbrella above already took its share — it is
+            // an outside projection and it regenerates; the Aegis is
+            // the last thing between the fire and the Warmonger.
+            // SHIELD IGNORE (capstones): a Warmonger REAVER's fire
+            // skips this step entirely — he hits armor, and the pool
+            // stands unspent even if the troop dies under him.
+            const aegisPool = reaverIgnoresAegis(entry.srcKind, entry.srcWarmonger) ? 0 : (u.aegis01 ?? 0);
+            if (aegisPool > 0 && hpDmg > 0) {
+              const burn = aegisAbsorb(aegisPool, hpDmg);
+              u.aegis01 = burn.pool;
+              if (hpDmg - burn.hpLoss > 0.002) fx.shieldHit(X(u.x), Y(u.y));
+              hpDmg = burn.hpLoss;
+            }
+            if (hpDmg > 0) {
+              u.hp01 -= hpDmg;
+              if (u.hp01 <= 0) killUnit(u);
+            }
           }
         }
       }
@@ -1250,11 +2161,68 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
         battleSfx.phase(phase);
         // Phase changes arrive as comms too — the timeline steers, and the
         // commander reads it in the shared frame (owner 2026-10-06).
-        if (phase === "touchdown") postComms("phase", "Touchdown — unload and set positions. 45 seconds to get your shit straight.");
+        // GUIDED scenes (the door's drill) get calm phase comms — no
+        // countdown, no running timeline (owner 2026-11-05: no rushing).
+        if (phase === "touchdown") postComms("phase", scene.guided
+          ? "Touchdown — your line is on the ground and holding, Commander. Nothing moves until you say so."
+          : "Touchdown — unload and set positions. 45 seconds to get your shit straight.");
         else if (phase === "contact") postComms("phase", scoutRef.current === "lost"
           ? "First contact — there they are. No scout intel; you're reading them live."
           : "First contact — the Chorus is holding its lines. It lets you come.");
-        else if (phase === "weapons-free") postComms("phase", "Weapons free — the timeline is running. Break them before it runs out.");
+        else if (phase === "weapons-free") postComms("phase", scene.guided
+          ? "Weapons free — and still nobody moves but by your order, and nobody fires until you give one. The first shot of this battle is yours; there is no clock on it."
+          : "Weapons free — the timeline is running. Break them before it runs out.");
+      }
+
+      // Combat is live at weapons-free — except in a guided scene, where
+      // it also waits for the commander's first accepted order (the
+      // GUIDED WAKE, above). Every damage/maneuver gate below reads this.
+      const combatLive = phase === "weapons-free" && (!scene.guided || guidedWakeRef.current);
+
+      // --- THE FIELDS (owner, Nov 3 2026) ----------------------------------
+      // The EMP + Graviton fields, live in the scene: every standing
+      // emitter turret throws its radius (the roster's real meters —
+      // field-effects.ts reads them off the specs), and every unit is
+      // stamped with the hostile fields it stands in. The stamp runs
+      // in exactly the moments the continuous voices below sound —
+      // fight live (weapons-free) and the emitter standing — because
+      // the noise and the effect are the same event (Truth Law). A
+      // turret's death ends its field here the same frame its voice
+      // stops below. Fields ignore cover and sight lines entirely:
+      // distance is the only defense (field-effects takes no cover).
+      {
+        const fightLive = combatLive;
+        const emitters: FieldEmitter[] = [];
+        if (fightLive) {
+          for (const tr of turretsRef.current) {
+            if (tr.hp01 <= 0) continue;
+            const tk = sceneTurretKind(tr);
+            if (tk !== "emp-turret" && tk !== "graviton-turret") continue;
+            emitters.push({
+              x: tr.x * METERS_PER_WORLD_UNIT,
+              y: tr.y * METERS_PER_WORLD_UNIT,
+              side: tr.side,
+              kind: tk,
+              up: true,
+            });
+          }
+        }
+        fieldEmittersRef.current = emitters;
+        for (const u of unitsRef.current) {
+          if (u.state === "dead" || emitters.length === 0) {
+            u.empField = false;
+            u.gravField = false;
+            continue;
+          }
+          const st = fieldStateAt(
+            emitters,
+            u.x * METERS_PER_WORLD_UNIT,
+            u.y * METERS_PER_WORLD_UNIT,
+            u.side,
+          );
+          u.empField = st.emp;
+          u.gravField = st.graviton;
+        }
       }
 
       // --- unit state machine -------------------------------------------
@@ -1276,12 +2244,36 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       // line blocks everyone.
       const atkLineY = enemyLineY(unitsRef.current, "attacker");
       const atkLineWardens = lineWardenCount(unitsRef.current, "attacker");
+      // CHARGE breach (owner 2026-10-22): a broken charge leaves a real
+      // gap — while a friendly unit holds the far side of the breach
+      // lane, follow-on forces moving in that lane may pass the clamp.
+      let breachX: number | null = null;
+      if (breachRef.current && atkLineY !== null) {
+        const bx = breachRef.current.x;
+        const held = unitsRef.current.some(
+          (w) =>
+            w.side === "attacker" &&
+            w.state !== "dead" &&
+            w.state !== "staging" &&
+            w.y < atkLineY - 0.03 &&
+            Math.abs(w.x - bx) <= CHARGE_LANE_HALF_WIDTH,
+        );
+        if (held) breachX = bx;
+        else breachRef.current = null;
+      }
       const reaverSquads = new Set<string>();
       for (const u of unitsRef.current) {
         if (u.state !== "dead" && u.kind === "reaver") reaverSquads.add(u.squadId);
       }
       for (const u of unitsRef.current) {
         if (u.state === "dead") continue;
+        // MODIFIER LINE regen (modifiers.ts): a fitted Field Dressing
+        // Line mends the squad's hurt as it stands — a fraction of
+        // full health per minute, never past whole, never the dead.
+        const squadRegen = squadRegenPerMin(u);
+        if (squadRegen > 0 && u.hp01 > 0 && u.hp01 < 1) {
+          u.hp01 = Math.min(1, u.hp01 + (squadRegen * sdt) / 60);
+        }
         if (u.state === "staging" && t >= u.enterAtS && (phase === "touchdown" || phase === "contact" || phase === "weapons-free")) {
           // On-call reserves (owner 2026-10-06): when the raid leader is
           // driving manually, the reserve waits for the commit — tap the
@@ -1314,22 +2306,40 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
         if (u.state === "advancing") {
           // Plotting: the squad holds its ground until the order steps off.
           if (u.moveAtS !== undefined) continue;
+          // ADVANCE WITHIN WEAPONS RANGE (owner 2026-10-22): the moment
+          // an enemy stands inside weapons range, the unit stops HERE —
+          // in range means firing, not walking onto the enemy's ground.
+          // The stamped destination is only the far bound of the advance.
+          if (u.stopAtRange && nearestEnemy(u.x, u.y, u.side, engagementRangeWorld(u.kind))) {
+            u.tx = u.x;
+            u.ty = u.y;
+            u.stopAtRange = false;
+          }
           const dx = u.tx - u.x;
           const dy = u.ty - u.y;
           const d = Math.hypot(dx, dy);
           // Slower (owner 2026-10-11): maneuvers take time — both sides can
           // respond. Was 0.05/0.035/0.02 (a full-field cross in ~3s).
-          const speed = (u.kind === "thunder" ? 0.005 : u.kind === "warden" ? 0.008 : 0.012) * sdt * 10;
+          const speed = (u.kind === "thunder" ? 0.005 : u.kind === "warden" ? 0.008 : 0.012) * dreamSpeedMul(u) * rankSpeedMul(u.rank) * squadSpeedMul(u) * sdt * 10;
           if (d < 0.015) {
             u.x = u.tx; u.y = u.ty;
             u.state = "holding";
+            // Arrived: charge/range orders conclude (a broken charge is
+            // home — through the line; a ranged advance is in position).
+            u.charging = false;
+            u.stopAtRange = false;
             // Siege re-deploys (owner 2026-10-11): once the whole squad has
             // arrived, thunders limber down — toggle MOVE to displace again.
+            // The dig-in is a DEFAULT (owner ruling 2026-11-01): it fills a
+            // stance the commander has never commanded, and never overrides
+            // an explicit release — the plain setter here is what silently
+            // resurrected a released Hold after a reposition (field log
+            // 2026-11-01, wreck drive).
             if (u.kind === "thunder") {
               const moving = unitsRef.current.some(
                 (w) => w.squadId === u.squadId && w.state === "advancing",
               );
-              if (!moving) setSquadHoldPosition(u.squadId, true);
+              if (!moving) stampSquadHoldOnArrival(u.squadId);
             }
           } else {
             let mx = dx / d, my = dy / d;
@@ -1340,10 +2350,12 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
               lineY !== null &&
               atkLineWardens === 0 &&
               reaverSquads.has(u.squadId);
-            if (!breacher) {
+            if (!breacher && !u.charging) {
               // MOVEMENT BLOCKING: enemy units obstruct the path — probe
               // ahead; a blocker ahead steers the unit around it, a wall of
-              // them stops it at contact. Never ghosts through.
+              // them stops it at contact. Never ghosts through. A CHARGING
+              // unit does not steer around the line — driving straight
+              // into it is the order (owner 2026-10-22).
               const blocker = nearestEnemy(u.x + mx * 0.07, u.y + my * 0.07, u.side, 0.08);
               if (blocker) {
                 const ax = u.x - blocker.x, ay = u.y - blocker.y;
@@ -1359,8 +2371,13 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
             // THE LINE HOLDS: attacker ground units never cross north of the
             // defender's forward line (jump ships fly over it; breachers push
             // through a broken one). Defender doctrine moves are scripted
-            // and telegraphed — the clamp is the attacker's rule.
-            if (u.side === "attacker" && !breacher && lineY !== null) {
+            // and telegraphed — the clamp is the attacker's rule. Two
+            // exemptions (owner 2026-10-22): a unit mid-CHARGE drives on
+            // the line itself, and any attacker moving inside an open
+            // BREACH lane passes through the gap a charge punched.
+            const inBreachLane =
+              breachX !== null && Math.abs(u.x - breachX) <= CHARGE_LANE_HALF_WIDTH;
+            if (u.side === "attacker" && !breacher && !u.charging && !inBreachLane && lineY !== null) {
               ny = Math.max(ny, lineY - 0.03);
             }
             u.x = nx; u.y = ny;
@@ -1406,9 +2423,99 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
             }
           }
         }
-        if ((u.state === "holding" || u.state === "advancing") && phase === "weapons-free") {
-          const e = nearestEnemy(u.x, u.y, u.side, 0.45);
+        if ((u.state === "holding" || u.state === "advancing") && !u.charging && combatLive) {
+          // A charging unit does NOT stop to trade fire at the engagement
+          // radius — it drives on to the line itself (owner 2026-10-22).
+          // The radius is the unit's OWN kind reach (engagementRangeWorld
+          // — the Consistent Range table, owner 2026-11-02).
+          const e = nearestEnemy(u.x, u.y, u.side, engagementRangeWorld(u.kind));
           if (e) u.state = "engaged";
+        }
+      }
+
+      // --- charge resolution (owner 2026-10-22) ---------------------------
+      // A charging squad drives on the line; at contact the equation
+      // decides (game/war/charge.ts): factored weights first — attack ×
+      // health × rank against defense × health × rank on the charged
+      // stretch — with the Luck Factor's ±20% over them, the grace of
+      // the Oracle. BREAK: the squad is through; its stamped destination
+      // already sits past the line, the breach is recorded, and the
+      // squad holds the far side as a rear flank. HOLD: the squad stops
+      // at the line face in the kill range under the CASUALTY BONUS —
+      // +50% damage taken (dmgTakenMul) until the exposure runs out or a
+      // fresh order moves it out. The weights are never shown.
+      {
+        const chargeGroups = new Map<string, SceneUnit[]>();
+        for (const u of unitsRef.current) {
+          if (!u.charging || u.state === "dead") continue;
+          const arr = chargeGroups.get(u.squadId) ?? [];
+          arr.push(u);
+          chargeGroups.set(u.squadId, arr);
+        }
+        for (const [squadId, group] of chargeGroups) {
+          const onField = group.filter((u) => u.state !== "staging");
+          if (onField.length === 0) continue;
+          if (atkLineY === null) {
+            // No living enemy line — nothing left to break.
+            for (const u of group) u.charging = false;
+            continue;
+          }
+          const atLine = onField.some((u) => u.y <= atkLineY + 0.045);
+          if (!atLine) continue;
+          const cxC = onField.reduce((s, u) => s + u.x, 0) / onField.length;
+          const defenders = unitsRef.current.filter(
+            (u) =>
+              u.side === "defender" &&
+              u.state !== "dead" &&
+              u.state !== "staging" &&
+              (u.vector === "MAIN" || u.vector === "FLANK_LEFT" || u.vector === "FLANK_RIGHT") &&
+              Math.abs(u.x - cxC) <= CHARGE_LANE_HALF_WIDTH,
+          );
+          const res = resolveCharge(
+            onField.map(combatantOf),
+            defenders.map(combatantOf),
+            Math.random(),
+            Math.random(),
+          );
+          const squad = buildSquads(unitsRef.current).find((s) => s.id === squadId);
+          const sname = squad ? squad.name : squadId;
+          if (res.breaks) {
+            breachRef.current = { x: cxC };
+            logOrder({
+              squadName: sname,
+              dest: "BREAKTHROUGH",
+              verdict: "accepted",
+              kind: "comms",
+              reason: "charge the line and break through — the line broke",
+            });
+            postComms("siege", `${sname}: BREAKTHROUGH — the charge is through their line.`);
+            battleSfx.flankCrash();
+          } else {
+            for (const u of group) {
+              u.charging = false;
+              if (u.state === "staging") {
+                // Still walking on: it advances TO the line and stops —
+                // it never stood in the kill range, so no exposure.
+                u.ty = atkLineY - 0.03;
+                continue;
+              }
+              u.tx = u.x;
+              u.ty = Math.max(u.y, atkLineY - 0.03);
+              u.casualtyBonusUntilS = t + CASUALTY_BONUS_S;
+            }
+            logOrder({
+              squadName: sname,
+              dest: "CHARGE HELD",
+              verdict: "accepted",
+              kind: "comms",
+              reason: "the line held — the squad is exposed in the kill range (+50% taken)",
+            });
+            postComms(
+              "siege",
+              `${sname}: the line HELD — the squad is caught in the kill range, taking point-blank fire.`,
+            );
+            battleSfx.orderRejected();
+          }
         }
       }
 
@@ -1459,9 +2566,73 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
         }
       }
 
+      // --- follow -----------------------------------------------------------
+      // FOLLOW THE ENEMY / HOSTILES (owner 2026-11-11): a standing
+      // pursuit. The squad shadows its quarry — the DESIGNATED enemy
+      // (the commander's focus target) when one stands, else the
+      // nearest enemy the squad can see — and keeps following as the
+      // enemy moves or flees. Same mechanics as cover: destinations are
+      // derived from the quarry's living position and re-stamped only
+      // when the quarry has genuinely moved on, through the same
+      // stampOrder + command delay a judged move uses. Engaged squads
+      // are in contact already and are never dragged; hold-position and
+      // plotting squads are left to their standing orders. SEAM
+      // (honest): "the squad's knowledge" here is the scene's living
+      // defender roster — the same truth cover reads; a fog-limited
+      // knowledge set is a later refinement, not a silent claim.
+      for (const [followerId, on] of Object.entries(ui.squadFollow)) {
+        if (!on) continue;
+        const follower = unitsRef.current.filter((u) => u.squadId === followerId && u.state !== "dead");
+        if (follower.length === 0) continue;
+        const onField = (u: (typeof follower)[number]) => u.state === "holding" || u.state === "advancing";
+        if (!follower.every(onField)) continue;
+        if (follower.some((u) => u.state === "engaged")) continue;
+        if (follower.some((u) => u.moveAtS !== undefined)) continue;
+        const followerHasThunders = follower.some((u) => u.kind === "thunder");
+        if (squadStanceOf(ui, followerId, followerHasThunders).holdPosition) continue;
+        const gx = follower.reduce((a, u) => a + u.x, 0) / follower.length;
+        const gy = follower.reduce((a, u) => a + u.y, 0) / follower.length;
+        // The quarry: designated enemy first (the focus target's whole
+        // squad), else the nearest living enemy unit.
+        let quarry: { x: number; y: number } | null = null;
+        const focus = ui.focusTargetId
+          ? unitsRef.current.find((w) => w.id === ui.focusTargetId && w.state !== "dead" && w.side === "defender")
+          : null;
+        if (focus) {
+          const pack = unitsRef.current.filter((u) => u.squadId === focus.squadId && u.state !== "dead");
+          if (pack.length > 0) {
+            quarry = {
+              x: pack.reduce((a, u) => a + u.x, 0) / pack.length,
+              y: pack.reduce((a, u) => a + u.y, 0) / pack.length,
+            };
+          }
+        }
+        if (!quarry) {
+          let best: (typeof follower)[number] | null = null;
+          let bestD = Infinity;
+          for (const e of unitsRef.current) {
+            if (e.side !== "defender" || e.state === "dead" || e.state === "staging") continue;
+            const d = Math.hypot(e.x - gx, e.y - gy);
+            if (d < bestD) { bestD = d; best = e; }
+          }
+          if (best) quarry = { x: best.x, y: best.y };
+        }
+        if (!quarry) continue; // no enemy stands — the pursuit waits
+        // Stop a breath south of the quarry: contact and the guns do
+        // the rest; the squad does not stack onto the enemy's square.
+        const dest = { x: quarry.x, y: softClampY(quarry.y + 0.03) };
+        if (Math.hypot(gx - dest.x, gy - dest.y) < 0.05) continue;
+        const last = followStampRef.current.get(followerId);
+        if (last && Math.hypot(last.x - dest.x, last.y - dest.y) < 0.08) continue;
+        followStampRef.current.set(followerId, { x: dest.x, y: dest.y, atS: t });
+        for (const u of follower) {
+          stampOrder(u, softClampX(dest.x + (u.x - gx)), softClampY(dest.y + (u.y - gy)), t);
+        }
+      }
+
       // --- combat ---------------------------------------------------------
       fireAcc += sdt;
-      if (phase === "weapons-free" && fireAcc > 0.28) {
+      if (combatLive && fireAcc > 0.28) {
         fireAcc = 0;
         const engaged = unitsRef.current.filter((u) => u.state === "engaged");
         // FOCUS FIRE (owner 2026-10-13): the commander's itemized target.
@@ -1478,7 +2649,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
         const focusFor = (u: SceneUnit): SceneUnit | null =>
           u.side === "attacker" &&
           focusUnit &&
-          Math.hypot(focusUnit.x - u.x, focusUnit.y - u.y) <= 0.45
+          Math.hypot(focusUnit.x - u.x, focusUnit.y - u.y) <= engagementRangeWorld(u.kind)
             ? focusUnit
             : null;
         // Cap simultaneous exchanges for perf + readability.
@@ -1495,7 +2666,13 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
           // mechanic, not a label. Defender units carry no mode (the
           // Chorus answers to its own doctrine).
           const fireMode = ui.squadFireMode[u.squadId] ?? "free";
-          const fireSilent = fireMode === "stop" || fireMode === "hold" || fireMode === "cease";
+          // RETURN FIRE (owner 2026-11-11): silent until fired upon —
+          // the under-fire stamp is written where direct fire lands
+          // (the exchange below and defender turret fire).
+          const returnSilent =
+            fireMode === "return" &&
+            t - (squadUnderFireRef.current.get(u.squadId) ?? -Infinity) > RETURN_FIRE_WINDOW_S;
+          const fireSilent = fireMode === "stop" || fireMode === "hold" || fireMode === "cease" || returnSilent;
           if (fireSilent || ui.squadStance[u.squadId]?.weaponsHold) continue;
           if (fireMode !== "bombard" && Math.random() < 0.55) continue;
           const wk = weaponKindFor(u.kind);
@@ -1516,7 +2693,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
             if (aim) {
               gx = aim.x; gy = aim.y;
             } else {
-              const tgt = focusFor(u) ?? nearestEnemy(u.x, u.y, u.side, 0.45);
+              const tgt = focusFor(u) ?? nearestEnemy(u.x, u.y, u.side, engagementRangeWorld(u.kind));
               if (!tgt) { u.state = "holding"; continue; }
               gx = tgt.x; gy = tgt.y;
               tierDiv = tierPowerMult(tgt.tier);
@@ -1524,21 +2701,50 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
             u.nextSiegeAt = t + (fireMode === "bombard" ? SIEGE_COOLDOWN_S / 2 : SIEGE_COOLDOWN_S);
             const dist = Math.hypot(gx - u.x, gy - u.y);
             fx.lobShell(X(u.x), Y(u.y), X(gx), Y(gy), 1.0 + dist * 1.2, 1.2);
-            battleSfx.tracer("snipe");
+            battleSfx.tracer("snipe", u.x, u.y);
             const sh = fx.shells[fx.shells.length - 1];
             if (sh) {
-              sh.dmg = (0.3 + Math.random() * 0.15) * (tierPowerMult(u.tier) / tierDiv);
+              // THE EMP (owner, Nov 3 2026): a siege cannon cycles
+              // electronically — a thunder standing in a hostile EMP
+              // field lobs the judge's slowed power (§2.4: the cut the
+              // beachhead judge deals to the strike's energy cycles).
+              sh.dmg = (0.3 + Math.random() * 0.15) * (tierPowerMult(u.tier) / tierDiv) * empDealtMulForKind(fieldEmittersRef.current, u.x * METERS_PER_WORLD_UNIT, u.y * METERS_PER_WORLD_UNIT, u.side, u.kind);
               sh.side = u.side;
+              // Dream siege crews: the shooter's flag rides the shell so
+              // the impact's ledger entry carries the same bonuses.
+              sh.dreamSrc = u.dream === true;
+              // Ranked siege crews: the shooter's Halo attack factor
+              // rides the shell the same way (troop-xp.ts).
+              sh.rankSrcMul = rankAttackMul(u.rank);
+              // WARMONGER THUNDER (capstones): radius incineration —
+              // the flag rides the shell to the detonation's falloff.
+              sh.srcWarmonger = isWarmonger(u);
+              // The landing point in WORLD coords rides the shell too:
+              // x2/y2 are canvas pixels for the arc's drawing, and the
+              // detonation's meter-based falloff must measure from
+              // here (wreck drive fix, Nov 1 2026).
+              sh.wx = gx;
+              sh.wy = gy;
             }
             continue;
           }
-          const e = focusFor(u) ?? nearestEnemy(u.x, u.y, u.side, 0.45);
+          const e = focusFor(u) ?? nearestEnemy(u.x, u.y, u.side, engagementRangeWorld(u.kind));
           if (!e) { u.state = "holding"; continue; }
           // Weapon identity (owner 2026-10-11): lasers read as beams,
           // kinetics as rapid-fire slug bursts. Same damage event.
           if (wk === "kinetic") fx.fireKinetic(X(u.x), Y(u.y), X(e.x), Y(e.y), col);
           else fx.fire(X(u.x), Y(u.y), X(e.x), Y(e.y), col);
-          battleSfx.tracer(wk === "kinetic" ? "chaingun" : "crack", u.x, u.y);
+          // PHASE-2 VOICES (owner's board): the kinetic troops sound
+          // their picked takes — Bulwark the Vulcan, Reaver the distant
+          // session, Longeye the single .50 crack-boom — scheduled by
+          // the engine's sporadic stagger, so a pass of simultaneous
+          // fire lands as individual weapons. Unseated kinds keep the
+          // synth voices they had.
+          if (u.kind === "bulwark" || u.kind === "reaver" || u.kind === "longeye") {
+            battleSfx.shot(u.kind, u.x, u.y);
+          } else {
+            battleSfx.tracer("crack", u.x, u.y);
+          }
           // Tiers are real: elites out-hit chaff and shrug off chaff fire.
           // Chorus doctrine (owner 2026-10-06): a holding defender takes ~12%
           // less — dug in, not yet engaged. Cover takes ~12% less. Flank it
@@ -1547,7 +2753,14 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
           // Dealing fire is genuine contact too — the shooter is in the
           // fight from its first shot (commitment, owner 2026-10-14).
           u.exchangedAtS = t;
-          dealDamage(e, (((0.015 + Math.random() * 0.03) * tierPowerMult(u.tier)) / tierPowerMult(e.tier)) * dmgTakenMul(e));
+          // RETURN FIRE's stamp: an ATTACKER squad that takes direct
+          // fire has been fired upon — its discipline may answer.
+          if (e.side === "attacker" && u.side !== e.side) {
+            squadUnderFireRef.current.set(e.squadId, t);
+          }
+          // The shooter's kind + Warmonger flag ride along (capstones:
+          // a Warmonger Reaver's fire ignores the Aegis at the flush).
+          dealDamage(e, (((0.015 + Math.random() * 0.03) * tierPowerMult(u.tier)) / tierPowerMult(e.tier)) * dmgTakenMul(e) * escortDealtMul(u.side) * squadDealtMul(u) * empDealtMulForKind(fieldEmittersRef.current, u.x * METERS_PER_WORLD_UNIT, u.y * METERS_PER_WORLD_UNIT, u.side, u.kind), u.dream === true, rankAttackMul(u.rank), u.kind, isWarmonger(u));
         }
         // Turret fire — per-turret modes (owner 2026-10-06). AUTO command:
         // every gun free-fires. Manual: held turrets stay silent while auto
@@ -1562,16 +2775,102 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
           } else if (!ui.manual || turretModeOf(ui, tr.id) === "auto") {
             target = nearestEnemy(tr.x, tr.y, tr.side, 0.68);
           }
+          // A beam turret with no target this pass holds nothing:
+          // the ray is broken, and its next lock starts cold.
+          if (!target) beamHoldRef.current.delete(tr.id);
           if (target) {
             tr.aim = Math.atan2(Y(target.y) - Y(tr.y), X(target.x) - X(tr.x));
-            fx.fire(X(tr.x), Y(tr.y), X(target.x), Y(target.y), "#a5f3fc");
-            battleSfx.tracer("turret");
-            dealDamage(target, (0.04 + Math.random() * 0.05) * dmgTakenMul(target));
+            const tk = sceneTurretKind(tr);
+            if (tk === "trebuchet") {
+              // TREBUCHET (owner's siege doctrine): an arcing gun does
+              // not beam — it LOBS a visible shell on its slow cycle,
+              // the damage rides the shell and lands with it (the
+              // detonation code below resolves it, splash and all).
+              // The owner's takes ride the flight: trebuchet-c at the
+              // launch, a whistle tag-along that sounds ONLY while
+              // this shell is truly in the air (the landing splice
+              // stops it). Off-cycle passes stay silent — rate of fire
+              // is the piece's story.
+              if (t < (trebuchetNextRef.current.get(tr.id) ?? 0)) continue;
+              trebuchetNextRef.current.set(tr.id, t + (TURRETS[tk].cycleS || 14));
+              const dist = Math.hypot(target.x - tr.x, target.y - tr.y);
+              fx.lobShell(X(tr.x), Y(tr.y), X(target.x), Y(target.y), 1.0 + dist * 1.2, 1.2);
+              battleSfx.shot("trebuchet", tr.x, tr.y);
+              const sh = fx.shells[fx.shells.length - 1];
+              if (sh) {
+                // DAMAGE DESIGNATED (owner, Nov 2 2026): the trebuchet
+                // shell's center is 0.75 on the troop scale — the
+                // detonation below already lands it on the siege
+                // falloff over its 20 m splash. (Was the generic
+                // beam packet, 0.04–0.09.)
+                sh.dmg = TREBUCHET_SHELL_DAMAGE;
+                sh.side = tr.side;
+                sh.wx = target.x;
+                sh.wy = target.y;
+                sh.streakId = battleSfx.streakStart(tr.x, tr.y, dist > 0.45);
+              }
+              continue;
+            }
+            // THE BEAM TURRET (Nov 23 2026): her ray is the one
+            // turret fire here that is NOT a flat packet — it
+            // deepens on the hold. Track this gun's hold on THIS
+            // target; the packet scales by beamRampFactor of the
+            // hold's age, and a target change starts it cold. Her
+            // light burns whiter than the Lance's cyan.
+            let beamMul = 1;
+            if (tk === "beam-turret") {
+              const hold = beamHoldRef.current.get(tr.id);
+              if (!hold || hold.targetId !== target.id) {
+                beamHoldRef.current.set(tr.id, { targetId: target.id, sinceS: t });
+                beamMul = beamRampFactor(0);
+              } else {
+                beamMul = beamRampFactor(t - hold.sinceS);
+              }
+            } else {
+              beamHoldRef.current.delete(tr.id);
+            }
+            fx.fire(X(tr.x), Y(tr.y), X(target.x), Y(target.y), tk === "beam-turret" ? "#e0faff" : "#a5f3fc");
+            // PHASE-2 VOICES: seated turret kinds sound their picked
+            // takes (Chaingun Turret = the burst trains, Plasma Lance
+            // = the owner's recipe-5 build, Rocket Turret = the bank's
+            // real distance ladder); unseated kinds keep the synth
+            // turret voice they had.
+            if (tk === "chaingun") battleSfx.shot("turret", tr.x, tr.y);
+            else if (tk === "plasma-lance") battleSfx.shot("plasma", tr.x, tr.y);
+            else if (tk === "beam-turret") battleSfx.shot("plasma", tr.x, tr.y);
+            else if (tk === "rocket-turret") battleSfx.shot("bank", tr.x, tr.y);
+            else battleSfx.tracer("turret", tr.x, tr.y);
+            dealDamage(target, (0.04 + Math.random() * 0.05) * beamMul * dmgTakenMul(target) * escortDealtMul(tr.side) * empDealtMul(fieldEmittersRef.current, tr.x * METERS_PER_WORLD_UNIT, tr.y * METERS_PER_WORLD_UNIT, tr.side, turretWeaponKindFor(tk)));
           }
         }
         // The tick's damage resolves through the governor — scaled, capped
         // per squad, shields-first. No burst wipes.
         flushDamage();
+      }
+
+      // --- continuous voices + boots (Phase 2 — the Truth Law) ------------
+      // The EMP and the Gravitron sound exactly while their weapon is
+      // up in a live fight; boots sound exactly while troops are on
+      // the move. Reported every frame; the engine edge-triggers the
+      // loops and tracks the moving mass. Boots are additionally gated
+      // off during APPROACH (owner, Nov 3 2026): deployment is silent
+      // until touchdown — the gate is structural, not just a side
+      // effect of units staging.
+      {
+        const fightLive = combatLive;
+        const empT = fightLive
+          ? turretsRef.current.find((tr) => tr.hp01 > 0 && sceneTurretKind(tr) === "emp-turret")
+          : undefined;
+        battleSfx.setEmitter("emp", !!empT, empT?.x ?? 0.5, empT?.y ?? 0.5);
+        const gravT = fightLive
+          ? turretsRef.current.find((tr) => tr.hp01 > 0 && sceneTurretKind(tr) === "graviton-turret")
+          : undefined;
+        battleSfx.setEmitter("gravitron", !!gravT, gravT?.x ?? 0.5, gravT?.y ?? 0.5);
+        let mx = 0, my = 0, mn = 0;
+        for (const u of unitsRef.current) {
+          if (u.state === "advancing") { mx += u.x; my += u.y; mn++; }
+        }
+        battleSfx.setBoots(phase !== "approach" && mn > 0, mn ? mx / mn : 0.5, mn ? my / mn : 0.5);
       }
 
       // --- siege shells in flight: advance, detonate on landing -----------
@@ -1583,23 +2882,61 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
           sh.t += sdt / sh.dur;
           if (sh.t >= 1) {
             fx.shells.splice(i, 1);
+            // The flight is over — its whistle ends with it (Truth Law).
+            if (sh.streakId !== undefined && sh.streakId >= 0) battleSfx.streakStop(sh.streakId);
+            // The shell's landing point, in the two spaces that need
+            // it: x2/y2 are canvas pixels (the drawing), wx/wy are
+            // the world point the scene stamped at the lob (damage,
+            // sfx spatialization, radar, replay all speak world).
+            // Before the stamp existed, the world readers below were
+            // handed pixel values and every falloff measured ~17,000 m
+            // — shells hurt nothing (wreck drive fix, Nov 1 2026).
+            const lx = sh.wx ?? sh.x2;
+            const ly = sh.wy ?? sh.y2;
             // impact: the visual fireball roughly matches the 20m damage
             // radius — what the player sees lines up with what the sim does.
             // Boom radius is 46×scale px; 1 world unit = W() px pre-zoom.
-            fx.explode(X(sh.x2), Y(sh.y2), (SIEGE_SPLASH_R * W()) / 46);
-            battleSfx.explosion(sh.x2, sh.y2, true);
-            radarPing(sh.x2, sh.y2, "shell");
-            replayEventsRef.current.push({ t: simTRef.current, kind: "shell", x: sh.x2, y: sh.y2 });
+            fx.explode(sh.x2, sh.y2, (SIEGE_SPLASH_R * W()) / 46);
+            battleSfx.explosion(lx, ly, true);
+            radarPing(lx, ly, "shell");
+            replayEventsRef.current.push({ t: simTRef.current, kind: "shell", x: lx, y: ly });
             const dmg = sh.dmg ?? SIEGE_DMG;
             // Shells don't discriminate — friend and foe alike catch the blast.
             let ownCaught = 0;
             for (const v of unitsRef.current) {
               if (v.state === "dead" || v.state === "staging") continue;
-              const dM = Math.hypot(v.x - sh.x2, v.y - sh.y2) * METERS_PER_WORLD_UNIT;
-              const fall = siegeFalloff(dM);
+              const dM = Math.hypot(v.x - lx, v.y - ly) * METERS_PER_WORLD_UNIT;
+              // A Warmonger Thunder's shell incinerates its whole
+              // radius — full damage inside it, none outside
+              // (capstones siegeFalloffFor; normal shells fall off).
+              const fall = siegeFalloffFor(sh.srcWarmonger === true, dM);
               if (fall <= 0) continue;
               if (sh.side && v.side === sh.side) ownCaught += 1;
-              dealDamage(v, dmg * fall * dmgTakenMul(v));
+              dealDamage(v, dmg * fall * dmgTakenMul(v) * escortDealtMul(sh.side ?? ""), sh.dreamSrc === true, sh.rankSrcMul ?? 1);
+            }
+            // TURRET WRECKS (owner 2026-10-31): a shell's blast is the
+            // turret-killer — siege is the anti-structure fire of the
+            // counter web, and before this seam a scene turret's hp01
+            // NEVER moved: guns could not die in view, only vanish
+            // from the roster between fights. A turret caught in the
+            // splash takes the shell's own falloff, friend and foe
+            // alike (shells don't discriminate). hp01 at 0 is the
+            // destroyed verdict: the turret stops firing, stops being
+            // targeted, and the renderers draw its wreck — which
+            // STANDS on the field for the rest of the fight.
+            for (const tr of turretsRef.current) {
+              if (tr.hp01 <= 0) continue;
+              const dM = Math.hypot(tr.x - lx, tr.y - ly) * METERS_PER_WORLD_UNIT;
+              const fall = siegeFalloffFor(sh.srcWarmonger === true, dM);
+              if (fall <= 0) continue;
+              tr.hp01 = Math.max(0, tr.hp01 - dmg * fall);
+              if (tr.hp01 <= 0) {
+                replayEventsRef.current.push({ t: simTRef.current, kind: "turret-down", x: tr.x, y: tr.y });
+                const downName = TURRETS[sceneTurretKind(tr)].name;
+                postComms("siege", tr.side === "defender"
+                  ? `Their ${downName} is down — a wreck on the field.`
+                  : `Your ${downName} is destroyed — its wreck still holds the ground.`);
+              }
             }
             // NAME THE MECHANIC when it bites (owner 2026-10-14): a rear
             // squad with Thunder firing through its own formation reads
@@ -1640,11 +2977,14 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
             }
           }
         }
-      } else if (phase === "weapons-free") {
+      } else if (phase === "weapons-free" && !scene.guided) {
         // Demo curve: slow-burn attrition so the scene tells a longer story.
         // Tuned down (owner 2026-10-05): approach through first contact stays
         // near-bloodless, mid-battle mounts, late battle grinds — but the
         // field breaks at the casualty threshold before mutual annihilation.
+        // GUIDED scenes are exempt (owner 2026-11-05): in the door's drill
+        // a standing troop never bleeds for standing there — damage comes
+        // only from real fire the player walked into, at his own pace.
         if (Math.random() < sdt * 0.3) {
           const cands = unitsRef.current.filter((u) => u.state === "engaged" || u.state === "holding");
           const v = cands[Math.floor(Math.random() * cands.length)];
@@ -1662,7 +3002,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       // Bastion flank engages a weakened player flank. Checked ~2x/sec.
       const gradeSpec = CHORUS_GRADES[scene.chorusGrade ?? DEFAULT_CHORUS_GRADE];
       counterAccRef.current += sdt;
-      if (phase === "weapons-free" && counterAccRef.current > 2) {
+      if (combatLive && counterAccRef.current > 2) {
         counterAccRef.current = 0;
         // Orders stamp with the same command delay the player's squads wait
         // (symmetric movement rules), and every AI move is watched — living
@@ -1747,7 +3087,10 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       for (const w of watchesRef.current) {
         if (!watchShouldReport(w, t)) continue;
         w.reported = true;
-        if (hasLongeyeCover(unitsRef.current, w.destVector as ManeuverVector)) {
+        // THE ALL-SEEING EYE (capstones): a living Warmonger Longeye
+        // anywhere on the field reports EVERY vector — his sector
+        // limit is dead. Sector-bound eyes still report their own.
+        if (hasLongeyeCover(unitsRef.current, w.destVector as ManeuverVector) || hasAllSeeingEye(unitsRef.current)) {
           // Highlight the moving squad + a direction vector (fixed length —
           // it shows the squad and its direction, never a perfect
           // destination readout). Arrow + ping + log = the heads-up.
@@ -1822,7 +3165,10 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       // ESCALATION_INTERVAL_S the defense holds, a reinforcement wave feeds
       // the weakest defensive vector (capped). The ~65% casualty break still
       // resolves bloody battles the old way — this is the backstop.
-      if (phase === "weapons-free" && !victorRef.current) {
+      // GUIDED scenes never enter this block (owner 2026-11-05): no waves
+      // land on a schedule, no warnings count down, and the clock can never
+      // fail the drill — a new player may take half an hour, and that's fine.
+      if (phase === "weapons-free" && !victorRef.current && !scene.guided) {
         const wfAtS = SCENE_PHASES.find((p) => p.phase === "weapons-free")?.atS ?? 90;
         const due = waveDueAt(t - wfAtS, waveRef.current);
         if (due > 0) {
@@ -1867,15 +3213,17 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       fx.sweepOn = phase === "contact";
       fx.update(sdt); // fx runs on sim time — tracers/explosions slow with the battle
 
-      // --- camera: tactical overhead ↔ low follow cams ---------------------
+      // --- camera: tactical overhead ↔ low cams ----------------------------
       // The mode lives in the shared store; the rig eases toward its target
-      // (~1s exponential glide — no jarring cuts). The low cams follow the
-      // friendly advance: the centroid of attackers on the move. "ground"
-      // rides in the dirt with the troops; "command" is the command-ship
-      // POV (owner 2026-10-12) — a low hover ~50ft up looking forward:
-      // wider framing than ground, a stronger forward tilt (more squash),
-      // same follow heart. Player zoom (pinch/wheel/±) multiplies the mode
-      // zoom; drag pans.
+      // (~1s exponential glide — no jarring cuts). "ground" rides in the
+      // dirt with the troops and follows the friendly advance: the centroid
+      // of attackers on the move. "command" is the command-ship POV (owner
+      // 2026-10-12) — a 140ft hover looking forward; FREE CAMERA (owner
+      // 2026-11-02): its visible camera is the POV ship, whose position is
+      // the player's alone (see the POV block below) — the rig anchor in
+      // command mode only shadows the ship so the audio listener sits
+      // under his eye. Player zoom (pinch/wheel — the buttons are gone,
+      // owner 2026-11-02) multiplies the mode zoom; drag-scroll pans.
       const cam = camRef.current;
       const ground = ui.cameraMode === "ground";
       const hover = ui.cameraMode === "command";
@@ -1891,7 +3239,8 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
         cam.uay = cam.ay;
       }
       cam.wasGround = lowCam;
-      // Recenter token (double-tap / Recenter button): reset pan + zoom.
+      // Recenter token (double-tap / Recenter button — the player's own
+      // acts only; nothing automatic ever bumps this): reset pan + zoom.
       if (ui.mapNonce !== cam.reNonce) {
         cam.reNonce = ui.mapNonce;
         cam.uax = WORLD_CX;
@@ -1900,6 +3249,24 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
         cam.poy = 0;
         povRef.current.tHeading = 0;
         povRef.current.tPitch = 0;
+        // FREE CAMERA: his Recenter returns the ship to its opening
+        // seat — snapped, like every POV position change.
+        const pvR = povRef.current;
+        pvR.tx = pvR.seatX;
+        pvR.ty = pvR.seatY;
+        pvR.cam.x = pvR.seatX;
+        pvR.cam.y = pvR.seatY;
+        // THE ORBIT comes home with her: azimuth to the standing
+        // north-facing read, elevation to the Ground Standard, and
+        // the orbit center back to the seat's own center point — all
+        // snapped in the same act, so the derived ship IS the seat.
+        pvR.az = 0;
+        pvR.el = POV_DEFAULTS.pitch;
+        pvR.cam.heading = 0;
+        pvR.cam.pitch = POV_DEFAULTS.pitch;
+        pvR.cam.h = POV_HOVER_UNITS;
+        pvR.cx = pvR.seatX;
+        pvR.cy = pvR.seatY - povOrbitReach(POV_DEFAULTS.pitch);
         if (ui.zoomLevel !== 1) setZoomLevel(1);
       }
       // User zoom multiplies the mode zoom; the low cams clamp tighter so
@@ -1934,13 +3301,30 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       let tax: number;
       let tay: number;
       if (lowCam) {
-        // Follow the advance, plus the player's pan offset — clamped tight
-        // so a pan never leaves the fighting.
-        tax = clampAnchor(anx + cam.pox, halfW, WORLD_W, WORLD_CX);
-        tay = clampAnchor(any + cam.poy, halfH, WORLD_H, WORLD_CY);
+        if (hover) {
+          // FREE CAMERA (owner 2026-11-02): command mode's visible camera
+          // is the POV ship — the player's, untied below. The rig anchor
+          // here no longer follows the centroid either; it shadows the
+          // ship's ground position so what reads this anchor (the audio
+          // listener above all) sits under the player's eye, not his
+          // troops. The shared follow is untied for command; ground
+          // keeps it (next branch).
+          tax = clampAnchor(povRef.current.cam.x, halfW, WORLD_W, WORLD_CX);
+          tay = clampAnchor(povRef.current.cam.y, halfH, WORLD_H, WORLD_CY);
+        } else {
+          // Ground mode: follow the advance, plus the player's pan
+          // offset — clamped tight so a pan never leaves the fighting.
+          // The dirt-rider seat rides with the troops by design.
+          tax = clampAnchor(anx + cam.pox, halfW, WORLD_W, WORLD_CX);
+          tay = clampAnchor(any + cam.poy, halfH, WORLD_H, WORLD_CY);
+        }
       } else {
-        tax = clampAnchor(cam.uax, halfW, WORLD_W, WORLD_CX);
-        tay = clampAnchor(cam.uay, halfH, WORLD_H, WORLD_CY);
+        // Tactical pans the FIELD (deployment zone + maneuver margin),
+        // not the zone alone — see clampFieldAnchor. Clamped to the
+        // zone, the default framing pinned the anchor dead-center and
+        // no drag ever moved the view (owner 2026-10-24).
+        tax = clampFieldAnchor(cam.uax, halfW, FIELD_HI_X);
+        tay = clampFieldAnchor(cam.uay, halfH, FIELD_HI_Y);
       }
       const k = 1 - Math.exp(-dt * 3.4);
       cam.zoom += (targetZoom - cam.zoom) * k;
@@ -1950,24 +3334,94 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       cam.ay += (tay - cam.ay) * k;
 
       // --- POV phase 2: the true-perspective command camera ---------------
-      // The ship hovers ~50ft up BEHIND the friendly advance (south of the
-      // attacker centroid), looking north across the field. Pinch/wheel
-      // zoom leans the ship in/out (altitude), drag looks around (the
-      // tHeading/tPitch targets panBy writes). Everything eases — the
-      // commander feels mass, never a cut.
+      // FREE CAMERA (owner ruling, Nov 2 2026 — stranger run #2). The ship
+      // NO LONGER follows the friendly advance: the old code recomputed
+      // its target from the live attacker centroid every frame and eased
+      // the ship behind the troops forever — "it's shoving me in one
+      // direction and I have no way of breaking free." Now the sim never
+      // moves this ship. The ONE automatic act left is the opening seat,
+      // once per battle: computed the old way from the deployment (all
+      // living attackers incl. staging, +0.44 behind, the old clamps —
+      // the framing the owner graded in the POV lift) and SNAPPED to, so
+      // from the first frame the ship sits at the Ground Standard seat,
+      // perfectly still, until his hand moves it. Position changes are
+      // snaps, never eases — an ease tail is momentum, and his control
+      // model is fingers only: "hand down, move across the screen,
+      // scroll… not even swipe." Pinch/wheel/buttons zoom the
+      // TELESCOPE (owner, Nov 12 2026): pure magnification about the
+      // screen's center — the ship never rides an altitude and the
+      // pitch never follows the zoom (povVfovForZoom owns the map).
+      // The look itself is the ORBIT below (same day's ruling): his
+      // azimuth and elevation about the center ground point.
       if (hover) {
         const pv = povRef.current;
-        const uzC = Math.max(ZOOM_MIN, Math.min(COMMAND_ZOOM_MAX, ui.zoomLevel));
-        const tAlt = Math.max(0.05, Math.min(0.2, POV_HOVER_UNITS / Math.pow(uzC, 0.7)));
-        const tX = Math.max(-0.1, Math.min(WORLD_W + 0.1, anx));
-        const tY = Math.max(0.55, Math.min(WORLD_H + 0.18, any + 0.34));
+        if (!pv.seated) {
+          let sx = WORLD_CX;
+          let sy = 1.0;
+          let sn = 0;
+          for (const u of unitsRef.current) {
+            if (u.side !== "attacker" || u.state === "dead") continue;
+            sx += u.x;
+            sy += u.y;
+            sn++;
+          }
+          if (sn > 0) {
+            sx /= sn;
+            sy /= sn;
+          }
+          pv.seatX = Math.max(-0.1, Math.min(WORLD_W + 0.1, sx));
+          pv.seatY = Math.max(0.55, Math.min(WORLD_H + 0.18, sy + 0.44));
+          pv.tx = pv.seatX;
+          pv.ty = pv.seatY;
+          pv.cam.x = pv.seatX;
+          pv.cam.y = pv.seatY;
+          // THE ORBIT starts at the seat: azimuth 0, the standard
+          // elevation, and the orbit center is the seat's own center
+          // point — the derivation below returns this exact seat.
+          pv.az = 0;
+          pv.el = POV_DEFAULTS.pitch;
+          const seatCenter = povOrbitCenter(pv.cam);
+          pv.cx = seatCenter.x;
+          pv.cy = seatCenter.y;
+          pv.seated = true;
+        }
+        // TELESCOPE (owner, Nov 12 2026 — the altitude ride is STRUCK):
+        // zoom is pure magnification: the vfov glides to
+        // povVfovForZoom's value about the screen's exact center, so
+        // the ground point under the center grows/shrinks IN PLACE
+        // under the center. Nothing about the zoom has a vote on the
+        // ship's position or the look's angle — no leveling, no
+        // descent, no plane ride.
+        const tVfov = povVfovForZoom(ui.zoomLevel);
         const kp = 1 - Math.exp(-dt * 2.6);
-        pv.cam.x += (tX - pv.cam.x) * kp;
-        pv.cam.y += (tY - pv.cam.y) * kp;
-        pv.cam.h += (tAlt - pv.cam.h) * kp;
+        pv.cam.vfov += (tVfov - pv.cam.vfov) * kp;
+        if (Math.abs(tVfov - pv.cam.vfov) < 0.0005) pv.cam.vfov = tVfov;
+        // THE ORBIT (owner, Nov 12 2026 — X, Y and Z): the look eases
+        // toward HIS orbit state — heading along the SHORTEST arc to
+        // azimuth + his fine look offset, pitch to elevation + his
+        // fine look offset — and the ship is then DERIVED from the
+        // orbit center (cx, cy) at the eased angles: she hangs on the
+        // orbit sphere about the point he is looking at, so a swing
+        // never moves the thing he is looking at. The ease is the
+        // rig's own (the same glide the mode flips use — no jarring
+        // cuts) and it is NOT momentum: the targets move only under
+        // his fingers, the ease only follows them, and at rest the
+        // derivation is bit-identical frame to frame — the parked
+        // camera does not drift a hair (Camera Freedom Law).
         const kl = 1 - Math.exp(-dt * 5);
-        pv.cam.heading += (pv.tHeading - pv.cam.heading) * kl;
-        pv.cam.pitch += (POV_DEFAULTS.pitch + pv.tPitch - pv.cam.pitch) * kl;
+        const dHead = wrapPovAngle(pv.az + pv.tHeading - pv.cam.heading);
+        pv.cam.heading += dHead * kl;
+        if (Math.abs(dHead) < 0.0005) pv.cam.heading = wrapPovAngle(pv.az + pv.tHeading);
+        const pitchTarget = pv.el + pv.tPitch;
+        const dPitch = pitchTarget - pv.cam.pitch;
+        pv.cam.pitch += dPitch * kl;
+        if (Math.abs(dPitch) < 0.0005) pv.cam.pitch = pitchTarget;
+        pv.cam.h = povOrbitHeight(pv.cam.pitch);
+        const ship = povOrbitShip(pv.cx, pv.cy, pv.cam.heading, pv.cam.pitch);
+        pv.tx = ship.x;
+        pv.ty = ship.y;
+        pv.cam.x = ship.x;
+        pv.cam.y = ship.y;
       }
 
       // Seamless-world audio LOD (spec §5, slice 5's real API): the current
@@ -1984,7 +3438,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
             fx.dust(X(u.x), Y(u.y));
           }
         }
-        if (phase === "weapons-free" && Math.random() < sdt * 2.2) {
+        if (combatLive && Math.random() < sdt * 2.2) {
           // A tracer rips across the frame near the camera.
           const jx = (Math.random() - 0.5) * 0.3;
           const jy = (Math.random() - 0.5) * 0.24;
@@ -2035,8 +3489,31 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
                 const u = unitsRef.current.find((w) => w.id === id);
                 return u !== undefined && u.kind === "thunder" && u.state !== "dead";
               }),
+              // Longest living reach, from the one living range
+              // table — same read as the founding registration.
+              rangeM: s.unitIds.reduce((r, id) => {
+                const u = unitsRef.current.find((w) => w.id === id);
+                return u !== undefined && u.state !== "dead" ? Math.max(r, troopRangeM(u.kind)) : r;
+              }, 0),
             })),
           );
+        }
+        // WIDE PICTURE strength read: living / committed headcount per
+        // side, so the HUD can read the fight at any zoom. The defender
+        // aggregate stays unpublished until the scout reveals them —
+        // the same gate as the intel below.
+        {
+          const fsA = { alive: 0, total: 0 };
+          const fsD = { alive: 0, total: 0 };
+          for (const u of unitsRef.current) {
+            const b = u.side === "attacker" ? fsA : fsD;
+            b.total += 1;
+            if (u.state !== "dead") b.alive += 1;
+          }
+          registerForceStrength({
+            attacker: fsA,
+            defender: scoutRef.current === "revealed" ? fsD : null,
+          });
         }
         // ITEMIZED ENEMY INTEL (owner 2026-10-13): one row per living
         // enemy unit for the target list — class, health, distance to the
@@ -2083,26 +3560,51 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
             continue;
           }
           let cover = 0;
+          // TROOP RANKS role flavor (design §2): a Warden's Halo
+          // radiates shield — +20% shield given off per Halo — so the
+          // umbrella's strength sums each covering Warden's rank
+          // factor (troop-xp.ts rankShieldMul), not just their count.
+          let coverStrength = 0;
           for (const w of wardens) {
             if (w.side !== u.side) continue;
             if (Math.hypot(w.x - u.x, w.y - u.y) < SHIELD_RADIUS) {
               cover++;
+              coverStrength += rankShieldMul(w.rank);
               if (cover >= 3) break;
             }
           }
           u.wardenCover = cover;
           if (cover > 0) {
-            const max = Math.min(SHIELD_MAX, SHIELD_PER_WARDEN * cover);
+            // THE FIELDS AT THE UMBRELLA (owner, Nov 3 2026): a hostile
+            // Graviton tears the pool before it drinks — the max this
+            // umbrella can hold is the torn max, and a standing shield
+            // above it is pulled down to it (field-effects tornShieldMax,
+            // the judge's GRAVITON_TEAR_FRAC). A hostile EMP stops the
+            // re-forming outright: no seed, no regen — the shield can
+            // only be spent while the field holds the unit (§2.4).
+            const max = tornShieldMax(
+              Math.min(SHIELD_MAX, SHIELD_PER_WARDEN * coverStrength),
+              u.gravField === true,
+            );
             u.shieldMax = max;
             const cur = u.shield01 ?? 0;
-            // fresh coverage seeds at half — the bubble visibly snaps on;
-            // after that it regens toward max while the Wardens live.
-            u.shield01 = Math.min(max, cur + (cur <= 0 ? max * 0.5 : SHIELD_REGEN * 0.25));
+            if (u.empField === true) {
+              u.shield01 = Math.min(cur, max);
+            } else {
+              // fresh coverage seeds at half — the bubble visibly snaps on;
+              // after that it regens toward max while the Wardens live.
+              u.shield01 = Math.min(max, cur + (cur <= 0 ? max * 0.5 : SHIELD_REGEN * 0.25));
+            }
           } else {
             u.shield01 = 0;
             u.shieldMax = 0;
           }
         }
+        // WARMONGER WARDEN — FIELD REGEN (owner Oct 22 2026 —
+        // war/capstones.ts): on this same umbrella tick, a Warmonger
+        // Warden mends the troops around him — wounds close over time
+        // up to the health they entered with; the dead stay dead.
+        wardenRegenTick(unitsRef.current);
         // Radar snapshot — the minimap reads the same field.
         pushRadarFrame(unitsRef.current, turretsRef.current);
         // Radar-tap destination (owner 2026-10-12): the HUD radar queues a
@@ -2182,11 +3684,14 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       };
 
       // =============== POV phase 2: TRUE perspective renderer ===============
-      // The command ship at ~50ft looking FORWARD (owner 2026-10-12 — phase
+      // The command ship at 140ft looking FORWARD (owner 2026-10-12 — phase
       // 1's squashed map was rejected: "still a straight up shot from the
       // map"). Sky + horizon, a world-locked perspective ground plane, then
       // every unit as its real SKIN — billboarded sprite, distance-scaled,
-      // painter-sorted far→near, hazed with distance. Near troops are
+      // painter-sorted far→near, at FULL CLARITY to the horizon (the
+      // atmospheric depth haze was struck by the owner 2026-11-09: "get
+      // rid of this fog of war" — the field renders sharp end to end).
+      // Near troops are
       // LARGE; the enemy shrinks across the field. Same sim, same fx —
       // projected through the pinhole (game/war/pov-projection.ts).
       const POV_UNIT_H: Record<string, number> = {
@@ -2204,6 +3709,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
         const fx2w = (v: number) => v / w; // fx space → world x
         const fy2w = (v: number) => v / h; // fx space → world y
         const P = (wx: number, wy: number, wz = 0) => projectPoint(cam, w, h, wx, wy, wz);
+        let groundTopRow = Infinity; // the highest row the ground bands paint (the horizon strip reads it)
         const a01 = (life: number, max: number) => Math.max(0, Math.min(1, life / max));
         // A world-space segment drawn through the projection (sampled, so
         // an endpoint behind the keel can't smear the line across frame).
@@ -2279,39 +3785,37 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
         ridge(424, h * 0.05, nightF > 0.5 ? "rgba(10,12,22,0.85)" : "rgba(74,66,52,0.8)", 1.4);
 
         // --- ground: world-locked perspective strips ----------------------
-        // Depth bands grow geometrically from the keel to the fog wall;
-        // each band's screen span comes from projecting its edges and its
-        // texture window from the world coords under its corners — fly
-        // forward and the ground flows under the ship.
-        const TILE_U = 1.4; // world units per texture repeat (matches top-down)
-        const groundImg = sprites.ground;
-        let atlas = povAtlasRef.current;
-        if (!atlas && groundImg && groundImg.complete && groundImg.naturalWidth > 0) {
-          const TP = 256;
-          atlas = document.createElement("canvas");
-          atlas.width = TP * 8;
-          atlas.height = TP * 3;
-          const ac = atlas.getContext("2d");
-          if (ac) {
-            ac.imageSmoothingQuality = "high";
-            for (let ay = 0; ay < 3; ay++) {
-              for (let ax = 0; ax < 8; ax++) ac.drawImage(groundImg, ax * TP, ay * TP, TP, TP);
-            }
-            povAtlasRef.current = atlas;
-          }
-        }
+        // Depth bands grow geometrically from the keel to the fog wall.
+        // Each band is painted from THE FIELD BAKE — the same baked
+        // photograph the tactical map draws (buildGroundBake) — through
+        // the band's own affine: the bake is drawn under a transform
+        // that maps the band's world quad onto the band, clipped to it,
+        // so the ground under the ship is the field itself, world-locked
+        // and never repeated. The old painter sampled an atlas built by
+        // tiling ground-arid.webp — whose art is one giant X of crossed
+        // tire tracks — every 1.4 world units: the whole perspective
+        // floor read as the diamond lattice the owner condemned, and it
+        // was still on his phone after the tactical fix landed
+        // (owner 2026-10-25). Where a band reaches past the bake's
+        // edge, nothing paints — the gradient underpaint carries it
+        // to the horizon, in the bake's own surround tone, so the
+        // field ends in ground, not in a seam (owner 2026-11-09: the
+        // haze that used to wash this strip is struck).
+        const bake = buildGroundBake();
+        const gb = GROUND_BAKE;
+        const bakePPW = gb.size / gb.span;
+        const bakePx = (wx: number, wy: number): [number, number] => [
+          (wx - gb.min) * bakePPW,
+          (wy - gb.min) * bakePPW,
+        ];
         const gGrad = c.createLinearGradient(0, hz, 0, h);
         if (nightF > 0.5) { gGrad.addColorStop(0, "#171a26"); gGrad.addColorStop(1, "#0d0f16"); }
         else { gGrad.addColorStop(0, "#8a7a5c"); gGrad.addColorStop(1, "#4c4130"); }
         c.fillStyle = gGrad;
         c.fillRect(0, hz, w, h - hz);
-        if (atlas) {
-          const TP = 256;
+        {
           const fwdX = Math.sin(cam.heading);
           const fwdY = -Math.cos(cam.heading);
-          const rightX = Math.cos(cam.heading);
-          const rightY = Math.sin(cam.heading);
-          const camF = cam.x * fwdX + cam.y * fwdY;
           let dNear = 0.035;
           while (dNear < POV_MAX_DEPTH) {
             const dFar = Math.min(POV_MAX_DEPTH, dNear * 1.16);
@@ -2321,18 +3825,50 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
               const yTop = Math.max(hz, pFar.sy);
               const yBot = Math.min(h, pNear.sy);
               if (yBot > yTop + 0.5) {
-                const midY = (yTop + yBot) / 2;
-                const left = unprojectToGround(cam, w, h, 0, midY);
-                const right = unprojectToGround(cam, w, h, w, midY);
-                if (left && right) {
-                  const lL = left.x * rightX + left.y * rightY;
-                  const lR = right.x * rightX + right.y * rightY;
-                  const srcX = TP + ((((lL / TILE_U) % 1) + 1) % 1) * TP;
-                  const srcW = Math.max(1, ((lR - lL) / TILE_U) * TP);
-                  const srcY = TP + ((((camF + dNear) / TILE_U) % 1) + 1) % 1 * TP;
-                  const srcH = Math.max(1, ((dFar - dNear) / TILE_U) * TP);
-                  if (srcX + srcW <= TP * 8 && srcY + srcH <= TP * 3) {
-                    c.drawImage(atlas, srcX, srcY, srcW, srcH, 0, yTop, w, yBot - yTop);
+                const tl = unprojectToGround(cam, w, h, 0, yTop);
+                const tr = unprojectToGround(cam, w, h, w, yTop);
+                const bl = unprojectToGround(cam, w, h, 0, yBot);
+                if (tl && tr && bl) {
+                  // Clamp-to-edge (owner 2026-11-09): the band's bake
+                  // anchors clamp to just inside the bake's edge-melt
+                  // rim, so a band reaching past the bake's edge
+                  // stretches the last true-texture rows to the horizon
+                  // instead of painting nothing there. The field reads
+                  // as ground all the way out — no void strip, no seam.
+                  const rimPx = gb.size * 0.07;
+                  const clampBake = (v: number) => Math.max(rimPx, Math.min(gb.size - rimPx, v));
+                  const aRaw = bakePx(tl.x, tl.y);
+                  const bRaw = bakePx(tr.x, tr.y);
+                  const cRaw = bakePx(bl.x, bl.y);
+                  const ax = clampBake(aRaw[0]); const ay = clampBake(aRaw[1]);
+                  const bx = clampBake(bRaw[0]); const by = clampBake(bRaw[1]);
+                  const cx2 = clampBake(cRaw[0]); const cy2 = clampBake(cRaw[1]);
+                  // Affine basis: bake-space vectors along the band's
+                  // top edge (screen-right) and left edge (screen-down);
+                  // invert so the bake lands exactly on the band.
+                  const ux = bx - ax;
+                  const uy = by - ay;
+                  const vx = cx2 - ax;
+                  const vy = cy2 - ay;
+                  const det = ux * vy - uy * vx;
+                  if (Math.abs(det) > 1e-9) {
+                    const stripH = yBot - yTop;
+                    const ma = (w * vy) / det;
+                    const mb = (-stripH * uy) / det;
+                    const mc = (-w * vx) / det;
+                    const md = (stripH * ux) / det;
+                    const me = -(ma * ax + mc * ay);
+                    const mf = yTop - (mb * ax + md * ay);
+                    c.save();
+                    c.beginPath();
+                    c.rect(0, yTop, w, stripH);
+                    c.clip();
+                    c.imageSmoothingEnabled = true;
+                    c.imageSmoothingQuality = "high";
+                    c.transform(ma, mb, mc, md, me, mf);
+                    c.drawImage(bake, 0, 0);
+                    c.restore();
+                    if (yTop < groundTopRow) groundTopRow = yTop;
                   }
                 }
               }
@@ -2340,13 +3876,103 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
             dNear = dFar;
           }
         }
-        // Distance haze over the ground + weight at the keel.
-        const hzGrad = c.createLinearGradient(0, hz, 0, hz + (h - hz) * 0.55);
-        hzGrad.addColorStop(0, `rgba(${hazeRGB},0.88)`);
-        hzGrad.addColorStop(0.5, `rgba(${hazeRGB},0.28)`);
-        hzGrad.addColorStop(1, `rgba(${hazeRGB},0)`);
-        c.fillStyle = hzGrad;
-        c.fillRect(0, hz, w, h - hz);
+        // THE FAR FIELD (owner 2026-11-09 intent, rebuilt Nov 19 2026):
+        // the rows between the deepest painted band and the horizon
+        // line are the ground at a grazing angle — hundreds of bake
+        // rows compressed into a short screen span. This pass draws
+        // them as what they are: ONE minifying draw of the bake slice
+        // the view faces — its rim (the edge melt that fades to the
+        // surround tone) plus the first true texture behind it — so
+        // the span reads as compressed far ground, melt at the
+        // horizon, texture at its foot, full width, no seam.
+        //
+        // The 2026-11-09 implementation drew the CANVAS onto itself
+        // (drawImage(c.canvas, 0, groundTopRow, w, 2, …)) — and that
+        // was the photographed defect (owner, Nov 19 2026: smeared
+        // curtains, a void eating the field). A drawImage source
+        // rectangle is read in the SOURCE IMAGE's pixels, but
+        // groundTopRow/w are frame-space (CSS) units: whenever the
+        // pixel budget set the render scale ≠ 1 (every phone), the
+        // strip read the WRONG rows — a mid-field texture row, whose
+        // speckle stretched into vertical curtains — and when the
+        // scale was < 1 the source rect overran the canvas width, so
+        // the destination clipped to a fraction of the screen width
+        // and the rest of the span stayed unpainted void. (Extending
+        // the band loop past the bake's edge instead was tried the
+        // same morning: the clamp collapses each far band's source to
+        // a single rim row and the span reads as dripping streaks.
+        // Minification is the honest read at a grazing angle.)
+        if (groundTopRow !== Infinity && groundTopRow > hz + 1) {
+          const tlH = unprojectToGround(cam, w, h, 0, groundTopRow);
+          const trH = unprojectToGround(cam, w, h, w, groundTopRow);
+          if (tlH && trH) {
+            const rimPx = gb.size * 0.07;
+            const clampB = (v: number) => Math.max(rimPx, Math.min(gb.size - rimPx, v));
+            const [axR, ayR] = bakePx(tlH.x, tlH.y);
+            const [bxR, byR] = bakePx(trH.x, trH.y);
+            const ax = clampB(axR);
+            const ay = clampB(ayR);
+            const bx = clampB(bxR);
+            const by = clampB(byR);
+            // The faced rim slice: 320 bake px — the melt plus the
+            // first true texture. One clipped affine maps bake space
+            // onto the span: the LATERAL axis (along the faced edge)
+            // runs across the screen, the DEPTH axis (edge → inward)
+            // runs from the horizon down to the deepest band, for
+            // every facing — a north look reads bake-y as depth, an
+            // east look reads bake-x as depth (the source transposes;
+            // a plain drawImage rect cannot).
+            const SLICE = 320;
+            const spanH = groundTopRow - hz;
+            let ma = 0, mb = 0, mc = 0, md = 0, me = 0, mf = 0;
+            if (Math.abs(bx - ax) >= Math.abs(by - ay)) {
+              // Facing north or south: lateral = bake-x segment,
+              // depth = bake-y from the faced edge.
+              const sx = Math.min(ax, bx);
+              const sw = Math.max(8, Math.abs(bx - ax));
+              ma = w / sw;
+              me = -sx * ma;
+              if ((ay + by) / 2 < gb.size / 2) {
+                md = spanH / SLICE;
+                mf = hz;
+              } else {
+                md = -spanH / SLICE;
+                mf = hz + gb.size * (spanH / SLICE);
+              }
+            } else {
+              // Facing east or west: lateral = bake-y segment,
+              // depth = bake-x from the faced edge.
+              const sy = Math.min(ay, by);
+              const sh = Math.max(8, Math.abs(by - ay));
+              mc = w / sh;
+              me = -sy * mc;
+              if ((ax + bx) / 2 < gb.size / 2) {
+                mb = spanH / SLICE;
+                mf = hz;
+              } else {
+                mb = -spanH / SLICE;
+                mf = hz + gb.size * (spanH / SLICE);
+              }
+            }
+            c.save();
+            c.beginPath();
+            c.rect(0, hz, w, spanH);
+            c.clip();
+            c.imageSmoothingEnabled = true;
+            c.imageSmoothingQuality = "high";
+            c.transform(ma, mb, mc, md, me, mf);
+            c.drawImage(bake, 0, 0);
+            c.restore();
+          } else {
+            // The deepest row's corners don't unproject (a level or
+            // rising eye): the bake's surround tone carries the span.
+            c.fillStyle = nightF > 0.5 ? "#171a26" : "#6b5b40";
+            c.fillRect(0, hz, w, groundTopRow - hz);
+          }
+        }
+        // NO distance haze over the ground (owner 2026-11-09: the fog
+        // is struck — the field reads at full clarity to the horizon).
+        // What stays is only the weight at the keel:
         const shGrad = c.createLinearGradient(0, h * 0.72, 0, h);
         shGrad.addColorStop(0, "rgba(0,0,0,0)");
         shGrad.addColorStop(1, "rgba(0,0,0,0.30)");
@@ -2367,7 +3993,15 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
           c.setLineDash([10, 8]);
           for (const lx of [lane.x - lane.spread, lane.x + lane.spread]) {
             c.beginPath();
-            projLine(lx, cam.y + 0.7, lx, cam.y - 2.4, 0.002, 14);
+            // The lanes run the FIELD's whole span (ORBIT, Nov 12
+            // 2026): they were drawn ship-relative (cam.y + 0.7 →
+            // cam.y − 2.4), true only while the ship sat south of the
+            // field looking north — from azimuth π they would have
+            // ended mid-field. The absolute span reads identically
+            // from the standing seat and correctly from every
+            // compass point (projLine samples, so the parts behind
+            // the keel never smear).
+            projLine(lx, WORLD_H + 0.6, lx, -0.6, 0.002, 28);
             c.stroke();
           }
           c.restore();
@@ -2381,10 +4015,9 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
         for (const { f, fi, p } of featItems) {
           const e = groundEllipse(cam, w, h, f.x, f.y, f.r);
           if (!e) continue;
-          const hzF = hazeFactor(p.depth);
           const lw = Math.max(1, 1.8 * (p.scale / 320));
           c.save();
-          c.globalAlpha = 1 - hzF * 0.7;
+          c.globalAlpha = 1;
           if (f.kind === "ridge") {
             c.strokeStyle = "rgba(217,180,120,0.55)";
             c.lineWidth = lw;
@@ -2421,8 +4054,8 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
               c.stroke();
             }
           }
-          if (hzF < 0.75 && e.rx > 14) {
-            c.globalAlpha = 0.85 * (1 - hzF);
+          if (e.rx > 14) {
+            c.globalAlpha = 0.85;
             c.fillStyle = "#d9b478";
             c.font = `700 ${Math.max(9, Math.min(22, e.rx * 0.3))}px system-ui, sans-serif`;
             c.textAlign = "center";
@@ -2441,7 +4074,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
           c.save();
           c.fillStyle = "rgba(0,0,0,0.45)";
           c.beginPath(); c.ellipse(e.sx, e.sy, e.rx, e.ry, 0, 0, Math.PI * 2); c.fill();
-          c.globalAlpha = 0.5 * (1 - hazeFactor(e.depth) * 0.6);
+          c.globalAlpha = 0.5;
           c.fillStyle = SIDE_DIM[u.side];
           traceKindGlyph(u, e.sx, e.sy, Math.max(2, e.rx * 0.55));
           c.fill();
@@ -2480,7 +4113,6 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
           items.push({
             depth: feet.depth,
             draw: () => {
-              const hzF = hazeFactor(feet.depth);
               const ge = groundEllipse(cam, w, h, u.x, u.y, footR);
               if (ge) {
                 c.save();
@@ -2497,7 +4129,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
               const topY = feet.sy - sprH;
               if (img && img.complete && img.naturalWidth > 0) {
                 c.save();
-                c.globalAlpha = (staging ? 0.35 : 1) * (1 - hzF * 0.3);
+                c.globalAlpha = staging ? 0.35 : 1;
                 if (flip) {
                   // Mirror about the sprite's own center line — the feet
                   // anchor (centered on feet.sx, bottom at topY + sprH)
@@ -2512,7 +4144,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
               } else {
                 // Pre-art fallback — only until the skin loads.
                 c.save();
-                c.globalAlpha = (staging ? 0.4 : 0.95) * (1 - hzF * 0.3);
+                c.globalAlpha = staging ? 0.4 : 0.95;
                 c.fillStyle = SIDE_COLOR[u.side];
                 traceKindGlyph(u, feet.sx, feet.sy - sprH * 0.4, Math.max(3, sprH * 0.32));
                 c.fill();
@@ -2604,24 +4236,42 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
 
         if (ui.turretsOn) {
           for (const tr of turretsRef.current) {
-            if (tr.hp01 <= 0) continue;
+            // TURRET WRECK (owner 2026-10-31): a destroyed turret
+            // (hp01 <= 0) does NOT vanish — it stays on the field as
+            // its own kind's wreck and is drawn below like any other
+            // turret, with the wreck's face. It is excluded from
+            // every fire/target loop elsewhere, and from the hit
+            // list here — a hulk is scenery, not a gun.
+            const dead = tr.hp01 <= 0;
             if (tr.side === "defender" && scoutRef.current !== "revealed") continue;
             const feet = P(tr.x, tr.y);
             if (!feet.visible || feet.depth > POV_MAX_DEPTH + 0.4) continue;
+            // TURRET SKIN (owner 2026-10-31): the turret wears its own
+            // kind's approved cutout, upright at its feet — a real gun
+            // stands taller than the old generic, so the skin draws a
+            // third again as tall. Until the cutout lands, the
+            // directional race art below stands in.
+            const wreckImg = dead ? turretWreckImage(sceneTurretKind(tr)) : null;
+            const kindImg = dead
+              ? wreckImg ?? turretKindImage(sceneTurretKind(tr))
+              : turretKindImage(sceneTurretKind(tr));
+            // Dead but the ruin art hasn't landed yet: the intact face
+            // stands in DIMMED (the draw pass darkens it), so the death
+            // still reads before the wreck cutout arrives.
+            const wreckStandIn = dead && !wreckImg && !!kindImg;
             // Directional race art, same treatment as units — the
             // turret's heading is its aim (see updateFacings).
             const race = sideRace(tr.side);
             const facing = facingForViewer(tr.id, tr.side, Math.atan2(cam.y - tr.y, cam.x - tr.x), cam.heading);
             if (race) getRaceSprite(race, "turret", facing.dir); // kick the lazy load
             const resolved = resolveUnitSprite(race, "turret", facing.dir);
-            const img = resolved?.img ?? null;
-            const flip = !!resolved && resolved.dir === "side" && facing.flip;
-            const sprH = POV_UNIT_H.turret * feet.scale;
+            const img = kindImg ?? resolved?.img ?? null;
+            const flip = !kindImg && !!resolved && resolved.dir === "side" && facing.flip;
+            const sprH = POV_UNIT_H.turret * feet.scale * (kindImg ? 1.35 : 1);
             const sprW = sprH * (img && img.naturalWidth > 0 ? img.naturalWidth / img.naturalHeight : 1);
             items.push({
               depth: feet.depth,
               draw: () => {
-                const hzF = hazeFactor(feet.depth);
                 const ge = groundEllipse(cam, w, h, tr.x, tr.y, 0.036);
                 if (ge) {
                   c.save();
@@ -2631,7 +4281,11 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
                 }
                 if (img && img.complete && img.naturalWidth > 0) {
                   c.save();
-                  c.globalAlpha = 1 - hzF * 0.3;
+                  c.globalAlpha = 1;
+                  // Wreck stand-in only: darken the intact face until
+                  // the true ruin cutout lands (a real wreck image is
+                  // already scorched in its own paint — never dimmed).
+                  if (wreckStandIn) c.filter = "brightness(0.42) saturate(0.35)";
                   if (flip) {
                     c.translate(feet.sx, 0);
                     c.scale(-1, 1);
@@ -2649,7 +4303,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
                   c.beginPath(); c.arc(feet.sx, feet.sy - sprH / 2, sprH * 0.4, 0, Math.PI * 2); c.stroke();
                   c.restore();
                 }
-                if (ui.gunnerId === tr.id && ge) {
+                if (!dead && ui.gunnerId === tr.id && ge) {
                   c.save();
                   c.strokeStyle = "#a5f3fc";
                   c.lineWidth = 2;
@@ -2659,7 +4313,9 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
                 }
               },
             });
-            hits.push({ unit: null, turret: tr, sx: feet.sx, sy: feet.sy - sprH / 2, hw: sprW / 2, hh: sprH / 2, depth: feet.depth });
+            // A wreck takes no taps: it is never offered as a gunner
+            // seat or a target — scenery with a name, nothing more.
+            if (!dead) hits.push({ unit: null, turret: tr, sx: feet.sx, sy: feet.sy - sprH / 2, hw: sprW / 2, hh: sprH / 2, depth: feet.depth });
           }
         }
         items.sort((a, b) => b.depth - a.depth);
@@ -3112,51 +4768,55 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       c.translate(-X(cam.ax), -Y(cam.ay));
 
       // --- ground ----------------------------------------------------------
-      // Seamless: draw the ground as a repeating pattern from a pre-scaled
-      // integer-sized tile. The old manual tile loop drew tiles at fractional
-      // offsets (gw = s*1.4 is rarely an integer), and the screen-shake
-      // translate kept tile edges on sub-pixel boundaries — the rasterizer
-      // then left a faint 1px hairline down each tile boundary (visible as a
-      // vertical seam). A pattern fills the same tile grid continuously, so
-      // no boundary can ever open up.
-      const g = sprites.ground;
-      if (g && g.complete && g.naturalWidth > 0) {
-        const gw = s * 1.4;
-        const tilePx = Math.max(1, Math.round(gw));
-        // Integer pattern origin: the fractional `gw` offset leaves tile
-        // edges on sub-pixel boundaries, and the rasterizer opens a 1px
-        // hairline down every tile boundary on wide screens (seen in QA as
-        // the canvas "tiling into three repeated columns"). An integer
-        // offset can never open a seam — same grid, same look, no lines.
-        const off = Math.round(gw);
-        let tileCanvas = groundTile.canvas;
-        if (!tileCanvas || groundTile.size !== tilePx) {
-          tileCanvas = document.createElement("canvas");
-          tileCanvas.width = tilePx;
-          tileCanvas.height = tilePx;
-          const tc = tileCanvas.getContext("2d");
-          if (tc) {
-            tc.imageSmoothingQuality = "high";
-            tc.drawImage(g, 0, 0, tilePx, tilePx);
-          }
-          groundTile = { canvas: tileCanvas, size: tilePx };
-        }
-        const pat = c.createPattern(tileCanvas, "repeat");
-        if (pat) {
-          c.save();
-          c.globalAlpha = 0.9;
-          // Keep the tile grid aligned as before (origin at -gw, now integral).
-          c.translate(-off, -off);
-          c.fillStyle = pat;
-          c.fillRect(0, 0, w + off * 2, h + off * 2);
-          c.restore();
-        }
-      } else {
-        const grad = c.createLinearGradient(0, 0, 0, h);
+      // THE FIELD BAKE (see buildGroundBake): the ground is baked once
+      // over the whole field and drawn once — one photograph, seeded
+      // scrub, rock, ash and wandering worn paths. The old ground was
+      // a repeating pattern of a single tile whose art is a giant X of
+      // crossed tire tracks; every repeat re-stamped the crossing and
+      // the field read as a diamond lattice (owner 2026-10-25). Now
+      // the visible world rect (inverse-mapped from the screen corners
+      // through this camera transform) gets the surround tone, then
+      // the bake's matching subrect over it. No pattern, no tile, no
+      // repeat — at any zoom.
+      {
+        const lx0 = X(cam.ax) - w / 2 / cam.zoom;
+        const lx1 = X(cam.ax) + w / 2 / cam.zoom;
+        const ly0 = Y(cam.ay) - (h * cam.fy) / (cam.zoom * cam.ysq);
+        const ly1 = Y(cam.ay) + (h * (1 - cam.fy)) / (cam.zoom * cam.ysq);
+        const wx0 = lx0 / W() - 0.05;
+        const wx1 = lx1 / W() + 0.05;
+        const wy0 = ly0 / H() - 0.05;
+        const wy1 = ly1 / H() + 0.05;
+        // Surround tone under everything the bake doesn't reach.
+        const grad = c.createLinearGradient(0, ly0, 0, ly1);
         grad.addColorStop(0, "#3a3226");
         grad.addColorStop(1, "#2a241b");
         c.fillStyle = grad;
-        c.fillRect(-12, -12, w + 24, h + 24);
+        c.fillRect(lx0, ly0, lx1 - lx0, ly1 - ly0);
+        // The bake itself: intersect the view with the bake's world
+        // rect and map the intersection proportionally.
+        const bake = buildGroundBake();
+        const gb = GROUND_BAKE;
+        const ix0 = Math.max(wx0, gb.min);
+        const ix1 = Math.min(wx1, gb.min + gb.span);
+        const iy0 = Math.max(wy0, gb.min);
+        const iy1 = Math.min(wy1, gb.min + gb.span);
+        if (ix1 > ix0 && iy1 > iy0) {
+          const ppw = gb.size / gb.span;
+          c.globalAlpha = 0.96;
+          c.drawImage(
+            bake,
+            (ix0 - gb.min) * ppw,
+            (iy0 - gb.min) * ppw,
+            (ix1 - ix0) * ppw,
+            (iy1 - iy0) * ppw,
+            X(ix0),
+            Y(iy0),
+            (ix1 - ix0) * W(),
+            (iy1 - iy0) * H(),
+          );
+          c.globalAlpha = 1;
+        }
       }
 
       // --- terrain detail overlays (spec §8, slice 13) -----------------------
@@ -3534,11 +5194,36 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       // --- turrets ------------------------------------------------------------
       if (ui.turretsOn) {
         for (const tr of turretsRef.current) {
-          if (tr.hp01 <= 0) continue;
+          // TURRET WRECK (owner 2026-10-31): destroyed turrets stay
+          // on the field as husks — drawn here with their wreck face,
+          // no allegiance ring, no gunner ring. They never fire and
+          // are never targeted (every sim loop skips hp01 <= 0).
+          const dead = tr.hp01 <= 0;
           if (tr.side === "defender" && scoutRef.current !== "revealed") continue;
           const x = X(tr.x);
           const y = Y(tr.y);
           const r = Math.max(10, s * 0.03);
+          if (dead) {
+            const kind = sceneTurretKind(tr);
+            const wreckImg = turretWreckImage(kind);
+            const faceImg = wreckImg ?? turretKindImage(kind);
+            c.save();
+            if (faceImg && faceImg.complete && faceImg.naturalWidth > 0) {
+              const hgt = r * 3.6;
+              const wid = hgt * (faceImg.naturalWidth / faceImg.naturalHeight);
+              const baseY = y + r * 0.55;
+              c.fillStyle = "rgba(0,0,0,0.45)";
+              c.beginPath(); c.ellipse(x, baseY, wid * 0.36, r * 0.34, 0, 0, Math.PI * 2); c.fill();
+              // Stand-in (intact art until the ruin lands) draws dimmed.
+              if (!wreckImg) c.filter = "brightness(0.42) saturate(0.35)";
+              c.drawImage(faceImg, x - wid / 2, baseY - hgt, wid, hgt);
+            } else {
+              c.fillStyle = "#27272a";
+              c.beginPath(); c.arc(x, y, r * 0.8, 0, Math.PI * 2); c.fill();
+            }
+            c.restore();
+            continue;
+          }
           // Race FRONT art when the chain has it — the rotated draw below
           // reads the barrel direction off the art exactly as it does for
           // the shared skin; otherwise the shared turret, unchanged.
@@ -3554,7 +5239,26 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
             c.beginPath(); c.arc(x, y, r + 8, 0, Math.PI * 2); c.stroke();
             c.setLineDash([]);
           }
-          if (img && img.complete && img.naturalWidth > 0) {
+          // TURRET SKIN (owner 2026-10-31): the turret's own approved
+          // face — an upright billboard of its kind's cutout, the same
+          // treatment the satellite map gives it. Never rotated: the
+          // cutouts are front elevations, and a spun painting reads as
+          // a toy, not a gun. A side-colored ground ring + soft shadow
+          // keep allegiance and footing legible under the art.
+          const kindImg = turretKindImage(sceneTurretKind(tr));
+          if (kindImg) {
+            const hgt = r * 3.6;
+            const wid = hgt * (kindImg.naturalWidth / kindImg.naturalHeight);
+            const baseY = y + r * 0.55;
+            c.save();
+            c.fillStyle = "rgba(0,0,0,0.35)";
+            c.beginPath(); c.ellipse(x, baseY, wid * 0.36, r * 0.34, 0, 0, Math.PI * 2); c.fill();
+            c.strokeStyle = SIDE_COLOR[tr.side];
+            c.lineWidth = Math.max(1.5, r * 0.12);
+            c.beginPath(); c.ellipse(x, baseY, wid * 0.36, r * 0.34, 0, 0, Math.PI * 2); c.stroke();
+            c.drawImage(kindImg, x - wid / 2, baseY - hgt, wid, hgt);
+            c.restore();
+          } else if (img && img.complete && img.naturalWidth > 0) {
             // The sprite's barrel points up-left in source space (≈ −135°);
             // rotate the whole sprite — the sandbag ring is circularly
             // symmetric, so only the barrel visibly turns.
@@ -3935,6 +5639,21 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
         // units and the selected squad always label: the fight is the point.
         const fitZ = WORLD_FIT_ZOOM * (ground ? 3.2 : 1);
         const stride = cam.zoom < fitZ * 1.15 ? 6 : cam.zoom < fitZ * 1.9 ? 3 : 1;
+        // DE-COLLISION (owner 2026-10-25): the stride alone still let the
+        // surviving plates stack into an illegible pile at full zoom-out —
+        // the armies stand shoulder to shoulder and every plate wanted the
+        // same few pixels. Candidates now collect first, then place
+        // greedily in priority order (selected squad, the engaged, then
+        // muster order): each plate tries its home spot, then a fan of
+        // alternates (stacked above, below the unit, stepped aside); a
+        // plate that finds no clear air is thinned OUT. No two plates
+        // ever overlap, so whatever remains on screen is readable.
+        const PH = 13;
+        interface LabelCand {
+          sx: number; ly: number; rScr: number; pw: number;
+          label: string; dim: number; sel: boolean; col: string; prio: number;
+        }
+        const cands: LabelCand[] = [];
         let li = 0;
         for (const u of unitsRef.current) {
           if (!ui.vectorsOn[u.vector]) continue;
@@ -3949,32 +5668,66 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
           const label = `${UNIT_KIND_LABEL[u.kind].toUpperCase()} · T${u.tier}`;
           const tw = c.measureText(label).width;
           const rScr = Math.max(7, s * 0.022) * cam.zoom;
-          const ly = sy - rScr - 13;
-          const pw = tw + 9;
-          const ph = 13;
-          c.globalAlpha = 0.62 * dim;
+          cands.push({
+            sx, ly: sy - rScr - 13, rScr, pw: tw + 9, label, dim,
+            sel: selSquad, col: SIDE_COLOR[u.side],
+            prio: selSquad ? 0 : u.state === "engaged" ? 1 : 2,
+          });
+        }
+        cands.sort((a, b2) => a.prio - b2.prio); // stable: muster order holds within a tier
+        const placed: { x0: number; y0: number; x1: number; y1: number }[] = [];
+        for (const cd of cands) {
+          const spots: [number, number][] = [
+            [cd.sx, cd.ly],
+            [cd.sx, cd.ly - (PH + 3)],
+            [cd.sx, cd.ly - 2 * (PH + 3)],
+            [cd.sx, cd.ly + 2 * (cd.rScr + PH)],
+            [cd.sx - cd.pw / 2 - 12, cd.ly],
+            [cd.sx + cd.pw / 2 + 12, cd.ly],
+            [cd.sx, cd.ly - 3 * (PH + 3)],
+          ];
+          let px = 0;
+          let py = 0;
+          let ok = false;
+          for (const [tx, ty] of spots) {
+            const x0 = tx - cd.pw / 2 - 1.5;
+            const x1 = tx + cd.pw / 2 + 1.5;
+            const y0 = ty - PH / 2 - 1.5;
+            const y1 = ty + PH / 2 + 1.5;
+            if (x0 < -4 || x1 > w + 4 || y0 < 0 || y1 > h) continue;
+            let hit = false;
+            for (const p of placed) {
+              if (x0 < p.x1 && x1 > p.x0 && y0 < p.y1 && y1 > p.y0) { hit = true; break; }
+            }
+            if (!hit) {
+              px = tx; py = ty; ok = true;
+              placed.push({ x0, y0, x1, y1 });
+              break;
+            }
+          }
+          if (!ok) continue; // no clear air — this plate sits this frame out
+          c.globalAlpha = 0.62 * cd.dim;
           c.fillStyle = "#000";
           c.beginPath();
-          const bx = sx - pw / 2;
-          const by = ly - ph / 2;
+          const bx = px - cd.pw / 2;
+          const by = py - PH / 2;
           const br = 4;
           c.moveTo(bx + br, by);
-          c.arcTo(bx + pw, by, bx + pw, by + ph, br);
-          c.arcTo(bx + pw, by + ph, bx, by + ph, br);
-          c.arcTo(bx, by + ph, bx, by, br);
-          c.arcTo(bx, by, bx + pw, by, br);
+          c.arcTo(bx + cd.pw, by, bx + cd.pw, by + PH, br);
+          c.arcTo(bx + cd.pw, by + PH, bx, by + PH, br);
+          c.arcTo(bx, by + PH, bx, by, br);
+          c.arcTo(bx, by, bx + cd.pw, by, br);
           c.closePath();
           c.fill();
-          const sel = ui.selectedSquadId === u.squadId;
-          if (sel) {
-            c.globalAlpha = dim;
+          if (cd.sel) {
+            c.globalAlpha = cd.dim;
             c.strokeStyle = "#ffffff";
             c.lineWidth = 1;
             c.stroke();
           }
-          c.globalAlpha = dim;
-          c.fillStyle = sel ? "#ffffff" : SIDE_COLOR[u.side];
-          c.fillText(label, sx, ly + 0.5);
+          c.globalAlpha = cd.dim;
+          c.fillStyle = cd.sel ? "#ffffff" : cd.col;
+          c.fillText(cd.label, px, py + 0.5);
         }
         c.restore();
       }
@@ -4119,14 +5872,37 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene.id]);
 
-  // ---- gestures: drag = pan, pinch = zoom, tap = select -------------------
+  // ---- gestures: drag = pan, pinch = zoom, two-finger drag = orbit, tap = select ---
   // The click-to-command layer coming next uses tap-to-select then
   // tap-to-move, so pan/zoom must never swallow taps: a pointer that moves
   // less than 10px is a tap, period. Double-tap recenters the map.
   const pointersRef = useRef(new Map<number, { x: number; y: number }>());
   const downRef = useRef<{ x: number; y: number; t: number; id: number } | null>(null);
   const lastTapRef = useRef(0);
-  const pinchRef = useRef<{ d: number } | null>(null);
+  /** Two-pointer state: the pinch's last spread (d) AND the gesture's
+   *  last centroid (cx, cy) — the orbit reads the centroid's travel
+   *  while the pinch reads the spread's change; one decomposition, no
+   *  cross-talk (see onPointerMove). */
+  const pinchRef = useRef<{ d: number; cx: number; cy: number; ang: number } | null>(null);
+  /** TUTORIAL EARS (Nov 19 2026): accumulated camera travel toward the
+   *  guided battle's camera-lesson thresholds — orbit azimuth/elevation
+   *  (radians) and drag-scroll center travel (world units). The orbit
+   *  funnel (povOrbitBy) and the drag-scroll (povPanDrag) feed it;
+   *  crossing a threshold reports the move on the tutorial bus and
+   *  resets that axis, so a lesson step completes only on a real,
+   *  deliberate camera move — from any input path. */
+  const camTeachRef = useRef<{ az: number; el: number; move: number; zoom: number; cx: number | null; cy: number | null }>({
+    az: 0,
+    el: 0,
+    move: 0,
+    zoom: 0,
+    cx: null,
+    cy: null,
+  });
+  /** The right-mouse orbit drag (desktop parity for the two-finger
+   *  orbit). Tracked OUTSIDE pointersRef on purpose: a mouse held for
+   *  orbiting must never be mistaken for a second pinch finger. */
+  const orbitMouseRef = useRef<{ id: number; x: number; y: number } | null>(null);
   /** Siege targeter drag (owner 2026-10-11): pointer id while dragging the aim targeter. */
   const siegeDragRef = useRef<number | null>(null);
 
@@ -4159,26 +5935,20 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
     return worldToScreen(rigCamera(camRef.current), w, h, wx, wy);
   };
 
-  /** Drag-scroll the map. The low cams (ground / command hover) pan a tight
-   *  offset around the follow-cam; tactical pans the anchor itself. Always
-   *  clamped on-field. */
+  /** Drag-scroll the map (ground + tactical paths; command mode's
+   *  drag-scroll is the anchored povPanDrag below). Ground pans a tight
+   *  offset around its follow-cam; tactical pans the anchor itself.
+   *  Always clamped on-field. */
   const panBy = (dxCss: number, dyCss: number) => {
     const cam = camRef.current;
     const ui = sceneUISnapshot();
     const { w, h } = canvasCss();
     const ez = Math.max(0.2, cam.zoom);
     if (ui.cameraMode === "command") {
-      // POV phase 2: drag = LOOK AROUND, grab convention (the view
-      // follows the finger, like dragging the map): drag right reveals
-      // the left (heading eases west), drag down reveals the sky (pitch
-      // eases up). The ship stays a forward-looking hover cam — it never
-      // becomes a map. Pinch also routes through panBy; while pinching
-      // the look holds still.
-      if (!pinchRef.current) {
-        const pv = povRef.current;
-        pv.tHeading = Math.max(-0.7, Math.min(0.7, pv.tHeading - dxCss * 0.0032));
-        pv.tPitch = Math.max(-0.09, Math.min(0.13, pv.tPitch - dyCss * 0.0022));
-      }
+      // FREE CAMERA: panBy reaches this branch only from the pinch path
+      // (single-finger drags route to povPanDrag) — and in a pinch the
+      // position HOLDS. Pinch is zoom, never a pan: the ship moves only
+      // as his fingers direct (owner 2026-11-02).
       return;
     }
     if (ui.cameraMode !== "tactical") {
@@ -4187,10 +5957,91 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
     } else {
       const halfW = WORLD_W / 2 / ez;
       const halfH = WORLD_H / 2 / (ez * cam.ysq);
-      cam.uax = clampAnchor(cam.uax - dxCss / (ez * w), halfW, WORLD_W, WORLD_CX);
-      cam.uay = clampAnchor(cam.uay - dyCss / (ez * cam.ysq * h), halfH, WORLD_H, WORLD_CY);
+      cam.uax = clampFieldAnchor(cam.uax - dxCss / (ez * w), halfW, FIELD_HI_X);
+      cam.uay = clampFieldAnchor(cam.uay - dyCss / (ez * cam.ysq * h), halfH, FIELD_HI_Y);
       cam.ax = cam.uax;
       cam.ay = cam.uay;
+    }
+  };
+
+  /** FREE CAMERA drag-scroll (owner 2026-11-02: "hand down, move across
+   *  the screen, scroll"): the ground point grabbed at pointer-down
+   *  stays exactly under the finger — a 1:1 map-style scroll, in feel
+   *  and in fact. The ship's position is SET on every move event, never
+   *  eased: the finger stops, the view has already stopped; the finger
+   *  lifts, the view holds. No momentum exists anywhere in this path.
+   *  Unprojection is translation-invariant (the ground offset from the
+   *  ship depends only on h/heading/pitch), so a single exact step
+   *  keeps the grabbed point pinned under the finger. A pointer over
+   *  the sky has no ground to grab — that increment is skipped, never
+   *  guessed. The target is fenced by clampPovPan — which fences the
+   *  ground point at the CENTER of his view to the battle area (plus a
+   *  hand's breadth), the same fence at every zoom (Nov 12 2026). The
+   *  pan also re-seats the ORBIT center on the fenced view's center:
+   *  when he later swings, he swings around the point he is actually
+   *  looking at, never around a stale one. */
+  const povPanDrag = (pxCss: number, pyCss: number) => {
+    const anchor = povDragRef.current;
+    if (!anchor) return;
+    const { w, h } = canvasCss();
+    const pv = povRef.current;
+    const probe = { ...pv.cam, x: pv.tx, y: pv.ty };
+    const g = unprojectToGround(probe, w, h, pxCss, pyCss);
+    if (!g) return;
+    const clamped = clampPovPan(pv.tx + (anchor.gx - g.x), pv.ty + (anchor.gy - g.y), pv.cam, WORLD_W, WORLD_H);
+    pv.tx = clamped.x;
+    pv.ty = clamped.y;
+    pv.cam.x = clamped.x;
+    pv.cam.y = clamped.y;
+    const center = povOrbitCenter(pv.cam);
+    pv.cx = center.x;
+    pv.cy = center.y;
+    // TUTORIAL EARS: a real drag-scroll moves the view's center —
+    // accumulate the travel; a deliberate move reports itself (the
+    // camera lesson's MOVE step). One finger or the mouse's left
+    // button both land here — the same ears for every device.
+    const acc = camTeachRef.current;
+    if (acc.cx !== null && acc.cy !== null) acc.move += Math.hypot(center.x - acc.cx, center.y - acc.cy);
+    acc.cx = center.x;
+    acc.cy = center.y;
+    if (acc.move >= 0.03) {
+      acc.move = 0;
+      noteTutEvent({ name: "camera-move" });
+    }
+  };
+
+  /** THE ORBIT gesture (owner 2026-11-12: "Can I have that? Of
+   *  course I can."): the two-finger drag's centroid travel (and the
+   *  right-mouse drag's travel, desktop parity) swings the camera
+   *  AROUND the ground point at his screen's center — azimuth around,
+   *  elevation up/down the sphere. Only the targets (az/el) are
+   *  written here, by the pure reducer in pov-projection; the frame
+   *  loop derives the ship from them. Nothing else in the camera
+   *  reads this path: the reducer never touches the pan target, the
+   *  center, or the zoom — separation by construction. Command mode
+   *  only: the tactical and ground rigs keep their own controls. */
+  const povOrbitBy = (dcxPx: number, dcyPx: number) => {
+    if (sceneUISnapshot().cameraMode !== "command") return;
+    const pv = povRef.current;
+    const prevAz = pv.az;
+    const prevEl = pv.el;
+    const next = povOrbitDrag({ az: pv.az, el: pv.el }, dcxPx, dcyPx);
+    pv.az = next.az;
+    pv.el = next.el;
+    // TUTORIAL EARS: every orbit path funnels through here (two-finger
+    // drag, two-finger twist, right-mouse drag) — accumulate each axis
+    // and report a real tilt / rotate once the travel crosses a
+    // deliberate-move threshold (the camera lesson's steps).
+    const acc = camTeachRef.current;
+    acc.az += wrapPovAngle(next.az - prevAz);
+    acc.el += next.el - prevEl;
+    if (Math.abs(acc.az) >= 0.14) {
+      acc.az = 0;
+      noteTutEvent({ name: "camera-rotate" });
+    }
+    if (Math.abs(acc.el) >= 0.1) {
+      acc.el = 0;
+      noteTutEvent({ name: "camera-tilt" });
     }
   };
 
@@ -4199,9 +6050,34 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
     const cam = camRef.current;
     const ui = sceneUISnapshot();
     const mode = ui.cameraMode;
-    const zMax = mode === "ground" ? GROUND_ZOOM_MAX : mode === "command" ? COMMAND_ZOOM_MAX : ZOOM_MAX;
+    // CAMERA FREEDOM + fingers only (owner 2026-11-02): with the −/+
+    // buttons gone, pinch/wheel ARE the zoom — in command mode they run
+    // the store's whole travel [0.25, 4] (the 1,000 ft-equivalent wide
+    // to the 50 ft-equivalent close-in, as telescope magnification —
+    // Nov 12 2026), not the old 2.4 follow-cam cap that only the
+    // buttons could pass. In command mode the focal arguments are
+    // deliberately unused: the telescope magnifies about the screen's
+    // exact center and the ship does not move, so there is no focal
+    // point to chase. Ground keeps its tighter cap (the dirt cam's
+    // readability); tactical always ran the full travel.
+    const zMax = mode === "ground" ? GROUND_ZOOM_MAX : ZOOM_MAX;
     const newUz = Math.max(ZOOM_MIN, Math.min(zMax, ui.zoomLevel * factor));
     if (newUz === ui.zoomLevel) return;
+    // TUTORIAL EARS (zoom): every zoom path funnels through here
+    // (pinch, wheel) — accumulate the signed level travel and report
+    // a deliberate zoom at a real threshold. The observer's plain
+    // "zoom" event fires on ANY level change (the wide-picture
+    // lesson reads it); the camera lesson reads this gated one, so
+    // gesture noise — the transient spread wobble inside a two-finger
+    // drag, which cancels signed — can never complete its zoom step.
+    {
+      const acc = camTeachRef.current;
+      acc.zoom += newUz - ui.zoomLevel;
+      if (Math.abs(acc.zoom) >= 0.2) {
+        acc.zoom = 0;
+        noteTutEvent({ name: "camera-zoom" });
+      }
+    }
     const { w, h } = canvasCss();
     const oldEz = Math.max(0.2, cam.zoom);
     // World point under the focal point, in tactical fractions.
@@ -4213,19 +6089,243 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       const newEz = newUz; // tactical modeZoom = WORLD_FIT_ZOOM
       const halfW = WORLD_W / 2 / newEz;
       const halfH = WORLD_H / 2 / (newEz * cam.ysq);
-      cam.uax = clampAnchor(wxx - (fxCss - w / 2) / (newEz * w), halfW, WORLD_W, WORLD_CX);
-      cam.uay = clampAnchor(wyy - (fyCss - h * cam.fy) / (newEz * cam.ysq * h), halfH, WORLD_H, WORLD_CY);
+      cam.uax = clampFieldAnchor(wxx - (fxCss - w / 2) / (newEz * w), halfW, FIELD_HI_X);
+      cam.uay = clampFieldAnchor(wyy - (fyCss - h * cam.fy) / (newEz * cam.ysq * h), halfH, FIELD_HI_Y);
       cam.ax = cam.uax;
       cam.ay = cam.uay;
     }
   };
 
+  // THE KEYBOARD MAP on the battle board (Nov 21 2026; game/keyboard.ts).
+  // Every key routes through the room its tap already uses: T/Tab set
+  // the gunner's target through setGunTarget (the tap's own setter),
+  // 1–9 pick a squad through setSelectedSquad (the quick-pick's own),
+  // arrows pan through panBy / the POV drag-scroll, Q turns through
+  // povOrbitBy, V talks through the console's own mic button. The lock
+  // lives in the gunner seat — the seat with the crosshair; off that
+  // seat the board has no lock verb (the enemy list's pendingTargetId
+  // is a marker nothing consumes), so T/Tab stand ready and do nothing
+  // there. Named in KEYBOARD-CHECKPOINT §0.5.
+  const kbSquadTapRef = useRef(createDoubleTapTracker());
+  const kbTalkRef = useRef<"comms-window-mic" | "voice-mic" | null>(null);
+  useEffect(() => {
+    const claim = ++kbSceneClaim;
+    const enemiesAlive = () =>
+      unitsRef.current.filter((u) => u.side !== "attacker" && u.state !== "dead" && u.state !== "staging");
+    const kbLockCrosshair = (): boolean => {
+      const ui = sceneUISnapshot();
+      if (!ui.gunnerId) return false;
+      const { w, h } = canvasCss();
+      if (ui.cameraMode === "command") {
+        // The crosshair's own hit test (handleTap's): a troop picture
+        // covering the center is the target under the crosshair; else
+        // the nearest picture to it, inside a hand's breadth.
+        let cover: (typeof povHitsRef.current)[number] | null = null;
+        let near: (typeof povHitsRef.current)[number] | null = null;
+        let nd = 140;
+        for (const hb of povHitsRef.current) {
+          if (!hb.unit || hb.unit.side === "attacker" || hb.unit.state === "dead" || hb.unit.state === "staging") continue;
+          if (Math.abs(hb.sx - w / 2) <= hb.hw && Math.abs(hb.sy - h / 2) <= hb.hh) {
+            if (!cover || hb.depth < cover.depth) cover = hb;
+          }
+          const d = Math.hypot(hb.sx - w / 2, hb.sy - h / 2);
+          if (d < nd) {
+            nd = d;
+            near = hb;
+          }
+        }
+        const pick = cover ?? near;
+        if (!pick?.unit) return false;
+        setGunTarget(pick.unit.id);
+        battleSfx.uiClick();
+        return true;
+      }
+      // Tactical/ground rigs: the tap's own search (resolveTap's 0.06),
+      // centered — the unit the crosshair stands on.
+      const c = screenToWorld(rigCamera(camRef.current), w, h, w / 2, h / 2);
+      let best: SceneUnit | null = null;
+      let bd = 0.06;
+      for (const u of enemiesAlive()) {
+        const d = Math.hypot(u.x - c.x, u.y - c.y);
+        if (d < bd) {
+          bd = d;
+          best = u;
+        }
+      }
+      if (!best) return false;
+      setGunTarget(best.id);
+      battleSfx.uiClick();
+      return true;
+    };
+    const kbCycleTarget = (back: boolean): boolean => {
+      const ui = sceneUISnapshot();
+      if (!ui.gunnerId) return false;
+      const alive = enemiesAlive();
+      if (alive.length === 0) return false;
+      const cur = ui.gunTarget ? alive.find((u) => u.id === ui.gunTarget) : undefined;
+      const { w, h } = canvasCss();
+      const c =
+        ui.cameraMode === "command"
+          ? { x: povRef.current.tx, y: povRef.current.ty }
+          : screenToWorld(rigCamera(camRef.current), w, h, w / 2, h / 2);
+      const ox = cur ? cur.x : c.x;
+      const oy = cur ? cur.y : c.y;
+      const sorted = [...alive].sort(
+        (a, b) => Math.hypot(a.x - ox, a.y - oy) - Math.hypot(b.x - ox, b.y - oy),
+      );
+      const idx = cur ? sorted.findIndex((u) => u.id === cur.id) : -1;
+      const next = sorted[(idx + (back ? -1 : 1) + sorted.length) % sorted.length];
+      setGunTarget(next.id);
+      battleSfx.uiClick();
+      return true;
+    };
+    const kbJumpToSquad = (squadId: string) => {
+      const ui = sceneUISnapshot();
+      const members = unitsRef.current.filter(
+        (u) => u.squadId === squadId && u.side === "attacker" && u.state !== "dead" && u.state !== "staging",
+      );
+      if (members.length === 0) return;
+      const cx = members.reduce((s, u) => s + u.x, 0) / members.length;
+      const cy = members.reduce((s, u) => s + u.y, 0) / members.length;
+      if (ui.cameraMode === "tactical") {
+        const cam = camRef.current;
+        cam.uax = cx;
+        cam.uay = cy;
+        cam.ax = cx;
+        cam.ay = cy;
+      } else if (ui.cameraMode === "command") {
+        // povPanDrag's own write set, aimed at the squad.
+        const pv = povRef.current;
+        const clamped = clampPovPan(cx, cy, pv.cam, WORLD_W, WORLD_H);
+        pv.tx = clamped.x;
+        pv.ty = clamped.y;
+        pv.cam.x = clamped.x;
+        pv.cam.y = clamped.y;
+        const center = povOrbitCenter(pv.cam);
+        pv.cx = center.x;
+        pv.cy = center.y;
+      }
+      // The ground camera rides the advance — it does not jump (named).
+    };
+    const kbPan = (dxCss: number, dyCss: number) => {
+      const ui = sceneUISnapshot();
+      if (ui.cameraMode === "command") {
+        // The drag-scroll's own path: grab the ground at the screen's
+        // center and pull it by the step, exactly as a drag would —
+        // the view travels with the arrow in every heading.
+        const { w, h } = canvasCss();
+        const pv = povRef.current;
+        const g = unprojectToGround(pv.cam, w, h, w / 2, h / 2);
+        if (!g) return;
+        povDragRef.current = { gx: g.x, gy: g.y };
+        povPanDrag(w / 2 + dxCss, h / 2 + dyCss);
+        povDragRef.current = null;
+      } else {
+        panBy(dxCss, dyCss);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (claim !== kbSceneClaim) return; // a newer scene owns the keys
+      if (isTypingTarget(e.target) || isBrowserChord(e) || overlayDialogStands()) return;
+      switch (e.code) {
+        case "Escape": {
+          // A standing window is the shell Esc's to close (its capture
+          // listener has already run); with none standing, Esc leaves
+          // the VIEW through the scene's own exit — the fight lives on
+          // (the two-exits law). An embedded scene has no exit to take.
+          if (windowSnapshot().windows.some((w) => !w.minimized)) return;
+          onCloseRef.current?.();
+          return;
+        }
+        case "ArrowLeft":
+          kbPan(72, 0);
+          e.preventDefault();
+          return;
+        case "ArrowRight":
+          kbPan(-72, 0);
+          e.preventDefault();
+          return;
+        case "ArrowUp":
+          kbPan(0, 72);
+          e.preventDefault();
+          return;
+        case "ArrowDown":
+          kbPan(0, -72);
+          e.preventDefault();
+          return;
+        case "KeyQ":
+          povOrbitBy(e.shiftKey ? -40 : 40, 0);
+          return;
+      }
+      if (e.repeat) return;
+      if (e.code === "Tab") {
+        if (kbCycleTarget(e.shiftKey)) e.preventDefault();
+        return;
+      }
+      if (e.code === "KeyT") {
+        kbLockCrosshair();
+        return;
+      }
+      if (e.code === "KeyV") {
+        // The talk path, in the order the surfaces stand: the comms
+        // window's mic, the console's mic, or raise the stashed
+        // console and key its mic. Keyup ends only the talk this key
+        // started (the toggle lane's own stop).
+        if (pressTestId("comms-window-mic")) {
+          kbTalkRef.current = "comms-window-mic";
+          return;
+        }
+        if (pressTestId("voice-mic")) {
+          kbTalkRef.current = "voice-mic";
+          return;
+        }
+        if (sceneUISnapshot().commsStashed) {
+          setCommsStashed(false);
+          requestAnimationFrame(() => {
+            if (pressTestId("voice-mic")) kbTalkRef.current = "voice-mic";
+          });
+        }
+        return;
+      }
+      if (/^Digit[1-9]$/.test(e.code)) {
+        const squads = sceneUISnapshot().squads;
+        const n = Number(e.code.slice(5));
+        if (n <= squads.length) {
+          const id = squads[n - 1].id;
+          setSelectedSquad(id);
+          battleSfx.uiClick();
+          // The number tapped twice: the camera jumps to the squad.
+          if (kbSquadTapRef.current.press(e.code, e.timeStamp)) kbJumpToSquad(id);
+        }
+        return;
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code !== "KeyV") return;
+      const which = kbTalkRef.current;
+      if (!which) return;
+      kbTalkRef.current = null;
+      pressTestId(which);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+    // The handlers ride refs and the ui-store by design (the file's own
+    // pattern — see the wheel listener in the scene effect).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   /** Post a field report: a comms bubble AND a log entry — no alert is ever
-   *  lost. The bubble persists until the commander taps it (confirmed read).
+   *  lost. The bubble stands about a second, then closes itself into the
+   *  log (AUTO-CLOSE LAW, owner Nov 8 2026 — the tap-to-confirm stack
+   *  drowned his charge; see game/war/bubble-lifetime.ts).
    *  Critical alerts pulse and carry the alert ping; routine comms get a
    *  softer blip. Both respect mute (the sfx live-gate). */
   const postComms = (kind: CommsEventKind, detail: string) => {
-    const spec = commsFor(kind, detail);
+    const spec = commsFor(kind, detail, kind === "adjutant" ? adjutant.def.name : undefined);
     const id = commsIdRef.current++;
     const bubble = { id, source: spec.source, message: spec.message, critical: spec.critical, atS: simTRef.current };
     setComms((prev) => pushBubble(prev, bubble));
@@ -4370,12 +6470,22 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       battleSfx.orderRejected();
       return;
     }
-    const verdict = judgeMoveOrder(squadUnits, dest, unitsRef.current);
+    // GUIDED DRILL (owner ruling 2026-11-12, option B): scene.guided is
+    // set only by buildTrainingScene — in a guided scene the commitment
+    // refusal does not gate re-vectoring (see judgeMoveOrder).
+    const verdict = judgeMoveOrder(squadUnits, dest, unitsRef.current, { guidedDrill: scene.guided === true });
     logOrder({
       squadName: name,
       dest: destLabel(dest.x, dest.y),
       verdict: verdict.ok ? "accepted" : "rejected",
       reason: verdict.ok ? undefined : verdict.reason,
+      // THE DEMO SEAM (tutorial-rebuild, Nov 11 2026): while the demo
+      // flag stands (set only by issueDemoOrder below, only reachable
+      // in a guided scene), the judged move files as kind "demo" — the
+      // instructor's demonstration, honestly labeled: it neither wakes
+      // the drill (isWakeOrder excludes it) nor teaches (the tutorial
+      // observer ignores it). The judgment itself is identical.
+      kind: demoOrderRef.current ? "demo" : undefined,
     });
     if (!verdict.ok) {
       // The judge refused — say why, on the canvas, where the tap
@@ -4409,9 +6519,714 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
     cx /= squadUnits.length;
     cy /= squadUnits.length;
     for (const u of squadUnits) {
+      // A fresh plain order supersedes charge state (owner 2026-10-22):
+      // it cancels a charge in flight, a stop-at-range, and — because the
+      // squad is leaving the kill range — the casualty-bonus exposure.
+      u.charging = false;
+      u.stopAtRange = false;
+      u.casualtyBonusUntilS = undefined;
       stampOrder(u, softClampX(dest.x + (u.x - cx)), softClampY(dest.y + (u.y - cy)), simTRef.current);
     }
     orderPingRef.current = { x: dest.x, y: dest.y, fx: cx, fy: cy, born: simTRef.current, atS: simTRef.current + ORDER_DELAY_S };
+  };
+
+  // THE DEMO DRIVER (tutorial-rebuild, Nov 11 2026 — owner: inside the
+  // tutorial Vaskar SHOWS first, then the player does it). While a
+  // GUIDED scene is mounted, the scene registers a driver the tutorial
+  // host performs through: the scene's own selection setter and this
+  // same judged order door, flagged as a demonstration. No other scene
+  // registers one, so no live battle can ever be demonstration-driven.
+  const demoOrderRef = useRef(false);
+  const issueDemoOrder = (squadId: string, dx: number, dy: number): boolean => {
+    const before = sceneUISnapshot().orderLog[0]?.id ?? 0;
+    demoOrderRef.current = true;
+    try {
+      issueOrder(squadId, dx, dy);
+    } finally {
+      demoOrderRef.current = false;
+    }
+    const newest = sceneUISnapshot().orderLog[0];
+    return !!newest && newest.id !== before && newest.kind === "demo" && newest.verdict === "accepted";
+  };
+  const issueDemoOrderRef = useRef(issueDemoOrder);
+  useEffect(() => {
+    issueDemoOrderRef.current = issueDemoOrder;
+  });
+  useEffect(() => {
+    if (!scene.guided) return;
+    registerTutDemoDriver({
+      squadIdForVector: (vector) => {
+        const u = unitsRef.current.find((x) => x.side === "attacker" && x.vector === vector && x.state !== "dead");
+        return u?.squadId ?? null;
+      },
+      squadCentroid: (squadId) => {
+        const mine = unitsRef.current.filter((x) => x.squadId === squadId && x.state !== "dead");
+        if (mine.length === 0) return null;
+        let cx = 0;
+        let cy = 0;
+        for (const u of mine) {
+          cx += u.x;
+          cy += u.y;
+        }
+        return { x: cx / mine.length, y: cy / mine.length };
+      },
+      selectSquad: (squadId) => setSelectedSquad(squadId),
+      demoMove: (squadId, dest) => issueDemoOrderRef.current(squadId, dest.x, dest.y),
+      voiceOrder: (text, asAdjutant) => {
+        if (asAdjutant) postComms("adjutant", text);
+        dispatchVoiceCommand(text);
+      },
+    });
+    return () => registerTutDemoDriver(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scene.guided, scene.id]);
+
+  /** CHARGE THE LINE (owner 2026-10-22): the charge's own door. A charge
+   *  is NOT a plain move — plain ground moves may never END behind the
+   *  enemy line (rear entry is jump-ship only), but the charge PUNCHES
+   *  through on the ground when the weight equation says break. So the
+   *  charge stamps a destination past the line, flags the squad
+   *  `charging`, and the sim resolves break/hold at contact (charge.ts).
+   *  Doctrine still gates it: a committed squad's fresh advance needs
+   *  relief (the same rule judgeMoveOrder enforces), and the refusal is
+   *  loud — log, toast, comms — never silent. */
+  const issueChargeOrder = (squadId: string) => {
+    const squadUnits = unitsRef.current.filter((u) => u.squadId === squadId && u.state !== "dead");
+    if (squadUnits.length === 0) return;
+    const squad = buildSquads(unitsRef.current).find((s) => s.id === squadId);
+    const name = squad ? squad.name : squadId;
+    const t = simTRef.current;
+    // GUIDED DRILL (owner ruling 2026-11-12, option B — the tempo fix):
+    // in the guided first battle a committed squad may still charge —
+    // the drill's point-blank first blood (~2s after weapons free) must
+    // not refuse the player's charge in his first battle. scene.guided
+    // is set only by buildTrainingScene, so no real battle reaches this
+    // exemption. Everywhere else the commitment refusal stands as ruled.
+    if (!scene.guided && squadUnits.some(isCommitted)) {
+      const reason =
+        "Unit committed — it's in the fight (casualties mean commitment). A charge is a fresh advance; it needs relief first. Falling back toward your own lines is always open.";
+      logOrder({ squadName: name, dest: "CHARGE", verdict: "rejected", reason });
+      toastRef.current = { text: reason, born: performance.now() };
+      postComms("siege", `${name}: ${reason}`);
+      battleSfx.orderRejected();
+      return;
+    }
+    let cx = 0;
+    let cy = 0;
+    for (const u of squadUnits) { cx += u.x; cy += u.y; }
+    cx /= squadUnits.length;
+    cy /= squadUnits.length;
+    const lineY = enemyLineY(unitsRef.current, "attacker");
+    const dest = {
+      x: softClampX(cx),
+      y: lineY !== null ? lineY - BREAKTHROUGH_DEPTH : softClampY(cy - 0.3),
+    };
+    // ON-CALL COMMIT (the charge's own hot drop): an on-call reserve
+    // never passes through the sim's staging block while the commander
+    // drives manually — that block skips it by design (owner 2026-10-06)
+    // — so a plain release is a promise nothing keeps: the charge read
+    // accepted, receipted, logged, and the squad sat embarked forever
+    // (driven repro, Nov 11 2026: "squad 5 charge the line" in the
+    // guided drill, which is manual; the unit hp/positions never moved).
+    // issueOrder commits such a squad through its hot-drop branch; the
+    // charge does the same, onto the breakthrough point: the reserve
+    // falls on the line with its charge flags flying, and the charge
+    // resolution takes it from contact like any other charge. Before
+    // touchdown there are no dropships to fall from — the same refusal
+    // the hot drop gives, stated the same way.
+    const stagingOnCall = squadUnits.filter((u) => u.state === "staging" && u.onCall);
+    if (stagingOnCall.length > 0 && scenePhaseAt(t) === "approach") {
+      const reason = "Dropships aren't down yet — wait for touchdown.";
+      logOrder({ squadName: name, dest: "CHARGE", verdict: "rejected", reason });
+      toastRef.current = { text: reason, born: performance.now() };
+      postComms("siege", `${name}: ${reason}`);
+      battleSfx.orderRejected();
+      return;
+    }
+    // A mustering squad is called in by the order, exactly as a judged
+    // move calls it in — it walks onto the field and charges from there.
+    releaseStagingSquad(squadUnits, t);
+    for (const u of squadUnits) {
+      u.charging = true;
+      u.stopAtRange = false;
+      u.casualtyBonusUntilS = undefined;
+      if (u.state === "staging" && u.onCall) {
+        // The hot-drop commit (issueOrder's branch, same shape): fall
+        // on the charge destination in formation, loud.
+        u.state = "descending";
+        u.tx = softClampX(dest.x + (u.x - cx));
+        u.ty = softClampY(dest.y + (u.y - cy));
+        u.dropAtS = t;
+      } else {
+        stampOrder(u, softClampX(dest.x + (u.x - cx)), softClampY(dest.y + (u.y - cy)), t);
+      }
+    }
+    if (stagingOnCall.length > 0) battleSfx.dropship();
+    logOrder({
+      squadName: name,
+      dest: "CHARGE THE LINE",
+      verdict: "accepted",
+      kind: "order",
+      reason: "charge the line and break through",
+    });
+    battleSfx.orderAccepted();
+    orderPingRef.current = { x: dest.x, y: dest.y, fx: cx, fy: cy, born: t, atS: t + ORDER_DELAY_S };
+  };
+
+  /** COMMS + BATTLE VOICE COMMAND (owner 2026-10-22): a typed or spoken
+   *  line routes through COMMS first (game/comms.ts) — the channel's own
+   *  phrases, a standing readback judged against the Go Protocol, a hail,
+   *  a line addressed to a field's Escort. What comms doesn't claim
+   *  falls to the battle lane (dispatchBattleOrders); what the battle
+   *  lane can't parse gets a second chance as a field question
+   *  (routeCommsOverhear) before it dies as "not heard". A handled
+   *  comms exchange is channel activity: it opens the ten-second
+   *  window if it stood closed and refreshes it while it stands. */
+  const dispatchVoiceCommand = (rawText: string) => {
+    const host = commsHostRef.current;
+    // The context builder and result applier are the shared ones
+    // (components/comms-host.ts) — the battle console, the debrief
+    // strip and the floating comms window all drive the same engine
+    // the same way. Only the routing differs here: the battle lane
+    // stands between comms' claim and the fields' overhear.
+    const mkCtx = (): CommsCtx =>
+      makeCommsCtx(lang, host, { manual: sceneUISnapshot().manual, escortName: escort?.name ?? null });
+    const applyComms = (r: CommsRouteResult): boolean =>
+      applyCommsResult(lang, host, r, () => battleSfx.blip());
+    // THE ROUTER'S FAST LANE (owner doctrine, Nov 11–12 2026): a
+    // standing question's answer is heard BEFORE normal dispatch —
+    // the unit that asked is waiting on this word, and a bare "yes"
+    // meant for it must never be re-parsed as an order. A line that
+    // does not answer the question falls through untouched (and a
+    // "yes" with no question standing was never claimed here).
+    if (answerPendingQuestion(rawText, lang)) {
+      if (commsChannelSnapshot().open) touchCommsChannel();
+      return;
+    }
+    const first = routeCommsLine(rawText, mkCtx());
+    if (applyComms(first)) return;
+    // THE ROUTER'S ORDER LANE: on a real battle's field the parse is
+    // routed whole (context, a named other field, or a question
+    // back) before the standing dispatch applies anything.
+    const effective = first.passthroughText ?? rawText;
+    if (routeSceneOrderLine(effective)) {
+      if (commsChannelSnapshot().open) touchCommsChannel();
+      return;
+    }
+    const heard = dispatchBattleOrders(effective);
+    if (heard) {
+      if (commsChannelSnapshot().open) touchCommsChannel();
+      return;
+    }
+    const second = routeCommsOverhear(rawText, mkCtx());
+    if (applyComms(second)) return;
+    // TUTORIAL EARS (Nov 19 2026): a line nobody claimed is a MISS —
+    // the comms lesson counts two of them on its spoken-charge step
+    // and offers the same order as a tap (no shame, no stall).
+    noteTutEvent({ name: "voice-miss" });
+    // Nobody claimed the line. If the battle lane parsed it and
+    // refused, its refusal speaks with the echo + nearest-order chips;
+    // anything else keeps the plain not-heard.
+    const refusal = pendingVoiceRefusalRef.current;
+    pendingVoiceRefusalRef.current = null;
+    if (refusal && (refusal.heardText || refusal.suggestions.length > 0)) {
+      pushVoiceReceipt(
+        refusal.heardText
+          ? translate(lang, "voice.notHeardEcho", { heard: refusal.heardText })
+          : translate(lang, "voice.notHeard"),
+        false,
+      );
+      setVoiceSuggestions(refusal.suggestions);
+    } else {
+      pushVoiceReceipt(translate(lang, "voice.notHeard"), false);
+    }
+    battleSfx.orderRejected();
+  };
+
+  /** The battle lane proper (voice v1): a line parsed against the LIVE
+   *  roster — any squad addressable by its current name (universal
+   *  addressability) — landing through the SAME order doors the tap
+   *  layer uses: issueOrder for movement, the ui-store setters for
+   *  hold / cover / fire discipline. Every outcome pushes a visible
+   *  receipt in the player's language. Returns whether the line was
+   *  heard (the caller owns the "not heard" receipt + the comms
+   *  second chance). */
+  // THE ONE DOOR (owner 2026-11-11, the Dialect Law): the player's
+  // PERSONAL command book is heard FIRST — his enrolled phrases, in
+  // his own words, win over the standard grammar — then the standard
+  // parser judges the line with every guard it has always had. The
+  // book is read fresh per line, so an enrollment made mid-battle
+  // speaks at once. The parser hears the helm Escort's name (owner
+  // 2026-10-22): a handover addressed to anyone else fails closed.
+  // The COMMUNITY FLOOR rides last (owner Nov 12 2026): the cached
+  // shared phrases are read fresh per line like the book, and the
+  // door itself enforces personal > standard > floor.
+  // The parse half of dispatchBattleOrders, shared with the comms
+  // router lane (below), which must see the parse BEFORE anything is
+  // applied so it can route — or question — the order set whole.
+  const parseBattleLine = (rawText: string) => {
+    const squads = buildSquads(unitsRef.current).filter(isDrivable);
+    void refreshCommandFloor();
+    return parseCommandLine(rawText, lang, squads, sceneUISnapshot().selectedSquadId, loadCommandBook(), escort?.name ?? null, loadCommandFloor());
+  };
+
+  const dispatchBattleOrders = (rawText: string): boolean => {
+    const res = parseBattleLine(rawText);
+    if (!res.heard) {
+      // THE HONEST REFUSAL (Nov 10 2026): stash the refusal detail —
+      // the echo of what was heard + the nearest orders — for the
+      // caller: if comms' second chance (overhear) doesn't claim the
+      // line either, the refusal renders WITH the echo and the chips
+      // instead of the bare "not heard", so it never dead-ends.
+      pendingVoiceRefusalRef.current = {
+        heardText: res.heardText ?? "",
+        suggestions: res.suggestions ?? [],
+      };
+      return false;
+    }
+    pendingVoiceRefusalRef.current = null;
+    applyVoiceOrders(res);
+    return true;
+  };
+
+  /** Apply one heard parse to THIS scene — the per-order doors the
+   *  tap layer uses: issueOrder for movement, the ui-store setters
+   *  for hold / cover / fire discipline. Extracted from
+   *  dispatchBattleOrders so the comms router can land a HELD order
+   *  (a confirmed off-field order for this field, a standing order
+   *  taken on entry) through the exact same doors — judged here,
+   *  never forced. */
+  const applyVoiceOrders = (res: ReturnType<typeof parseCommandLine>): void => {
+    // The squad snapshot the cover case relieves against — computed
+    // per application exactly as the standing dispatch computed it
+    // per line before this extraction.
+    const squads = buildSquads(unitsRef.current).filter(isDrivable);
+    const dirWord = (d: VoiceDir) =>
+      translate(lang, `voice.dir${d.charAt(0).toUpperCase()}${d.slice(1)}`);
+    for (const o of res.orders) {
+      switch (o.kind) {
+        case "move":
+        case "fallback": {
+          // A held squad's ground move is refused by design; a voice move
+          // is a fresh order, so release the hold first — exactly what the
+          // commander does in the quick-pick — then route the move through
+          // the same judged door (its verdict still lands in the log/comms).
+          // A fresh order also ends a standing pursuit (the commander's
+          // newest word outranks follow, cover's standing-order law).
+          setSquadHoldPosition(o.squadId, false);
+          setSquadFollow(o.squadId, false);
+          const mine = unitsRef.current.filter(
+            (u) => u.squadId === o.squadId && u.state !== "dead",
+          );
+          if (mine.length === 0) break;
+          let cx = 0;
+          let cy = 0;
+          for (const u of mine) {
+            cx += u.x;
+            cy += u.y;
+          }
+          cx /= mine.length;
+          cy /= mine.length;
+          const step = o.paces / METERS_PER_WORLD_UNIT; // 1 pace = 1 meter
+          const dir: VoiceDir = o.kind === "fallback" ? "south" : o.dir;
+          const vx = dir === "east" ? step : dir === "west" ? -step : 0;
+          const vy = dir === "north" ? -step : dir === "south" ? step : 0;
+          issueOrder(o.squadId, cx + vx, cy + vy);
+          pushVoiceReceipt(
+            o.kind === "fallback"
+              ? translate(lang, "voice.receiptFallback", {
+                  squad: o.squadName,
+                  paces: String(o.paces),
+                })
+              : translate(lang, "voice.receiptMove", {
+                  squad: o.squadName,
+                  direction: dirWord(o.dir),
+                  paces: String(o.paces),
+                }),
+            true,
+          );
+          break;
+        }
+        case "hold": {
+          setSquadHoldPosition(o.squadId, true);
+          // The order lands in the ORDERS log like every other order
+          // door (Nov 10 2026): a real receipt — and in a guided scene
+          // it counts as the commander's first order for the wake.
+          logOrder({
+            squadName: o.squadName,
+            dest: "HOLD POSITION",
+            verdict: "accepted",
+            kind: "order",
+            reason: "hold position",
+          });
+          pushVoiceReceipt(translate(lang, "voice.receiptHold", { squad: o.squadName }), true);
+          battleSfx.blip();
+          break;
+        }
+        case "cover": {
+          // Mirror the quick-pick: one covering squad per covered squad —
+          // a new assignment relieves the previous supplier.
+          for (const s of squads) {
+            if (s.id !== o.squadId && squadCoverOf(s.id) === o.targetId) setSquadCover(s.id, null);
+          }
+          setSquadCover(o.squadId, o.targetId);
+          logOrder({
+            squadName: o.squadName,
+            dest: o.targetName,
+            verdict: "accepted",
+            kind: "order",
+            reason: `covering ${o.targetName}`,
+          });
+          pushVoiceReceipt(
+            translate(lang, "voice.receiptCover", { squad: o.squadName, target: o.targetName }),
+            true,
+          );
+          battleSfx.blip();
+          break;
+        }
+        case "follow": {
+          // FOLLOW THE ENEMY (owner 2026-11-11): a standing pursuit —
+          // the flag stands and the scene's follow block re-stamps the
+          // chase as the enemy moves. Judged like other re-tasking: a
+          // fresh order releases the hold first, exactly as a move does;
+          // the pursuit itself never drags an engaged squad (the tick
+          // skips engaged/hold-position/plotting squads, cover's law).
+          setSquadHoldPosition(o.squadId, false);
+          setSquadFollow(o.squadId, true);
+          logOrder({
+            squadName: o.squadName,
+            dest: "FOLLOW THE ENEMY",
+            verdict: "accepted",
+            kind: "order",
+            reason: "follow the enemy",
+          });
+          pushVoiceReceipt(translate(lang, "voice.receiptFollow", { squad: o.squadName }), true);
+          battleSfx.blip();
+          break;
+        }
+        case "returnFire": {
+          // RETURN FIRE (owner 2026-11-11): the fire discipline flips
+          // to "return" — the squad answers only when fired upon (the
+          // tick's under-fire stamp decides). The weapons hold releases:
+          // answering is the point of the order.
+          setSquadFireMode(o.squadId, "return");
+          setSquadWeaponsHold(o.squadId, false);
+          logOrder({
+            squadName: o.squadName,
+            dest: "RETURN FIRE",
+            verdict: "accepted",
+            kind: "order",
+            reason: "return fire only",
+          });
+          pushVoiceReceipt(translate(lang, "voice.receiptReturnFire", { squad: o.squadName }), true);
+          battleSfx.blip();
+          break;
+        }
+        case "commands": {
+          // "COMMANDS" / "HELP" (owner 2026-11-11): the full list, in
+          // its own Window-Law window, readable mid-battle.
+          openWindow("commands");
+          pushVoiceReceipt(translate(lang, "voice.receiptCommands"), true);
+          battleSfx.blip();
+          break;
+        }
+        case "reinforcements": {
+          // CALL FOR REINFORCEMENTS (owner 2026-11-11) — a BROADCAST,
+          // not an order: over the comms channel, into world chat and
+          // into the alliance (Covenant) chat, carrying a JOIN card,
+          // and it OVERRIDES — it posts from here whatever surface or
+          // channel the player is standing in.
+          // THE ARENA EXCEPTION (owner 2026-11-11): the Arena is
+          // separate wiring — no outside call leaves an arena fight.
+          // Arena-wired scenes carry their marks on the scene itself
+          // (Practice tier, a Chorus grade, or a PvP duel record);
+          // ground battles carry none of them.
+          const arenaWired = scene.tier === "Practice" || scene.chorusGrade !== undefined || !!scene.pvp;
+          if (arenaWired) {
+            pushVoiceReceipt(translate(lang, "voice.receiptReinforceArena"), false);
+            battleSfx.orderRejected();
+            break;
+          }
+          const headline = translate(lang, "cmd.reinforceHeadline", {
+            caller: scene.attackerName,
+            place: scene.name,
+          });
+          const body = buildReinforceBody(headline, {
+            place: scene.name,
+            fight: `${scene.attackerName} vs ${scene.defenderName}`,
+          });
+          // (1) The comms channel: the call rides the scene's own
+          // comms rail, in the open, like every field event.
+          postComms("wave", headline);
+          pushVoiceReceipt(translate(lang, "voice.receiptReinforce"), true);
+          battleSfx.blip();
+          // (2)+(3) World chat + the Covenant floor — the chat store
+          // holds the token; a signed-out or bandless outcome is
+          // reported honestly on the rail, never swallowed.
+          void (async () => {
+            const [world, covenant] = await Promise.all([
+              sendChatMessage(body, lang),
+              postToCovenantChannel(body, lang),
+            ]);
+            if (!world.ok && !covenant.ok) {
+              pushVoiceReceipt(translate(lang, "voice.receiptReinforceNoChat"), false);
+            }
+          })();
+          break;
+        }
+        case "fireFree": {
+          // Weapons free = the quick-pick's own pair: fire mode "free" and
+          // the weapons hold released.
+          setSquadFireMode(o.squadId, "free");
+          setSquadWeaponsHold(o.squadId, false);
+          // Logged like every other order door (Nov 10 2026): the
+          // receipt the owner saw ("Squad 1 — Main — weapons free")
+          // used to exist ONLY as a voice receipt — the orders log
+          // never heard it, so the guided wake never fired on it.
+          logOrder({
+            squadName: o.squadName,
+            dest: "WEAPONS FREE",
+            verdict: "accepted",
+            kind: "order",
+            reason: "weapons free",
+          });
+          pushVoiceReceipt(translate(lang, "voice.receiptFireFree", { squad: o.squadName }), true);
+          battleSfx.blip();
+          break;
+        }
+        case "advanceFire": {
+          // ADVANCE WITHIN WEAPONS RANGE AND OPEN FIRE (owner 2026-10-22):
+          // the move rides the SAME judged door as every advance — the
+          // destination is the point at weapons range of the nearest
+          // enemy on the field — and the squad carries `stopAtRange`, so
+          // the sim halts it the moment its guns bear instead of walking
+          // it onto the enemy's position. Fire discipline is set free on
+          // the quick-pick's own setters: in range means firing.
+          setSquadHoldPosition(o.squadId, false);
+          setSquadFireMode(o.squadId, "free");
+          setSquadWeaponsHold(o.squadId, false);
+          const mine = unitsRef.current.filter(
+            (u) => u.squadId === o.squadId && u.state !== "dead",
+          );
+          if (mine.length > 0) {
+            let cx = 0;
+            let cy = 0;
+            for (const u of mine) { cx += u.x; cy += u.y; }
+            cx /= mine.length;
+            cy /= mine.length;
+            let foe: SceneUnit | null = null;
+            let bd = Infinity;
+            for (const e of unitsRef.current) {
+              if (e.side === "attacker" || e.state === "dead" || e.state === "staging") continue;
+              const d = Math.hypot(e.x - cx, e.y - cy);
+              if (d < bd) { bd = d; foe = e; }
+            }
+            // The squad's standoff is its LONGEST kind reach (the
+            // Consistent Range table, owner 2026-11-02): the order
+            // walks the squad to where its longest gun bears, and the
+            // per-unit stopAtRange halt parks each body at its own
+            // kind's reach on the way in.
+            const squadRangeW = Math.max(...mine.map((u) => engagementRangeWorld(u.kind)));
+            let dest: { x: number; y: number };
+            if (foe && bd > squadRangeW) {
+              const dx = cx - foe.x;
+              const dy = cy - foe.y;
+              const dl = Math.hypot(dx, dy) || 1;
+              dest = { x: foe.x + (dx / dl) * squadRangeW, y: foe.y + (dy / dl) * squadRangeW };
+            } else if (foe) {
+              dest = { x: cx, y: cy }; // already in range — hold here and fire
+            } else {
+              // No enemy on the field yet: advance on the default step;
+              // stopAtRange still halts the squad when contact comes.
+              dest = { x: cx, y: cy - VOICE_DEFAULT_PACES / METERS_PER_WORLD_UNIT };
+            }
+            issueOrder(o.squadId, dest.x, dest.y);
+            for (const u of mine) {
+              u.stopAtRange = true;
+              u.charging = false;
+            }
+          } else {
+            // No living units to move — the fire-discipline half of the
+            // order still stands, and it still counts as an order.
+            logOrder({
+              squadName: o.squadName,
+              dest: "ADVANCE AND FIRE",
+              verdict: "accepted",
+              kind: "order",
+              reason: "advance within weapons range and open fire",
+            });
+          }
+          pushVoiceReceipt(
+            translate(lang, "voice.receiptAdvanceFire", { squad: o.squadName }),
+            true,
+          );
+          break;
+        }
+        case "charge": {
+          // CHARGE THE LINE (owner 2026-10-22): the charge's own door —
+          // see issueChargeOrder. The receipt names the full intent.
+          setSquadHoldPosition(o.squadId, false);
+          setSquadFollow(o.squadId, false);
+          issueChargeOrder(o.squadId);
+          pushVoiceReceipt(translate(lang, "voice.receiptCharge", { squad: o.squadName }), true);
+          break;
+        }
+        case "helm": {
+          // HELM/CONTROL (owner 2026-10-22): no squad — the helm answers
+          // through the SAME state the tap controls use: the manual flag
+          // (AUTO driving), the camera mode (command-ship POV / tactical
+          // map), and the radar window's expanded state.
+          let helmRefused = false;
+          switch (o.action) {
+            case "autoOn":
+              setManual(false);
+              // The holder is NAMED (owner 2026-10-22): with an Escort
+              // posted, AUTO is their helm; without one, the plan drives.
+              pushVoiceReceipt(
+                escort
+                  ? translate(lang, "voice.receiptHelmEscort", { name: escort.name })
+                  : translate(lang, "voice.receiptHelmAuto"),
+                true,
+              );
+              break;
+            case "giveHelm":
+              // "Turning the helm over to you" — spoken TO the Escort,
+              // who takes the helm and drives until the commander takes
+              // it back. No Escort posted: the phrase is heard, the
+              // gate answers honestly in one line, the mode never moves.
+              if (escort) {
+                setManual(false);
+                pushVoiceReceipt(
+                  translate(lang, "voice.receiptHelmEscort", { name: escort.name }),
+                  true,
+                );
+              } else {
+                helmRefused = true;
+                pushVoiceReceipt(translate(lang, "voice.receiptNoEscort"), false);
+                battleSfx.orderRejected();
+              }
+              break;
+            case "autoOff":
+              setManual(true);
+              pushVoiceReceipt(translate(lang, "voice.receiptHelmManual"), true);
+              break;
+            case "pov":
+              setCameraMode("command");
+              pushVoiceReceipt(translate(lang, "voice.receiptHelmPov"), true);
+              break;
+            case "map":
+              setCameraMode("tactical");
+              pushVoiceReceipt(translate(lang, "voice.receiptHelmMap"), true);
+              break;
+            case "radarExpand":
+              setRadarBig(true);
+              pushVoiceReceipt(translate(lang, "voice.receiptHelmRadarExpand"), true);
+              break;
+            case "radarMinimize":
+              setRadarBig(false);
+              pushVoiceReceipt(translate(lang, "voice.receiptHelmRadarMinimize"), true);
+              break;
+          }
+          if (!helmRefused) battleSfx.blip();
+          break;
+        }
+        case "siegeUnavailable": {
+          // Recognized clause, no such order in the tap layer yet — the
+          // receipt says so honestly and nothing is issued (owner's word
+          // needed on siege-distance semantics).
+          pushVoiceReceipt(
+            translate(lang, "voice.receiptSiegeUnavailable", { squad: o.squadName }),
+            true,
+          );
+          break;
+        }
+      }
+    }
+  };
+
+  /** The current applyVoiceOrders, reachable from the router's
+   *  registration effect without a dependency on its identity. */
+  const applyVoiceOrdersRef = useRef<(res: ReturnType<typeof parseCommandLine>) => void>(() => {});
+  applyVoiceOrdersRef.current = applyVoiceOrders;
+
+  // THE ROUTER'S DOORS (owner doctrine, Nov 11–12 2026): while this
+  // scene stands for a real war battle it registers as that battle's
+  // scene dispatcher — a confirmed off-field order for THIS field,
+  // answered from any surface, lands here through applyVoiceOrders —
+  // and on mount it takes the battle's standing orders (orders
+  // routed here while no scene stood) and gives each through the
+  // same doors, judged at application time. Guided, practice and
+  // arena-wired scenes never register: their wiring is separate and
+  // stays separate (the Arena is its own net; the school is Vaskar's).
+  const sceneIsRoutable =
+    !scene.guided &&
+    scene.id !== "demo-battle" &&
+    scene.tier !== "Practice" &&
+    scene.chorusGrade === undefined &&
+    !scene.pvp;
+  useEffect(() => {
+    if (!sceneIsRoutable) return;
+    const battleId = scene.id;
+    const unregister = registerSceneDispatcher(battleId, (held) => {
+      applyVoiceOrdersRef.current({ heard: true, orders: held.orders });
+    });
+    const standing = consumeStandingOrders(battleId);
+    if (standing.length > 0) {
+      pushVoiceReceipt(translate(lang, "router.standingLands"), true);
+      for (const held of standing) {
+        applyVoiceOrdersRef.current({ heard: true, orders: held.orders });
+      }
+    }
+    return unregister;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scene.id, sceneIsRoutable]);
+
+  /** THE ROUTER'S SCENE LANE (owner doctrine, Nov 11–12 2026): a
+   *  line spoken on a real battle's field is parsed whole, then the
+   *  router decides: this field (context — applied here at once), a
+   *  named other field (posture routes; a move earns its question),
+   *  or a question back. Returns false when the line is not the
+   *  router's business — the standing dispatch below judges it
+   *  exactly as it always has (helm, commands, reinforcements, and
+   *  every not-heard path are untouched). Engages only when the
+   *  published directory knows this battle; a stale directory falls
+   *  back to the standing wiring rather than guessing. */
+  const routeSceneOrderLine = (rawText: string): boolean => {
+    if (!sceneIsRoutable) return false;
+    const battles = routableBattles();
+    if (!battles.some((b) => b.battleId === scene.id)) return false;
+    const qualifier = extractBattleQualifier(rawText, battles);
+    const res = parseBattleLine(qualifier?.strippedText ?? rawText);
+    if (!res.heard) return false;
+    const outcome = routeParsedOrders({
+      orders: res.orders,
+      collective: res.collective,
+      rawText,
+      battles,
+      viewingBattleId: scene.id,
+      qualifiedBattleId: qualifier?.battleId ?? null,
+      adjutantName: adjutant.def.name,
+      lang,
+      now: Date.now(),
+    });
+    if (outcome.type === "ask") {
+      postQuestion(outcome.question, lang);
+      return true;
+    }
+    if (outcome.type === "target") {
+      if (outcome.battleId === scene.id) {
+        pendingVoiceRefusalRef.current = null;
+        applyVoiceOrders(res);
+      } else {
+        resolveHeldExecution(
+          outcome.battleId,
+          { rawText, orders: res.orders, collective: res.collective },
+          lang,
+        );
+      }
+      return true;
+    }
+    return false;
   };
 
   /** Tap resolution once a ground point is known: gunner view → click an
@@ -4531,9 +7346,31 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     battleSfx.attach(); // user gesture — wake the war (autoplay-safe)
     e.currentTarget.setPointerCapture?.(e.pointerId);
+    // RIGHT-MOUSE ORBIT (desktop parity): a right-button press in
+    // command mode starts an orbit drag, never a pan/tap/pinch — it
+    // is tracked apart from pointersRef so no other path can read it
+    // as a finger. The canvas suppresses the context menu (see
+    // onContextMenu on the canvas elements).
+    if (e.pointerType === "mouse" && e.button === 2 && sceneUISnapshot().cameraMode === "command") {
+      orbitMouseRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      e.preventDefault();
+      return;
+    }
     pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointersRef.current.size === 1) {
       downRef.current = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
+      // FREE CAMERA (command mode): grab the ground under the finger —
+      // the drag-scroll keeps this exact point under his finger (1:1).
+      // A sky grab has no ground: no anchor, and the drag won't move
+      // the ship (never guessed).
+      if (sceneUISnapshot().cameraMode === "command") {
+        const r = e.currentTarget.getBoundingClientRect();
+        const { w, h } = canvasCss();
+        const gw = unprojectToGround(povRef.current.cam, w, h, e.clientX - r.left, e.clientY - r.top);
+        povDragRef.current = gw ? { gx: gw.x, gy: gw.y } : null;
+      } else {
+        povDragRef.current = null;
+      }
       // SIEGE TARGETER DRAG (owner 2026-10-11): grabbing the aim targeter
       // repositions it directly — no tap needed.
       const uiSnap = sceneUISnapshot();
@@ -4543,17 +7380,32 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
         if (Math.hypot(e.clientX - r.left - sx, e.clientY - r.top - sy) < 32) {
           siegeDragRef.current = e.pointerId;
           downRef.current = null; // it's a drag, not a tap
+          povDragRef.current = null; // the targeter owns this drag
         }
       }
     } else if (pointersRef.current.size === 2) {
       const [a, b] = [...pointersRef.current.values()];
-      pinchRef.current = { d: Math.hypot(a.x - b.x, a.y - b.y) };
+      pinchRef.current = {
+        d: Math.hypot(a.x - b.x, a.y - b.y),
+        cx: (a.x + b.x) / 2,
+        cy: (a.y + b.y) / 2,
+        ang: Math.atan2(b.y - a.y, b.x - a.x),
+      };
       downRef.current = null; // two fingers: no tap
       siegeDragRef.current = null;
+      povDragRef.current = null; // pinch is zoom — the grab releases
     }
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    // RIGHT-MOUSE ORBIT: this pointer is tracked apart (see
+    // onPointerDown); its travel orbits, nothing else may read it.
+    const om = orbitMouseRef.current;
+    if (om && om.id === e.pointerId) {
+      povOrbitBy(e.clientX - om.x, e.clientY - om.y);
+      orbitMouseRef.current = { id: om.id, x: e.clientX, y: e.clientY };
+      return;
+    }
     const pts = pointersRef.current;
     if (!pts.has(e.pointerId)) return;
     const prev = pts.get(e.pointerId)!;
@@ -4570,22 +7422,69 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
     if (pts.size === 2) {
       const [a, b] = [...pts.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
+      const midX = (a.x + b.x) / 2;
+      const midY = (a.y + b.y) / 2;
+      const ang = Math.atan2(b.y - a.y, b.x - a.x);
       const pr = pinchRef.current;
       if (pr && pr.d > 0 && d > 0) {
         const r = e.currentTarget.getBoundingClientRect();
-        zoomBy(d / pr.d, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top);
+        // ONE gesture, THREE independent reads (owner 2026-11-12;
+        // the twist read added Nov 19 2026 to complete his named
+        // scheme — drag up/down = tilt, TWIST = rotate, pinch = zoom):
+        // the SPREAD's change is the pinch — zoom, telescope law,
+        // the ship does not move; the CENTROID's travel is the
+        // orbit — azimuth/elevation swing around the center point;
+        // the pointer AXIS's rotation is the twist — a turn in place
+        // swings the azimuth through the same orbit funnel, at the
+        // same rate as a sideways drag. A pure pinch has no centroid
+        // travel and no axis rotation, so it never orbits; a pure
+        // orbit drag holds the spread at ratio 1, so zoomBy returns
+        // on an unchanged level and it never zooms; a pure twist
+        // holds spread and centroid, so it only rotates. No read can
+        // leak into another.
+        zoomBy(d / pr.d, midX - r.left, midY - r.top);
         panBy(dx / 2, dy / 2);
+        povOrbitBy(midX - pr.cx, midY - pr.cy);
+        // THE TWIST: the axis angle is only meaningful while the
+        // fingers are spread (atan2 noise on a closing pinch would
+        // spin the view) — under 40px of spread it is not read. It is
+        // also only read on a SETTLED move: pointer events arrive one
+        // finger at a time, so mid-drag the pair is briefly skewed
+        // (one finger reported, the other stale) and that transient
+        // must not read as a twist — a real twist holds its centroid
+        // and its spread while it turns.
+        if (pr.d > 40 && Math.hypot(midX - pr.cx, midY - pr.cy) <= 6 && Math.abs(d - pr.d) <= 6) {
+          const dAng = wrapPovAngle(ang - pr.ang);
+          if (Math.abs(dAng) > 0.002) povOrbitBy(dAng / POV_ORBIT_AZ_PER_PX, 0);
+        }
       }
-      pinchRef.current = { d };
+      pinchRef.current = { d, cx: midX, cy: midY, ang };
       return;
     }
     const dn = downRef.current;
     if (dn && dn.id === e.pointerId && Math.hypot(e.clientX - dn.x, e.clientY - dn.y) > 10) {
-      panBy(dx, dy);
+      if (sceneUISnapshot().cameraMode === "command" && povDragRef.current) {
+        // FREE CAMERA drag-scroll: the grabbed ground stays under the
+        // finger — position set 1:1, no panBy, no ease, no tail.
+        const r = e.currentTarget.getBoundingClientRect();
+        povPanDrag(e.clientX - r.left, e.clientY - r.top);
+      } else {
+        panBy(dx, dy);
+      }
     }
   };
 
   const endPointer = (e: React.PointerEvent<HTMLCanvasElement>, cancelled: boolean) => {
+    // RIGHT-MOUSE ORBIT ends here: the pointer was never in
+    // pointersRef, so no tap/pinch bookkeeping may read its release.
+    if (orbitMouseRef.current && orbitMouseRef.current.id === e.pointerId) {
+      orbitMouseRef.current = null;
+      return;
+    }
+    // FREE CAMERA: the grab ends with the finger — and since position
+    // was set (never eased) all along, the view simply holds. Nothing
+    // carries, nothing settles, nothing drifts.
+    povDragRef.current = null;
     const pts = pointersRef.current;
     // Siege targeter drop: the drag is done — the guns walk fire to the spot.
     if (siegeDragRef.current === e.pointerId) {
@@ -4666,17 +7565,17 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
    * personal war room or alliance doctrine. Optional replay attachment:
    * the tape travels with the formation so the war room can show proof.
    */
-  const confirmSaveFormation = () => {
-    const nm = saveName.trim();
+  const saveFormationAction = (args: BattleReportSaveArgs) => {
+    const nm = args.name.trim();
     if (!nm) return;
     const snap = formationSnapshotRef.current;
     const draft = formationFromBattle(snap.squads, snap.units);
     let rid: string | undefined;
-    if (saveWithReplay && replayId) {
+    if (args.withReplay && replayId) {
       if (markReplaySaved(replayId)) setReplaySaved(true);
       rid = replayId;
     }
-    if (saveDest === "doctrine" && onSaveDoctrine) {
+    if (args.dest === "doctrine" && onSaveDoctrine) {
       const rp = replayId ? getReplay(replayId) : null;
       onSaveDoctrine({
         name: nm,
@@ -4700,15 +7599,20 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
       });
     }
     battleSfx.uiClick();
-    setSavedInWarRoom(true);
-  };
-
-  const toggleControls = () => {
-    if (isWindowOpen("battle-controls")) closeWindowsOfKind("battle-controls");
-    else openWindow("battle-controls", { titleFallback: "Battle controls", props: { battleId: scene.id } });
   };
 
   const gunner = ui.gunnerId ? turretsRef.current.find((t) => t.id === ui.gunnerId) : null;
+  // THE RANGEFINDER (owner, Nov 12 2026): the gunner cam's crosshair
+  // carries the live distance to its designated target — gun to
+  // target, in meters, beside the lock word. No target: no number
+  // (the cam's center reads sky and field by turns; the ground
+  // seats carry the terrain read).
+  const gunnerTargetUnit = ui.gunTarget
+    ? unitsRef.current.find((u) => u.id === ui.gunTarget && u.state !== "dead")
+    : undefined;
+  const gunnerRangeM = gunner && gunnerTargetUnit
+    ? Math.hypot(gunnerTargetUnit.x - gunner.x, gunnerTargetUnit.y - gunner.y) * METERS_PER_WORLD_UNIT
+    : null;
 
   const sceneSub = (
     <>
@@ -4724,10 +7628,25 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
     <>
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
         <div className="rounded-full border-2 border-cyan-300/70" style={{ width: "46%", aspectRatio: "1", boxShadow: "0 0 40px rgba(103,232,249,0.25), inset 0 0 60px rgba(0,0,0,0.55)" }}>
-          <div className="flex h-full items-center justify-center">
+          <div className="flex h-full flex-col items-center justify-center">
+            {/* THE HOLOGRAPHIC SCOPE (crosshair build, Nov 21 2026):
+                the gunner cam's centre carried NO crosshair glyph at
+                all — the shared reticle stands at the ring's centre,
+                cyan while the gun bears, red on a locked target (the
+                ground's law). No laser here: the gunner designates a
+                target on a top-down field — there is no bore line to
+                draw, and its shots already speak as bolts. */}
+            <div style={{ color: ui.gunTarget ? "#f87171" : "#67e8f9" }} className="mb-1">
+              <HoloReticle size={76} />
+            </div>
             <span className="text-[10px] font-bold uppercase tracking-[0.25em] text-cyan-200/90">
               {ui.gunTarget ? "target locked" : "gunner cam — click an enemy to engage"}
             </span>
+            {gunnerRangeM !== null && (
+              <span data-testid="battle-gunner-range" className="mt-1 text-sm font-semibold text-cyan-100" style={{ textShadow: "0 1px 3px rgba(0,0,0,0.95)" }}>
+                {rangefinderText(gunnerRangeM)}
+              </span>
+            )}
           </div>
         </div>
       </div>
@@ -4749,7 +7668,19 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
   // again or closing the window).
   if (fullscreen) {
     return (
-      <div className="fixed inset-0 z-[60] bg-[#0b0d13]" data-testid="battle-scene-fullscreen">
+      <div
+        className="fixed inset-0 z-[60] bg-[#0b0d13]"
+        data-testid="battle-scene-fullscreen"
+        // PAGE-ZOOM LOCK (Nov 19 2026): every gesture on the battle
+        // root belongs to the battle — the canvas's camera, the HUD,
+        // the windows' own drags — never to the browser. touch-action
+        // none here means a pinch that starts anywhere on this surface
+        // is delivered to the game's handlers instead of zooming the
+        // page (scrollable children — window bodies, the comms
+        // receipts — keep their own scrolling: the browser intersects
+        // touch-action only up to the element that scrolls).
+        style={{ touchAction: "none" }}
+      >
         {/* canvas fills the viewport edge to edge */}
         <div ref={wrapRef} className="absolute inset-0">
           <canvas
@@ -4758,6 +7689,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerCancel}
+            onContextMenu={(e) => e.preventDefault()}
             className="block cursor-crosshair"
             style={{ touchAction: "none" }}
             aria-label="Battle scene tactical map"
@@ -4774,16 +7706,36 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
             Mid-fight the doctrine timeline is what matters, not the world UTC
             clock. The floating Battle controls window keeps its own clock copy. */}
         <div
+          ref={headerRef}
           className="absolute inset-x-0 top-0 z-10 border-b border-white/10 bg-black/55 backdrop-blur-md"
           style={{ paddingTop: "calc(env(safe-area-inset-top) + 0.5rem)" }}
         >
-          <div className="flex items-start justify-between gap-3 px-3 pb-2">
+          {/* The content row is padded clear of the cockpit frame's
+              own geometry (defect fix, Nov 19 2026): the frame (z-20)
+              paints OVER this band (z-10) — its brow dips to ~3.1% of
+              height at the content's x and its pillars span ~5.6% of
+              width at this height, so text starting at the band's edge
+              slid UNDER the hull art and lost its first letters at
+              phone widths ("uided first battle", the clock's leading
+              digit). 6.5% sides + 3.2vh top puts every glyph on the
+              glass. The band's background still runs full-bleed under
+              the frame, exactly as before. */}
+          <div
+            className="flex items-start justify-between gap-3 pb-2"
+            style={{ paddingLeft: "6.5%", paddingRight: "6.5%", paddingTop: "3.2vh" }}
+          >
             <div className="min-w-0 flex-1">
               <SceneHeader name={scene.name} tier={scene.tier} sub={sceneSub} clock={false} band="Z4" />
               <div className="mt-1.5 max-w-[430px]" data-testid="battle-scene-header-clock">
                 <BattleClock tS={ui.tS} compact />
               </div>
             </div>
+            {/* THE HELM OFFICER STANDS ON THE BOARD TOO (owner,
+                Nov 22 2026): his face beside the exit — quiet in a
+                fight, tappable when the commander is lost. He
+                reports and suggests NOTHING here: the host stands
+                down while a battle scene covers the shell. */}
+            <HelpGuideButton testid="battle-help-open" />
             <button
               type="button"
               onClick={onClose}
@@ -4796,333 +7748,45 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
           </div>
         </div>
 
-        {/* the one small control: summons/dismisses the floating glass deck */}
-        <button
-          type="button"
-          onClick={toggleControls}
-          data-testid="battle-controls-toggle"
-          aria-expanded={controlsOpen}
-          className={`absolute bottom-4 right-3 z-10 rounded-full border px-4 py-2 text-[11px] font-semibold uppercase tracking-wider backdrop-blur-md ${
-            controlsOpen
-              ? "border-cyan-300/50 bg-cyan-950/60 text-cyan-200"
-              : "border-white/20 bg-black/55 text-zinc-200 hover:bg-black/80"
-          }`}
-          style={{
-            bottom: ui.cockpitOn
-              ? "calc(env(safe-area-inset-bottom) + 5.4rem)"
-              : "calc(env(safe-area-inset-bottom) + 1rem)",
-          }}
-        >
-          ⚙ Controls
-        </button>
+        {/* BATTLE VOICE COMMAND v1 (owner 2026-10-22) ON THE SIDE RAIL
+            (owner 2026-10-24): the console no longer squats top-center
+            over the field — it parks on the 📻 rail tab and slides open
+            as a draggable, minimizable window when summoned. The typed
+            + mic lanes inside are untouched. */}
+        <BattleCommsPanel variant="fullscreen">
+          <VoiceConsole onCommand={dispatchVoiceCommand} practice={scene.tier === "Practice"} />
+        </BattleCommsPanel>
 
-        {/* collapsible icon key — what am I looking at */}
-        <BattleLegend />
+        {/* The floating glass deck's summon button used to squat here as
+            a second ⚙ Controls home beside the side rail's Controls tab
+            — REMOVED (owner 2026-10-25, one home per control): the rail
+            tab opens and folds the same window. */}
+
+        {/* The icon key used to float here as a bottom-left LEGEND chip —
+            REMOVED (owner, Nov 3 2026: no extra buttons along the bottom,
+            just the ones on the rail). The key now lives inside the
+            Battle controls window as its Legend section. */}
 
         {/* on-field command layer (owner 2026-10-06): turret toggle,
             reserve/squad strips, pace, comms — tap-and-move on the field;
             the Controls glass is setup-only and stays closed mid-fight. */}
         <BattleHud
           comms={comms}
-          onDismissComms={(id) => setComms((prev) => dismissBubble(prev, id))}
+          onDismissComms={(id) => {
+            // Tutorial seam (mastery act): confirming a field report read
+            // is a commander action the school can honestly observe.
+            noteTutEvent({ name: "comms" });
+            setComms((prev) => dismissBubble(prev, id));
+          }}
           variant="fullscreen"
           battleId={scene.id}
         />
 
-        {/* battle result sheet — the canvas draws the victor banner; this
-            DOM sheet carries the commander's end-of-battle actions (owner
-            2026-10-11): retry, re-challenge, report, save/watch replay, and
-            save formation — personal war room or alliance doctrine. */}
-        {resolvedSide && (
-          <div
-            className="absolute inset-x-0 bottom-0 z-30 flex justify-center px-4"
-            style={{
-              paddingBottom: ui.cockpitOn
-                ? "calc(env(safe-area-inset-bottom) + 8.6rem)"
-                : "calc(env(safe-area-inset-bottom) + 4.5rem)",
-            }}
-          >
-            <div
-              className="w-full max-w-[420px] rounded-2xl border border-white/15 bg-black/80 p-4 shadow-2xl backdrop-blur-md"
-              data-testid="battle-result-sheet"
-            >
-              <p
-                className="text-center text-sm font-extrabold tracking-wide"
-                style={{ color: resolvedSide === "attacker" ? "#34d399" : "#f87171" }}
-              >
-                {resolvedSide === "attacker"
-                  ? `${scene.attackerName.toUpperCase()} HOLDS THE FIELD`
-                  : "THE DEFENSE HELD — RAID FAILED"}
-              </p>
-
-              {resultView === "actions" && (
-                <div className="mt-3 grid grid-cols-3 gap-1.5" data-testid="battle-actions">
-                  <button
-                    type="button"
-                    onClick={retryBattle}
-                    data-testid="battle-retry"
-                    className="rounded-lg border border-white/15 bg-black/60 px-2 py-2.5 text-[11px] font-bold text-zinc-200 active:scale-[0.97]"
-                  >
-                    🔁<br />Retry
-                  </button>
-                  <button
-                    type="button"
-                    onClick={rechallengeBattle}
-                    data-testid="battle-rechallenge"
-                    aria-label="Re-challenge — same forces, new field"
-                    className="rounded-lg border border-white/15 bg-black/60 px-2 py-2.5 text-[11px] font-bold text-zinc-200 active:scale-[0.97]"
-                  >
-                    ⚔️<br />Re-challenge
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { battleSfx.uiClick(); setResultView("report"); }}
-                    data-testid="battle-report"
-                    className="rounded-lg border border-white/15 bg-black/60 px-2 py-2.5 text-[11px] font-bold text-zinc-200 active:scale-[0.97]"
-                  >
-                    📋<br />Report
-                  </button>
-                  {!replaySaved ? (
-                    <button
-                      type="button"
-                      onClick={saveReplay}
-                      data-testid="battle-save-replay"
-                      disabled={!replayId}
-                      className="rounded-lg border border-white/15 bg-black/60 px-2 py-2.5 text-[11px] font-bold text-zinc-200 active:scale-[0.97] disabled:opacity-40"
-                    >
-                      💾<br />Save replay
-                    </button>
-                  ) : (
-                    <span className="rounded-lg border border-emerald-400/30 bg-emerald-950/40 px-2 py-2.5 text-center text-[11px] font-bold text-emerald-200">
-                      ✓<br />{scene.pvp ? "Auto-saved" : "Saved"}
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => { battleSfx.uiClick(); setWatchingReplay(true); }}
-                    data-testid="battle-watch-replay"
-                    disabled={!replayId}
-                    className="rounded-lg border border-white/15 bg-black/60 px-2 py-2.5 text-[11px] font-bold text-zinc-200 active:scale-[0.97] disabled:opacity-40"
-                  >
-                    🎬<br />Watch replay
-                  </button>
-                  {(onSaveFormation || onSaveDoctrine) && !savedInWarRoom ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        battleSfx.uiClick();
-                        setSaveName((cur) => cur || defaultBattleName(scene.name));
-                        setResultView("save");
-                      }}
-                      data-testid="battle-save-formation"
-                      className="rounded-lg border border-amber-300/40 bg-amber-950/50 px-2 py-2.5 text-[11px] font-bold text-amber-200 active:scale-[0.97]"
-                    >
-                      📚<br />Save formation
-                    </button>
-                  ) : savedInWarRoom ? (
-                    <span className="rounded-lg border border-emerald-400/30 bg-emerald-950/40 px-2 py-2.5 text-center text-[11px] font-bold text-emerald-200">
-                      ✓<br />Saved
-                    </span>
-                  ) : (
-                    <span className="rounded-lg border border-white/10 bg-black/40 px-2 py-2.5 text-center text-[11px] text-zinc-500">
-                      📚<br />Save N/A
-                    </span>
-                  )}
-                </div>
-              )}
-
-              {resultView === "report" && (
-                <div className="mt-3" data-testid="battle-report-view">
-                  <div className="mb-2 flex items-center justify-between">
-                    <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-400">
-                      After-action report
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setResultView("actions")}
-                      className="text-[11px] font-semibold text-zinc-400 underline"
-                    >
-                      ← Actions
-                    </button>
-                  </div>
-                  {/* per-squad casualties — the numbers Hans watched tick up */}
-                  <div className="space-y-1">
-                    {[...ui.squads]
-                      .sort((a, b) => b.total - b.alive - (a.total - a.alive))
-                      .map((s) => {
-                        const dead = Math.max(0, s.total - s.alive);
-                        const frac = s.total > 0 ? dead / s.total : 0;
-                        return (
-                          <div key={s.id} className="flex items-center gap-2 text-[11px]">
-                            <span className="w-20 flex-none truncate font-semibold text-zinc-200">{s.name}</span>
-                            <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/10">
-                              <div
-                                className="h-full rounded-full bg-red-500/80"
-                                style={{ width: `${Math.round(frac * 100)}%` }}
-                              />
-                            </div>
-                            <span className="w-16 flex-none text-right tabular-nums text-zinc-400">
-                              <span className="text-emerald-300">{s.alive}</span>/{s.total}
-                              {dead > 0 && <span className="ml-1 font-bold text-red-400">−{dead}</span>}
-                            </span>
-                          </div>
-                        );
-                      })}
-                  </div>
-                  <p className="mt-2 text-[11px] text-zinc-400">
-                    Confirmed down: <span className="font-bold text-amber-300">{ui.kills.attacker}✕</span> theirs ·{" "}
-                    <span className="font-bold text-red-400">{ui.kills.defender}✕</span> yours ·{" "}
-                    {fmtClock(simTRef.current)} of battle.
-                  </p>
-                  {/* key moments */}
-                  {commsRef.current.filter((c) => c.critical).length > 0 && (
-                    <div className="mt-2">
-                      <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-400">
-                        Key moments
-                      </p>
-                      <ul className="max-h-24 space-y-0.5 overflow-y-auto">
-                        {commsRef.current
-                          .filter((c) => c.critical)
-                          .map((c) => (
-                            <li key={c.id} className="text-[11px] text-zinc-300">
-                              <span className="tabular-nums text-zinc-500">{fmtClock(c.atS)}</span> — {c.message}
-                            </li>
-                          ))}
-                      </ul>
-                    </div>
-                  )}
-                  {/* order timeline */}
-                  {ui.orderLog.length > 0 && (
-                    <div className="mt-2">
-                      <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-400">
-                        Orders
-                      </p>
-                      <ul className="max-h-24 space-y-0.5 overflow-y-auto">
-                        {ui.orderLog.slice(0, 12).map((o) => (
-                          <li key={o.id} className="text-[11px] text-zinc-400">
-                            {orderReceipt(o).text}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {resultView === "save" && !savedInWarRoom && (
-                <div className="mt-3" data-testid="battle-save-view">
-                  <div className="mb-2 flex items-center justify-between">
-                    <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-400">
-                      Save formation
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setResultView("actions")}
-                      className="text-[11px] font-semibold text-zinc-400 underline"
-                    >
-                      ← Actions
-                    </button>
-                  </div>
-                  <p className="mb-2 text-[11px] text-zinc-400">
-                    Captures this battle's squads, composition, and starting positions — every saved
-                    formation needs a name so it's findable later.
-                  </p>
-                  <label
-                    htmlFor="battle-save-name"
-                    className="mb-1 block text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-400"
-                  >
-                    Formation name
-                  </label>
-                  <input
-                    id="battle-save-name"
-                    type="text"
-                    value={saveName}
-                    onChange={(e) => setSaveName(e.target.value)}
-                    placeholder={defaultBattleName(scene.name)}
-                    maxLength={40}
-                    data-testid="battle-save-name"
-                    className="w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-sm text-white placeholder:text-zinc-600"
-                  />
-                  <label className="mt-2 flex cursor-pointer items-center gap-2 text-[12px] text-zinc-200">
-                    <input
-                      type="checkbox"
-                      checked={saveWithReplay}
-                      onChange={(e) => setSaveWithReplay(e.target.checked)}
-                      data-testid="battle-save-with-replay"
-                      className="h-4 w-4 accent-amber-500"
-                    />
-                    🎬 Save replay with this formation
-                  </label>
-                  {onSaveDoctrine && (
-                    <div className="mt-2 flex gap-1.5" data-testid="battle-save-dest">
-                      <button
-                        type="button"
-                        onClick={() => setSaveDest("personal")}
-                        aria-pressed={saveDest === "personal"}
-                        className={`flex-1 rounded-lg border px-2 py-2 text-[11px] font-bold ${
-                          saveDest === "personal"
-                            ? "border-amber-300/50 bg-amber-950/50 text-amber-200"
-                            : "border-white/15 bg-black/50 text-zinc-400"
-                        }`}
-                      >
-                        📚 My war room
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSaveDest("doctrine")}
-                        aria-pressed={saveDest === "doctrine"}
-                        className={`flex-1 rounded-lg border px-2 py-2 text-[11px] font-bold ${
-                          saveDest === "doctrine"
-                            ? "border-amber-300/50 bg-amber-950/50 text-amber-200"
-                            : "border-white/15 bg-black/50 text-zinc-400"
-                        }`}
-                      >
-                        📜 Alliance doctrine
-                      </button>
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    onClick={confirmSaveFormation}
-                    disabled={!saveName.trim()}
-                    data-testid="battle-save-confirm"
-                    className="mt-2 w-full rounded-lg bg-amber-500 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-black disabled:opacity-40"
-                  >
-                    {saveDest === "doctrine" ? "📜 Save as doctrine" : "📚 Save formation"}
-                  </button>
-                  {!saveName.trim() && (
-                    <p className="mt-1 text-center text-[11px] text-zinc-500">
-                      Name it — no unnamed formations.
-                    </p>
-                  )}
-                </div>
-              )}
-              {savedInWarRoom && (
-                <p className="mt-3 text-center text-xs font-semibold text-emerald-300" data-testid="warroom-saved-flag">
-                  ✓ {saveDest === "doctrine" ? "Saved to the alliance doctrine library." : "Saved in the war room — locked down and ready to deploy."}
-                </p>
-              )}
-              {/* THE EXIT (Exit Law, owner 2026-10-13): the result sheet
-                  carries its own door, in EVERY view (actions / report /
-                  save) — Retry and Re-challenge may never be the only ways
-                  out of a finished battle. Hans stood on this sheet with
-                  no way out but a undersized header pill labeled for the
-                  place he was leaving TO, not out of the battle. Full-size,
-                  44px floor, plain label. */}
-              {onClose && (
-                <button
-                  type="button"
-                  onClick={() => { battleSfx.uiClick(); onClose(); }}
-                  data-testid="battle-result-exit"
-                  aria-label="Exit the battle"
-                  className="mt-3 flex min-h-[44px] w-full items-center justify-center rounded-lg border border-white/25 bg-white/10 px-4 text-[12px] font-extrabold uppercase tracking-wider text-white active:scale-[0.98]"
-                >
-                  🚪 Exit battle
-                </button>
-              )}
-            </div>
-          </div>
-        )}
+        {/* THE AFTER-ACTION REPORT IS A WINDOW (defect fix, Nov 19
+            2026): no fixed sheet renders here any more — when the
+            battle resolves, the effect by resolvedSide registers the
+            report record and opens the "battle-report" window; the
+            WindowHost renders it above this scene and its rail. */}
         {watchingReplay && replayId && (() => {
           const rp = getReplay(replayId);
           return rp ? (
@@ -5176,6 +7840,7 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerCancel}
+          onContextMenu={(e) => e.preventDefault()}
           className="block cursor-crosshair"
           style={{ touchAction: "none" }}
           aria-label="Battle scene tactical map"
@@ -5186,15 +7851,28 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
             the field; the deck below is setup, checked once at start. */}
         <BattleHud
           comms={comms}
-          onDismissComms={(id) => setComms((prev) => dismissBubble(prev, id))}
+          onDismissComms={(id) => {
+            // Tutorial seam (mastery act): confirming a field report read
+            // is a commander action the school can honestly observe.
+            noteTutEvent({ name: "comms" });
+            setComms((prev) => dismissBubble(prev, id));
+          }}
           variant="embedded"
           onRequestFullscreen={onRequestFullscreen}
           battleId={scene.id}
         />
-        <BattleLegend />
+        {/* No LEGEND chip on the embedded scene either (owner, Nov 3
+            2026) — the key lives in the Battle controls window. */}
         {/* the cockpit rides the embedded canvas too (owner 2026-10-12) —
             slimmer here, the tab deck below keeps its own toggles */}
         <CockpitFrame variant="embedded" commanderName={scene.attackerName} />
+        {/* BATTLE VOICE COMMAND ON THE SIDE RAIL (owner 2026-10-24): the
+            console parks on the 📻 rail tab here too — same window, same
+            lanes, summoned over the field's edge instead of squatting in
+            the deck under it. */}
+        <BattleCommsPanel variant="embedded">
+          <VoiceConsole onCommand={dispatchVoiceCommand} practice={scene.tier === "Practice"} />
+        </BattleCommsPanel>
       </div>
 
       {/* control deck */}
@@ -5234,17 +7912,14 @@ export function BattleScene({ scene: sceneProp, liveCasualties = null, variant =
               onChange={(on) => setCameraMode(on ? "ground" : "tactical")}
               accent="#f0abfc"
             />
-            <div
-              className="flex items-center overflow-hidden rounded-lg border border-black/60"
-              style={{ background: "linear-gradient(180deg,#1b1d24 0%,#101218 60%,#1b1d24 100%)" }}
-              role="group"
-              aria-label="Map zoom"
-            >
-              <button type="button" aria-label="Zoom out" onClick={() => setZoomLevel(ui.zoomLevel / 1.3)} className="px-3 py-2 text-sm font-bold text-zinc-300 hover:text-white">−</button>
-              <span className="px-1 text-[10px] font-bold tabular-nums text-amber-300">{Math.round(ui.zoomLevel * 100)}%</span>
-              <button type="button" aria-label="Zoom in" onClick={() => setZoomLevel(ui.zoomLevel * 1.3)} className="px-3 py-2 text-sm font-bold text-zinc-300 hover:text-white">+</button>
-              <button type="button" onClick={recenterMap} title="Back to the full field" aria-label="Recenter map" className="border-l border-black/60 px-2.5 py-2 text-[11px] text-zinc-300 hover:text-white">⌖</button>
-            </div>
+            {/* CAMERA SURFACE (owner ruling, Nov 2 2026): the zoom −/+ pair,
+                the % readout, and the ⌖ recenter button are GONE — "get rid
+                of all that bullshit, we just want movement with our
+                fingers." The camera is worked by drag-scroll + pinch on
+                touch and drag + wheel on desktop; the zoomLevel store and
+                its travel stay underneath, only the buttons went away.
+                (Recenter survives as the double-tap gesture — a finger
+                act, not a button.) */}
           </div>
           <p className="mt-2 max-w-[220px] text-[10px] leading-relaxed text-zinc-500">
             {ui.manual

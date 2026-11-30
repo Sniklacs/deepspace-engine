@@ -126,8 +126,12 @@ describe("research progress — the surfaces render it unconditionally (source l
     // domain techs, armory, muster, satellite card, revelation, scout probe
     expect(views.split("<ResearchProgress").length - 1 >= 6).toBe(true);
     expect(views.includes("engineHelpers.researchProgress(job, liveNow)")).toBe(true);
-    // the block keeps its own 1-second clock while a job is researching
-    expect(views.includes("setInterval(() => setTick(Date.now()), 1000)")).toBe(true);
+    // the block keeps its own 1-second clock while a job is researching —
+    // since 2026-10-17 that clock is the shared useSecondTick in
+    // components/ProgressBar.tsx (the bar itself is shared game-wide now)
+    const sharedBar = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../components/ProgressBar.tsx"), "utf-8");
+    expect(views.includes("useSecondTick(now)")).toBe(true);
+    expect(sharedBar.includes("setInterval(() => setTick(Date.now()), 1000)")).toBe(true);
   });
 
   test("no hairline h-1 research bar survives in the file", () => {
@@ -152,8 +156,15 @@ describe("the Lab study + deploy surfaces carry the ledger (source lock)", () =>
   test("both study cards quote the study ledger above their buttons", () => {
     expect(play.includes('engineHelpers.studyLedger(state, "ember")')).toBe(true);
     expect(play.includes('engineHelpers.studyLedger(state, "chipset")')).toBe(true);
-    expect(play.includes("play.lab.studyLedgerEmber")).toBe(true);
-    expect(play.includes("play.lab.studyLedgerEmberShort")).toBe(true);
+    // LAB BATCH BURN (Nov 19 2026): the Ember card's one-line ledger grew
+    // into the batch ledger — BURN / HAVE / TIME / YIELD lines quoted for
+    // the batch on the picker, priced by the same helper with the burn.
+    expect(play.includes('engineHelpers.studyLedger(state, "ember", batch)')).toBe(true);
+    expect(play.includes("play.lab.batchLedgerBurn")).toBe(true);
+    expect(play.includes("play.lab.batchLedgerHave")).toBe(true);
+    expect(play.includes("play.lab.batchLedgerHaveShort")).toBe(true);
+    expect(play.includes("play.lab.batchLedgerTime")).toBe(true);
+    expect(play.includes("play.lab.batchLedgerYield")).toBe(true);
     // the chipset line states the not-consumed truth, not a copied ember line
     expect(play.includes("play.lab.studyLedgerChipset")).toBe(true);
     expect(play.includes("play.lab.studyLedgerChipsetShort")).toBe(true);
@@ -179,6 +190,18 @@ describe("the new strings exist in every catalogue with matching placeholders", 
     "play.lab.studyLedgerChipset",
     "play.lab.studyLedgerChipsetShort",
     "play.lab.deployLedger",
+    "play.lab.batchTitle",
+    "play.lab.batchBase",
+    "play.lab.batchMax",
+    "play.lab.batchLedgerBurn",
+    "play.lab.batchLedgerHave",
+    "play.lab.batchLedgerHaveShort",
+    "play.lab.batchLedgerTime",
+    "play.lab.batchLedgerYield",
+    "play.lab.studyCostEmberBatch",
+    "play.lab.studyEmberDescBatch",
+    "play.lab.studyingEmbersBatch",
+    "play.lab.needEmbersBatch",
   ] as const;
   const catalogues = { en, es, ptBR, ru, fa } as const;
   const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

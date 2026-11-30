@@ -22,6 +22,7 @@ import {
   isWindowOpen,
   visibleWindows,
   minimizedWindows,
+  noteShellSurface,
   resetWindows,
   windowSnapshot,
   WIN_MIN_W,
@@ -30,6 +31,79 @@ import {
 
 beforeEach(() => {
   resetWindows();
+});
+
+describe("vehicle-panel — the Machines window (Nov 10 2026)", () => {
+  test("opens under the Machines name, deduped to one instance", () => {
+    const id = openWindow("vehicle-panel");
+    expect(id).toBe("vehicle-panel::vehicle-panel");
+    const win = windowSnapshot().windows.find((w) => w.id === id);
+    expect(win?.titleKey).toBe("veh.title");
+    expect(win?.titleFallback).toBe("Machines");
+    openWindow("vehicle-panel");
+    expect(windowSnapshot().windows).toHaveLength(1);
+  });
+
+  test("minimize parks it (never closes); the door's re-open restores it", () => {
+    const id = openWindow("vehicle-panel");
+    minimizeWindow(id);
+    expect(isWindowOpen("vehicle-panel")).toBe(false);
+    expect(minimizedWindows().map((w) => w.id)).toEqual([id]);
+    openWindow("vehicle-panel");
+    expect(isWindowOpen("vehicle-panel")).toBe(true);
+  });
+
+  test("the ground-entry sweep closes it wholesale, other kinds untouched", () => {
+    openWindow("vehicle-panel");
+    openWindow("chat");
+    closeWindowsOfKind("vehicle-panel");
+    expect(windowSnapshot().windows.map((w) => w.kind)).toEqual(["chat"]);
+  });
+});
+
+describe("belt-stand — the belt window (Nov 11 2026)", () => {
+  test("opens under the Asteroid belts name, deduped to one instance", () => {
+    const id = openWindow("belt-stand");
+    expect(id).toBe("belt-stand::belt-stand");
+    const win = windowSnapshot().windows.find((w) => w.id === id);
+    expect(win?.titleKey).toBe("belt.title");
+    expect(win?.titleFallback).toBe("Asteroid belts");
+    openWindow("belt-stand");
+    expect(windowSnapshot().windows).toHaveLength(1);
+  });
+
+  test("minimize parks it (never closes); the door's re-open restores it", () => {
+    const id = openWindow("belt-stand");
+    minimizeWindow(id);
+    expect(isWindowOpen("belt-stand")).toBe(false);
+    expect(minimizedWindows().map((w) => w.id)).toEqual([id]);
+    openWindow("belt-stand");
+    expect(isWindowOpen("belt-stand")).toBe(true);
+  });
+
+  test("the orbit-stay sweep closes it wholesale, other kinds untouched", () => {
+    openWindow("belt-stand");
+    openWindow("vehicle-panel");
+    closeWindowsOfKind("belt-stand");
+    expect(windowSnapshot().windows.map((w) => w.kind)).toEqual(["vehicle-panel"]);
+  });
+
+  test("drag/resize/opacity memory rides the shared store verbs", () => {
+    const id = openWindow("belt-stand");
+    moveWindow(id, 120, 140);
+    resizeWindow(id, 320, 300);
+    setWindowOpacity(id, 0.6);
+    const win = windowSnapshot().windows.find((w) => w.id === id);
+    expect(win?.pos).toEqual({ x: 120, y: 140 });
+    expect(win?.size).toEqual({ w: 320, h: 300 });
+    expect(win?.opacity).toBe(0.6);
+    // Reopen (after close) restores the remembered place and size.
+    closeWindow(id);
+    openWindow("belt-stand");
+    const again = windowSnapshot().windows.find((w) => w.id === id);
+    expect(again?.pos).toEqual({ x: 120, y: 140 });
+    expect(again?.size).toEqual({ w: 320, h: 300 });
+  });
 });
 
 describe("openWindow", () => {
@@ -135,6 +209,54 @@ describe("persistence across navigation", () => {
     expect(after.windows).toHaveLength(before.windows.length);
     expect(after.windows.map((w) => w.id).sort()).toEqual(before.windows.map((w) => w.id).sort());
     expect(after.windows.find((w) => w.id === id)?.minimized).toBe(true);
+  });
+});
+
+describe("noteShellSurface — fold on surface change (owner 2026-11-13)", () => {
+  test("the first note only records — a fresh mount folds nothing", () => {
+    openWindow("battles");
+    noteShellSurface("colony|shell");
+    expect(isWindowOpen("battles")).toBe(true);
+    expect(minimizedWindows()).toHaveLength(0);
+  });
+
+  test("a surface change folds every standing window to its tray button — parked, never closed", () => {
+    noteShellSurface("colony|shell");
+    const battles = openWindow("battles");
+    const commands = openWindow("commands");
+    noteShellSurface("world|shell");
+    expect(visibleWindows()).toHaveLength(0);
+    expect(minimizedWindows().map((w) => w.id).sort()).toEqual([battles, commands].sort());
+    // Folded is not closed: the tray button restores it exactly.
+    restoreWindow(battles);
+    expect(isWindowOpen("battles")).toBe(true);
+  });
+
+  test("re-noting the SAME surface is a no-op — a window stands as left on its own surface", () => {
+    noteShellSurface("colony|shell");
+    noteShellSurface("world|shell");
+    openWindow("battles");
+    noteShellSurface("world|shell");
+    expect(isWindowOpen("battles")).toBe(true);
+  });
+
+  test("chat folds to its dock: its window goes, like its own minimize rule", () => {
+    noteShellSurface("colony|shell");
+    openWindow("chat");
+    noteShellSurface("world|shell");
+    expect(windowSnapshot().windows.find((w) => w.kind === "chat")).toBeUndefined();
+  });
+
+  test("already-parked windows and the ground-hosted kinds are untouched", () => {
+    noteShellSurface("colony|shell");
+    const parked = openWindow("commands");
+    minimizeWindow(parked);
+    const machines = openWindow("vehicle-panel");
+    const belt = openWindow("belt-stand");
+    noteShellSurface("colony|ground");
+    expect(windowSnapshot().windows.find((w) => w.id === parked)?.minimized).toBe(true);
+    expect(windowSnapshot().windows.find((w) => w.id === machines)?.minimized).toBe(false);
+    expect(windowSnapshot().windows.find((w) => w.id === belt)?.minimized).toBe(false);
   });
 });
 
@@ -249,6 +371,27 @@ describe("moveWindow (owner 2026-10-05: EVE-style float)", () => {
     resetWindows();
     openWindow("battle-controls");
     expect(windowSnapshot().windows[0]?.pos).toBeNull();
+  });
+
+  // THE PHONE-WIDE CLAMP (machines-window build, Nov 10 2026): with
+  // no DOM the store reads the 1280 fallback viewport. A frame nearly
+  // that wide may not drag its title-bar chrome off the right edge;
+  // a narrow frame keeps the generic overhang clamp untouched.
+  test("a nearly-viewport-wide frame keeps its whole title bar on the glass", () => {
+    const id = openWindow("vehicle-panel");
+    resizeWindow(id, 1240, 600);
+    moveWindow(id, 900, 100);
+    const win = windowSnapshot().windows.find((w) => w.id === id)!;
+    expect(win.pos!.x <= 1280 - 1240).toBe(true);
+    expect(win.pos!.y).toBe(100); // vertical travel untouched
+  });
+
+  test("a narrow frame keeps the EVE overhang clamp", () => {
+    const id = openWindow("vehicle-panel");
+    resizeWindow(id, 300, 200);
+    moveWindow(id, 5000, 0);
+    const win = windowSnapshot().windows.find((w) => w.id === id)!;
+    expect(win.pos!.x).toBe(1280 - 96);
   });
 });
 

@@ -7,7 +7,7 @@
 // Plus (owner 2026-10-03): supply upkeep — every 24h each active sub colony
 // demands 1,000 supplies. The overview shows "due in Xh Ym" with a Ship
 // supplies button, and flags hungry colonies as NEEDS SUPPLIES.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { GameState } from "../game/types";
 import type { GameResult } from "../game/api";
 import {
@@ -20,6 +20,7 @@ import {
   subColonyReverb,
   subColonyTroopCount,
   subColonyTroopsByType,
+  subColonyFeedOutlook,
 } from "../game/subcolonies";
 import { ensureWorldMap, type KnownColony } from "../game/worldmap";
 import { musterSubColonyTroopsFn, shipSubColonySuppliesFn } from "../game/api";
@@ -29,6 +30,10 @@ import { ActionButton } from "./ui/ActionButton";
 import { Icon } from "./icons";
 import { useT } from "./i18n/I18n";
 import { Bdi } from "./ui/Bdi";
+import { kittyBalance } from "../game/subcolony-kitty";
+import { subColonySectionId } from "../game/subcolony-defense";
+import { consumeReturnRequest, returnRequestSnapshot, subscribeReturnRequests } from "../game/presence-return";
+import SubColonySectionPage from "./SubColonySectionPage";
 
 type Act = (fn: () => Promise<GameResult>, label: string) => void;
 
@@ -59,7 +64,31 @@ export default function CradleSubColoniesSection({
   onAction: Act;
 }) {
   const t = useT();
+  // SUB COLONY GROUND (owner, Nov 4 2026): the place itself — a key
+  // opened from this list renders its own page over the Cradle; the
+  // ✕/Return on that page comes back here. One place at a time.
+  const [openKey, setOpenKey] = useState<string | null>(null);
   const me = state.gameId ?? "";
+  // PRESENCE — RETURN TO AVATAR (Nov 9 2026): when the shell's
+  // return request names one of my sub-colony sections, open its
+  // ground page. Keys are matched by the section id the ground
+  // itself reports (subColonySectionId), never by name.
+  useEffect(() => {
+    const open = () => {
+      const req = returnRequestSnapshot();
+      if (!req) return;
+      const wm = ensureWorldMap(state, now);
+      for (const key of Object.keys(wm.known)) {
+        if (subColonySectionId(key) === req.groundId) {
+          consumeReturnRequest(req.nonce);
+          setOpenKey(key);
+          return;
+        }
+      }
+    };
+    open();
+    return subscribeReturnRequests(open);
+  }, [state, now]);
 
   const mine = useMemo((): Mine[] => {
     if (!me) return [];
@@ -196,6 +225,60 @@ export default function CradleSubColoniesSection({
                   haveSupplies={haveSupplies}
                 />
                 <div className="mt-2">
+                  {/* THE KITTY (Nov 4 2026): the balance at a glance —
+                      shipments land here; the guns and the garrison
+                      eat from here. */}
+                  <p className="text-[12px] text-text-2" data-testid={`subcolony-kitty-${key}`}>
+                    {t("subcolony.kitty.title", "The kitty")}:{" "}
+                    <Bdi dir="ltr" className={`num font-semibold ${kittyBalance(colony) > 0 ? "text-amber-200" : "text-red-300"}`}>
+                      {kittyBalance(colony).toLocaleString()}
+                    </Bdi>{" "}
+                    {t("subcolony.kitty.unit", "supplies")}
+                    {kittyBalance(colony) <= 0 && (
+                      <span className="ml-1 font-semibold text-red-300">
+                        {t("subcolony.kitty.dryShort", "— dry: guns silent")}
+                      </span>
+                    )}
+                  </p>
+                  {/* THE FEED OUTLOOK (owner, Nov 4 2026): the risk
+                      BEFORE it fires — days of feed left; and when
+                      hungry, the exact defection moment. The fix
+                      (Ship supplies) is the next button down. */}
+                  {(() => {
+                    const outlook = subColonyFeedOutlook(colony);
+                    const lastDefection = colony.subDefections?.[colony.subDefections.length - 1];
+                    return (
+                      <>
+                        {outlook.hungrySince != null ? (
+                          <p className="text-[12px] font-semibold text-red-300" data-testid={`subcolony-hungry-${key}`}>
+                            {t("subcolony.feed.hungry", "Hungry — the garrison defects {date} if unfed. Ship supplies.", {
+                              date: outlook.defectAt ? new Date(outlook.defectAt).toISOString().slice(0, 10) : "",
+                            })}
+                          </p>
+                        ) : (
+                          <p className="text-[12px] text-text-3" data-testid={`subcolony-feed-${key}`}>
+                            {t("subcolony.feed.daysLeft", "Feed left: {n} days at the daily upkeep", { n: outlook.daysLeft })}
+                          </p>
+                        )}
+                        {lastDefection && (
+                          <p className="text-[12px] text-amber-200/90">
+                            {t("subcolony.feed.defected", "{n} troops defected {date} — mercenaries now.", {
+                              n: lastDefection.total.toLocaleString(),
+                              date: new Date(lastDefection.at).toISOString().slice(0, 10),
+                            })}
+                          </p>
+                        )}
+                      </>
+                    );
+                  })()}
+                  <ActionButton
+                    size="sm"
+                    icon="map"
+                    label={t("subcolony.go", "Go to this ground")}
+                    sub={t("subcolony.goSub", "Stand on its ground — plant guns, work them in person, draw the garrison out.")}
+                    onClick={() => setOpenKey(key)}
+                    testid={`subcolony-go-${key}`}
+                  />
                   <ActionButton
                     size="sm"
                     icon="send"
@@ -222,6 +305,18 @@ export default function CradleSubColoniesSection({
             );
           })}
         </ul>
+      )}
+      {/* THE PLACE ITSELF — the ground page renders over the Cradle
+          (its Return comes back here). */}
+      {openKey && (
+        <SubColonySectionPage
+          state={state}
+          now={now}
+          token={token}
+          subKey={openKey}
+          onAction={onAction}
+          onClose={() => setOpenKey(null)}
+        />
       )}
     </Panel>
   );
@@ -252,7 +347,7 @@ function SubColonyMuster({
   const t = useT();
   const [show, setShow] = useState(false);
   const [type, setType] = useState<TroopType>("bulwark");
-  const [count, setCount] = useState("100");
+  const [count, setCount] = useState("");
 
   const queue = colony.subMusterQueue ?? [];
   const byType = subColonyTroopsByType(colony);
@@ -374,6 +469,7 @@ function SubColonyMuster({
               min={1}
               max={2000}
               value={count}
+              placeholder="100"
               onChange={(e) => setCount(e.target.value)}
               className="w-24 rounded-lg border border-line bg-surf-1 px-2 py-1.5 text-[13px] text-text-1"
               aria-label={t("cradleSubColonies.count", "Troop count")}

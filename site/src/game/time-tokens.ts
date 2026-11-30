@@ -9,7 +9,7 @@
 // thing… if everybody clears all the devotions in a day they get a nice pack."
 //
 // WHAT THIS FILE IS: ONE token type, EIGHT sizes — TWO EARNED ("1m","5m": the
-// Devotion's, never sold) and SIX SELLABLE ("30m","1h","8h","12h","24h","48h", at
+// Devotion's, never sold) and SEVEN SELLABLE ("30m","1h","2h","8h","12h","24h","48h", at
 // the owner's own durations and prices). A time token is a held thing in the
 // colony state that, when applied to ONE running timer, takes its own duration off
 // that timer's remaining time. That is all it does — it grants no resource, no
@@ -31,7 +31,7 @@
 // NOTHING HERE SELLS ANYTHING, and nothing here conjures what is sold: this file
 // has exactly TWO grant doors, and they cannot reach each other's sizes.
 // `grantTimeToken` is the EARNED door (the Devotion's `1m`/`5m`) and REFUSES a
-// sellable size by name; `grantSoldTimeToken` is the PURCHASE door (the six
+// sellable size by name; `grantSoldTimeToken` is the PURCHASE door (the sellable
 // sellable sizes) and refuses an earned one. Only `monetization.ts`
 // `applyExternalPurchase()`, behind a signature-verified Xsolla order, reaches
 // the second — and both doors pay the same held tokens, spent by the same
@@ -71,10 +71,11 @@ import { isSatelliteTech } from "./satellites";
 // the one minute or the 5 minutes speed UPS". `isEarnedTimeTokenSize` means
 // exactly what it meant before this slice existed.
 export type EarnedTimeTokenSizeId = "1m" | "5m";
-// THE SIX SELLABLE SIZES — the durations the owner set, sold at the prices in
+// THE SEVEN SELLABLE SIZES — the durations the owner set, sold at the prices in
 // `monetization.ts` `TIME_TOKEN_PACKS`. (The two lists do not overlap: a size is
-// earned or sellable, never both.)
-export type SellableTimeTokenSizeId = "30m" | "1h" | "8h" | "12h" | "24h" | "48h";
+// earned or sellable, never both.) The seventh size, "2h", was added on the
+// owner's order of 2026-10-27 — the shelf carried no two-hour token before it.
+export type SellableTimeTokenSizeId = "30m" | "1h" | "2h" | "8h" | "12h" | "24h" | "48h";
 export type TimeTokenSizeId = EarnedTimeTokenSizeId | SellableTimeTokenSizeId;
 
 /** The earned sizes, in the order they are paid and displayed. */
@@ -84,7 +85,7 @@ export const EARNED_TIME_TOKEN_SIZES: readonly EarnedTimeTokenSizeId[] = ["1m", 
  *  value per hour — a bigger token is better value per hour of time — and
  *  `assertCatalogFair()` refuses a catalogue where that stops being true. */
 export const SELLABLE_TIME_TOKEN_SIZES: readonly SellableTimeTokenSizeId[] =
-  ["30m", "1h", "8h", "12h", "24h", "48h"] as const;
+  ["30m", "1h", "2h", "8h", "12h", "24h", "48h"] as const;
 
 export interface TimeTokenSizeDef {
   id: TimeTokenSizeId;
@@ -105,6 +106,7 @@ export const TIME_TOKEN_SIZES: Record<TimeTokenSizeId, TimeTokenSizeDef> = {
   "5m": { id: "5m", ms: 300_000 },
   "30m": { id: "30m", ms: 1_800_000 },
   "1h": { id: "1h", ms: 3_600_000 },
+  "2h": { id: "2h", ms: 7_200_000 },
   "8h": { id: "8h", ms: 28_800_000 },
   "12h": { id: "12h", ms: 43_200_000 },
   "24h": { id: "24h", ms: 86_400_000 },
@@ -130,7 +132,7 @@ export function isEarnedTimeTokenSize(sizeId: string): boolean {
   return (EARNED_TIME_TOKEN_SIZES as readonly string[]).includes(sizeId);
 }
 
-/** True when `sizeId` is one of the SIX SELLABLE sizes. "1m" and "5m" are NOT
+/** True when `sizeId` is one of the SELLABLE sizes. "1m" and "5m" are NOT
  *  sellable — by the owner's word, twice over — and an unknown id is not sellable
  *  either. The sell-side referee reads this (`monetization.ts`
  *  `timeTokenSaleRefusal`), so no price can ever be attached to an earned size. */
@@ -193,6 +195,28 @@ export function ensureTimeTokens(state: GameState): void {
     }
   }
   if (!Array.isArray(state.timeTokenLedger)) state.timeTokenLedger = [];
+  // THE TOKEN LOCK (owner Oct 24 2026): backfill the setting, never clobber
+  // it — a locked colony stays locked across every ensure pass and reload.
+  if (typeof state.timeTokensLocked !== "boolean") state.timeTokensLocked = false;
+}
+
+/** THE TOKEN LOCK, read (owner Oct 24 2026). True only when the player has
+ *  deliberately set it — an absent or malformed value reads unlocked, the
+ *  pre-lock behaviour, so no legacy save ever wakes up locked by accident. */
+export function timeTokensLocked(state: GameState): boolean {
+  return state.timeTokensLocked === true;
+}
+
+/**
+ * THE TOKEN LOCK, set or lifted (owner Oct 24 2026). The ONLY writer of the
+ * flag: the deliberate, confirmed press in the Stash reaches it through
+ * `setTimeTokenLockFn` (api.ts). Setting the lock spends nothing, grants
+ * nothing and touches no timer — it only closes the spend door until the
+ * player deliberately opens it again.
+ */
+export function setTimeTokensLocked(state: GameState, locked: boolean): void {
+  ensureTimeTokens(state);
+  state.timeTokensLocked = locked === true;
 }
 
 /** How many tokens of this size the colony holds. Never negative, never NaN. */
@@ -202,7 +226,7 @@ export function heldTimeTokens(state: GameState, sizeId: string): number {
 }
 
 /** Total held value in ms, across EVERY size the build defines — the earned ones
- *  and the six that are sold (for readouts and reports; never a number the engine
+ *  and the seven that are sold (for readouts and reports; never a number the engine
  *  derives a price or a reward from). */
 export function heldTimeTokenMs(state: GameState): number {
   let total = 0;
@@ -239,7 +263,7 @@ export interface TimeTokenGrantResult {
  * no earned path (a Devotion claim, a replay, a future daily reward) can hand out
  * what the store charges for. A purchased token's entitlement is granted by the
  * purchase path — `monetization.applyExternalPurchase()` → `grantSoldTimeToken()`
- * below, which pays the six SELLABLE sizes and refuses these two by name.
+ * below, which pays the SELLABLE sizes and refuses these two by name.
  */
 export function grantTimeToken(
   state: GameState,
@@ -269,7 +293,7 @@ export function grantTimeToken(
  * hand out what the store charges for. So a token a player PAID for needs its own
  * door, with its own, narrower rule: it pays a size the catalogue SELLS and
  * nothing else. The two doors are disjoint by construction — the earned door pays
- * exactly `1m`/`5m`, this one pays exactly the six sellable sizes — so neither can
+ * exactly `1m`/`5m`, this one pays exactly the sellable sizes — so neither can
  * ever be widened into the other, and `time-token-tests` §I asserts both refusals.
  *
  * WHO CALLS IT: `monetization.ts` `applyExternalPurchase()`, and only from there —
@@ -295,7 +319,7 @@ export function grantSoldTimeToken(
 ): TimeTokenGrantResult {
   ensureTimeTokens(state);
   if (isEarnedTimeTokenSize(sizeId)) {
-    return { ok: false, error: `The ${sizeId} token is EARNED, never sold — the purchase door pays the six sellable sizes only.` };
+    return { ok: false, error: `The ${sizeId} token is EARNED, never sold — the purchase door pays the sellable sizes only.` };
   }
   if (!isSellableTimeTokenSize(sizeId)) {
     return { ok: false, error: `Unknown time-token size "${sizeId}" — nothing sells it.` };
@@ -423,9 +447,25 @@ function timerRef(state: GameState, target: TimeTokenTarget): TimerRef | null {
   }
 }
 
+/**
+ * PREVIEW one token's cut — the exact clamp `applyTimeToken` §6 applies
+ * (min of the token's size, the remaining time, and the floor headroom),
+ * computed WITHOUT spending anything. The speed-up confirmation (owner
+ * Oct 24 2026: a spend shows its ledger BEFORE the tap commits) quotes this
+ * figure, so what the player confirms is what the server will do.
+ */
+export function previewTimeTokenCut(
+  baseMs: number,
+  compressedMs: number,
+  remainingMs: number,
+  sizeId: string,
+): number {
+  const headroom = Math.max(0, maxTimeTokenCompressionMs(baseMs) - compressedMs);
+  return Math.max(0, Math.min(timeTokenMs(sizeId), remainingMs, headroom));
+}
+
 /** A refusal, in both languages the system needs: the key the player reads and the
- *  English the log keeps. */
-function refuse(errorKey: string, error: string): TimeTokenApplyResult {
+ *  English the log keeps. */function refuse(errorKey: string, error: string): TimeTokenApplyResult {
   return { ok: false, errorKey, error };
 }
 
@@ -469,6 +509,20 @@ export function applyTimeToken(
   // 3 · idempotency BEFORE the timer is read: a repeat is a no-op whatever the
   //     timer has done since (it may already have resolved — still a no-op).
   if (eventIdUsed(state, requestId)) return { ok: true, idempotent: true, compressedMs: 0 };
+  // 3a · THE TOKEN LOCK (owner Oct 24 2026): while the player has locked their
+  //      speed-ups, EVERY spend through this door is refused — the Cradle
+  //      chips, the comms rush, any caller there will ever be — and nothing
+  //      is consumed. Checked after idempotency (a retry of a spend that
+  //      already landed stays the truthful no-op it is) and before the timer
+  //      is read, so the refusal the player sees is the lock, by name. There
+  //      is no automatic spend path around this: this function is the only
+  //      code that ever decrements a holding (time-token-lock tests pin it).
+  if (timeTokensLocked(state)) {
+    return refuse(
+      "time.refusedLocked",
+      "Your speed-ups are locked — unlock them in your Stash before spending.",
+    );
+  }
   // 3b · ORBITAL WATCH (design/satellites.md §0.3): satellite restoration is
   //      NEVER accelerable — the sky opens on research time alone. This is
   //      checked by name before the timer is read so the refusal the player
@@ -524,7 +578,7 @@ export function applyTimeToken(
 // possessions (like a balance), so they ship; the LEDGER is the server's
 // idempotency record, so it does not (api.ts strips it).
 // ======================================================================
-/** EVERY size the build defines — the two earned and the six sold — with a whole,
+/** EVERY size the build defines — the two earned and the seven sold — with a whole,
  *  non-negative count each, unknown keys dropped. A size the colony holds none of
  *  reads 0, exactly as it did when only the two earned sizes existed. */
 export function timeTokensPublicView(held: TimeTokenHoldings | undefined): TimeTokenHoldings {

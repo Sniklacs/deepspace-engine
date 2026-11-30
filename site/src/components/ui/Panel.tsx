@@ -3,6 +3,11 @@
 // Shape only: heavy radius (radius-xl = 20px), token surfaces, zero hues of its
 // own. `accent` is the ONE colour a caller may pass in, and only as
 // `race.accent` from game/races.ts (identity, lawful — §9.1 rule 4).
+//
+// THE DIALS (owner, Nov 10 2026): the panel's padding rides the
+// player's HUD scale via the `dial-panel` class (styles/app.css,
+// "THE DIALS GO EVERYWHERE") — p-3 / sm:p-4 are no longer utilities
+// here because the dial, not the class list, is the price.
 import type { CSSProperties, ElementType, ReactNode } from "react";
 
 export type PanelVariant = "default" | "raised" | "hero" | "tinted" | "inset";
@@ -44,7 +49,7 @@ export function Panel({
       id={id}
       aria-labelledby={labelledBy}
       data-testid={testid}
-      className={`rounded-2xl border p-3 sm:p-4 ${VARIANT[variant]} ${
+      className={`dial-panel rounded-2xl border ${VARIANT[variant]} ${
         accent ? "border-s-2" : ""
       } ${className}`}
       style={accent ? { ...style, borderLeftColor: accent } : style}

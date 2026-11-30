@@ -26,7 +26,7 @@
 import type { TroopType } from "./war/troops";
 import { supplyWeight } from "./war/troops";
 import { SHIP_TROOP_CAP, SHIP_LOOT_CAP, SHIP_FIREPOWER, SHIP_HULL } from "./raids";
-import { BATTLES_CONFIG } from "./war/war-types";
+import { BATTLES_CONFIG, type ManeuverVector } from "./war/war-types";
 import { chorusSiteIntel } from "./chorus-intel";
 import type { ShipClass } from "./worldmap";
 
@@ -58,6 +58,36 @@ export interface Formation {
   createdAt: number;
   /** Monotonic per-state counter is the source of ids. */
   seq: number;
+  /** The Formation Builder's saved arrangement (owner 2026-10-19):
+   *  placed groups, roles, entry timers. Absent until the player opens
+   *  the Builder and saves — the doctrine default is derived on demand. */
+  plan?: FormationPlan | null;
+  /** THE LOCK (Hans, Nov 24 2026): a locked formation — his "dream
+   *  squad" — refuses EVERY change until it is unlocked in the
+   *  Formation Room: no load/unload, no ship assignment or release,
+   *  no plan save, no staged-supply move, no disband, no deploy (the
+   *  deploy consumes the record, so it is a change). Every engine
+   *  verb reads formationLockRefusal — one guard, no leaks. Absent =
+   *  unlocked (every pre-lock save). */
+  locked?: boolean;
+}
+
+/** The one lock refusal every formation verb reads. Null = unlocked. */
+export function formationLockRefusal(f: Formation): string | null {
+  return f.locked ? `"${f.name}" is locked — unlock it in the Formation Room to change it.` : null;
+}
+
+/** A name no standing formation already carries: the name itself, or
+ *  the name with the next free number — the waypoint book's auto-name
+ *  discipline (WP-1, WP-2, never reused, never a silent twin). Two
+ *  formations that read alike in a call-in list are a confusion the
+ *  game must never file (Hans, Nov 24 2026). */
+export function distinctFormationName(existing: readonly { name: string }[], name: string): string {
+  const taken = new Set(existing.map((f) => f.name));
+  if (!taken.has(name)) return name;
+  let n = 2;
+  while (taken.has(`${name} ${n}`)) n += 1;
+  return `${name} ${n}`;
 }
 
 /** Formations state. Optional on GameState for migration. */
@@ -66,11 +96,220 @@ export interface FormationsState {
   seq: number;
 }
 
+// ============================================================================
+// THE FORMATION PLAN — the arrangement IS the formation (owner 2026-10-19).
+//
+// The Formation Builder lays the formation's troops out on a top-down
+// field: the player drags troop-class groups anywhere, assigns each group
+// a battle role (the war engine's maneuver vectors) and an entry timer,
+// and that arrangement saves HERE, on the formation record. Positions are
+// tactical world coords on the battle scene's 1.5 × 1.5 field
+// (war/battle-scene-model.ts): x east, y south — the player stages on the
+// south edge and fights north. The layout logic (doctrine defaults, shape
+// templates, survival/time-bought reads and suggestions, the AUTO drive
+// preview) lives in formation-plan.ts; this section is only the record
+// shape + a sanitizer the server runs before anything is stored.
+// ============================================================================
+
+/** One placed troop-class group in a formation plan. */
+export interface FormationPlanGroup {
+  id: string;
+  type: TroopType;
+  count: number;
+  /** Tactical world coords (battle-scene field, 0..1.5 on each axis). */
+  x: number;
+  y: number;
+  /** The player's chosen battle role for this group. */
+  role: ManeuverVector;
+  /** Entry timer: seconds on the battle clock when this group comes in. */
+  enterAtS: number;
+  /** The squad's CATEGORY (Hans, Nov 24 2026) — picked at design
+   *  time in the Formation Room; the category brings its default
+   *  duties (SQUAD_CATEGORIES). Absent = no category picked. One
+   *  RESERVE per formation (the sanitizer is the backstop: first
+   *  carrier keeps it). */
+  category?: SquadCategoryId;
+  /** The squad's NAME in this formation — the player's own, or the
+   *  distinct auto-name filed when a designed squad stood unnamed.
+   *  Absent = never designed through the flow; reads by kind. */
+  name?: string;
+  /** Duties the player PICKED for this squad (DUTY_ACTIONS ids),
+   *  standing alongside the category's defaults. */
+  duties?: DutyActionId[];
+  /** Action lists the player created and named for this squad. */
+  customLists?: SquadCustomList[];
+}
+
+/** A saved formation plan: the groups, as laid out in the Builder. */
+export interface FormationPlan {
+  groups: FormationPlanGroup[];
+  updatedAt: number;
+}
+
+// ===========================================================================
+// SQUAD BUILDING (Hans, Nov 24 2026 — his model, in his order): a squad
+// in a formation is { category, name, duties[], customLists[] }.
+//   1. DESIGN — the composition (the flick work on the field).
+//   2. CATEGORY — the squad stands in a category; the category brings
+//      its default duties. RESERVE is the ruled category of v1 (hold
+//      back; cover the worst-hit squad). Other candidate categories
+//      (anvil, siege, screen…) are pencils awaiting Hans's strike —
+//      they are NOT in this record's vocabulary until he rules them.
+//   3. NAME — the player names the squad; a designed squad never
+//      stands nameless (a distinct auto-name files when he doesn't).
+//   4. DUTIES — actions the player picks for the squad, standing
+//      alongside the category's defaults.
+//   5. CUSTOM LISTS — action lists the player creates and names.
+// The field executes only what the player built here — the system
+// never auto-designates a category or a duty and never covers on its
+// own (the strategy boundary, Hans Nov 24 2026).
+// ===========================================================================
+
+/** The pickable action vocabulary: the battle scene's own squad
+ *  orders (war/command-book PersonalOrderKind — the parser's real
+ *  order set, every one dispatchable onto a live squad). A listed
+ *  action the engine cannot execute would be a liar; these execute. */
+export const DUTY_ACTIONS = [
+  { id: "move", label: "Move" },
+  { id: "fallback", label: "Fall back" },
+  { id: "hold", label: "Hold" },
+  { id: "cover", label: "Cover a squad" },
+  { id: "fireFree", label: "Fire free" },
+  { id: "returnFire", label: "Return fire only" },
+  { id: "follow", label: "Follow the enemy" },
+  { id: "advanceFire", label: "Advance and fire" },
+  { id: "charge", label: "Charge" },
+] as const;
+export type DutyActionId = (typeof DUTY_ACTIONS)[number]["id"];
+
+export type SquadCategoryId = "reserve";
+
+export interface DutyDefault {
+  id: string;
+  label: string;
+}
+
+/** The ruled category catalogue. Defaults are the category's OWN
+ *  standing duties — derived from here, never copied onto squads, so
+ *  the catalogue stays the one source. The reserve's cover default
+ *  names its designed target: the worst-hit squad (the player ordered
+ *  the cover in advance; the field only executes it). */
+export const SQUAD_CATEGORIES: Record<SquadCategoryId, { name: string; defaults: DutyDefault[] }> = {
+  reserve: {
+    name: "Reserve",
+    defaults: [
+      { id: "hold-back", label: "Hold back" },
+      { id: "cover-worst-hit", label: "Cover the worst-hit squad" },
+    ],
+  },
+};
+
+/** A player-created action list for a squad (step 5 of the flow). */
+export interface SquadCustomList {
+  name: string;
+  actions: DutyActionId[];
+}
+
+/** The auto-name for a designed squad the player didn't name: the
+ *  kind's label with the next free number among the formation's
+ *  squads — the waypoint book's discipline (never nameless, never a
+ *  twin). Pure read over the plan's groups. */
+export function autoSquadName(groups: readonly FormationPlanGroup[], kindLabel: string, selfId?: string): string {
+  const taken = new Set(groups.filter((g) => g.id !== selfId).map((g) => g.name).filter(Boolean));
+  if (!taken.has(kindLabel)) return kindLabel;
+  let n = 2;
+  while (taken.has(`${kindLabel} ${n}`)) n += 1;
+  return `${kindLabel} ${n}`;
+}
+
+export const PLAN_ROLES: ManeuverVector[] = ["MAIN", "FLANK_LEFT", "FLANK_RIGHT", "REAR", "RESERVE"];
+export const PLAN_MAX_GROUPS = 24;
+export const PLAN_MAX_ENTER_S = 3600;
+
+const PLAN_TYPES: TroopType[] = ["bulwark", "reaver", "longeye", "thunder", "warden"];
+
+/** Clamp a raw plan (client-supplied) into a storable one: known types and
+ *  roles only, counts/timers/positions bounded, group count capped. Pure. */
+export function sanitizeFormationPlan(raw: unknown, now: number): FormationPlan {
+  const groups: FormationPlanGroup[] = [];
+  const rawGroups = (raw as { groups?: unknown })?.groups;
+  let reserveTaken = false;
+  if (Array.isArray(rawGroups)) {
+    for (const g of rawGroups.slice(0, PLAN_MAX_GROUPS)) {
+      const r = g as Partial<FormationPlanGroup> | null;
+      if (!r || typeof r !== "object") continue;
+      if (!PLAN_TYPES.includes(r.type as TroopType)) continue;
+      if (!PLAN_ROLES.includes(r.role as ManeuverVector)) continue;
+      const count = Math.max(1, Math.trunc(Number(r.count) || 0));
+      const enterAtS = Math.max(0, Math.min(PLAN_MAX_ENTER_S, Math.trunc(Number(r.enterAtS) || 0)));
+      const x = Math.max(0.03, Math.min(1.47, Number(r.x) || 0.75));
+      const y = Math.max(0.03, Math.min(1.47, Number(r.y) || 0.75));
+      const id = typeof r.id === "string" && r.id ? r.id.slice(0, 40) : `g${groups.length + 1}`;
+      // The squad's built detail, healed like everything else on the
+      // group (Hans's squad record: category, name, duties, custom
+      // lists): an unknown category is struck; ONE reserve stands per
+      // formation (first carrier keeps it); the name is trimmed and
+      // numbered if a twin already stands in this plan; duties are
+      // cut to the real vocabulary, deduped, capped; custom lists
+      // need a name and at least one real action, capped at four.
+      let category: SquadCategoryId | undefined;
+      if (r.category === "reserve" && !reserveTaken) {
+        category = "reserve";
+        reserveTaken = true;
+      }
+      let name: string | undefined;
+      if (typeof r.name === "string" && r.name.trim()) {
+        name = r.name.trim().slice(0, 32);
+        if (groups.some((g) => g.name === name)) {
+          let n = 2;
+          while (groups.some((g) => g.name === `${name} ${n}`)) n += 1;
+          name = `${name} ${n}`;
+        }
+      }
+      const duties: DutyActionId[] = [];
+      if (Array.isArray(r.duties)) {
+        for (const a of r.duties) {
+          if (DUTY_ACTIONS.some((x) => x.id === a) && !duties.includes(a as DutyActionId)) duties.push(a as DutyActionId);
+          if (duties.length >= 8) break;
+        }
+      }
+      const customLists: SquadCustomList[] = [];
+      if (Array.isArray(r.customLists)) {
+        for (const l of r.customLists) {
+          const lr = l as Partial<SquadCustomList> | null;
+          if (!lr || typeof lr !== "object" || typeof lr.name !== "string" || !lr.name.trim()) continue;
+          const actions: DutyActionId[] = [];
+          if (Array.isArray(lr.actions)) {
+            for (const a of lr.actions) {
+              if (DUTY_ACTIONS.some((x) => x.id === a) && !actions.includes(a as DutyActionId)) actions.push(a as DutyActionId);
+              if (actions.length >= 8) break;
+            }
+          }
+          if (actions.length) customLists.push({ name: lr.name.trim().slice(0, 24), actions });
+          if (customLists.length >= 4) break;
+        }
+      }
+      groups.push({
+        id, type: r.type as TroopType, count, x, y, role: r.role as ManeuverVector, enterAtS,
+        ...(category ? { category } : {}),
+        ...(name ? { name } : {}),
+        ...(duties.length ? { duties } : {}),
+        ...(customLists.length ? { customLists } : {}),
+      });
+    }
+  }
+  return { groups, updatedAt: now };
+}
+
 export function emptyFormationsState(): FormationsState {
   return { formations: [], seq: 1 };
 }
 
-/** Create a formation. The hero leader is required — no hero, no formation. */
+/** Create a formation. A formation is a DESIGN (Hans's correction,
+ *  Nov 24 2026): it saves with NO leader and NO troops — leaderless
+ *  and short formations stand saved and say what they're short on.
+ *  The leader gate stands at the FIELD door (formationDeployBlocker),
+ *  never at creation. heroId "" = no leader yet. */
 export function createFormation(
   name: string,
   type: FormationType,
@@ -82,12 +321,6 @@ export function createFormation(
   const cleanName = (name || "").trim().slice(0, 48);
   if (!cleanName) return { ok: false, error: "Name your formation — \"Dawn Hammer\", \"Gate Watch\", whatever fits." };
   if (!FORMATION_TYPES.includes(type)) return { ok: false, error: "Pick a formation type: raid, exploration, or response." };
-  if (!heroId) {
-    return {
-      ok: false,
-      error: "A formation needs a hero to lead it — no hero, no formation. Pick a leader first.",
-    };
-  }
   return {
     ok: true,
     formation: {
@@ -131,13 +364,37 @@ export function formationShipTroopCount(s: FormationShip): number {
   return n;
 }
 
-/** The first blocker stopping this formation from deploying. Null = ready. */
+/** The first blocker stopping this formation from deploying. Null = ready.
+ *  THE LEADER GATE STANDS HERE (Hans's correction, Nov 24 2026): a
+ *  formation may be created and saved leaderless and short — but she
+ *  doesn't go out into the field without a leader. */
 export function formationDeployBlocker(f: Formation): string | null {
   if (f.status !== "standby") return "That formation already deployed — it's with its raid.";
-  if (!f.heroId) return "Assign a hero leader first — a formation doesn't march without one.";
-  if (f.ships.length === 0) return "Reserve at least one jump ship — the formation needs a ride.";
-  if (formationTroopCount(f) === 0) return "Load troops onto the ships — an empty formation defends nothing.";
+  if (!f.heroId) return "No leader — she doesn't go out. Give her a leader first.";
+  // TROOPS NEVER BLOCK THE CALL (Hans, Nov 24 2026): a formation
+  // short on troops deploys short — the troops she has take their
+  // stands, the shortage is reported, the player decides. The one
+  // physical truth left standing: with no ship reserved she has no
+  // ride at all — there is nothing to send her out in.
+  if (f.ships.length === 0) return "No ship reserved — she has no ride out. Reserve a jump ship first.";
   return null;
+}
+
+/** The fill ledger (Hans, Nov 24 2026): the design declares what it
+ *  wants (the plan's squads, by kind); the ships carry what they
+ *  carry. NEED / HAVE / SHORT per kind, computed from the two
+ *  records — a short formation says what it's short on, wherever
+ *  she's shown, and is never refused for being short. */
+export function formationShortages(f: Formation): { type: TroopType; need: number; have: number; short: number }[] {
+  const need = new Map<TroopType, number>();
+  for (const g of f.plan?.groups ?? []) need.set(g.type, (need.get(g.type) ?? 0) + g.count);
+  const have = formationTroopsByType(f);
+  const out: { type: TroopType; need: number; have: number; short: number }[] = [];
+  for (const [type, n] of need) {
+    const h = have[type] ?? 0;
+    out.push({ type, need: n, have: h, short: Math.max(0, n - h) });
+  }
+  return out;
 }
 
 /** Assign a ship to a standby formation (pure — the caller flips ship status). */

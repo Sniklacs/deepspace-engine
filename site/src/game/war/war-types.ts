@@ -182,6 +182,14 @@ export interface BattleHeroSnapshot {
    *  hero-attribute space plus item identity for the report. The snapshot is
    *  the lock: later loadout edits can't rewrite a joined battle. */
   equipped?: BattleHeroEquipment;
+  /** HERO GEAR (design/hero-gear.md): the hero's worn signature armor +
+   *  modifier, RESOLVED at snapshot time by the server
+   *  (engine.resolveHeroGear) — piece identity for scouting and the
+   *  report. The bends themselves are already folded into `skills`
+   *  below by engine.applyHeroGearToSnapshot; this block is how a
+   *  battlefield report can name the rack (the adaptability ruling:
+   *  scouting reads racks, not just lineups). Absent = bare hero. */
+  gear?: BattleHeroGear;
   /** The squad skills that fire this battle (decision-window action mapping —
    *  B12 — arrives later; v1 commits every skill's published numbers). */
   skills: {
@@ -195,7 +203,21 @@ export interface BattleHeroSnapshot {
     damageReduction?: number;
     /** Scoring-only skills (capture/haul) — no combat power in v1. */
     scoring?: number;
+    /** Energy cost reduction — carried for the decision-window cost
+     *  path (B12); no engine consumer reads it yet, the same status the
+     *  base skills' own costReduction values have always had. Gear
+     *  bends fold into it here so the number is never lost. */
+    costReduction?: number;
   }[];
+}
+
+/** A hero's worn HERO GEAR at battle time — identity only (name/grade/
+ *  pattern). The numeric bends are folded into the snapshot's skills at
+ *  resolve time; this block exists so any surface that can inspect the
+ *  hero — friend or enemy — can read the rack. */
+export interface BattleHeroGear {
+  armor?: { itemId: string; defId: string; name: string; grade: string };
+  modifier?: { itemId: string; defId: string; name: string; grade: string };
 }
 
 /** A hero's worn weapon/armor at battle time — resolved deltas, never live refs. */
@@ -226,6 +248,58 @@ export interface CommittedForce {
   troops: number;
   /** FOB stage at commit — sets the hardware + staging ceilings (§12.4). */
   fobStage: FobStage;
+}
+
+/** THE REINFORCEMENT BIN (owner Nov 26 2026) — one colony's choice,
+ *  stamped on the battle at its start: does this colony's bin supply
+ *  this side? Per-colony because a rally side carries many colonies —
+ *  each commander's bin answers for his own squads. A side/colony
+ *  with no stamped choice reads the bin's standing default live
+ *  (war/reinforcement-bin.ts). Public: the choice is the player's
+ *  own, and the war board reads it. */
+export interface BinSupplyChoice {
+  side: BattleSide;
+  colonyId: string;
+  enabled: boolean;
+}
+
+/** One bin fill that actually marched (war/reinforcement-bin.ts's
+ *  judge, inside advanceBattles): a squad out of the bin filled a
+ *  dead squad's place. Public ledger — the war board's reinforcement
+ *  postings read it, and the count per (side, colony) is the judge's
+ *  own idempotency book (fills never double-march). */
+export interface BinFillRecord {
+  side: BattleSide;
+  colonyId: string;
+  colonyName: string;
+  squadName: string;
+  /** Supply weight that marched (the battle engine's troop unit). */
+  troops: number;
+  at: number;
+}
+
+/** BATTLE / LOSS COMPENSATION (owner Nov 26 2026): the three doors a
+ *  judged loss can be answered through — mismatch (a one-sided wipe,
+ *  anywhere), war (cross-server + beachhead theaters, both sides),
+ *  defense (a colony defender wiped with everything at risk). See
+ *  war/compensation.ts. */
+export type CompensationDoor = "mismatch" | "war" | "defense";
+
+/** One compensation granted in this battle (war/compensation.ts's
+ *  judge, inside advanceBattles). Public ledger — the war board reads
+ *  it, and the per-colony line is the judge's own idempotency book
+ *  (a colony is never judged twice for the same battle). */
+export interface CompensationRecord {
+  colonyId: string;
+  colonyName: string;
+  door: CompensationDoor;
+  /** Real judged troops this colony lost in the battle. */
+  losses: number;
+  supplies: number;
+  codices: number;
+  /** The claimable mail package this line paid into. */
+  packageId: string;
+  at: number;
 }
 
 /** The battle entity — a persistent timeline, resolved lazily like everything
@@ -260,6 +334,17 @@ export interface Battle {
   decisions: BattleDecision[];
   /** B11 aid beacons (≤ maxAidPerSide per side). */
   aidCalls: AidCall[];
+  /** THE REINFORCEMENT BIN (owner Nov 26 2026): per-colony supply
+   *  choices stamped at this battle's start (the toggle on the
+   *  battle + rally doors). Absent entry = the colony's standing
+   *  bin default rules. See war/reinforcement-bin.ts. */
+  binSupply?: BinSupplyChoice[];
+  /** Bin fills that marched in this battle (public ledger — the
+   *  war board's reinforcement postings read it). */
+  binFills?: BinFillRecord[];
+  /** Compensation granted in this battle (public ledger — see
+   *  CompensationRecord). */
+  compensation?: CompensationRecord[];
   /** Rally battles: which alliance's war band marched (alliances.md §2). The
    *  memorial plaques read this + the per-pledger roster segments. */
   allianceId?: string;
@@ -287,6 +372,14 @@ export interface Battle {
    *  B3/B11/B12) so this slice already owns the strip seam. */
   internal: {
     committedAt: number;
+    /** COMPENSATION (owner Nov 26 2026): the commit-time strengths —
+     *  folded powers + headcounts as createBattle stamped them, before
+     *  any mid-battle arrival/fill/entry could drift the live figures.
+     *  The mismatch judge reads the fight-start truth from here.
+     *  Absent on battles created before the stamp existed; the judge
+     *  falls back to segment committed weight, then live power. */
+    startPower?: { attacker: number; defender: number };
+    startTroops?: { attacker: number; defender: number };
     /** Roster-commit SEGMENTS (war/roster-commit.ts): every detachment of REAL
      *  troops locked out of a roster for this battle — the initial force,
      *  mid-battle reinforcements, aid arrivals, maneuver entries. Absent/empty
@@ -302,6 +395,21 @@ export interface Battle {
      *  timing stay hidden here until each maneuver enters; the public
      *  battle.maneuverIntel carries composition + revealed entries. */
     planState?: BattlePlanState;
+    /** RELIC FOLD (design/relic-forge.md, owner 2026-10-22) — the stamped
+     *  effect of the relics racked on each side's committed heroes, computed
+     *  at commit time by game/relics.ts (cross-side effects — counters,
+     *  denials — already resolved into the multipliers). Server-only like
+     *  everything in this block: a relic is HIDDEN until it speaks in a
+     *  fight, so the stamp never rides a public payload; what the enemy
+     *  may read afterward is the report's tribute lines (BattleReport). */
+    relicFold?: Partial<Record<BattleSide, RelicFoldStamp>>;
+    /** The pre-fold figures captured at the first relic stamp, so a
+     *  re-stamp (or the lazy first stamp in advance()) can rebuild the
+     *  folded power/casualties from the battle's honest base. */
+    relicBase?: { power: { attacker: number; defender: number }; casualties: { attacker: number; defender: number } };
+    /** Idempotency stamp — set once game/relics.ts has settled this
+     *  battle's tributes/XP/dust, so repeated advances never double-pay. */
+    relicSettled?: boolean;
     /** Rally battles: the rally that launched this fight (alliances.md §2). */
     rallyId?: string;
     /** Rally battles: the war band's name — the memorial plaques read it. */
@@ -431,6 +539,22 @@ export interface BattleResult {
 /** The append-only battle-report ledger entry (the §7 History Book's raw
  *  material; reuses the ledger pattern — appended once per battle, idempotent,
  *  never mutated). */
+/** The Lab Bulge face's real pentagon axes (Nov 23 2026): damage
+ *  dealt, split by family. NOT the game's weapon-role families
+ *  (frontline/assault/precision/siege/engine) — a different cut of the
+ *  fight, recorded only when a battle engine actually measures it. */
+export type BattleDamageFamily = "kinetic" | "beam" | "pulse" | "explosive" | "chorus";
+
+/** The Lab Bulge face's defense stacks (Nov 23 2026), as filed when a
+ *  battle engine measures them. The current engine tracks no such
+ *  stacks — the field exists so a future filing can carry them
+ *  additively; it is never synthesized from guard/power numbers. */
+export interface BattleDefenseStacks {
+  shield: number;
+  armor: number;
+  hull: number;
+}
+
 export interface BattleSideReport {
   colonyId: string;
   colonyName: string;
@@ -440,6 +564,24 @@ export interface BattleSideReport {
   fobStage: FobStage;
   power: number;
   casualties: number;
+  /** REAL PENTAGON DATA (Nov 23 2026, additive only) — optional fields
+   *  a filing may carry when the battle's own record holds them.
+   *  Absent = not recorded (older reports, or data the engine does
+   *  not measure); consumers must fall back, never invent.
+   *  · heroLevels: the committed heroes' levels, in heroNames order —
+   *    copied BY VALUE from the commit-time hero snapshots in
+   *    buildReport (the snapshot is the lock: later level-ups cannot
+   *    rewrite a filed report). Populated by the current filing.
+   *  · squadCasualties / damageByFamily / defenseStacks: NO current
+   *    source — battle casualties are per-side totals only, damage is
+   *    never split by family, and no Shield/Armor/Hull stacks are
+   *    tracked. Defined here so a future engine that measures them
+   *    files them without a shape change; the current filing leaves
+   *    them absent rather than derive them from unrelated numbers. */
+  heroLevels?: number[];
+  squadCasualties?: Record<string, number>;
+  damageByFamily?: Partial<Record<BattleDamageFamily, number>>;
+  defenseStacks?: BattleDefenseStacks;
 }
 export interface BattleReport {
   battleId: string;
@@ -461,6 +603,82 @@ export interface BattleReport {
   decisions: { side: BattleSide; action: BattleDecisionAction; issuedAt: number }[];
   /** The side that conceded ground via steady withdrawal, if any. */
   withdrawnSide?: BattleSide;
+  /** RELIC TRIBUTES (design/relic-forge.md §5, owner 2026-10-22): what
+   *  each side's relics DID in this fight — the relic named, the lever
+   *  named, the amount measured (the engine's own counterfactual deltas,
+   *  computed by game/relics.ts at settle). PUBLIC by design: a relic is
+   *  hidden until it is seen in a fight, and this is the seeing. Absent
+   *  when no relic rode (or for battles settled before relics existed). */
+  tributes?: RelicTributeLine[];
+}
+
+/** One measured effect of one relic attribute in one battle — the tribute.
+ *  Amounts are in the unit the engine actually measures: force-power
+ *  points, troop-equivalent casualties dealt/prevented, men risen, men
+ *  scattered. Hit-level counts belong to the scene layer, not this one. */
+export interface RelicTributeLine {
+  side: BattleSide;
+  relicId: string;
+  /** The relic's CURRENT name — players name their relics, and the
+   *  report speaks the name the relic carries now (owner ruling,
+   *  Oct 22 2026); the settle refreshes stamp-era names to current. */
+  relicName: string;
+  /** Lever id (game/relics.ts RELIC_LEVERS). */
+  lever: string;
+  /** Measured amount (signed by nature: prevented casualties are the
+   *  relic's own dead refused; the `unit` says how to read it). */
+  amount: number;
+  unit: "power" | "casualties_inflicted" | "casualties_prevented" | "risen" | "scattered" | "negated" | "mended";
+  /** The composed report sentence (Chronicle English, like logBattle). */
+  line: string;
+}
+
+/** The commit-time stamp of one side's carried relics (see Battle.internal).
+ *  All cross-side resolution (counters unmaking foe attributes, denials
+ *  starving foe mending) is already applied to the part multipliers by
+ *  game/relics.ts — the battle engine only multiplies. */
+export interface RelicFoldPart {
+  relicId: string;
+  relicName: string;
+  /** Lever id (game/relics.ts). */
+  lever: string;
+  /** The attribute's magnitude in its lever's own unit. */
+  magnitude: number;
+  /** Own forcePower multiplier (1 = none). */
+  powerMult: number;
+  /** Enemy forcePower multiplier (1 = none) — stuns/displacement. */
+  foePowerMult: number;
+  /** Own casualties multiplier (1 = none, < 1 = protection/mending). */
+  selfCasMult: number;
+  /** Enemy casualties multiplier (1 = none, > 1 = attrition/painting). */
+  foeCasMult: number;
+  /** "losing" = the multipliers apply only while this side is behind on
+   *  power (threshold-fired / event levers: Last Stand, Aegis Surge). */
+  conditional?: "losing";
+  /** Mending family for denial bookkeeping ("hp" = Regen, "shield" =
+   *  Aegis Cluster) — typed honesty: the two never mix. */
+  mendFamily?: "hp" | "shield";
+  /** Set when an enemy denial starved this part at the fold: the
+   *  selfCasMult it WOULD have carried, and the denying relic's name —
+   *  so the settle can measure exactly what the denial took. */
+  preDenialSelfCasMult?: number;
+  deniedBy?: string;
+  /** THE HIDDEN FOURTH (forge doc §9): this part is a relic's hidden
+   *  attribute riding its leaning carrier. It folds like any part —
+   *  but no tribute line is ever written for it and no view lists it. */
+  hidden?: boolean;
+}
+
+export interface RelicFoldStamp {
+  /** Relics riding this side (ids into the owner's state.relics). */
+  relicIds: string[];
+  parts: RelicFoldPart[];
+  /** Flank-Denial rides this side: enemy maneuver surprise is negated. */
+  flankDenial: boolean;
+  /** Reincarnation: share of this side's dead who rise (0..0.35). */
+  risenShare: number;
+  /** Counter resolutions that happened at the fold (for the report). */
+  counterLines: { relicId: string; relicName: string; targetName: string; scope: "attribute" | "relic"; targetLever?: string; unmade: number; rider?: string }[];
 }
 
 /** The live view — everything the Battles tab renders, derived purely. */

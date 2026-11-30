@@ -260,6 +260,74 @@
 .botnav > ul.botnav-scroll::-webkit-scrollbar {
   display: none;
 }
+
+/* A tab strip that swipes sideways on narrow screens (War Room sections,
+   owner Oct 21 2026): six tabs at a readable width do not fit a 390px
+   phone — without this the last tabs render off-screen, untappable and
+   invisible. The strip scrolls horizontally, scrollbar hidden; every
+   tab stays reachable. */
+.tabstrip-scroll {
+  overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+}
+.tabstrip-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* THE CARVED WALL (owner Oct 21 2026; design/war-room-walls.md) — the
+   owner's sayings knife-carved in stone above the War Room's chalkboards.
+   Letters are CUT, not printed: a dark groove fill with the light caught
+   on the lower lip of each cut. Real text (never an image) so the carving
+   stays legible at phone size. */
+.carved-line {
+  font-family: Georgia, "Times New Roman", Times, serif;
+  font-weight: 700;
+  font-size: 1.05rem;
+  line-height: 1.5;
+  letter-spacing: 0.015em;
+  color: rgba(12, 9, 6, 0.88);
+  text-shadow:
+    0 -1px 2px rgba(0, 0, 0, 0.45),
+    0 1px 1px rgba(242, 232, 212, 0.32),
+    0 2px 5px rgba(0, 0, 0, 0.3);
+}
+/* The one X-ed word per saying: two knife strokes cut across it, carved
+   the same way as the letters — dark groove, pale lip on the under-edge.
+   Thin enough that the word still reads underneath (the owner's ruling:
+   X-ed out "so it's still PG-13 — you can tell what it said"). */
+.carved-x {
+  position: relative;
+  white-space: nowrap;
+}
+.carved-x::before,
+.carved-x::after {
+  content: "";
+  position: absolute;
+  left: -4%;
+  right: -4%;
+  top: 50%;
+  height: 0.13em;
+  min-height: 2px;
+  margin-top: -0.065em;
+  border-radius: 2px;
+  background: linear-gradient(
+    90deg,
+    rgba(10, 7, 5, 0.25),
+    rgba(10, 7, 5, 0.85) 18%,
+    rgba(10, 7, 5, 0.85) 82%,
+    rgba(10, 7, 5, 0.25)
+  );
+  box-shadow: 0 1px 0 rgba(242, 232, 212, 0.18);
+  pointer-events: none;
+}
+.carved-x::before {
+  transform: rotate(11deg);
+}
+.carved-x::after {
+  transform: rotate(-11deg);
+}
 .botnav > ul.botnav-scroll > li {
   flex: none;
   min-width: 68px;
@@ -382,6 +450,9 @@
   box-shadow: 0 -18px 48px rgba(0, 0, 0, 0.5);
   animation: sheetIn 300ms var(--ease-out);
   overflow: hidden;
+  /* MOVABLE WINDOWS (owner 2026-10-24): the player's dragged offset,
+     set inline by Sheet from game/windows/sheet-mobility. */
+  transform: translate(var(--sheet-dx, 0px), var(--sheet-dy, 0px));
 }
 @media (min-width: 640px) {
   .sheet-backdrop {
@@ -399,26 +470,55 @@
     border: 1px solid var(--line-strong);
     border-radius: var(--radius-xl);
     box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
-    transform: translate(-50%, -50%);
+    transform: translate(-50%, -50%) translate(var(--sheet-dx, 0px), var(--sheet-dy, 0px));
     animation: sheetZoomIn 300ms var(--ease-out);
   }
 }
+/* The handle strip is the sheet's grab surface AND its park control:
+   [44px spacer][centered drag bar][44px minimize/restore button] —
+   the spacer balances the button so the bar stays centered. */
 .sheet-handle {
   flex: 0 0 auto;
   display: flex;
-  justify-content: center;
-  padding: 10px 0 6px;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
   cursor: grab;
   touch-action: none;
 }
 .sheet-handle:active {
   cursor: grabbing;
 }
+.sheet-handle-side {
+  flex: 0 0 44px;
+}
+.sheet-handle-grab {
+  flex: 1 1 auto;
+  display: flex;
+  justify-content: center;
+  padding: 12px 0;
+}
 .sheet-handle .sheet-handle-bar {
   width: 40px;
   height: 4px;
   border-radius: 999px;
   background: rgba(154, 164, 178, 0.35);
+}
+.sheet-min-btn {
+  flex: 0 0 auto;
+  display: flex;
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  background: transparent;
+}
+.sheet-min-btn:hover {
+  background: var(--surf-4);
+  color: var(--text-1);
 }
 .sheet-body {
   flex: 1 1 auto;
@@ -451,13 +551,39 @@
 
 /* EVE-STYLE WINDOWS (owner 2026-10-01) — persistent panels, not modals.
    No backdrop, no auto-close: a window stays open until the player closes it.
-   Phone: near-full-screen. Desktop (sm+): centered, narrower. */
+   SCENE PRIMARY (owner 2026-11-13 — "the open windows are taking
+   primary; you have to close them to do anything"): the DEFAULT
+   spawn is a panel docked bottom-right over the nav band — the same
+   family the battle deck, squads, fitting and comms windows already
+   spawn in — capped in width and height so the scene stays visibly
+   alive around it on every side that matters: the field above, the
+   ground's left-hand controls, the scene's own doors below. The old
+   phone default (0.5rem margins, header-to-nav height) made "open"
+   mean "the scene is gone" — a window the player must close before
+   he can play. A size/place the PLAYER chose (drag, resize — the
+   store remembers them per kind) still stands exactly as he left
+   it; this rule governs only the spawn. Desktop (sm+): centered,
+   narrower than the old 42rem, height-capped the same way. */
 .win-frame {
   position: fixed;
-  left: 0.5rem;
+  left: auto;
   right: 0.5rem;
-  top: calc(0.5rem + var(--safe-inset-top));
-  bottom: calc(var(--spacing-nav) + var(--dock-h, 0px) + env(safe-area-inset-bottom) + 0.5rem);
+  top: auto;
+  bottom: calc(var(--spacing-nav) + var(--dock-h, 0px) + env(safe-area-inset-bottom) + 3.5rem);
+  width: min(22rem, calc(100vw - 1rem));
+  /* WINDOW LAW CAP (ground-hud-diet, Nov 6 2026): a dragged frame
+     releases its bottom pin and takes its content's height — on a
+     phone that ran the vehicle-fit frame past the screen's bottom
+     edge and put its resize grip where no finger can reach. The
+     frame never outgrows the screen; its guts scroll instead.
+     --win-top-reserve: while a fullscreen battle stands, its header
+     band (the ✕ Exit lives there) is reserved — the height cap
+     leaves that band (plus the dock's own band) above the frame,
+     so no default-spawned window can ever bury the battle's exit
+     (owner ruling 2026-11-05). BattleScene measures its real
+     header and sets the var; 0 elsewhere. */
+  max-width: calc(100vw - 1rem);
+  max-height: min(62dvh, calc(100dvh - var(--spacing-nav) - var(--dock-h, 0px) - env(safe-area-inset-bottom) - var(--win-top-reserve, 0px) - 4.5rem));
   display: flex;
   flex-direction: column;
   /* Player-customizable: --win-bg is painted by window-appearance.ts
@@ -474,11 +600,23 @@
     left: 0;
     right: 0;
     margin-inline: auto;
-    width: min(42rem, calc(100vw - 3rem));
-    top: 8vh;
-    bottom: 8vh;
+    width: min(34rem, calc(100vw - 3rem));
+    /* The fullscreen-battle exit band (see the phone rule) is also a
+       floor here: 8vh wins on tall screens, the reserve on short ones. */
+    top: max(8vh, calc(0.5rem + var(--safe-inset-top) + var(--win-top-reserve, 0px)));
+    /* The bottom edge never dips into the nav band (owner
+       2026-10-24): at short viewports 8vh is less than the nav +
+       dock reserve, so the reserve is the floor — a window's
+       default spawn stays clear of the bottom nav at every size. */
+    bottom: max(8vh, calc(var(--spacing-nav) + var(--dock-h, 0px) + env(safe-area-inset-bottom) + 0.5rem));
+    /* SCENE PRIMARY (owner 2026-11-13): the centered panel is also
+       height-capped — top-anchored, it gives up its lower reach
+       first, so the scene's bottom doors (the Cradle's return and
+       home-ground doors among them) stay the player's. */
+    max-height: 72dvh;
   }
 }
+
 .win-titlebar {
   display: flex;
   flex: none;
@@ -550,20 +688,27 @@
     var(--text-1) 3px 4.5px
   );
 }
-/* The tray: minimized windows park here as chips, above the nav/dock. */
+/* MINUS-TO-BUTTON (owner 2026-11-12): minimized windows park as a
+   STACK OF SMALL BUTTONS at the lower-left — no bar, no strip, no
+   title bar left standing. Each folded window is one small button
+   carrying its icon and name; the stack itself is only as wide and
+   tall as the buttons in it, and vanishes entirely when nothing is
+   parked. (It replaces the Oct 2026 tray strip, whose full-width bar
+   ate taps and read as furniture.) */
 .win-tray {
   position: fixed;
   left: 0.5rem;
-  right: 0.5rem;
   bottom: calc(var(--spacing-nav) + var(--dock-h, 0px) + env(safe-area-inset-bottom) + 0.5rem);
   z-index: 69;
   display: flex;
-  gap: 0.5rem;
-  overflow-x: auto;
-  padding: 0.25rem;
-  /* Only the chips are tappable (owner 2026-10-14): the strip spans the
-     full width, and its empty right end used to eat taps aimed at the
-     floating buttons parked under its band (the Atlas globe button). */
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.375rem;
+  max-height: 46vh;
+  overflow-y: auto;
+  padding: 0.125rem;
+  /* Only the buttons are tappable (owner 2026-10-14): the stack's box
+     must never eat taps aimed at the scene beside it. */
   pointer-events: none;
 }
 .win-tray > * {
@@ -575,13 +720,21 @@
   align-items: center;
   gap: 0.375rem;
   border: 1px solid var(--line-strong);
-  border-radius: 999px;
+  border-radius: 0.625rem;
   background: var(--surf-2);
   color: var(--text-1);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
-  padding: 0.5rem 0.75rem;
-  min-height: 2.75rem;
+  padding: 0.375rem 0.625rem;
+  min-height: 2.25rem;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+/* A folded button whose window has something urgent FLASHES (owner
+   2026-11-12: "important ones still flash") — the report blink, on
+   the button itself. */
+.win-fold-flash {
+  animation: reportBlink 1.6s ease-in-out infinite;
+  border-color: rgba(255, 157, 60, 0.65);
 }
 /* Chat window keyboard clamp — the same rule the old sheet lived by: while
    the on-screen keyboard is up, the window rides above it instead of sliding
@@ -620,6 +773,102 @@
     margin-inline: 0;
     width: 22rem;
     max-height: 70vh;
+  }
+}
+/* SQUADS (owner 2026-11-06) — the squads window holds ONE fixed size,
+   bottom-right above the nav, and the content scrolls inside it. The
+   owner is explicit: the window never grows or shrinks to engulf its
+   text, however much it holds — a window that resizes itself is a
+   window that moves under the player's thumb. (The base sheet it
+   replaces — left/right 0.5rem, header-to-nav height — was written for
+   full pages; left as it was, opening Squads on a phone wallpapered
+   the battle it was meant to serve.) A player's own deliberate resize
+   still stands, per the Window Law; this rule governs the spawn. */
+.win-frame[data-kind="battle-squads"] {
+  left: auto;
+  right: 0.5rem;
+  top: auto;
+  bottom: calc(var(--spacing-nav) + var(--dock-h, 0px) + env(safe-area-inset-bottom) + 3.5rem);
+  width: min(24rem, calc(100vw - 1rem));
+  height: 64vh;
+  /* This kind's fixed height is its own ruling; the generic frame
+     cap (scene-primary, 2026-11-13) must not shave it. */
+  max-height: 64vh;
+}
+@media (min-width: 640px) {
+  .win-frame[data-kind="battle-squads"] {
+    left: auto;
+    right: 1.5rem;
+    top: auto;
+    bottom: 6rem;
+    margin-inline: 0;
+    width: 25rem;
+    height: 72vh;
+  }
+}
+/* VEHICLE FIT (owner design Nov 6 2026) — the fitting window the
+   radial wheel opens at the machine: ONE fixed size like its squads
+   sibling (the owner's fixed-size rule — the frame never grows or
+   shrinks with its contents; the fitting scrolls inside it), docked
+   bottom-right above the nav so the machine stays in view beside it. */
+.win-frame[data-kind="vehicle-fit"] {
+  left: auto;
+  right: 0.5rem;
+  top: auto;
+  bottom: calc(var(--spacing-nav) + var(--dock-h, 0px) + env(safe-area-inset-bottom) + 3.5rem);
+  width: min(26rem, calc(100vw - 1rem));
+  height: 72vh;
+  /* This kind's fixed height is its own ruling; the generic frame
+     cap (scene-primary, 2026-11-13) must not shave it. */
+  max-height: 72vh;
+}
+@media (min-width: 640px) {
+  .win-frame[data-kind="vehicle-fit"] {
+    left: auto;
+    right: 1.5rem;
+    top: auto;
+    bottom: 6rem;
+    margin-inline: 0;
+    width: 27rem;
+    height: 76vh;
+    max-height: 76vh;
+  }
+}
+/* COMMS (owner 2026-10-23) — the floating comms window rides the same
+   glass as the battle-controls deck: bottom-right, translucent, the
+   scene visible behind it, never swallowing the field. A little taller
+   than the deck — it carries the field rail and the transcript. */
+.win-frame[data-kind="comms"] {
+  left: auto;
+  right: 0.5rem;
+  top: auto;
+  bottom: calc(var(--spacing-nav) + var(--dock-h, 0px) + env(safe-area-inset-bottom) + 3.5rem);
+  width: min(22rem, calc(100vw - 1rem));
+  max-height: 76vh;
+  background: linear-gradient(160deg, rgba(10, 17, 26, 0.88), rgba(10, 17, 26, 0.68));
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+  backdrop-filter: blur(14px) saturate(1.25);
+  border-color: rgba(125, 211, 252, 0.3);
+}
+.win-frame[data-kind="comms"] .win-titlebar {
+  background: rgba(8, 13, 22, 0.55);
+}
+@media (min-width: 640px) {
+  .win-frame[data-kind="comms"] {
+    left: auto;
+    right: 1.5rem;
+    top: auto;
+    bottom: 6rem;
+    margin-inline: 0;
+    width: 23rem;
+    max-height: 78vh;
+  }
+}
+/* While the on-screen keyboard is up, the comms window rides above it
+   like chat does — the typed lane stays visible. */
+@media (max-width: 639px) {
+  .win-frame[data-kind="comms"] {
+    bottom: calc(var(--chat-vk, 0px) + var(--spacing-nav) + var(--dock-h, 0px) + env(safe-area-inset-bottom) + 0.5rem);
   }
 }
 /* Title bars are drag handles now (owner 2026-10-05): grab one to float the
@@ -698,6 +947,142 @@
 .report-blink {
   animation: reportBlink 1.6s ease-in-out infinite;
 }
+/* The Click Law's refusal, visual half (owner 2026-10-14; the gap was
+   found 2026-10-19 by the flow-reds audit: a LOCKED ActionButton press
+   answered with the error knock in sound and NOTHING in vision — a muted
+   player pressing "Light the Forge" saw literally nothing happen). The
+   press now also lands this jiggle while the reason line stands bold —
+   each channel complete alone, per the law. One short pass per press;
+   the global reduced-motion block caps it like every other animation. */
+@keyframes btnKnock {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-3px);
+  }
+  45% {
+    transform: translateX(3px);
+  }
+  70% {
+    transform: translateX(-2px);
+  }
+}
+.btn-knock {
+  animation: btnKnock 0.4s ease-in-out 1;
+}
+
+/* SITE ARTWORK — THE LIVING GLOW (owner 2026-10-25, the Animation Law:
+   "things moving elegantly, not fucking choppy — flowing like the wind").
+   A site's painted plate carries baked light; this layer makes it LIVE:
+   the glow breathes on a slow eased swell, sparks lift off the ground
+   and drift, the relic/core glint breathes, chipset status lights blink
+   the way real hardware thinks (irregular, never a metronome toggle).
+   Transform + opacity ONLY — the compositor runs it for free on a cheap
+   phone; anything that couldn't stay smooth was cut, never shipped
+   choppy. The A.5 reduced-motion block caps all of it like every other
+   animation in the game. */
+@keyframes siteGlowPulse {
+  0%,
+  100% {
+    opacity: 0.32;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.09);
+  }
+}
+.site-glow {
+  animation: siteGlowPulse 3.8s ease-in-out infinite;
+}
+/* SKIN SHOW (Nov 15 2026): the DOM banner wave — a banner painting is
+   drawn as vertical slices (components/WavingBanner.tsx); each slice
+   rides the same eased travelling wave the ground renderer's canvas
+   flags fly (game/ground/flag-wave.ts), phase-stepped per slice so
+   the ripple runs hoist → fly. Transform ONLY — the compositor runs
+   it for free; the global reduced-motion cap above stills it like
+   every other animation in the game. */
+@keyframes flagSliceWave {
+  0%,
+  100% {
+    transform: translateY(0) skewY(0deg);
+  }
+  25% {
+    transform: translateY(-5%) skewY(-1.4deg);
+  }
+  75% {
+    transform: translateY(4%) skewY(1.4deg);
+  }
+}
+.flag-slice {
+  animation: flagSliceWave 2.8s ease-in-out infinite;
+  will-change: transform;
+}
+@keyframes siteSparkRise {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
+  }
+  14% {
+    opacity: 0.95;
+  }
+  68% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(var(--site-drift, 6px), -48px, 0);
+    opacity: 0;
+  }
+}
+.site-spark {
+  animation: siteSparkRise var(--site-dur, 5.5s) ease-in-out infinite;
+}
+@keyframes siteCoreBreathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.16);
+    opacity: 1;
+  }
+}
+.site-core {
+  animation: siteCoreBreathe 4.4s ease-in-out infinite;
+}
+@keyframes siteLedThink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  7% {
+    opacity: 0.12;
+  }
+  15% {
+    opacity: 1;
+  }
+  53% {
+    opacity: 1;
+  }
+  59% {
+    opacity: 0.18;
+  }
+  66% {
+    opacity: 1;
+  }
+  81% {
+    opacity: 0.3;
+  }
+  88% {
+    opacity: 1;
+  }
+}
+.site-led {
+  animation: siteLedThink 3.4s linear infinite;
+}
 
 /* Disabled purchase affordance (storefront OFF state — §5: 75% + glyph, and
    honest copy; no fabricated ETA, no countdowns, no dots). */
@@ -773,7 +1158,13 @@
       is hidden; the picker (`.i18n-gate`) is not, so a first-run player sees the
       picker rather than a blank plate. This is what makes "never an English
       flash" structural rather than a promise about timing.
-   2. Text size — a real root scale (rem-based type and spacing grow with it).
+   2. Text size — WAS a real root scale here (the data-text-size preset
+      rules: rem-based type and spacing grew with the root font size).
+      Folded into the HUD text dial (owner, Nov 10 2026 — "Fold it into
+      the dials too"): the preset rules are deleted below, the dial
+      prices text through the token block further down, and that block
+      now also scopes the first-run language gate — the one text
+      surface the root scale reached that the dial never did.
    3. Graphics quality — "reduced" removes backdrop blur, animation and
       transition, which is real render weight on an older phone.
    No colour token is added by any of these rules.
@@ -781,8 +1172,12 @@
 html.i18n-boot { background: var(--surf-0, #070910); }
 html.i18n-boot body > :not(.i18n-gate) { visibility: hidden; }
 
-html[data-text-size="large"] { font-size: 112.5%; }
-html[data-text-size="larger"] { font-size: 125%; }
+/* The preset's root scale stood here (two html rules keyed on the
+   data-text-size attribute: large = a 112.5% root font size, larger
+   = 125%) until the fold-in (owner, Nov 10 2026). Deleted, not
+   disabled: the HUD text dial owns text size now, and a stored
+   preset migrates into the dial at read (game/i18n/device.ts,
+   hudTextIn). */
 
 html[data-quality="reduced"] * {
   backdrop-filter: none !important;
@@ -860,4 +1255,347 @@ html[dir="rtl"] {
 }
 @media (prefers-reduced-motion: reduce) {
   .help-fab-pulse { animation: none; }
+}
+
+/* ==========================================================================
+   GROUND HUD DIET + THE PLAYER'S DIALS (owner device grade, Nov 6 2026)
+   One sizing system, two hands: the diet pass sets the phone BASES,
+   the player's Display dials multiply them (--hud-dial / --hud-text-dial
+   are stamped on <html> by device.ts applyToDocument — the dial wins
+   over the default everywhere, and it is remembered on the device
+   record). Floors live in the components (max() around every scaled
+   size): no dial may make a control untappable or a word unreadable.
+   ========================================================================== */
+.ground-hud {
+  --hud-s-base: 1;
+  --hud-ts-base: 1;
+  --hud-s: calc(var(--hud-s-base) * var(--hud-dial, 1));
+  --hud-ts: calc(var(--hud-ts-base) * var(--hud-text-dial, 1));
+}
+@media (max-width: 520px) {
+  .ground-hud {
+    --hud-s-base: 0.84;
+    --hud-ts-base: 0.94;
+  }
+  /* EVE frame diet at phone widths: slimmer titlebar, and the
+     resize grip grows from a 30px corner whisper to an honest
+     44px touch target (the Window Law on touch). */
+  .win-titlebar {
+    padding: 0.4rem 0.6rem;
+  }
+  .win-resize-handle {
+    width: 44px;
+    height: 44px;
+  }
+  /* The ground's own panels: their content buttons ride at the
+     40px diet floor (the frame's own min/close already do). */
+  .ground-hud [data-ground-panel] button {
+    min-height: 2.5rem;
+  }
+  .ground-hud [data-testid="vehicle-panel"] button {
+    min-height: 2.5rem;
+  }
+  .ground-hud [data-testid^="ground-posture-"] {
+    min-height: max(40px, calc(3rem * var(--hud-s)));
+  }
+}
+/* ==========================================================================
+   THE DIALS GO EVERYWHERE (owner, Nov 10 2026 — "widen the dials to
+   every surface", with the down amendment: both size dials floor at
+   0.2 and the number is typed by the player's own hand in Settings)
+   --------------------------------------------------------------------------
+   The SAME two numbers that price the ground HUD (device.ts stamps
+   --hud-dial / --hud-text-dial on <html>) now price every surface a
+   player can stand on. The mechanism is ONE shared application
+   point: the token block below, scoped to the roots that between
+   them contain every widened surface — .app-shell (the ribbon, the
+   bottom nav, the screen body and every module page inside it, the
+   window layer), .sheet-backdrop (every Sheet: Settings, the
+   Cradle sheet, the halls, the storefront, the mailbox, reports),
+   and the tutorial corner floats (the first-visit walkthrough card,
+   the settings-beat card, the lesson card dock — TutorialHost
+   renders them as siblings of the shell, so they are named here
+   explicitly; the dial drive caught them standing outside). The
+   SAME standing-outside defect was found on the Return-to-Avatar
+   floater (Nov 12 2026, the small-buttons pass): play.tsx mounts it
+   as a sibling of the shell too, at a fixed 48px the dials could not
+   reach — its root ([data-testid="return-to-avatar-float"]) is named
+   here now, and its sizes ride the compact standard below.
+   THE FOLD-IN (owner, Nov 10 2026 — "Fold it into the dials too")
+   adds one more named root: .i18n-gate, the first-run language
+   picker — a fixed overlay outside the shell, and the one text
+   surface the retired preset's root scale reached that this block
+   never did. Its token words and eyebrow now answer to the text
+   dial like every other surface. (The root scale is deleted, not
+   kept beside the dial: inside these scopes it had ALSO been
+   multiplying the block's own rem-based tokens a second time —
+   0.75rem at a 125% root is a second, unpriced scaling — and the
+   dial must price text exactly once.)
+   Inside the scope:
+     · --hud-s / --hud-ts are defined at design base 1 (the ground
+       keeps its own phone-diet bases under .ground-hud — untouched);
+     · the Tailwind type scale (--text-*) is re-priced by the TEXT
+       dial, so every token-sized word on a page answers it;
+     · literal-px words (text-[11px] and kin — half the words on the
+       module pages) are re-priced by the same dial via the class
+       rules under this block;
+     · the shell's geometry tokens (ribbon height, nav height) ride
+       the BOX dial, floored by max() at 2.75rem: the 44px HIT-AREA
+       floor is structural, independent of how small the visual
+       chrome goes — a dial may shrink a plate, never a tap target
+       (--spacing-tap / --spacing-tap-lg are NOT re-priced, so every
+       min-h-tap control keeps its 44/48px at any dial);
+     · text carries NO new floor here: at ×0.20 the words are exactly
+       ×0.20. The owner asked for the range; legibility at the floor
+       is his grade, not a silent clamp (the ground/battle
+       components' pre-existing max() floors predate this block and
+       still stand on those surfaces — named in the crew checkpoint).
+   ========================================================================== */
+.app-shell,
+.sheet-backdrop,
+.i18n-gate,
+[data-testid="return-to-avatar-float"],
+[data-testid="transit-line-float"],
+[data-testid="arrival-transit-stack"],
+[data-testid="walkthrough-card-float"],
+[data-testid="settings-beat-float"],
+[data-testid="tutorial-card-float"] {
+  --hud-s-base: 1;
+  --hud-ts-base: 1;
+  --hud-s: calc(var(--hud-s-base) * var(--hud-dial, 1));
+  --hud-ts: calc(var(--hud-ts-base) * var(--hud-text-dial, 1));
+  /* the type scale, re-priced (Tailwind v4 reads these tokens in
+     every text-* utility the pages are built from) */
+  --text-xs: calc(0.75rem * var(--hud-ts));
+  --text-sm: calc(0.875rem * var(--hud-ts));
+  --text-base: calc(1rem * var(--hud-ts));
+  --text-lg: calc(1.125rem * var(--hud-ts));
+  --text-xl: calc(1.25rem * var(--hud-ts));
+  --text-2xl: calc(1.5rem * var(--hud-ts));
+  --text-3xl: calc(1.875rem * var(--hud-ts));
+  --text-nav: calc(0.6875rem * var(--hud-ts));
+  /* shell geometry on the box dial, hit-area floored (see header) */
+  --spacing-ribbon: max(2.75rem, calc(3.5rem * var(--hud-s)));
+  --spacing-nav: max(2.75rem, calc(4rem * var(--hud-s)));
+}
+/* Literal-px words: the module pages speak text-[Npx] as much as the
+   token sizes; each size is re-priced by the same text dial. The
+   micro sizes (8–9.5px — badge print already at the legibility
+   floor) are deliberately NOT re-priced: shrinking them further
+   buys nothing and they are named in the crew checkpoint. */
+.app-shell [class~="text-[10px]"],
+.sheet-backdrop [class~="text-[10px]"],
+.i18n-gate [class~="text-[10px]"],
+[data-testid="walkthrough-card-float"] [class~="text-[10px]"],
+[data-testid="settings-beat-float"] [class~="text-[10px]"],
+[data-testid="tutorial-card-float"] [class~="text-[10px]"] { font-size: calc(10px * var(--hud-ts)); }
+.app-shell [class~="text-[11px]"],
+.sheet-backdrop [class~="text-[11px]"],
+.i18n-gate [class~="text-[11px]"],
+[data-testid="walkthrough-card-float"] [class~="text-[11px]"],
+[data-testid="settings-beat-float"] [class~="text-[11px]"],
+[data-testid="tutorial-card-float"] [class~="text-[11px]"] { font-size: calc(11px * var(--hud-ts)); }
+.app-shell [class~="text-[12px]"],
+.sheet-backdrop [class~="text-[12px]"],
+.i18n-gate [class~="text-[12px]"],
+[data-testid="walkthrough-card-float"] [class~="text-[12px]"],
+[data-testid="settings-beat-float"] [class~="text-[12px]"],
+[data-testid="tutorial-card-float"] [class~="text-[12px]"] { font-size: calc(12px * var(--hud-ts)); }
+.app-shell [class~="text-[12.5px]"],
+.sheet-backdrop [class~="text-[12.5px]"],
+.i18n-gate [class~="text-[12.5px]"],
+[data-testid="walkthrough-card-float"] [class~="text-[12.5px]"],
+[data-testid="settings-beat-float"] [class~="text-[12.5px]"],
+[data-testid="tutorial-card-float"] [class~="text-[12.5px]"] { font-size: calc(12.5px * var(--hud-ts)); }
+.app-shell [class~="text-[13px]"],
+.sheet-backdrop [class~="text-[13px]"],
+.i18n-gate [class~="text-[13px]"],
+[data-testid="walkthrough-card-float"] [class~="text-[13px]"],
+[data-testid="settings-beat-float"] [class~="text-[13px]"],
+[data-testid="tutorial-card-float"] [class~="text-[13px]"] { font-size: calc(13px * var(--hud-ts)); }
+.app-shell [class~="text-[14px]"],
+.sheet-backdrop [class~="text-[14px]"],
+.i18n-gate [class~="text-[14px]"],
+[data-testid="walkthrough-card-float"] [class~="text-[14px]"],
+[data-testid="settings-beat-float"] [class~="text-[14px]"],
+[data-testid="tutorial-card-float"] [class~="text-[14px]"] { font-size: calc(14px * var(--hud-ts)); }
+.app-shell [class~="text-[15px]"],
+.sheet-backdrop [class~="text-[15px]"],
+.i18n-gate [class~="text-[15px]"],
+[data-testid="walkthrough-card-float"] [class~="text-[15px]"],
+[data-testid="settings-beat-float"] [class~="text-[15px]"],
+[data-testid="tutorial-card-float"] [class~="text-[15px]"] { font-size: calc(15px * var(--hud-ts)); }
+.app-shell [class~="text-[17px]"],
+.sheet-backdrop [class~="text-[17px]"],
+.i18n-gate [class~="text-[17px]"],
+[data-testid="walkthrough-card-float"] [class~="text-[17px]"],
+[data-testid="settings-beat-float"] [class~="text-[17px]"],
+[data-testid="tutorial-card-float"] [class~="text-[17px]"] { font-size: calc(17px * var(--hud-ts)); }
+.app-shell [class~="text-[22px]"],
+.sheet-backdrop [class~="text-[22px]"],
+.i18n-gate [class~="text-[22px]"],
+[data-testid="walkthrough-card-float"] [class~="text-[22px]"],
+[data-testid="settings-beat-float"] [class~="text-[22px]"],
+[data-testid="tutorial-card-float"] [class~="text-[22px]"] { font-size: calc(22px * var(--hud-ts)); }
+/* The section eyebrow is a @utility with a baked 11px — re-priced
+   like the literal-px words it matches. */
+.app-shell .eyebrow,
+.sheet-backdrop .eyebrow,
+.i18n-gate .eyebrow,
+[data-testid="walkthrough-card-float"] .eyebrow,
+[data-testid="settings-beat-float"] .eyebrow,
+[data-testid="tutorial-card-float"] .eyebrow { font-size: calc(0.6875rem * var(--hud-ts)); }
+/* The shared Panel (components/ui/Panel.tsx — the container the
+   Cradle and the module pages are built from): its padding rides
+   the box dial, replacing the p-3 / sm:p-4 utilities on that one
+   component. --hud-s falls back to 1 anywhere a Panel renders
+   outside the dial scope (a test, a bare sheet), so the shipped
+   padding stands there unchanged. */
+.dial-panel { padding: calc(0.75rem * var(--hud-s, 1)); }
+@media (min-width: 640px) {
+  .dial-panel { padding: calc(1rem * var(--hud-s, 1)); }
+}
+/* The bespoke plates: several module pages (Alliance, Trading
+   Post, Troops, Loadout, Battles, Sanctuary, Circuit, Research)
+   frame their sections as hand-rolled `rounded-xl border … p-4`
+   sections instead of the shared Panel. Their padding rides the
+   same box dial through this one class — routed per page, named in
+   the crew checkpoint, so the dial's reach is honest there too. */
+.dial-plate { padding: calc(1rem * var(--hud-s, 1)); }
+/* The Cradle banner bleeds to its Panel's edge with a negative
+   margin that must equal the panel's padding at ANY dial — it rides
+   the same calc instead of the old -m-3 / sm:-m-4 pair. */
+.dial-banner-bleed { margin: calc(-0.75rem * var(--hud-s, 1)); }
+@media (min-width: 640px) {
+  .dial-banner-bleed { margin: calc(-1rem * var(--hud-s, 1)); }
+}
+
+/* THE HOT SWITCH: with data-hud-off on the ground root, every piece
+   of marked chrome is gone — panels, rail, plates, banners, the
+   exit. The mini radar, the ghosted stick, the fire pad and the
+   supply count carry no mark and survive. State is untouched (this
+   is display only), so one tap on the radar restores the exact
+   layout the player left. */
+.ground-hud[data-hud-off="true"] [data-hud-chrome] {
+  display: none !important;
+}
+/* GROUND MODE OWNS THE VIEWPORT (owner, Nov 6 2026): while a ground
+   stands, the shell hides its bottom bar / chat dock / FABs (see
+   AppShell), and window frames stop reserving the strips for
+   chrome that is not there. AMENDED (owner, Nov 13 2026,
+   window-priority): the frames — and the tray of folded buttons —
+   stop reserving for the shell's chrome, but they must clear the
+   GROUND'S OWN control band instead. The old flat 0.5rem dock put
+   every frame's bottom edge across the stick's home (left 24% /
+   top 86% of the ground, centre ~110px above the screen's bottom)
+   and the fire cluster: the drive convicted the Battles window and
+   the Machines panel both standing on the stick — the ground's
+   version of "close it to play," since the stick is the one control
+   that must answer with a window open. 11rem of lift puts a default
+   frame's bottom edge above the stick's reach; the paired
+   max-height cap keeps a tall frame's titlebar (and its − / ×
+   exits) on the screen — the Exit Law rides with the lift. A frame
+   the player dragged/resized himself keeps his geometry (inline
+   styles outrank this rule), exactly as everywhere else. */
+.app-shell[data-ground-mode="on"] .win-frame {
+  bottom: calc(env(safe-area-inset-bottom) + 11rem);
+  max-height: calc(100dvh - env(safe-area-inset-bottom) - 12rem);
+}
+.app-shell[data-ground-mode="on"] .win-tray {
+  bottom: calc(env(safe-area-inset-bottom) + 11rem);
+}
+
+/* ==========================================================================
+   THE COMPACT STANDARD (owner, Nov 12 2026 — from his phone on the
+   Armory: "I don't like the return to your avatar big button like
+   that. I don't know why we have such big buttons. I'm working with
+   a small screen and big buttons everywhere.")
+   --------------------------------------------------------------------------
+   ONE named size law for the shell's and the module pages' action
+   buttons, priced by the player's Display dials like everything
+   else on those surfaces:
+
+     · .btn-std          — an everyday action: at dial 1 it stands
+                           36px tall (min-height 2.25rem), padded
+                           6px × 12px; the label rides the text
+                           dial through the type tokens as always.
+     · .btn-primary-std  — a page's headline door: 40px at dial 1
+                           (min-height 2.5rem), padded 8px × 16px.
+     · .fab-dial         — the floating round doors (Atlas, comms,
+                           Battles): 44px at dial 1, sized by the
+                           --fab-size token so the stack's offsets
+                           in AppShell ride the same number.
+
+   Heights and paddings are calc'd on --hud-s, so a player who
+   steps his HUD scale down steps every button down with it — at
+   0.6 the standard button stands ~22px, the primary ~24px, the
+   FAB ~26px. (The ground HUD, the battle rail and the cockpit keep
+   their own pre-existing max() floors and are NOT priced here —
+   named in the crew checkpoint.) The classes are unlayered on
+   purpose, the .dial-panel precedent: they must win over the size
+   utilities (min-h-tap, py-3, px-5 …) a call site may still carry
+   from the 44/48/56 era, so adopting the standard is one class,
+   not a class-string audit at every site.
+
+   NAMED EXCEPTIONS — buttons that stay big on purpose, by the
+   owner's own rulings: the tutorial's big red Continue (the
+   tutorial-rebuild ruling: a new player's next step is never a
+   hunt); the ribbon's and nav's frame geometry (priced by the
+   Nov 10 dial block with its own floors — the frame is not a
+   button). Everything else on the shell and module pages answers
+   to this standard.
+   ========================================================================== */
+.btn-std {
+  min-height: calc(2.25rem * var(--hud-s, 1));
+  padding-block: calc(0.375rem * var(--hud-s, 1));
+  padding-inline: calc(0.75rem * var(--hud-s, 1));
+}
+.btn-primary-std {
+  min-height: calc(2.5rem * var(--hud-s, 1));
+  padding-block: calc(0.5rem * var(--hud-s, 1));
+  padding-inline: calc(1rem * var(--hud-s, 1));
+}
+.app-shell {
+  --fab-size: calc(2.75rem * var(--hud-s, 1));
+}
+.fab-dial {
+  width: var(--fab-size, 2.75rem);
+  height: var(--fab-size, 2.75rem);
+}
+/* THE STAND CHIP (owner, Nov 12 2026): the presence stand line
+   ("Your avatar stands on … — away N min") rendered RAW over page
+   content buries whatever it crosses — in the owner's Armory shot
+   it sat across a weapon card's stat row, unreadable and in the
+   way. The line now sits in this small backed chip wherever the
+   presence system prints it outside a frame: the floater and the
+   claimed door slots (the Cradle's). One class, one backing, sized
+   by the dials like the buttons it stands beside. The transient
+   ALERTS (the fell line, the poke notices) are NOT chipped — they
+   stay bare text under the TEXT NOT BOXES law, as ruled. */
+.stand-chip {
+  border: 1px solid rgb(255 255 255 / 0.1);
+  background: rgb(0 0 0 / 0.7);
+  border-radius: 0.375rem;
+  padding-block: calc(0.25rem * var(--hud-s, 1));
+  padding-inline: calc(0.5rem * var(--hud-s, 1));
+  backdrop-filter: blur(4px);
+}
+
+/* THE OFFICER POINTS (owner ruling, Nov 13 2026; keeper changed
+   Nov 22 2026): on a directed arrival — and during a show-through —
+   the helm officer rings the real control he is naming: a pulsing
+   amber outline that cannot be missed and never blocks the tap.
+   The class is added/removed by components/tutorial/HelpGuide.tsx;
+   the control itself is untouched. */
+.adjutant-point {
+  outline: 3px solid rgb(251 191 36 / 0.95) !important;
+  outline-offset: 3px;
+  border-radius: 10px;
+  animation: adjutantPointPulse 0.9s ease-in-out infinite;
+  position: relative;
+  z-index: 30;
+}
+@keyframes adjutantPointPulse {
+  0%, 100% { outline-color: rgb(251 191 36 / 0.95); }
+  50% { outline-color: rgb(251 191 36 / 0.35); }
 }

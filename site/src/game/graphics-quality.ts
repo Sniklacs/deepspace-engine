@@ -34,7 +34,14 @@ export interface GraphicsLadderEntry {
   /** Terrain detail overlays (ash motes / ember pulse / vegetation sway). */
   terrainOverlays: "all" | "reduced" | "off";
   shadows: "soft" | "simple" | "off";
-  /** DPR ceiling — the renderer takes min(dprCap, device DPR). */
+  /**
+   * DPR ceiling — the renderer takes min(dprCap, device DPR).
+   * FULL RENDERING RULING (owner, Nov 8 2026): resolution is NOT a
+   * ladder economy. Every rung carries the device-truth ceiling
+   * (2.625); the ladder still trades fx load (particles, explosion
+   * layers, bloom, shadows, shake) but it may never trade pixels —
+   * "the existing settings simply stop offering a blurry game."
+   */
   dprCap: number;
   /** Screen shake amplitude. */
   shake: "full" | "reduced" | "minimal";
@@ -50,7 +57,12 @@ export const GRAPHICS_LADDER: Record<GraphicsLevel, GraphicsLadderEntry> = {
     bloom: "terrain-units",
     terrainOverlays: "all",
     shadows: "soft",
-    dprCap: 2,
+    // 2.625 = the owner's phone class (Galaxy A17: 1080px panel at
+    // 412 CSS px). The old cap of 2 composited every cinematic canvas
+    // up another ~1.31x on that panel — a measured softness source
+    // (graphics re-render, Nov 6 2026). The ladder still scales DOWN
+    // from here for weaker devices; nothing below cinematic changed.
+    dprCap: 2.625,
     shake: "full",
     orbitDust: "animated",
   },
@@ -60,7 +72,9 @@ export const GRAPHICS_LADDER: Record<GraphicsLevel, GraphicsLadderEntry> = {
     bloom: "units",
     terrainOverlays: "reduced",
     shadows: "simple",
-    dprCap: 1.5,
+    // FULL RENDERING (Nov 8 2026): was 1.5 — a resolution trade the
+    // owner's ruling strikes. Fx economies above stay as they are.
+    dprCap: 2.625,
     shake: "reduced",
     orbitDust: "fewer",
   },
@@ -70,7 +84,9 @@ export const GRAPHICS_LADDER: Record<GraphicsLevel, GraphicsLadderEntry> = {
     bloom: "off",
     terrainOverlays: "off",
     shadows: "off",
-    dprCap: 1,
+    // FULL RENDERING (Nov 8 2026): was 1 — the blurriest offer in
+    // the settings. Struck by the same ruling; see balanced.
+    dprCap: 2.625,
     shake: "minimal",
     orbitDust: "static",
   },
@@ -178,6 +194,75 @@ export function effectiveDpr(
   level: GraphicsLevel = resolveGraphicsLevel(),
 ): number {
   return Math.min(GRAPHICS_LADDER[level].dprCap, Math.max(1, deviceDpr));
+}
+
+// ---- THE PIXEL BUDGET (owner ruling, Nov 9 2026) ---------------------------
+//
+// "Cut back to point eight million pixels" — then, the same evening,
+// "let's cut back to point six million" — then, the next morning,
+// "cut graphics back to point four million" (Nov 10 2026) — then, that
+// evening, "you're going to have to go back to 0.38 million" (Nov 10
+// 2026, on the live call, after flying the 0.4M build). The owner's
+// tune-backwards from the FULL RENDERING control (Nov 8 2026), ruled
+// after his T90 tablet locked up and crashed at full render on TEST:
+// the Nov 8 proving method working as designed (ship full power, let
+// real hardware grade it, tune backwards from the evidence — in the
+// open, by his word).
+//
+// THE LAW: every big scene canvas renders to a TOTAL PIXEL BUDGET of
+// 380,000 pixels. (Ruled 800,000 first, cut to 600,000 the same evening
+// — Nov 9 2026 — then cut to 400,000 the next morning, Nov 10 2026, in
+// the owner's own words: "cut graphics back to point four million" —
+// then cut to 380,000 that evening: "go back to 0.38 million".)
+// One number for every device — it is NOT the old perf
+// adapter (no fps governor, nothing adapts at runtime; the budget is
+// fixed law) and NOT a per-device guess: a small screen spends the same
+// total at higher density, a big tablet spreads it thinner, because
+// total pixels is what the GPU chews. The ladder still cannot trade
+// resolution: the budget binds BENEATH the ladder/device ceiling at
+// every canvas sizing site, so no rung can raise a canvas above it —
+// and the top rung (where the default lands) spends the full budget.
+//
+// Full rendering remains the baseline every tweak is measured against;
+// this budget is his amendment to it, in the open — never a silent
+// re-cap.
+
+/** The total pixel budget for a big scene canvas (owner: 800,000 as
+ *  first ruled Nov 9 2026, amended to 600,000 the same evening, then
+ *  to 400,000 on Nov 10 2026 — "cut graphics back to point four" —
+ *  then to 380,000 that evening: "go back to 0.38 million" — then to
+ *  300,000 on Nov 15 2026, the owner's word on a live walk: still
+ *  crashing out on the Galaxy A17 in a ground fight — "take them
+ *  down to point three"). */
+export const RENDER_PIXEL_BUDGET = 300_000;
+
+/**
+ * The render scale at which a cssW × cssH canvas exactly fills the
+ * pixel budget. Above the device DPR on small screens (the budget
+ * there is not the binding constraint — the device is).
+ */
+export function budgetScale(cssW: number, cssH: number): number {
+  const area = Math.max(1, cssW) * Math.max(1, cssH);
+  return Math.sqrt(RENDER_PIXEL_BUDGET / area);
+}
+
+/**
+ * The scale a big scene canvas renders at: the device truth — the
+ * lesser of the site's standing ceiling (the device-truth ceiling
+ * 2.625, or the raw device DPR where a surface never carried one) and
+ * the device DPR itself — bound by the PIXEL BUDGET. The budget never
+ * upscales past the device: on a screen whose CSS area is under the
+ * budget at full DPR, the budget scale exceeds the device DPR and the
+ * device wins.
+ */
+export function renderScale(
+  cssW: number,
+  cssH: number,
+  deviceDpr: number,
+  ceiling: number = deviceDpr,
+): number {
+  const dev = Math.max(1, deviceDpr);
+  return Math.min(ceiling, dev, budgetScale(cssW, cssH));
 }
 
 /**

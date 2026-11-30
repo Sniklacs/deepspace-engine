@@ -15,12 +15,15 @@
 // - Lose it to someone else: you keep your main colony; you lose what's at
 //   the sub colony. The taker gets it at THEIR research/build level.
 import type { GameState } from "./types";
+import { noteMilestoneEvent } from "./milestones";
+import { cradleTierOf, subColonyCap } from "./building-tiers";
 import { colonyKey, ensureWorldMap, type KnownColony } from "./worldmap";
 import { WORLD_CONFIG_PUBLIC } from "./world-config";
 import { sendMail } from "./mailbox";
 import {
   addCohort,
   emptyRoster,
+  emptyTroopHome,
   enqueueMuster,
   isTroopType,
   musterCost,
@@ -28,10 +31,13 @@ import {
   removeTroopsNewestFirst,
   rosterByType,
   rosterCount,
+  TROOP_TYPES,
+  type MercenaryBand,
   type MusterOrder,
   type TroopRoster,
   type TroopType,
 } from "./war/troops";
+import { ensureKitty, kittyCredit, kittyDebit } from "./subcolony-kitty";
 
 /** 24 hours: get the supplies there, get everything running. */
 export const SUBCOLONY_SETUP_MS = 24 * 3600_000;
@@ -73,6 +79,29 @@ export interface SubColonyClaim {
   /** The nextUpkeepDue value we already mailed an upkeep warning about.
    *  Prevents spamming the inbox every advance() while overdue. */
   upkeepMailedFor?: number;
+  /** DEFECTION CLOCK (owner, Nov 4 2026): the first due date the kitty
+   *  could NOT pay — the garrison has been hungry since this stamp.
+   *  Cleared the moment a payment lands. When now − hungrySince passes
+   *  SUBCOLONY_DEFECTION_GRACE_MS, the garrison defects. */
+  hungrySince?: number | null;
+}
+
+/**
+ * DEFECTION GRACE (owner, Nov 4 2026 — OWNER PENCIL, placeholder):
+ * how long a garrison stays hungry before it walks. One full day past
+ * the first unpaid due date: the owner gets the hungry warning on day
+ * one and has a day to ship; the colony-collapse clock (due + 48h)
+ * still stands behind it — the troops walk first, the place dies
+ * second. Hans rules the real number.
+ */
+export const SUBCOLONY_DEFECTION_GRACE_MS = 24 * 3600_000;
+
+/** A defection, ledgered on the place it walked away from: when, how
+ *  many, of what kinds. The owner reads the place's history here. */
+export interface SubColonyDefection {
+  at: number;
+  total: number;
+  byType: Partial<Record<TroopType, number>>;
 }
 
 /** True when the colony is a husk that nobody has claimed. */
@@ -145,6 +174,20 @@ export function claimHusk(
   if (colony.status !== "husk") {
     return { ok: false, error: "Only husks can be claimed as sub colonies." };
   }
+  // BUILDING TIERS (design/building-tiers.md §4): how many sub
+  // colonies a colony may hold rides the Cradle's ladder (carrier
+  // switch in building-tiers.ts — TIER_CONFIG.subColonyCapCarrier);
+  // banner-won height adds on top of the tier's floor. Colonies held
+  // ABOVE a cap (a season's winnings, a ruling change) are never
+  // taken — the cap refuses NEW claims only.
+  const cap = subColonyCap(state);
+  const held = Object.values(wm.known).filter((c) => c.subClaim?.claimedBy === myColonyId(state)).length;
+  if (held >= cap) {
+    return {
+      ok: false,
+      error: `Your Cradle (Tier ${cradleTierOf(state)}) supports ${cap} sub ${cap === 1 ? "colony" : "colonies"} — you hold ${held}. Raise the Cradle to hold more.`,
+    };
+  }
   // PLANET-LOCKED (owner 2026-10-03): sub colonies live on your own world
   // only. No off-world sub colonies — this is the incentive to clean up your
   // own map, and it keeps other worlds from raiding your subs.
@@ -197,6 +240,7 @@ export function resolveSubColonies(state: GameState, now: number = Date.now()): 
   const wm = ensureWorldMap(state, now);
   let resolved = 0;
   for (const colony of Object.values(wm.known)) {
+    if (!colony || typeof colony !== "object") continue; // SCAR GUARD (Nov 23 2026): not a colony record
     if (
       colony.status === "setting_up" &&
       colony.subClaim &&
@@ -208,7 +252,16 @@ export function resolveSubColonies(state: GameState, now: number = Date.now()): 
       colony.ownerName = colony.subClaim.claimedByName;
       // First upkeep shipment due 24h after going live.
       colony.subClaim.nextUpkeepDue = now + SUBCOLONY_SETUP_MS;
+      // THE KITTY (Nov 4 2026): the place opens with its own pool —
+      // empty until the first shipment lands in it.
+      ensureKitty(colony);
       resolved++;
+      // MILESTONE (Nov 6 2026): a sub-colony RAISED — the status flip
+      // is the exactly-once point, and a setting_up record exists only
+      // on the claimer's own map (guarded anyway: only own claims count).
+      if (colony.subClaim.claimedBy === (state.gameId ?? "")) {
+        noteMilestoneEvent(state, "subColoniesRaised");
+      }
       // Mailbox: your sub colony is ready (owner 2026-10-03).
       sendMail(state, {
         from: "system",
@@ -232,6 +285,7 @@ export function mailOverdueUpkeep(state: GameState, now: number = Date.now()): n
   const wm = ensureWorldMap(state, now);
   let mailed = 0;
   for (const colony of Object.values(wm.known)) {
+    if (!colony || typeof colony !== "object") continue; // SCAR GUARD (Nov 23 2026): not a colony record
     const claim = colony.subClaim;
     if (colony.status !== "sub_colony" || !claim?.nextUpkeepDue) continue;
     if (now < claim.nextUpkeepDue) continue;
@@ -252,7 +306,15 @@ export function mailOverdueUpkeep(state: GameState, now: number = Date.now()): n
 
 /**
  * Ship a 1,000-supply upkeep shipment to an active sub colony.
- * Deducts supplies from the main colony, pushes nextUpkeepDue forward 24h.
+ * Deducts supplies from the main colony (the parent pays — Hans's
+ * Oct 3 2026 build) and the shipment LANDS IN THE KITTY (Nov 4 2026):
+ * the pool at the place, which the garrison's upkeep draws and the
+ * turrets eat from. The due date is NOT pushed here anymore — the
+ * kitty settle pass (below) owns due-date movement: it draws each
+ * due day's upkeep out of the kitty and pushes the date per paid
+ * day, so a shipment reads in the ledger as what it is (inflow) and
+ * upkeep as what it is (outflow), never the two smeared into one
+ * date push. One writer for the clock, one ledger for the money.
  */
 export function shipSubColonySupplies(
   state: GameState,
@@ -276,11 +338,139 @@ export function shipSubColonySupplies(
     };
   }
   state.resources.supplies = (state.resources.supplies ?? 0) - SUBCOLONY_UPKEEP_PER_DAY;
-  // Next shipment due 24h from now (or 24h after the missed deadline,
-  // whichever is later — no banking free days by being late).
-  const base = Math.max(now, colony.subClaim.nextUpkeepDue ?? now);
-  colony.subClaim.nextUpkeepDue = base + SUBCOLONY_SETUP_MS;
+  kittyCredit(colony, SUBCOLONY_UPKEEP_PER_DAY, "shipment", now);
   return { ok: true };
+}
+
+/**
+ * THE KITTY SETTLE — the garrison's daily upkeep, drawn from the
+ * kitty (Nov 4 2026: "the kitty has to feed soldiers"). For every one
+ * of MY active sub colonies whose upkeep is due, draw 1,000 from its
+ * kitty per elapsed due day (ledger line "upkeep", stamped at the
+ * day it pays for), pushing nextUpkeepDue forward 24h per paid day —
+ * offline weeks settle day by day, exact to the unit. The first due
+ * day the kitty cannot cover stops the settle for that colony: the
+ * due date stays in the past and the EXISTING starve clock
+ * (SUBCOLONY_STARVE_MS past that due date) is the hunger clock —
+ * one clock, no second one. Returns the number of upkeep days paid.
+ * Called from advance() before the overdue mail and the starve
+ * resolver, and from inside resolveStarvedSubColonies so a direct
+ * call there still gives the kitty its chance to pay.
+ */
+export function settleSubColonyKittyUpkeep(state: GameState, now: number = Date.now()): number {
+  const wm = ensureWorldMap(state, now);
+  const me = myColonyId(state);
+  let paid = 0;
+  for (const colony of Object.values(wm.known)) {
+    if (!colony || typeof colony !== "object") continue; // SCAR GUARD (Nov 23 2026): not a colony record
+    const claim = colony.subClaim;
+    if (colony.status !== "sub_colony" || !claim?.nextUpkeepDue) continue;
+    if (claim.claimedBy !== me) continue;
+    while (claim.nextUpkeepDue <= now) {
+      if (!kittyDebit(colony, SUBCOLONY_UPKEEP_PER_DAY, "upkeep", claim.nextUpkeepDue)) break;
+      claim.nextUpkeepDue += SUBCOLONY_SETUP_MS;
+      paid++;
+    }
+    // DEFECTION CLOCK (owner, Nov 4 2026): caught up = fed (the clock
+    // clears); still behind = hungry since the first unpaid due date.
+    claim.hungrySince = claim.nextUpkeepDue > now ? null : (claim.hungrySince ?? claim.nextUpkeepDue);
+  }
+  return paid;
+}
+
+/**
+ * THE FEED OUTLOOK — the spelled-out risk read (owner, Nov 4 2026):
+ * how many days of upkeep the kitty still covers, whether the
+ * garrison is already hungry, and the exact moment it defects if
+ * nobody ships. Every warning surface (Cradle card, the place's
+ * bench) reads THIS — one truth, no drift.
+ */
+export function subColonyFeedOutlook(
+  colony: KnownColony,
+): { balance: number; daysLeft: number; hungrySince: number | null; defectAt: number | null } {
+  const balance = colony.subKitty?.balance ?? 0;
+  const hungrySince = colony.subClaim?.hungrySince ?? null;
+  return {
+    balance,
+    daysLeft: Math.floor(balance / SUBCOLONY_UPKEEP_PER_DAY),
+    hungrySince,
+    defectAt: hungrySince != null ? hungrySince + SUBCOLONY_DEFECTION_GRACE_MS : null,
+  };
+}
+
+/**
+ * UNFED TROOPS BECOME MERCENARIES (owner, Nov 4 2026): "If those
+ * troops aren't fed, they're gonna become mercenaries."
+ *
+ * A garrison whose kitty could not pay its upkeep goes hungry
+ * (hungrySince, stamped by the settle). Past the grace, the WHOLE
+ * garrison walks: its cohorts become a MercenaryBand in the server's
+ * existing deserter pool (state.troops.bands — the same pool the
+ * home hunger system feeds; hireable by anyone there, the wider
+ * mercenary economy is NOT this build's scope), the defection is
+ * ledgered on the place (subDefections: date + headcount by kind),
+ * and the owner is mailed. Loyalty is fed, not assumed.
+ *
+ * Runs inside advance() after the settle, and from the head of
+ * resolveStarvedSubColonies so the troops always walk BEFORE the
+ * place itself collapses (due + 48h) — they defect from a living
+ * colony, they don't die with a dead one. Returns troops defected.
+ */
+export function resolveSubColonyDefections(state: GameState, now: number = Date.now()): number {
+  const wm = ensureWorldMap(state, now);
+  const me = myColonyId(state);
+  let defected = 0;
+  for (const colony of Object.values(wm.known)) {
+    if (!colony || typeof colony !== "object") continue; // SCAR GUARD (Nov 23 2026): not a colony record
+    const claim = colony.subClaim;
+    if (colony.status !== "sub_colony" || !claim?.hungrySince) continue;
+    if (claim.claimedBy !== me) continue;
+    if (now - claim.hungrySince < SUBCOLONY_DEFECTION_GRACE_MS) continue;
+    const total = colony.subTroops ? rosterCount(colony.subTroops) : 0;
+    if (total <= 0) continue;
+    if (!state.troops) {
+      state.troops = { home: emptyTroopHome(now), bands: [], history: [] };
+    }
+    const fullByType = rosterByType(colony.subTroops!);
+    // The ledger names only the kinds that actually walked.
+    const byType: Partial<Record<TroopType, number>> = {};
+    for (const tp of TROOP_TYPES) if ((fullByType[tp] ?? 0) > 0) byType[tp] = fullByType[tp];
+    const veteransByType = new Map<TroopType, number>();
+    for (const c of colony.subTroops!.cohorts) {
+      veteransByType.set(c.type, (veteransByType.get(c.type) ?? 0) + (c.veterans ?? 0));
+    }
+    const band: MercenaryBand = {
+      id: `band-${++state.troops.home.seq}`,
+      serverId: colony.serverId,
+      sourceColony: colony.ownerName || colony.id,
+      cohorts: TROOP_TYPES.filter((tp) => (byType[tp] ?? 0) > 0).map((tp) => ({
+        type: tp,
+        count: byType[tp]!,
+        veterans: veteransByType.get(tp) ?? 0,
+      })),
+      createdAt: now,
+    };
+    state.troops.bands.push(band);
+    colony.subTroops = emptyRoster();
+    colony.subDefections = [
+      ...(colony.subDefections ?? []),
+      { at: now, total, byType },
+    ].slice(-10);
+    defected += total;
+    const name = colony.ownerName || "sub colony";
+    sendMail(state, {
+      from: "system",
+      subject: `Garrison defected: ${name}`,
+      body:
+        `${total} troops at "${name}" went unfed too long and walked — they are mercenaries now, ` +
+        `in the wild on this server, hireable by anyone with the supplies. The place still stands; ` +
+        `ship supplies to its kitty and muster a new garrison, or lose the colony next.`,
+      category: "alert",
+      sentAt: now,
+      goTo: { tab: "world", label: "View world map" },
+    });
+  }
+  return defected;
 }
 
 /** Milliseconds until the next upkeep shipment is due (negative when overdue). */
@@ -443,10 +633,13 @@ export function resolveSubColonyMusters(state: GameState, now: number = Date.now
   const wm = ensureWorldMap(state, now);
   let resolved = 0;
   for (const colony of Object.values(wm.known)) {
+    if (!colony || typeof colony !== "object") continue; // SCAR GUARD (Nov 23 2026): not a colony record
     if (colony.status !== "sub_colony" || !colony.subMusterQueue?.length) continue;
-    const done = colony.subMusterQueue.filter((o) => o.completesAt <= now);
+    // SCAR GUARD (Nov 23 2026): a non-record order never completes and
+    // is filtered out of the queue by the second pass below.
+    const done = colony.subMusterQueue.filter((o) => !!o && typeof o === "object" && o.completesAt <= now);
     if (done.length === 0) continue;
-    colony.subMusterQueue = colony.subMusterQueue.filter((o) => o.completesAt > now);
+    colony.subMusterQueue = colony.subMusterQueue.filter((o) => !!o && typeof o === "object" && o.completesAt > now);
     if (!colony.subTroops) colony.subTroops = emptyRoster();
     for (const o of done) {
       addCohort(colony.subTroops, o.type, o.count, o.completesAt);
@@ -464,9 +657,18 @@ export function resolveSubColonyMusters(state: GameState, now: number = Date.now
  * Call from the game loop after resolveSubColonies().
  */
 export function resolveStarvedSubColonies(state: GameState, now: number = Date.now()): number {
+  // THE KITTY PAYS FIRST (Nov 4 2026): a colony whose pool covers its
+  // due upkeep never collapses — the settle draws it and the clock
+  // moves. Only a kitty that cannot pay leaves the due date past due,
+  // and only then does the 48h starve clock below bite.
+  settleSubColonyKittyUpkeep(state, now);
+  // The garrison walks BEFORE the place dies (Nov 4 2026): defection
+  // (due + grace) precedes collapse (due + 48h) on the same clock.
+  resolveSubColonyDefections(state, now);
   const wm = ensureWorldMap(state, now);
   let collapsed = 0;
   for (const colony of Object.values(wm.known)) {
+    if (!colony || typeof colony !== "object") continue; // SCAR GUARD (Nov 23 2026): not a colony record
     const claim = colony.subClaim;
     if (colony.status !== "sub_colony" || !claim?.nextUpkeepDue) continue;
     if (now < claim.nextUpkeepDue + SUBCOLONY_STARVE_MS) continue;
@@ -475,6 +677,11 @@ export function resolveStarvedSubColonies(state: GameState, now: number = Date.n
     colony.subClaim = null;
     colony.subTroops = null;
     colony.subMusterQueue = null;
+    // The place dies with the claim (Nov 4 2026): its pool and its
+    // ground are gone with everything else that was stationed there.
+    colony.subKitty = null;
+    colony.subSection = null;
+    colony.subDefections = null;
     colony.ownerName = "Unknown";
     collapsed++;
     sendMail(state, {
@@ -525,6 +732,13 @@ export function seizeSubColony(
   };
   colony.subTroops = emptyRoster();
   colony.subMusterQueue = [];
+  // The taker starts bare (Nov 4 2026): the old holder's kitty and
+  // ground do not change hands — the section re-seeds under the new
+  // claim on the next advance, the kitty opens empty for its first
+  // shipment.
+  colony.subKitty = null;
+  colony.subSection = null;
+  colony.subDefections = null;
   colony.ownerName = takerName;
   sendMail(state, {
     from: "system",

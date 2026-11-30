@@ -12,10 +12,23 @@
 // touches the alliance store (alliances.md §9).
 
 import type { GameState } from "../types";
+import { ensureShipyard } from "../shipyard";
+import {
+  BUILDING_NAMES,
+  TIER_CONFIG,
+  allianceTierLedger,
+  hallTierOf,
+  kittyCapacity,
+  shipFactoryTierOf,
+  type AllianceBuildingId,
+} from "../building-tiers";
 import type { ShipyardState } from "../shipyard";
 import { sendMail } from "../mailbox";
 import type { ArenaBout, ArenaChallenge } from "./arena";
 import { commitRosterWeight, rosterForCommit, stampRosterSegment } from "./roster-commit";
+import { accrueBattleXpToRoster, battleXpPerSurvivor } from "./troop-xp";
+import { barracksClimbMultiplier } from "./barracks-hero";
+import { applyWoundsPlan, planWoundsForRoster } from "./wounds";
 import type { Battle, BattleSide, CommittedForce } from "./war-types";
 import type { Rally, RallyPledge } from "./rallies";
 import {
@@ -46,8 +59,6 @@ export const ALLIANCE_CONFIG = {
   officerCap: 5,
   /** Founding cost — enough to mean it, cheap enough to not gate it. */
   foundSuppliesCost: 500,
-  /** Any colony at Cradle Tier 2+ may found. */
-  foundCradleTier: 2,
   /** Help ticks: this many per colony per server day. */
   helpPerDay: 5,
   /** Tick size by HELPER's Cradle tier (minutes shaved off a build/research
@@ -65,7 +76,7 @@ export type AllianceRole = "leader" | "officer" | "member";
  * the leader grants it when the recruit is ready). Extensible: add new
  * flags to this union; memberPermissions() is the single check.
  */
-export type AlliancePermission = "doctrines";
+export type AlliancePermission = "doctrines" | "diplomacy";
 
 /** Default permissions for a fresh member — doctrines OFF by default. */
 export const DEFAULT_MEMBER_PERMISSIONS: readonly AlliancePermission[] = [];
@@ -129,6 +140,11 @@ export interface MemberServiceRecord {
   battles: number;
   /** supplies donated to the alliance cause */
   donated: number;
+  /** RALLY BONUS (owner, Nov 11 2026): contribution points earned by
+   *  MAKING THE JUMP with a muster rally — the organization pays, and it
+   *  pays for showing up, not for signing the roster. Optional: records
+   *  written before the rally system simply lack it (reads as 0). */
+  rallyBonus?: number;
 }
 
 export function emptyServiceRecord(): MemberServiceRecord {
@@ -146,7 +162,7 @@ export function serviceOf(m: Pick<AllianceMember, "service">): MemberServiceReco
  */
 export function memberContribution(m: Pick<AllianceMember, "service">): number {
   const s = serviceOf(m);
-  return s.troopsLost + s.donated;
+  return s.troopsLost + s.donated + (s.rallyBonus ?? 0);
 }
 
 /**
@@ -206,7 +222,7 @@ export function memberPermissions(a: Alliance, colonyId: string): AlliancePermis
   const m = a.members.find((x) => x.colonyId === colonyId);
   if (!m) return [];
   if (m.role === "leader" || m.role === "officer") {
-    return ["doctrines"];
+    return ["doctrines", "diplomacy"];
   }
   return m.permissions ?? [...DEFAULT_MEMBER_PERMISSIONS];
 }
@@ -271,6 +287,23 @@ export interface Alliance {
    *  that auto-flows to the shipyard stockpile. Set by leader/officers.
    *  Defaults to 0 (pure voluntary donations). */
   titheRate?: number;
+  /** HIVE TEMPLATE STAMP (Wave 5 — World + Hives, owner-approved
+   *  answer Q5, Nov 9 2026): the formation an officer has stamped as
+   *  this band's ADVICE — where the geometry wants each member to
+   *  stand, read by game/hive-templates.ts. Advice only, forever:
+   *  no placement is ever forced, reserved, or refused by a stamp
+   *  (Q1 is law — free roam). Absent/null = no template stamped.
+   *  Written only by leader/officers (stampHiveTemplate); rides this
+   *  record's version convergence like every alliance write. */
+  hiveStamp?: {
+    formationId: string;
+    anchorCol: number;
+    anchorRow: number;
+    /** Quarter-turns clockwise, 0–3. */
+    rotation: number;
+    stampedBy: string;
+    stampedAt: number;
+  } | null;
   /** Monotonic mutation counter. Every write goes through the canonical
    *  record on the founder's account; mirrors converge by taking the
    *  highest-version copy (sync-alliance). */
@@ -278,6 +311,22 @@ export interface Alliance {
   /** The alliance ship factory (design/abandoned-colonies-world-map.md).
    *  Warships are built here; build speed scales with active contributors. */
   shipyard?: ShipyardState;
+  /** BUILDING TIERS (design/building-tiers.md §14): the Alliance
+   *  Hall's own tier (1–5; absent on pre-tiers records = 1). The Ship
+   *  Factory's tier IS shipyard.level — the field that already
+   *  existed; only its READERS were missing. Tier builds in flight
+   *  live beside their house; readers fold elapsed jobs in
+   *  (hallTierNow / shipFactoryTierNow in building-tiers.ts). These
+   *  houses belong to the BAND — no Cradle trunk rule binds them. */
+  hallTier?: number;
+  hallTierBuild?: import("../building-tiers").TierBuildJob | null;
+  shipTierBuild?: import("../building-tiers").TierBuildJob | null;
+  /** THE KITTY (owner 2026-10-16): the war band's shared supply purse.
+   *  Any member can put supplies in; the LEADER alone can award them out.
+   *  Balance + ledger live on this canonical record, so the money is
+   *  accounted on the founder's account and fans out to every mirror with
+   *  sync-alliance — the ledger is the trust book. */
+  kitty?: AllianceKitty;
   /** The war band's reverb feed (owner 2026-10-04): chronological activity —
    *  joins, leaves, kicks, promotions, donations, ship builds, rallies,
    *  policy changes. Newest first, capped at ALLIANCE_ACTIVITY_CAP. Fans
@@ -413,6 +462,9 @@ export type AllianceActivityKind =
   | "demoted"
   | "leadership"
   | "donated"
+  | "kitty-contributed"
+  | "kitty-granted"
+  | "kitty-distributed"
   | "ship-built"
   | "rally-called"
   | "rally-launched"
@@ -420,6 +472,7 @@ export type AllianceActivityKind =
   | "rally-cancelled"
   | "policy"
   | "tithe"
+  | "tier-raised"
   | "sacrifice";
 
 export interface AllianceActivityEntry {
@@ -463,6 +516,437 @@ export function logAllianceActivity(
 export function allianceActivity(a: Alliance): AllianceActivityEntry[] {
   if (!Array.isArray(a.activity)) a.activity = [];
   return a.activity;
+}
+
+// ---------------------------------------------------------------------------
+// THE KITTY — the war band's shared purse (owner 2026-10-16).
+//
+// "When you join alliance there's got to be a kitty, like an overflow of
+// supplies that can be divvied up to anybody per the owner or the leader
+// of the alliance — awards, rewards, if somebody's trying to do something
+// and grow, a leader can dip into the kitty and give anybody rewards."
+//
+// The purse lives on the CANONICAL alliance record (the founder's account —
+// the same home as every alliance write; the api layer routes kitty
+// mutations through canonicalAllianceTx, serialized on that account). A
+// balance kept on a member's mirror would be a rumor; the canonical
+// balance is the money. Contributions debit the giver's own stockpile in
+// the same server request that credits the purse here; awards debit the
+// purse here and the api layer credits the recipient's own save, so the
+// supplies land whether or not the recipient is online.
+//
+// Every movement writes a ledger line — who, how much, when — and the
+// ledger rides the record to every mirror. The whole war band can audit
+// the book: that visibility is the abuse control on the leader's
+// discretion, by design.
+// ---------------------------------------------------------------------------
+
+/** One line of the kitty book. Newest first on the record. */
+export interface KittyLedgerEntry {
+  id: string;
+  at: number;
+  kind: "contribution" | "grant" | "grant-returned" | "distribution";
+  /** The member who gave (contribution) or received (grant). */
+  colonyId: string;
+  colonyName: string;
+  /** Awards: the leader who made them. */
+  byColonyId?: string;
+  byColonyName?: string;
+  amount: number;
+  /** The leader's stated reason for an award, when they wrote one. */
+  note?: string;
+}
+
+/** How the kitty pays out on its own (owner 2026-10-21): the leader sets a
+ *  standing rule and the purse divides itself — no leader online needed. */
+export type KittyDistributionMode = "daily" | "weekly" | "none" | "manual";
+/** Who a run pays: everybody, the officers, or the leader's picked list. */
+export type KittyDistributionScope = "all" | "officers" | "list";
+
+export interface KittyDistributionSettings {
+  mode: KittyDistributionMode;
+  /** % of the kitty balance paid out per run (1–100). */
+  percent: number;
+  scope: KittyDistributionScope;
+  /** Scope "list": the colonyIds the leader picked. */
+  recipientIds: string[];
+  /** When the last auto run fired (ms). Absent = never ran. The stamp is
+   *  what makes a period's run happen exactly once: it's written under
+   *  the canonical record's lock, in the same mutation as the payout. */
+  lastRunAt?: number;
+  /** One-line account of the last run, for the panel and the book. */
+  lastRunNote?: string;
+}
+
+export interface AllianceKitty {
+  supplies: number;
+  ledger: KittyLedgerEntry[];
+  /** Standing auto-distribution rule. Absent on pre-2026-10-21 records —
+   *  reads as MANUAL (today's leader-awards-only behavior) until set. */
+  distribution?: KittyDistributionSettings;
+}
+
+/** The book keeps the season's lines; only past this cap do old lines
+ *  scroll off (the reverb feed's 200, widened — money history matters). */
+export const KITTY_LEDGER_CAP = 500;
+
+let kittySeq = 0;
+
+/** Migration-safe accessor (pre-kitty records read as an empty purse). */
+export function ensureKitty(a: Alliance): AllianceKitty {
+  if (!a.kitty || typeof a.kitty !== "object") a.kitty = { supplies: 0, ledger: [] };
+  if (typeof a.kitty.supplies !== "number" || !(a.kitty.supplies >= 0)) a.kitty.supplies = 0;
+  if (!Array.isArray(a.kitty.ledger)) a.kitty.ledger = [];
+  kittyDistribution(a.kitty);
+  return a.kitty;
+}
+
+/** The standing distribution rule, normalized in place. Default MANUAL:
+ *  a band that never touches the settings keeps the exact behavior it
+ *  has always had — the leader awards by hand, nothing fires on its own. */
+export function kittyDistribution(k: AllianceKitty): KittyDistributionSettings {
+  const raw = (k.distribution ?? {}) as Partial<KittyDistributionSettings>;
+  const modes: KittyDistributionMode[] = ["daily", "weekly", "none", "manual"];
+  const scopes: KittyDistributionScope[] = ["all", "officers", "list"];
+  const pct = Math.trunc(typeof raw.percent === "number" ? raw.percent : 10);
+  const d: KittyDistributionSettings = {
+    mode: modes.includes(raw.mode as KittyDistributionMode) ? (raw.mode as KittyDistributionMode) : "manual",
+    percent: Math.min(100, Math.max(1, pct || 10)),
+    scope: scopes.includes(raw.scope as KittyDistributionScope) ? (raw.scope as KittyDistributionScope) : "all",
+    recipientIds: Array.isArray(raw.recipientIds) ? [...new Set(raw.recipientIds.filter((x) => typeof x === "string"))] : [],
+    ...(typeof raw.lastRunAt === "number" && raw.lastRunAt > 0 ? { lastRunAt: raw.lastRunAt } : {}),
+    ...(typeof raw.lastRunNote === "string" && raw.lastRunNote ? { lastRunNote: raw.lastRunNote } : {}),
+  };
+  k.distribution = d;
+  return d;
+}
+
+/** The band's standing rule (pure read shape; normalizes the record). */
+export function kittyDistributionSettings(a: Alliance): KittyDistributionSettings {
+  return kittyDistribution(ensureKitty(a));
+}
+
+/** What's in the purse right now (pure read). */
+export function kittyBalance(a: Alliance): number {
+  return ensureKitty(a).supplies;
+}
+
+/** The book, newest first (pure read). */
+export function kittyLedger(a: Alliance): KittyLedgerEntry[] {
+  return ensureKitty(a).ledger;
+}
+
+function logKitty(a: Alliance, entry: Omit<KittyLedgerEntry, "id">): KittyLedgerEntry {
+  const k = ensureKitty(a);
+  kittySeq += 1;
+  const e: KittyLedgerEntry = {
+    ...entry,
+    id: `kit-${entry.at.toString(36)}-${kittySeq.toString(36)}`,
+  };
+  k.ledger.unshift(e);
+  if (k.ledger.length > KITTY_LEDGER_CAP) k.ledger.length = KITTY_LEDGER_CAP;
+  return e;
+}
+
+/** Amounts are positive whole supplies everywhere in the kitty. */
+function kittyAmount(amount: number): number {
+  return Math.max(0, Math.trunc(amount) || 0);
+}
+
+/**
+ * A member puts supplies INTO the kitty (canonical record). The api layer
+ * debits the member's own stockpile in the same request — this credits the
+ * purse and writes the book. Giving counts on the member's service record,
+ * like every gift to the cause (memberContribution reads it).
+ */
+export function contributeToKitty(
+  state: GameState,
+  allianceId: string,
+  member: { colonyId: string; colonyName: string },
+  amount: number,
+  now: number,
+): AllianceResult<KittyLedgerEntry> {
+  const a = allianceStore(state)[allianceId];
+  if (!a) return { ok: false, error: "That alliance doesn't exist." };
+  const m = a.members.find((x) => x.colonyId === member.colonyId);
+  if (!m) return { ok: false, error: "Only members can fill the kitty." };
+  const amt = kittyAmount(amount);
+  if (amt <= 0) return { ok: false, error: "Put something in — a positive number of supplies." };
+  // BUILDING TIERS (§14): the kitty is a purse with walls — the Hall's
+  // tier sets its capacity. A purse already over a cap (a ruling
+  // change) is never drained; new giving past the cap is refused.
+  const cap = kittyCapacity(a);
+  const heldSupplies = ensureKitty(a).supplies;
+  if (heldSupplies + amt > cap) {
+    return {
+      ok: false,
+      error: `The kitty holds ${heldSupplies.toLocaleString()} of ${cap.toLocaleString()} supplies — the Hall's tier sets the purse's size. Raise the Alliance Hall to hold more.`,
+    };
+  }
+  const k = ensureKitty(a);
+  k.supplies += amt;
+  const s = serviceOf(m);
+  s.donated += amt;
+  m.service = s;
+  const entry = logKitty(a, {
+    at: now,
+    kind: "contribution",
+    colonyId: m.colonyId,
+    colonyName: m.colonyName,
+    amount: amt,
+  });
+  logAllianceActivity(a, "kitty-contributed", `🐷 ${m.colonyName} put ${amt.toLocaleString()} 📦 into the kitty.`, {
+    byColonyId: m.colonyId,
+    byColonyName: m.colonyName,
+    at: now,
+  });
+  touchAlliance(a);
+  syncAllianceTo(state, a);
+  return { ok: true, value: entry };
+}
+
+/** The book line + purse debit of one award, shared by the leader's hand
+ *  awards and auto-distribution runs so a grant reads identically in the
+ *  Kitty Book however it was made. Validation is the caller's job; this
+ *  assumes the award is lawful and the purse covers it. No activity-feed
+ *  line, no mirror sync — the caller owns those (a run writes ONE summary
+ *  line for all its grants, not one per member). */
+function writeKittyGrant(
+  a: Alliance,
+  by: AllianceMember | undefined,
+  target: AllianceMember,
+  amt: number,
+  now: number,
+  note?: string,
+): KittyLedgerEntry {
+  const k = ensureKitty(a);
+  k.supplies -= amt;
+  return logKitty(a, {
+    at: now,
+    kind: "grant",
+    colonyId: target.colonyId,
+    colonyName: target.colonyName,
+    ...(by ? { byColonyId: by.colonyId, byColonyName: by.colonyName } : {}),
+    amount: amt,
+    ...(note && note.trim() ? { note: note.trim().slice(0, 120) } : {}),
+  });
+}
+
+/**
+ * The LEADER awards supplies FROM the kitty to a member (canonical
+ * record). Leader-only is enforced HERE, on the canonical record under
+ * the founder account's lock — never trusted to the caller's UI. The api
+ * layer credits the recipient's own stockpile after this returns ok; if
+ * that credit proves impossible, the award returns via returnKittyGrant.
+ */
+export function grantFromKitty(
+  state: GameState,
+  allianceId: string,
+  byColonyId: string,
+  targetColonyId: string,
+  amount: number,
+  now: number,
+  note?: string,
+): AllianceResult<KittyLedgerEntry> {
+  const a = allianceStore(state)[allianceId];
+  if (!a) return { ok: false, error: "That alliance doesn't exist." };
+  if (memberRole(a, byColonyId) !== "leader") {
+    return { ok: false, error: "Only the alliance leader can award from the kitty." };
+  }
+  const target = a.members.find((x) => x.colonyId === targetColonyId);
+  if (!target) return { ok: false, error: "Awards go to members of the war band." };
+  const amt = kittyAmount(amount);
+  if (amt <= 0) return { ok: false, error: "Award something — a positive number of supplies." };
+  const k = ensureKitty(a);
+  if (amt > k.supplies) {
+    return {
+      ok: false,
+      error: `The kitty holds ${k.supplies.toLocaleString()} 📦 — that award is more than the purse.`,
+    };
+  }
+  const by = a.members.find((x) => x.colonyId === byColonyId);
+  const entry = writeKittyGrant(a, by, target, amt, now, note);
+  logAllianceActivity(
+    a,
+    "kitty-granted",
+    `🎁 ${by?.colonyName ?? "The leader"} awarded ${target.colonyName} ${amt.toLocaleString()} 📦 from the kitty.`,
+    { byColonyId, byColonyName: by?.colonyName, at: now },
+  );
+  touchAlliance(a);
+  syncAllianceTo(state, a);
+  return { ok: true, value: entry };
+}
+
+/**
+ * An award whose recipient couldn't be credited (their colony is gone)
+ * returns to the purse — and the book says so, on the record.
+ */
+export function returnKittyGrant(
+  state: GameState,
+  allianceId: string,
+  grant: Pick<KittyLedgerEntry, "colonyId" | "colonyName" | "amount" | "byColonyId" | "byColonyName">,
+  now: number,
+): AllianceResult<KittyLedgerEntry> {
+  const a = allianceStore(state)[allianceId];
+  if (!a) return { ok: false, error: "That alliance doesn't exist." };
+  const k = ensureKitty(a);
+  k.supplies += grant.amount;
+  const entry = logKitty(a, {
+    at: now,
+    kind: "grant-returned",
+    colonyId: grant.colonyId,
+    colonyName: grant.colonyName,
+    ...(grant.byColonyId ? { byColonyId: grant.byColonyId } : {}),
+    ...(grant.byColonyName ? { byColonyName: grant.byColonyName } : {}),
+    amount: grant.amount,
+  });
+  logAllianceActivity(
+    a,
+    "kitty-granted",
+    `↩️ The award of ${grant.amount.toLocaleString()} 📦 to ${grant.colonyName} came back — their colony couldn't take it.`,
+    { at: now },
+  );
+  touchAlliance(a);
+  syncAllianceTo(state, a);
+  return { ok: true, value: entry };
+}
+
+/** One fired auto-distribution: what the api layer must still deliver. */
+export interface KittyDistributionRun {
+  mode: KittyDistributionMode;
+  /** Total the run set aside (percent of the balance at fire time). */
+  pool: number;
+  /** The equal share each eligible member was granted. */
+  perShare: number;
+  /** Total actually debited (perShare × recipients; the split remainder
+   *  of the pool stays in the purse, by design). */
+  totalPaid: number;
+  /** The per-member grant lines, in the book's own shape — the api layer
+   *  credits each recipient's stockpile + mailbox from these, exactly
+   *  like a leader award. */
+  grants: KittyLedgerEntry[];
+}
+
+/**
+ * The LEADER sets the standing distribution rule (canonical record,
+ * leader-only enforced here like every kitty write). MANUAL is the
+ * default and means "nothing fires on its own" — the pre-rule behavior.
+ */
+export function setKittyDistribution(
+  state: GameState,
+  allianceId: string,
+  byColonyId: string,
+  patch: { mode: KittyDistributionMode; percent: number; scope: KittyDistributionScope; recipientIds?: string[] },
+  now: number,
+): AllianceResult<KittyDistributionSettings> {
+  const a = allianceStore(state)[allianceId];
+  if (!a) return { ok: false, error: "That alliance doesn't exist." };
+  if (memberRole(a, byColonyId) !== "leader") {
+    return { ok: false, error: "Only the alliance leader can set kitty distribution." };
+  }
+  const modes: KittyDistributionMode[] = ["daily", "weekly", "none", "manual"];
+  if (!modes.includes(patch.mode)) return { ok: false, error: "Pick a distribution mode." };
+  const pct = Math.trunc(patch.percent);
+  if (!(pct >= 1 && pct <= 100)) return { ok: false, error: "Set a percentage between 1 and 100." };
+  const scopes: KittyDistributionScope[] = ["all", "officers", "list"];
+  if (!scopes.includes(patch.scope)) return { ok: false, error: "Pick who the distribution pays." };
+  const memberIds = new Set(a.members.map((m) => m.colonyId));
+  const list = [...new Set((patch.recipientIds ?? []).filter((id) => memberIds.has(id)))].slice(0, 500);
+  if (patch.scope === "list" && list.length === 0) {
+    return { ok: false, error: "Pick at least one member for the list — or choose All members." };
+  }
+  const d = kittyDistribution(ensureKitty(a));
+  d.mode = patch.mode;
+  d.percent = pct;
+  d.scope = patch.scope;
+  d.recipientIds = list;
+  const by = a.members.find((x) => x.colonyId === byColonyId);
+  logAllianceActivity(
+    a,
+    "kitty-distributed",
+    patch.mode === "manual"
+      ? `🐷 ${by?.colonyName ?? "The leader"} set the kitty to manual distribution — awards by hand only.`
+      : patch.mode === "none"
+        ? `🐷 ${by?.colonyName ?? "The leader"} turned kitty auto-distribution off.`
+        : `🐷 ${by?.colonyName ?? "The leader"} set the kitty to pay out ${pct}% ${patch.mode}, split equally.`,
+    { byColonyId, byColonyName: by?.colonyName, at: now },
+  );
+  touchAlliance(a);
+  syncAllianceTo(state, a);
+  return { ok: true, value: { ...d, recipientIds: [...d.recipientIds] } };
+}
+
+/** Who a run pays, per the standing rule (roster order preserved). */
+export function kittyRecipients(a: Alliance, d: KittyDistributionSettings): AllianceMember[] {
+  if (d.scope === "officers") return a.members.filter((m) => m.role === "officer" || m.role === "leader");
+  if (d.scope === "list") {
+    const picked = new Set(d.recipientIds);
+    return a.members.filter((m) => picked.has(m.colonyId));
+  }
+  return [...a.members];
+}
+
+const KITTY_WEEK_MS = 7 * 86_400_000;
+
+/** Is a run owed at `now`? Daily = a new UTC calendar day since the last
+ *  run (todayKey is the game's day boundary); weekly = a full 7 days.
+ *  Manual and none never owe a run, whatever the percentage says. */
+export function kittyDistributionDue(a: Alliance, now: number): boolean {
+  const d = kittyDistribution(ensureKitty(a));
+  if (d.mode !== "daily" && d.mode !== "weekly") return false;
+  if (!d.lastRunAt) return true;
+  return d.mode === "daily" ? todayKey(d.lastRunAt) !== todayKey(now) : now - d.lastRunAt >= KITTY_WEEK_MS;
+}
+
+/**
+ * Fire the standing rule if a run is owed (canonical record). Returns the
+ * run for the api layer to deliver, or null when nothing is owed — or
+ * when a run would pay nothing (empty purse, nobody eligible, a share
+ * that rounds to zero): a no-pay evaluation does NOT stamp lastRunAt,
+ * so the rule stays armed for the next load instead of eating a period.
+ * A paying run stamps lastRunAt in the same mutation that debits the
+ * purse, under the canonical lock — a period pays exactly once however
+ * many loads race to evaluate it.
+ */
+export function runKittyDistribution(
+  state: GameState,
+  allianceId: string,
+  now: number,
+): AllianceResult<KittyDistributionRun | null> {
+  const a = allianceStore(state)[allianceId];
+  if (!a) return { ok: false, error: "That alliance doesn't exist." };
+  if (!kittyDistributionDue(a, now)) return { ok: true, value: null };
+  const k = ensureKitty(a);
+  const d = kittyDistribution(k);
+  const leader = a.members.find((m) => m.role === "leader");
+  const recipients = kittyRecipients(a, d);
+  const pool = Math.floor((k.supplies * d.percent) / 100);
+  const perShare = recipients.length > 0 ? Math.floor(pool / recipients.length) : 0;
+  if (!leader || perShare <= 0) return { ok: true, value: null };
+  const totalPaid = perShare * recipients.length;
+  const modeWord = d.mode === "daily" ? "Daily" : "Weekly";
+  d.lastRunAt = now;
+  d.lastRunNote = `${modeWord} auto-distribution paid ${perShare.toLocaleString()} 📦 each to ${recipients.length} member${recipients.length === 1 ? "" : "s"} (${totalPaid.toLocaleString()} 📦 total).`;
+  const grants = recipients.map((m) => writeKittyGrant(a, leader, m, perShare, now, `Auto-distribution (${d.mode})`));
+  logKitty(a, {
+    at: now,
+    kind: "distribution",
+    colonyId: leader.colonyId,
+    colonyName: leader.colonyName,
+    byColonyId: leader.colonyId,
+    byColonyName: leader.colonyName,
+    amount: totalPaid,
+    note: d.lastRunNote,
+  });
+  logAllianceActivity(
+    a,
+    "kitty-distributed",
+    `📤 ${d.lastRunNote}`,
+    { byColonyId: leader.colonyId, byColonyName: leader.colonyName, at: now },
+  );
+  touchAlliance(a);
+  syncAllianceTo(state, a);
+  return { ok: true, value: { mode: d.mode, pool, perShare, totalPaid, grants } };
 }
 
 /** A standing reinforcement: the sender's bodies stationed with an ally.
@@ -642,6 +1126,71 @@ export type AllianceFx =
       heroIds: string[];
       key: string;
     }
+  // ---- MUSTER RALLIES (owner, Nov 11 2026; war/rally-muster.ts) ----
+  | {
+      kind: "muster-pledge";
+      /** The CALLER's colony — canonical record holder. */
+      colonyId: string;
+      rallyId: string;
+      /** The joiner's locked pledge (troops already committed on their
+       *  save). The caller's applier judges capacity + the section cap
+       *  canonically and mirrors it in, or answers with a release fx so
+       *  the joiner's troops never sit committed to a refused seat. */
+      pledge: RallyPledge;
+      key: string;
+    }
+  | {
+      kind: "muster-arrive";
+      /** The CALLER's colony — canonical record holder. */
+      colonyId: string;
+      rallyId: string;
+      /** The member whose stand was judged at the muster. */
+      memberId: string;
+      at: number;
+      key: string;
+    }
+  | {
+      kind: "muster-leave";
+      /** The CALLER's colony — canonical record holder. */
+      colonyId: string;
+      rallyId: string;
+      /** The departing member. Their own verb already released their
+       *  local lock; this drops the canonical pledge + fans the sync. */
+      memberId: string;
+      key: string;
+    }
+  | {
+      kind: "muster-jump";
+      /** The MEMBER's colony — the jump lands on their own save: their
+       *  saved stand is written to the rally's target point, and the
+       *  rally contribution bonus lands in their service record. */
+      colonyId: string;
+      rallyId: string;
+      stand: { groundId: string; groundLabel: string; x: number; z: number };
+      key: string;
+    }
+  | {
+      kind: "muster-notice";
+      /** The MEMBER's colony — a plain notice lands in their own save. */
+      colonyId: string;
+      rallyId: string;
+      rallyName: string;
+      noticeKind: "leader-closed" | "disbanded" | "kicked" | "auto-cancelled";
+      byName?: string;
+      key: string;
+    }
+  | {
+      kind: "muster-leader-close";
+      /** The CALLER's colony — canonical record holder. The alliance
+       *  leader's override: the caller's applier force-disbands the
+       *  rally (releases every pledge, closes the comms room by ending
+       *  the record) and notices every member. */
+      colonyId: string;
+      rallyId: string;
+      byColonyId: string;
+      byName: string;
+      key: string;
+    }
   // ---- ARENA (arena-market.md Part I; appliers live in war/arena.ts) ----
   | {
       kind: "arena-challenge";
@@ -718,7 +1267,8 @@ function guestMirrorStore(state: GameState): GuestMirror[] {
 /** Stationed guests, oldest first (desertion order). */
 export function guestsAt(state: GameState): GuestMirror[] {
   return guestMirrorStore(state)
-    .filter((m) => m.weight > 0)
+    // SCAR GUARD (Nov 23 2026): a non-record mirror entry stations nobody.
+    .filter((m) => !!m && typeof m === "object" && m.weight > 0)
     .sort((a, b) => a.sentAt - b.sentAt);
 }
 
@@ -781,8 +1331,11 @@ export function shrinkGuestMirrors(
   const out: { id: string; fromColonyId: string; fromColonyName: string; desertedWeight: number; gone: boolean }[] = [];
   const ms = guestMirrorStore(state);
   for (const d of deserted) {
-    const m = ms.find((x) => x.id === d.id);
+    const m = ms.find((x) => !!x && typeof x === "object" && x.id === d.id);
     if (!m) continue;
+    if (!m.troopsByType || typeof m.troopsByType !== "object") {
+      m.troopsByType = {} as typeof m.troopsByType; // SCAR GUARD: an unreadable roster shrinks as an empty one
+    }
     const w = Math.min(Math.max(0, Math.trunc(d.weight) || 0), m.weight);
     for (const t of Object.keys(d.troopsByType) as (keyof typeof m.troopsByType)[]) {
       m.troopsByType[t] = Math.max(0, (m.troopsByType[t] ?? 0) - (d.troopsByType[t] ?? 0));
@@ -830,6 +1383,10 @@ export function ensureAlliances(state: GameState): void {
   if (!Array.isArray(s.helpReceived)) s.helpReceived = [];
   // Backfill the sync version on pre-sync records.
   for (const a of Object.values(s.alliances as Record<string, Alliance>)) {
+    // SCAR GUARD (Nov 23 2026): a non-record entry (null, a string, a
+    // number) is not an alliance — skip it. Dereferencing it here threw
+    // inside advance() and took down the colony's whole state load.
+    if (!a || typeof a !== "object") continue;
     if (typeof a.version !== "number") a.version = 1;
     // Backfill the shipyard on pre-shipyard records.
     const rec = a as unknown as Record<string, unknown>;
@@ -838,7 +1395,133 @@ export function ensureAlliances(state: GameState): void {
     }
     // Backfill the reverb feed on pre-feed records (owner 2026-10-04).
     if (!Array.isArray(a.activity)) a.activity = [];
+    // Backfill the kitty on pre-kitty records (owner 2026-10-16).
+    if (!rec.kitty || typeof rec.kitty !== "object") {
+      rec.kitty = { supplies: 0, ledger: [] };
+    }
+    // Backfill the Hall tier on pre-tiers records (BUILDING TIERS).
+    if (typeof a.hallTier !== "number" || a.hallTier < 1) a.hallTier = 1;
+    if (a.hallTierBuild === undefined) a.hallTierBuild = null;
+    if (a.shipTierBuild === undefined) a.shipTierBuild = null;
+    // SCAR REPAIR (Nov 23 2026): a member entry that is not an object
+    // carries no colonyId any walker can read — every `.members.some /
+    // .find / .map` in the game threw on one. Drop non-record entries
+    // here, at the one repair point every alliance read passes through;
+    // real members are objects and are never touched.
+    if (Array.isArray(a.members)) {
+      a.members = a.members.filter((m) => !!m && typeof m === "object");
+    }
   }
+}
+
+// ---------------------------------------------------------------------------
+// BUILDING TIERS — the war band's two houses (design/building-tiers.md
+// §14). The Hall belongs to the band; its tier rides the alliance
+// record so every mirror reads the same house. The Ship Factory's
+// tier IS shipyard.level. No Cradle trunk rule binds the band's
+// houses. WHO PAYS is TIER_CONFIG.alliancePayer ("leader" by the
+// build order — supplies AND plate AND codices from the leader's own
+// stores; "kitty" draws supplies from the purse and the rest from
+// the leader — the kitty holds supplies only). FLAGGED for the
+// owner's pen (doc §18 Q5).
+// ---------------------------------------------------------------------------
+
+/** Complete elapsed tier builds on the records THIS state holds
+ *  canonically (the founder's account). Mirrors converge by version
+ *  sync; readers fold elapsed jobs in meanwhile. Idempotent. */
+export function resolveAllianceTierBuilds(state: GameState, now: number): void {
+  const store = allianceStore(state);
+  const me = state.gameId ?? "";
+  for (const a of Object.values(store)) {
+    if (!a || typeof a !== "object") continue; // SCAR GUARD: not a record
+    if (a.founderId !== me) continue; // only the canonical holder resolves
+    let changed = false;
+    const hallJob = a.hallTierBuild;
+    if (hallJob && now - hallJob.startedAt >= hallJob.durationMs) {
+      a.hallTier = Math.min(5, Math.max(1, hallJob.toTier));
+      a.hallTierBuild = null;
+      changed = true;
+      logAllianceActivity(a, "tier-raised", `🏛️ The Alliance Hall rises to Tier ${a.hallTier} — the band's Hall grows.`, { at: now });
+    }
+    const shipJob = a.shipTierBuild;
+    if (shipJob && now - shipJob.startedAt >= shipJob.durationMs) {
+      const sy = ensureShipyard(a);
+      sy.level = Math.min(5, Math.max(1, Math.trunc(shipJob.toTier) || 1));
+      a.shipTierBuild = null;
+      changed = true;
+      logAllianceActivity(a, "tier-raised", `🏭 The Ship Factory rises to Tier ${sy.level} — longer slips, deeper drydocks.`, { at: now });
+    }
+    if (changed) {
+      touchAlliance(a);
+      syncAllianceTo(state, a);
+    }
+  }
+}
+
+/**
+ * Raise one of the band's houses a tier. Leader only; the Ledger
+ * price is charged exactly once, from the payer TIER_CONFIG names.
+ */
+export function startAllianceTierBuild(
+  state: GameState,
+  buildingId: AllianceBuildingId,
+  now: number,
+): AllianceResult<import("../building-tiers").TierBuildJob> {
+  const colonyId = state.gameId ?? "";
+  const a = allianceOf(state, colonyId);
+  if (!a) return { ok: false, error: "Join a war band first — these Halls are the band's." };
+  if (memberRole(a, colonyId) !== "leader") {
+    return { ok: false, error: "Only the war band's leader can raise its Halls." };
+  }
+  resolveAllianceTierBuilds(state, now);
+  const current = buildingId === "alliance-hall" ? hallTierOf(a) : shipFactoryTierOf(a);
+  const running = buildingId === "alliance-hall" ? a.hallTierBuild : a.shipTierBuild;
+  if (running) {
+    return { ok: false, error: `The ${BUILDING_NAMES[buildingId]} is already rising to Tier ${running.toTier} — one build at a time.` };
+  }
+  if (current >= 5) return { ok: false, error: `The ${BUILDING_NAMES[buildingId]} stands at Tier 5 — the top of its ladder.` };
+
+  const fromKitty = TIER_CONFIG.alliancePayer === "kitty";
+  const held = {
+    supplies: fromKitty ? ensureKitty(a).supplies : Math.floor(state.resources.supplies ?? 0),
+    warplate: Math.floor(state.resources.warplate ?? 0),
+    codices: Math.floor(state.codices ?? 0),
+  };
+  const ledger = allianceTierLedger(a, buildingId, held);
+  if (!ledger) return { ok: false, error: `The ${BUILDING_NAMES[buildingId]} stands at the top of its ladder.` };
+  if (!ledger.affordable) {
+    const short: string[] = [];
+    if (ledger.remains.supplies < 0) short.push(`${-ledger.remains.supplies} more supplies`);
+    if (ledger.remains.warplate < 0) short.push(`${-ledger.remains.warplate} more Warplate`);
+    if (ledger.remains.codices < 0) short.push(`${-ledger.remains.codices} more codices`);
+    return { ok: false, error: `The ${BUILDING_NAMES[buildingId]}'s next tier needs ${short.join(", ")}.` };
+  }
+  const step = ledger.cost;
+  // Charge exactly once. (Codices live on the state itself, not in
+  // resources — the same purse research pays from.)
+  if (fromKitty) {
+    ensureKitty(a).supplies -= step.supplies;
+  } else {
+    state.resources.supplies = Math.floor(state.resources.supplies ?? 0) - step.supplies;
+  }
+  state.resources.warplate = Math.floor(state.resources.warplate ?? 0) - step.warplate;
+  state.codices = Math.floor(state.codices ?? 0) - step.codices;
+  const job: import("../building-tiers").TierBuildJob = {
+    toTier: ledger.toTier,
+    startedAt: now,
+    durationMs: ledger.durationMs,
+  };
+  if (buildingId === "alliance-hall") a.hallTierBuild = job;
+  else a.shipTierBuild = job;
+  touchAlliance(a);
+  const leaderName = a.members.find((m) => m.colonyId === colonyId)?.colonyName ?? state.playerName;
+  logAllianceActivity(a, "tier-raised", `🏛️ ${leaderName} begins raising the ${BUILDING_NAMES[buildingId]} to Tier ${job.toTier} — ${step.supplies} 📦 · ${step.warplate} Warplate · ${step.codices} 📜${fromKitty ? " (supplies from the kitty)" : ""}.`, {
+    byColonyId: colonyId,
+    byColonyName: leaderName,
+    at: now,
+  });
+  syncAllianceTo(state, a);
+  return { ok: true, value: job };
 }
 
 function allianceStore(state: GameState): Record<string, Alliance> {
@@ -866,7 +1549,14 @@ function todayKey(now: number): string {
 export function allianceOf(state: GameState, colonyId: string): Alliance | null {
   const store = allianceStore(state);
   for (const id of Object.keys(store)) {
-    if (store[id].members.some((m) => m.colonyId === colonyId)) return store[id];
+    const a = store[id];
+    // SCAR GUARD (Nov 23 2026): a scarred record — not an object, or its
+    // members not an array — holds no membership anyone can read. Skip
+    // it and answer for the healthy records; the unguarded `.some` here
+    // threw inside advance() (via resolveShipBuilds) and took down the
+    // player's entire state load.
+    if (!a || typeof a !== "object" || !Array.isArray(a.members)) continue;
+    if (a.members.some((m) => m?.colonyId === colonyId)) return a;
   }
   return null;
 }
@@ -878,7 +1568,10 @@ export function allianceById(state: GameState, allianceId: string): Alliance | n
 }
 
 export function memberRole(a: Alliance, colonyId: string): AllianceRole | null {
-  return a.members.find((m) => m.colonyId === colonyId)?.role ?? null;
+  // SCAR GUARD (Nov 23 2026): same shape as allianceOf — a record whose
+  // members cannot be walked has no role to answer for anyone.
+  if (!a || typeof a !== "object" || !Array.isArray(a.members)) return null;
+  return a.members.find((m) => m?.colonyId === colonyId)?.role ?? null;
 }
 
 /**
@@ -924,18 +1617,21 @@ function newAllianceId(now: number): string {
 export function createAlliance(
   state: GameState,
   founder: { id: string; name: string },
-  cradleTier: number,
   input: { name: string; banner?: string; motto?: string; homeServerId?: string },
   now: number,
 ): AllianceResult<Alliance> {
   const store = allianceStore(state);
   if (allianceOf(state, founder.id)) return { ok: false, error: "One flag at a time — leave your current alliance first." };
-  if (cradleTier < ALLIANCE_CONFIG.foundCradleTier) {
-    return { ok: false, error: `Founding takes a Cradle at Tier ${ALLIANCE_CONFIG.foundCradleTier} — yours is Tier ${cradleTier}.` };
-  }
+  // No Cradle-tier gate on founding (owner ruling Nov 13 2026): alliances
+  // form immediately upon touching down — a Tier 1 Cradle founds. The only
+  // price is the supplies cost below.
   const s = state as unknown as { resources: { supplies: number } };
-  if ((s.resources?.supplies ?? 0) < ALLIANCE_CONFIG.foundSuppliesCost) {
-    return { ok: false, error: `Founding costs ${ALLIANCE_CONFIG.foundSuppliesCost} supplies.` };
+  const haveSupplies = s.resources?.supplies ?? 0;
+  if (haveSupplies < ALLIANCE_CONFIG.foundSuppliesCost) {
+    return {
+      ok: false,
+      error: `Founding costs ${ALLIANCE_CONFIG.foundSuppliesCost} supplies — you have ${Math.round(haveSupplies)}, short ${Math.round(ALLIANCE_CONFIG.foundSuppliesCost - haveSupplies)}.`,
+    };
   }
   const name = (input.name ?? "").trim().slice(0, 40);
   if (name.length < 3) return { ok: false, error: "Give your war band a name — at least 3 characters." };
@@ -953,6 +1649,7 @@ export function createAlliance(
     homeServerId: input.homeServerId ?? "home",
     version: 1,
     activity: [],
+    kitty: { supplies: 0, ledger: [] },
   };
   store[a.id] = a;
   logAllianceActivity(a, "founded", `🏴 ${founder.name} raised the flag of "${name}".`, {
@@ -1478,9 +2175,25 @@ export function applyBillForeignCasualties(
   const dead = fx.weight != null
     ? Math.min(Math.max(0, Math.trunc(fx.weight) || 0), basis)
     : Math.round(basis * Math.min(1, Math.max(0, fx.fraction ?? 0)));
+  // TROOP XP (design/troop-experience.md): the sender's survivors of
+  // this billing earn ladder XP too. The fx carries no outcome, so
+  // they earn at the neutral base rate (× the Barracks climb). Run
+  // BEFORE the kill — accrual mirrors the kill walk (newest-first
+  // span of `basis` weight), so it must read the pre-kill roster.
+  if (basis > 0) {
+    const per = battleXpPerSurvivor(null, "attacker", {
+      climb: barracksClimbMultiplier(state),
+    });
+    if (per > 0) accrueBattleXpToRoster(roster, basis, dead / basis, per);
+  }
+  // THE WOUNDED (war/wounds.ts): the sender's survivors come home
+  // wounded from a foreign billing too — planned pre-kill with the
+  // explicit kill weight this path bills by, applied after it.
+  const woundPlan = dead > 0 && basis > 0 ? planWoundsForRoster(roster, basis, dead / basis, { weightToKill: dead }) : [];
   let killed = 0;
   if (dead > 0) {
     const res = applyCommittedCasualties(roster, dead);
+    applyWoundsPlan(roster, woundPlan);
     killed = res.weightKilled;
     if (killed > 0 && state.troops) {
       recordCasualties(state.troops.history, {

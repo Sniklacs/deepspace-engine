@@ -87,3 +87,38 @@ export const CRADLE_SLOT_BY_ID: Record<CradleSlotId, CradleSlot> = Object.fromEn
 
 /** The domains the plate covers, in the catalog's own order. */
 export const CRADLE_DOMAIN_IDS: readonly DomainId[] = DOMAINS.map((d) => d.id);
+
+/**
+ * The Cradle advance bar's pick (moved here from CradleScreen, Nov 3 2026, so
+ * the classification is unit-testable): the next advance the stores can
+ * actually pay for, and what it costs.
+ *
+ * TRUTH-IN-LABELLING (owner finding, Nov 3 2026): the pick is chosen ONLY from
+ * domains that can still advance. A topped-out line is never "the next
+ * advance" — when every line stands at the cap, `allMaxed` says so, and the
+ * bar must say THAT instead of naming a price for an advance that does not
+ * exist (a maxed account was shown "Not yet — costs 145 Embers and 440
+ * insight" while holding ~100k of both: the price was not the refusal; the
+ * completion was).
+ */
+export function nextAdvance(state: GameState): {
+  slot: CradleSlot;
+  cost: { embers: number; insight: number };
+  affordable: boolean;
+  allMaxed: boolean;
+} {
+  const domains = CRADLE_SLOTS.filter((s) => s.domain);
+  const open = domains.filter((s) => !engineHelpers.domainAtMax(state, s.domain as DomainId));
+  const affordable = open.find((s) => s.ready(state));
+  const pool = open.length > 0 ? open : domains;
+  const pick =
+    affordable ??
+    pool.reduce((a, b) => {
+      const ca = engineHelpers.deployCost(state, a.domain as DomainId);
+      const cb = engineHelpers.deployCost(state, b.domain as DomainId);
+      return ca.embers <= cb.embers ? a : b;
+    });
+  const domain = pick.domain as DomainId;
+  const cost = engineHelpers.deployCost(state, domain);
+  return { slot: pick, cost, affordable: !!affordable, allMaxed: open.length === 0 };
+}

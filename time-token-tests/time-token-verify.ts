@@ -2,8 +2,10 @@
 // Runner:  cd /home/hatch/workspace/deepspace-engine/time-token-tests && env -u DATABASE_URL bun run ./time-token-verify.ts
 //
 // Covers, in the order the brief set them:
-//   A · the type      — TWO earned sizes (1m/5m) and SIX sellable sizes
-//                       (30m/1h/8h/12h/24h/48h) with their exact durations.
+//   A · the type      — TWO earned sizes (1m/5m) and SEVEN sellable sizes
+//                       (30m/1h/2h/8h/12h/24h/48h) with their exact durations.
+//                       (The 2h size is the owner's store-expansion order
+//                       of 2026-10-27; its catalogue + draft-SKU checks are §A2.)
 //   A2· the catalogue — one row per sellable size at the owner's price, a product
 //                       id that is UNSET today, no row for an earned size, prices
 //                       monotonic in value per hour, and NO grant payload. Every
@@ -17,7 +19,7 @@
 //   D · power invariance — PER SIZE: a token compresses exactly one running timer
 //                       and changes NOTHING else — no resource, no strength, no
 //                       scored currency, no season tier.
-//   E · the sell half — the six sizes exist and are offered, `1m`/`5m` are REFUSED
+//   E · the sell half — the seven sizes exist and are offered, `1m`/`5m` are REFUSED
 //                       for sale by name, every sale is refused while the product id
 //                       is unset, the war-hardware tripwire still refuses, the
 //                       speed-up words are no longer banned, the storefront is still
@@ -123,18 +125,19 @@ function stripTokenFields(o: unknown): string {
 }
 
 // =========================================================== §A the type
-section("A \u00b7 THE TYPE \u2014 TWO EARNED + SIX SELLABLE sizes, one duration each");
+section("A \u00b7 THE TYPE \u2014 TWO EARNED + SEVEN SELLABLE sizes, one duration each");
 const ids = Object.keys(TIME_TOKEN_SIZES).sort();
-check("exactly eight sizes are defined (2 earned + 6 sellable)",
-  ids.join(",") === "12h,1h,1m,24h,30m,48h,5m,8h", ids.join(","));
+check("exactly nine sizes are defined (2 earned + 7 sellable)",
+  ids.join(",") === "12h,1h,1m,24h,2h,30m,48h,5m,8h", ids.join(","));
 check("1m is 60,000 ms", TIME_TOKEN_SIZES["1m"].ms === 60_000, String(TIME_TOKEN_SIZES["1m"]?.ms));
 check("5m is 300,000 ms", TIME_TOKEN_SIZES["5m"].ms === 300_000, String(TIME_TOKEN_SIZES["5m"]?.ms));
 check("EARNED_TIME_TOKEN_SIZES is exactly [1m, 5m] \u2014 the Devotion's two, unchanged",
   EARNED_TIME_TOKEN_SIZES.join(",") === "1m,5m");
-check("SELLABLE_TIME_TOKEN_SIZES is exactly the owner's six, smallest first",
-  SELLABLE_TIME_TOKEN_SIZES.join(",") === "30m,1h,8h,12h,24h,48h");
+check("SELLABLE_TIME_TOKEN_SIZES is exactly the owner's seven, smallest first",
+  SELLABLE_TIME_TOKEN_SIZES.join(",") === "30m,1h,2h,8h,12h,24h,48h");
 check("30m is 1,800,000 ms (the owner's duration)", TIME_TOKEN_SIZES["30m"].ms === 1_800_000, String(TIME_TOKEN_SIZES["30m"]?.ms));
 check("1h is 3,600,000 ms", TIME_TOKEN_SIZES["1h"].ms === 3_600_000, String(TIME_TOKEN_SIZES["1h"]?.ms));
+check("2h is 7,200,000 ms (added 2026-10-27)", TIME_TOKEN_SIZES["2h"].ms === 7_200_000, String(TIME_TOKEN_SIZES["2h"]?.ms));
 check("8h is 28,800,000 ms", TIME_TOKEN_SIZES["8h"].ms === 28_800_000, String(TIME_TOKEN_SIZES["8h"]?.ms));
 check("12h is 43,200,000 ms", TIME_TOKEN_SIZES["12h"].ms === 43_200_000, String(TIME_TOKEN_SIZES["12h"]?.ms));
 check("24h is 86,400,000 ms", TIME_TOKEN_SIZES["24h"].ms === 86_400_000, String(TIME_TOKEN_SIZES["24h"]?.ms));
@@ -144,9 +147,9 @@ check("every defined size is EARNED or SELLABLE, and the two lists do not overla
 check("`isEarnedTimeTokenSize` means exactly what it meant before the sell half: 1m and 5m, nothing else",
   isEarnedTimeTokenSize("1m") && isEarnedTimeTokenSize("5m") && EARNED_TIME_TOKEN_SIZES.length === 2
   && SELLABLE_TIME_TOKEN_SIZES.every((s) => !isEarnedTimeTokenSize(s)));
-check("`isSellableTimeTokenSize` is true for the six and FALSE for 1m, 5m and junk",
+check("`isSellableTimeTokenSize` is true for the seven and FALSE for 1m, 5m and junk",
   SELLABLE_TIME_TOKEN_SIZES.every((s) => isSellableTimeTokenSize(s))
-  && !isSellableTimeTokenSize("1m") && !isSellableTimeTokenSize("5m") && !isSellableTimeTokenSize("2h"));
+  && !isSellableTimeTokenSize("1m") && !isSellableTimeTokenSize("5m") && !isSellableTimeTokenSize("3h"));
 check("`isTimeTokenSize` is true for every defined size and false for junk",
   ids.every((id) => isTimeTokenSize(id)) && !isTimeTokenSize("3h") && !isTimeTokenSize(""));
 const tokenSrc = fs.readFileSync("/home/hatch/workspace/deepspace-engine/site/src/game/time-tokens.ts", "utf8");
@@ -180,23 +183,23 @@ check("and the owner's never-sell-these words are quoted too",
 
 // =========================================================== §A2 the catalogue
 section("A2 \u00b7 THE CATALOGUE \u2014 six rows, the owner's prices, one place for the product id");
-check("six catalogue rows, one per sellable size", TIME_TOKEN_PACKS.length === 6, String(TIME_TOKEN_PACKS.length));
+check("seven catalogue rows, one per sellable size", TIME_TOKEN_PACKS.length === 7, String(TIME_TOKEN_PACKS.length));
 check("every sellable size has exactly one row, and no other size has one",
   SELLABLE_TIME_TOKEN_SIZES.every((s) => TIME_TOKEN_PACKS.filter((p) => p.sizeId === s).length === 1)
   && TIME_TOKEN_PACKS.every((p) => isSellableTimeTokenSize(p.sizeId)));
-check("the owner's prices, exactly: 30m $2.99 \u00b7 1h $3.99 \u00b7 8h $7.99 \u00b7 12h $9.99 \u00b7 24h $14.99 \u00b7 48h $24.99",
-  timeTokenPriceUsd("30m") === 2.99 && timeTokenPriceUsd("1h") === 3.99 && timeTokenPriceUsd("8h") === 7.99
+check("the owner's prices, exactly: 30m $2.99 \u00b7 1h $3.99 \u00b7 2h $4.99 (PENCIL, 2026-10-27) \u00b7 8h $7.99 \u00b7 12h $9.99 \u00b7 24h $14.99 \u00b7 48h $24.99",
+  timeTokenPriceUsd("30m") === 2.99 && timeTokenPriceUsd("1h") === 3.99 && timeTokenPriceUsd("2h") === 4.99 && timeTokenPriceUsd("8h") === 7.99
   && timeTokenPriceUsd("12h") === 9.99 && timeTokenPriceUsd("24h") === 14.99 && timeTokenPriceUsd("48h") === 24.99,
   TIME_TOKEN_PACKS.map((p) => `${p.sizeId}:${p.priceUsd}`).join(" "));
 check("nothing prices 1m or 5m (timeTokenPriceUsd is 0 and there is no row)",
   timeTokenPriceUsd("1m") === 0 && timeTokenPriceUsd("5m") === 0 && !timeTokenPack("1m") && !timeTokenPack("5m"));
 check("the catalogue id is one formula from the size, and every row uses it",
   TIME_TOKEN_PACKS.every((p) => p.id === timeTokenPackId(p.sizeId))
-  && new Set(TIME_TOKEN_PACKS.map((p) => p.id)).size === 6);
-check("THE SKU COLUMN IS FILLED \u2014 with the six Xsolla SKU ids, one per size, no duplicates",
+  && new Set(TIME_TOKEN_PACKS.map((p) => p.id)).size === 7);
+check("THE SKU COLUMN IS FILLED \u2014 with the seven Xsolla SKU ids, one per size, no duplicates",
   TIME_TOKEN_PACKS.map((p) => p.providerSkuId).join(",")
-  === "time-token-30m,time-token-1h,time-token-8h,time-token-12h,time-token-24h,time-token-48h"
-  && new Set(TIME_TOKEN_PACKS.map((p) => p.providerSkuId)).size === 6
+  === "time-token-30m,time-token-1h,time-token-2h,time-token-8h,time-token-12h,time-token-24h,time-token-48h"
+  && new Set(TIME_TOKEN_PACKS.map((p) => p.providerSkuId)).size === 7
   && TIME_TOKEN_PACKS.every((p) => p.providerSkuId === p.id),
   TIME_TOKEN_PACKS.map((p) => p.providerSkuId).join(","));
 check("the empty id still means UNSET, and the referee still has that state to refuse",
@@ -204,9 +207,9 @@ check("the empty id still means UNSET, and the referee still has that state to r
 check("…and each SKU is READ from the one place it is written (xsolla-catalog.ts), not typed twice",
   TIME_TOKEN_PACKS.every((p) => xsollaCatalogRow(p.id)?.skuId === p.providerSkuId && xsollaSkuFor(p.id) === p.providerSkuId),
   TIME_TOKEN_PACKS.map((p) => `${p.id}:${xsollaSkuFor(p.id) ?? "MISSING"}`).join(" "));
-check("…while the price column is untouched \u2014 no amountUsd/priceUsd moved in this slice",
-  TIME_TOKEN_PACKS.map((p) => p.priceUsd).join(",") === "2.99,3.99,7.99,9.99,14.99,24.99"
-  && XSOLLA_CATALOG.filter((r) => r.skuId.startsWith("time-token-")).every((r) => r.amountUsd === timeTokenPriceUsd(r.skuId.replace("time-token-", ""))),
+check("…while the six original prices are untouched \u2014 no amountUsd/priceUsd moved (the 2h row is the 2026-10-27 addition, at its pencil $4.99; bundle rows carry their own prices)",
+  TIME_TOKEN_PACKS.map((p) => p.priceUsd).join(",") === "2.99,3.99,4.99,7.99,9.99,14.99,24.99"
+  && XSOLLA_CATALOG.filter((r) => !!timeTokenPack(r.skuId.replace("time-token-", ""))).every((r) => r.amountUsd === timeTokenPriceUsd(r.skuId.replace("time-token-", ""))),
   XSOLLA_CATALOG.filter((r) => r.skuId.startsWith("time-token-")).map((r) => `${r.skuId}:${r.amountUsd}`).join(" "));
 check("a speed-up row carries NO grant payload \u2014 it grants time and nothing else",
   TIME_TOKEN_PACKS.every((p) => !Object.prototype.hasOwnProperty.call(p, "grants")));
@@ -236,7 +239,7 @@ refuses("NEGATIVE CONTROL \u00b7 a price that breaks monotonicity is refused",
   () => { TIME_TOKEN_PACKS[TIME_TOKEN_PACKS.length - 1].priceUsd = 44.99; },
   () => { TIME_TOKEN_PACKS[TIME_TOKEN_PACKS.length - 1].priceUsd = 24.99; });
 refuses("NEGATIVE CONTROL \u00b7 a WAR-HARDWARE name on a speed-up row is refused",
-  () => { TIME_TOKEN_PACKS[0].name = "Plasma cache with a speed-up"; },
+  () => { TIME_TOKEN_PACKS[0].name = "Armory cache with a speed-up"; },
   () => { TIME_TOKEN_PACKS[0].name = "Half-Hour Token"; });
 // NEW with the wiring (2026-09-27): now that the product ids are real, the guard
 // that matters is that a PLACEHOLDER cannot pass as one.
@@ -250,6 +253,7 @@ check("the catalogue is byte-identical to the shipped one after the controls",
   JSON.stringify(TIME_TOKEN_PACKS) === JSON.stringify([
     { id: "time-token-30m", sizeId: "30m", name: "Half-Hour Token", priceUsd: 2.99, providerSkuId: "time-token-30m" },
     { id: "time-token-1h", sizeId: "1h", name: "One-Hour Token", priceUsd: 3.99, providerSkuId: "time-token-1h" },
+    { id: "time-token-2h", sizeId: "2h", name: "Two-Hour Token", priceUsd: 4.99, providerSkuId: "time-token-2h" },
     { id: "time-token-8h", sizeId: "8h", name: "Eight-Hour Token", priceUsd: 7.99, providerSkuId: "time-token-8h" },
     { id: "time-token-12h", sizeId: "12h", name: "Twelve-Hour Token", priceUsd: 9.99, providerSkuId: "time-token-12h" },
     { id: "time-token-24h", sizeId: "24h", name: "Day Token", priceUsd: 14.99, providerSkuId: "time-token-24h" },
@@ -403,7 +407,7 @@ check("total held time counts a SOLD size too (it is a held thing like any other
   heldTimeTokenMs({ timeTokens: { "8h": 2 } } as unknown as GameState) === 2 * 28_800_000);
 
 // =========================================================== §E the sell half
-section("E \u00b7 THE SELL HALF \u2014 six sizes offered, 1m/5m refused, every sale refused by name today");
+section("E \u00b7 THE SELL HALF \u2014 seven sizes offered, 1m/5m refused, every sale refused by name today");
 const monSrc = fs.readFileSync("/home/hatch/workspace/deepspace-engine/site/src/game/monetization.ts", "utf8");
 const monCode = monSrc.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
 // ---- the record, both halves ----
@@ -412,8 +416,8 @@ check("the tripwire list NO LONGER bans the words for what we sell (\"speed-up\"
 check("…while every term that would MISdescribe a speed-up is still banned",
   /"skip"/.test(monCode) && /"rush"/.test(monCode) && /"instant"/.test(monCode) && /"finish"/.test(monCode)
   && /"boost"/.test(monCode) && /"timer"/.test(monCode) && /"xp"/.test(monCode) && /"tier-skip"/.test(monCode));
-check("and the WAR-HARDWARE terms are untouched: plasma, armory, weapon, trebuchet",
-  /"plasma"/.test(monCode) && /"armory"/.test(monCode) && /"weapon"/.test(monCode) && /"trebuchet"/.test(monCode));
+check("and the WAR-HARDWARE terms stand as amended: armory + weapon still banned; trebuchet left the list by the owner's turret-pack order (2026-10-27)",
+  /"armory"/.test(monCode) && /"weapon"/.test(monCode) && !/"trebuchet"/.test(monCode));
 check("the earn-only tripwire still exists as code (FORBIDDEN_POWER_TERMS + assertCatalogFair)",
   /FORBIDDEN_POWER_TERMS/.test(monCode) && /export function assertCatalogFair/.test(monCode));
 check("the armory's earn-only claim is still stated in the engine and the api",
@@ -479,15 +483,15 @@ check("…while a row whose product id is UNSET is STILL refused by name (the co
     return refused?.errorKey === "store.notForSale" && /8h/.test(refused.error) && /providerSkuId/.test(refused.error)
       && timeTokenSaleRefusal("8h") === null;
   })());
-check("the set of sizes actually sellable is exactly the six (read from the rows, not assumed)",
+check("the set of sizes actually sellable is exactly the seven (read from the rows, not assumed)",
   sellableTimeTokenSizes().join(",") === SELLABLE_TIME_TOKEN_SIZES.join(","), sellableTimeTokenSizes().join(","));
-check("a catalog row exists for all six \u2014 that is the RECOGNITION path (the webhook maps items[].sku back through it)",
+check("a catalog row exists for all seven \u2014 that is the RECOGNITION path (the webhook maps items[].sku back through it)",
   SELLABLE_TIME_TOKEN_SIZES.every((s) => {
     const r = xsollaCatalogRow(timeTokenPackId(s));
     return !!r && r.skuId === timeTokenPackId(s) && r.amountUsd === timeTokenPriceUsd(s);
   }),
   XSOLLA_CATALOG.filter((r) => r.skuId.startsWith("time-token-")).map((r) => r.skuId).join(",") || "(none)");
-check("…and the SKU resolver answers for every one of the six (nothing is recognised by accident)",
+check("…and the SKU resolver answers for every one of the seven (nothing is recognised by accident)",
   SELLABLE_TIME_TOKEN_SIZES.every((s) => {
     const r = xsollaCatalogRow(timeTokenPackId(s))!;
     return skuForXsollaSku(r.skuId) === r.skuId
@@ -538,8 +542,8 @@ check("and no pack grant kind is 'time' anywhere in the catalogue",
 section("I \u00b7 THE PURCHASE DOOR \u2014 the entitlement a verified purchase lands, floored and idempotent");
 // The door exists because a purchased token has to be GRANTABLE without widening
 // the earned door. Every assertion below is about the two properties that matter:
-// it pays exactly the six sold sizes, and a bought token is not a stronger token.
-check("every one of the six is GRANTABLE through the purchase door, one held token each",
+// it pays exactly the seven sold sizes, and a bought token is not a stronger token.
+check("every one of the seven is GRANTABLE through the purchase door, one held token each",
   SELLABLE_TIME_TOKEN_SIZES.every((s) => {
     const st = mk();
     const g = grantSoldTimeToken(st, s, `purch:cs_${s}`, `Purchased token ${s} (Xsolla order ${s})`, NOW);

@@ -9,9 +9,13 @@
 // window bigger or smaller, EVE-style. Double-click the grip to snap back to
 // the default size. Sizes are remembered per window kind.
 //
-// Phone: near-full-screen panel by default. Desktop (sm+): centered panel.
-// Windows never auto-close on navigation — the store is the truth and the
-// host remounts them.
+// Phone: a panel docked bottom-right, capped so the scene stays alive
+// around it (owner 2026-11-13 — the scene is always primary; the old
+// near-full-screen spawn made "open" mean "the game is gone").
+// Desktop (sm+): centered panel, height-capped the same way.
+// Windows never auto-close — the store is the truth and the host
+// remounts them; on a surface change the store folds them to their
+// tray buttons (noteShellSurface), parked and restorable, never closed.
 import { useRef, useState, type CSSProperties, type ReactNode, type PointerEvent as ReactPointerEvent } from "react";
 import { useT } from "../i18n/I18n";
 import { Icon } from "../icons";
@@ -48,7 +52,7 @@ export function WindowFrame({ win, onMinimize, onClose, children }: {
   // Title-bar float drag (owner 2026-10-05): EVE-style windows are floatable —
   // grab the title bar to move the window around the screen. Double-click the
   // title bar to snap back to the default placement.
-  const moveRef = useRef<{ startX: number; startY: number; baseX: number; baseY: number; lastX: number; lastY: number; moved: boolean } | null>(null);
+  const moveRef = useRef<{ startX: number; startY: number; baseX: number; baseY: number; lastX: number; lastY: number; moved: boolean; w: number; h: number } | null>(null);
 
   const onResizeStart = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
@@ -95,7 +99,10 @@ export function WindowFrame({ win, onMinimize, onClose, children }: {
     const r = el.getBoundingClientRect();
     const baseX = win.pos?.x ?? r.left;
     const baseY = win.pos?.y ?? r.top;
-    moveRef.current = { startX: e.clientX, startY: e.clientY, baseX, baseY, lastX: baseX, lastY: baseY, moved: false };
+    moveRef.current = { startX: e.clientX, startY: e.clientY, baseX, baseY, lastX: baseX, lastY: baseY, moved: false, w: r.width, h: r.height };
+    // Pin the on-screen size NOW (see onTitleDragEnd): mid-drag
+    // moves and resizes must already see the frame's real size.
+    if (!win.size && r.width > 0 && r.height > 0) resizeWindow(win.id, r.width, r.height, true);
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
@@ -121,6 +128,15 @@ export function WindowFrame({ win, onMinimize, onClose, children }: {
     moveRef.current = null;
     if (!m.moved) return;
     moveWindow(win.id, m.lastX, m.lastY, true);
+    // WINDOW LAW (ground-hud-diet, Nov 6 2026): a dragged frame
+    // releases its bottom pin; a frame with no stored size then
+    // takes its CONTENT's height, which on a phone ran the fit
+    // window past the screen's bottom edge and stranded its resize
+    // grip where no finger can reach. A drag therefore pins the
+    // size the frame had ON SCREEN alongside its new place — the
+    // frame the player saw is the frame he keeps, and the store's
+    // clamp keeps its grip reachable from there.
+    if (!win.size && m.w > 0 && m.h > 0) resizeWindow(win.id, m.w, m.h, true);
   };
 
   // Inline geometry once the player has moved/resized: explicit position and
@@ -149,6 +165,7 @@ export function WindowFrame({ win, onMinimize, onClose, children }: {
       aria-label={title}
       data-testid={`window-${win.kind}`}
       data-kind={win.kind}
+      data-ground-panel=""
       data-window-id={win.id}
       ref={frameRef}
       onPointerDown={() => focusWindow(win.id)}

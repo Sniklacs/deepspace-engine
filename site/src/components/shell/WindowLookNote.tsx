@@ -16,7 +16,7 @@ import {
 } from "../../game/windows/window-appearance";
 
 const BTN =
-  "rounded-lg border border-line px-3 py-2 text-[13px] font-semibold text-text-2 active:bg-surf-4";
+  "inline-flex min-h-tap items-center rounded-lg border border-line px-3 py-2 text-[13px] font-semibold text-text-2 active:bg-surf-4";
 
 function useAppearance() {
   return useSyncExternalStore(
@@ -54,7 +54,7 @@ export default function WindowLookNote() {
           value={pct}
           data-testid="window-opacity"
           onChange={(e) => setWindowAppearance({ opacity: Number(e.target.value) / 100 })}
-          className="mt-1 w-full accent-amber-400"
+          className="mt-1 h-11 w-full accent-amber-400"
           aria-valuetext={`${pct} percent`}
         />
         <p className="mt-0.5 text-[11px] leading-snug text-text-3">

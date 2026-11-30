@@ -7,7 +7,6 @@ import { useT } from "./i18n/I18n";
 type ServerHealth = "checking" | "up" | "down";
 
 interface HealthData {
-  playerCount?: number;
   reverb?: number;
 }
 
@@ -41,7 +40,6 @@ async function checkHealth(server: KnownServer): Promise<{ health: ServerHealth;
     return {
       health: "up",
       data: {
-        playerCount: typeof data.playerCount === "number" ? data.playerCount : undefined,
         reverb: typeof data.reverb === "number" ? data.reverb : undefined,
       },
     };
@@ -60,8 +58,9 @@ const lightColor = (health: ServerHealth) =>
  * race (RACE_LOCK), so picking a server = picking your race.
  *
  * Tap a card → expands to a detail view with the race's hero portrait,
- * lore, attributes, server status, inhabitants, and reverb. Then
- * "Claim colony here" to enter.
+ * lore, attributes, server status, and reverb. Then
+ * "Claim colony here" to enter. (No inhabitant count: player totals
+ * are probe information, Hans Nov 26 2026.)
  *
  * Hans's rule: every button stays tappable. Tapping a down/soon server
  * shows an inline hint naming the problem instead of doing nothing.
@@ -158,15 +157,9 @@ export default function ServerSelect({ onSelect }: { onSelect: (server: KnownSer
                   <span style={{ display: "block", fontSize: 13, opacity: 0.7 }}>
                     {card.server.raceName} — {card.server.description}
                   </span>
-                  {card.health === "up" && (card.data.playerCount !== undefined || card.data.reverb !== undefined) && (
+                  {card.health === "up" && card.data.reverb !== undefined && (
                     <span style={{ display: "block", fontSize: 12, opacity: 0.65, marginTop: 2 }}>
-                      {card.data.playerCount !== undefined && (
-                        <>{t("servers.inhabitants", "{count} inhabitants", { count: card.data.playerCount.toLocaleString() })}</>
-                      )}
-                      {card.data.playerCount !== undefined && card.data.reverb !== undefined && " · "}
-                      {card.data.reverb !== undefined && (
-                        <>{t("servers.reverb", "Reverb {score}", { score: card.data.reverb.toLocaleString() })}</>
-                      )}
+                      {t("servers.reverb", "Reverb {score}", { score: card.data.reverb.toLocaleString() })}
                     </span>
                   )}
                   {card.server.status === "soon" && (
@@ -255,9 +248,6 @@ function ServerDetail({ card, onClaim }: { card: ServerCardState; onClaim: () =>
               ? t("servers.statusDown", "Offline")
               : t("servers.statusChecking", "Checking…")}
         </span>
-        {card.data.playerCount !== undefined && (
-          <span>{t("servers.inhabitants", "{count} inhabitants", { count: card.data.playerCount.toLocaleString() })}</span>
-        )}
         {card.data.reverb !== undefined && (
           <span>{t("servers.reverb", "Reverb {score}", { score: card.data.reverb.toLocaleString() })}</span>
         )}

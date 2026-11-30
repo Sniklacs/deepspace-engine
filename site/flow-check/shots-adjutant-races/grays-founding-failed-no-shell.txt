@@ -1,0 +1,46 @@
+FOUNDING A COLONY
+
+Choose your ground
+
+Free roam: pick any section that stands empty. Ground inside a stranger's Trebuchet reach is yours to take — the read warns you in words, it never walls you out. Touch down anywhere in this patch to land — from there, the whole world is open: it wraps, there is no edge.
+
+Your free founding placement stands for 6d 23h more — 7 days from your founding to choose your ground, free.
+
+And your first move is free: one relocation in the next 1d 23h costs nothing — no kit, no fuel — so you can land now and still join a hive.
+
+↑
+←
+⌂ Surveyed ground · sec:89x32
+→
+↓
+T
+🟩 Empty — full clearance
+🟧 Empty — under a Trebuchet
+🟥 Held by a colony
+⌂ Your surveyed ground
+
+sec:89x32— the ground the survey gave you
+
+CLEAR GROUND NEAR YOUR SURVEYED SECTION
+
+sec:88x31
+sec:88x32
+sec:88x33
+sec:89x31
+sec:89x33
+sec:90x31
+Found my colony here — sec:89x32
+Settle on the surveyed ground — sec:89x32
+
+Settling keeps the surveyed ground. The free choice stands for 7 days from your founding, and your first move inside 48 hours is free; after that, moving costs the hive kit (500 supplies + fuel).
+
+COLONIES AROUND YOU
+
+Sariel Cradle
+sec:97x39 · 17.1 km away
+View
+Message
+Tessik Cradle
+sec:101x20 · 27.3 km away
+View
+Message

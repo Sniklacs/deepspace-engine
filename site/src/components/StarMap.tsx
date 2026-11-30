@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { KNOWN_SERVERS, type KnownServer } from "../game/servers";
+import { KNOWN_SERVERS, isTestServer, type KnownServer } from "../game/servers";
+import { renderScale } from "../game/graphics-quality";
+import { writeDoorStash } from "../game/door-stash";
 import {
   initialPortalStates,
   nextPortalPollDelay,
@@ -13,7 +15,7 @@ import {
   type ServerHealthPayload,
   type SystemWarState,
 } from "../game/portal-health";
-import { getRace } from "../game/races";
+import { getRace, raceAttributeLabel, raceText } from "../game/races";
 import { useT } from "./i18n/I18n";
 import {
   playClick,
@@ -36,7 +38,6 @@ type ServerHealth = "checking" | "up" | "down";
 interface PlanetDatum {
   server: KnownServer;
   health: ServerHealth;
-  playerCount?: number;
   reverb?: number;
   /** From the health payload's balance lever (undefined = world doesn't
    *  report it — older deployment). */
@@ -875,16 +876,33 @@ function makeCityLights(): HTMLCanvasElement {
 }
 
 /** Renderer memory budget (owner crash fix, round 3, 2026-10-13): phone GPUs
- *  Aw-Snap on stacked full-device-resolution canvases. The main canvas draws
- *  at most 1.5× CSS pixels, and the nebula backdrop bakes at most 1280 px on
- *  its longest side, stretched back up by the frame loop's blit — it is soft
- *  radial wisps and a vignette, so upscaling is invisible. Planet textures
- *  stay their crisp 256 px bakes; only the soft backdrop gives. */
-const STARMAP_MAX_DPR = 1.5;
+ *  Aw-Snap'd on stacked full-device-resolution canvases, so the main canvas
+ *  drew at most 1.5× CSS pixels. THE CAP IS STRUCK (owner's direct word,
+ *  Nov 8 2026: full rendering is the standard and his control — the star
+ *  map renders at FULL device DPR like every other surface; if the Oct 13
+ *  crash class returns it gets engineered out, never silently re-capped).
+ *  THE ENGINEERING-OUT ARRIVED (owner ruling, Nov 9 2026 — THE PIXEL
+ *  BUDGET): the crash class returned on the owner's T90 tablet at full
+ *  render, and the owner cut every big scene canvas to a TOTAL of
+ *  400,000 pixels (800,000 as first ruled, cut to 600,000 the same
+ *  evening and to 400,000 on Nov 10 2026; RENDER_PIXEL_BUDGET,
+ *  game/graphics-quality.ts). The
+ *  star map now renders at the budget scale for its own CSS size —
+ *  its device truth bound by the budget, no other cap reinstated.
+ *  The star-map entry drive in the merge train's proof set watches for
+ *  that crash class. The nebula backdrop still bakes at most 1280 px on
+ *  its longest side, stretched back up by the frame loop's blit — it is
+ *  soft radial wisps and a vignette, so upscaling is invisible. Planet
+ *  textures stay their crisp 256 px bakes; only the soft backdrop gives. */
 const NEBULA_MAX_SIDE = 1280;
 
-function starmapDpr(): number {
-  return Math.min(STARMAP_MAX_DPR, window.devicePixelRatio || 1);
+/** The star map's render scale: full device DPR (the struck cap is
+ *  not reinstated), bound by THE PIXEL BUDGET (owner, Nov 9 2026)
+ *  for the canvas's own CSS size when the caller knows it. */
+function starmapDpr(cssW?: number, cssH?: number): number {
+  const dev = window.devicePixelRatio || 1;
+  if (!cssW || !cssH) return dev;
+  return renderScale(cssW, cssH, dev);
 }
 
 /** The capped bake size for a canvas of w×h — aspect preserved. */
@@ -1029,7 +1047,6 @@ export default function StarMap({ onSelect }: { onSelect: (server: KnownServer) 
           return {
             ...p,
             health: "up" as ServerHealth,
-            playerCount: st.lastUp.playerCount,
             reverb: st.lastUp.reverb,
             accepting: st.lastUp.accepting,
             stale: st.stale,
@@ -1039,7 +1056,6 @@ export default function StarMap({ onSelect }: { onSelect: (server: KnownServer) 
           return {
             ...p,
             health: "down" as ServerHealth,
-            playerCount: st.lastUp?.playerCount,
             reverb: st.lastUp?.reverb,
             accepting: st.lastUp?.accepting,
             stale: st.lastUp !== null,
@@ -1198,10 +1214,14 @@ export default function StarMap({ onSelect }: { onSelect: (server: KnownServer) 
 
     let raf = 0;
     let last = performance.now();
-    const dpr = starmapDpr();
+    // THE PIXEL BUDGET (owner, Nov 9 2026): the scale is a function
+    // of the canvas's CSS size, so resize re-reads it — the frame
+    // loop below consumes this same live value, never a stale one.
+    let dpr = starmapDpr();
 
     const resize = () => {
       const rect = wrap.getBoundingClientRect();
+      dpr = starmapDpr(rect.width, rect.height);
       canvas.width = Math.max(1, Math.floor(rect.width * dpr));
       canvas.height = Math.max(1, Math.floor(rect.height * dpr));
       canvas.style.width = `${rect.width}px`;
@@ -1636,7 +1656,10 @@ export default function StarMap({ onSelect }: { onSelect: (server: KnownServer) 
     const rect = canvas.getBoundingClientRect();
     const x = clientX - rect.left;
     const y = clientY - rect.top;
-    const dpr = starmapDpr();
+    // The scale the canvas was actually sized at (the PIXEL BUDGET
+    // makes it size-dependent) — read it off the canvas itself,
+    // never a fresh DPR guess.
+    const dpr = rect.width ? canvas.width / rect.width : 1;
     const pos = (canvas as unknown as { __planets?: Map<string, { x: number; y: number; r: number }> }).__planets;
     if (!pos) return null;
     for (const [id, p] of pos) {
@@ -1778,6 +1801,10 @@ export default function StarMap({ onSelect }: { onSelect: (server: KnownServer) 
     }
     playConfirm();
     setHint(null);
+    // THE DOOR (spec D1/D2): a claim is remembered — the world picked here
+    // is never asked for a second time after signup, and a fresh visitor's
+    // claim carries the door intent (the guided battle before the account).
+    writeDoorStash(selected.server.id);
     onSelect(selected.server);
   }, [selected, onSelect, t]);
 
@@ -1841,9 +1868,9 @@ export default function StarMap({ onSelect }: { onSelect: (server: KnownServer) 
             }}
           >
             {warActive ? (
-              <>⚔ WAR — {attackedCount} {attackedCount === 1 ? "world" : "worlds"} under attack</>
+              <>⚔ {t(attackedCount === 1 ? "starmap.warOne" : "starmap.warMany", attackedCount === 1 ? "WAR — {count} world under attack" : "WAR — {count} worlds under attack", { count: attackedCount })}</>
             ) : (
-              <>◌ ALL QUIET</>
+              <>◌ {t("starmap.allQuiet", "ALL QUIET")}</>
             )}
           </div>
         </div>
@@ -2032,6 +2059,21 @@ function DetailPanel({
       <div style={{ display: "flex", justifyContent: "center", marginBottom: 8 }}>
         <div style={{ width: 40, height: 4, borderRadius: 2, background: "rgba(255,255,255,0.25)" }} />
       </div>
+      {/* The world banner's living home (Hans, Oct 27 2026: "use it
+          somewhere"): header art for the world detail sheet. In-flow, so it
+          covers no control; the ✕ and Back exits are untouched. It stays
+          OFF the full-screen stages — the Oct 14 ruling killed it as a dead
+          band over the World tab, and it does not come back as one here. */}
+      <img
+        src="/art/pages/world-banner.webp"
+        alt=""
+        aria-hidden="true"
+        style={{
+          display: "block", width: "100%", height: 110, objectFit: "cover",
+          objectPosition: "center", borderRadius: 12, marginBottom: 12,
+          border: "1px solid rgba(255,255,255,0.12)",
+        }}
+      />
       <button
         onClick={onClose}
         aria-label={t("starmap.close", "Close")}
@@ -2058,8 +2100,26 @@ function DetailPanel({
         <div style={{ flex: 1, minWidth: 0 }}>
           <h3 style={{ margin: "0 0 2px", fontSize: 19, color: "#fff" }}>{race.name}</h3>
           <p style={{ margin: "0 0 6px", fontSize: 12, opacity: 0.7, fontStyle: "italic", color: "#dbe4f5" }}>
-            {race.title}
+            {raceText(t, race, "title", race.title)}
           </p>
+          {isTestServer(planet.server) && (
+            // THE TEST LABEL (Nov 12 2026 hub rebuild): the Draconians
+            // door is the TEST world — named as such wherever it is
+            // offered, so a test world is never mistaken for a live one.
+            <p style={{ margin: "0 0 6px" }}>
+              <span
+                data-testid="server-test-badge"
+                style={{
+                  display: "inline-block", padding: "2px 8px", borderRadius: 999,
+                  fontSize: 11, fontWeight: 800, letterSpacing: "0.08em",
+                  color: "#fde68a", background: "rgba(120,72,0,0.55)",
+                  border: "1px solid rgba(251,191,36,0.55)",
+                }}
+              >
+                ⚠ {t("servers.testWorld", "TEST WORLD")}
+              </span>
+            </p>
+          )}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10, fontSize: 12, color: "rgba(220,230,245,0.8)" }}>
             <span>
               <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: statusColor, marginRight: 6, boxShadow: `0 0 6px ${statusColor}` }} />
@@ -2069,9 +2129,6 @@ function DetailPanel({
                   ? t("servers.statusDown", "Offline")
                   : t("servers.statusChecking", "Checking…")}
             </span>
-            {planet.playerCount !== undefined && (
-              <span style={{ opacity: planet.stale ? 0.45 : 1 }}>{t("servers.inhabitants", "{count} inhabitants", { count: planet.playerCount.toLocaleString() })}</span>
-            )}
             {planet.reverb !== undefined && (
               <span style={{
                 ...(underAttack ? { color: "#fca5a5", fontWeight: 700 } : {}),
@@ -2113,7 +2170,7 @@ function DetailPanel({
       </div>
 
       <p style={{ margin: "12px 0", fontSize: 14, lineHeight: 1.55, color: "rgba(230,236,248,0.88)" }}>
-        {race.lore}
+        {raceText(t, race, "lore", race.lore)}
       </p>
 
       {race.attributes && race.attributes.length > 0 && (
@@ -2126,7 +2183,7 @@ function DetailPanel({
               }}>
                 {attr.kind === "strength" ? "▲" : attr.kind === "weakness" ? "▼" : "◆"}
               </span>
-              {attr.label}
+              {raceAttributeLabel(t, race.id, i, attr.label)}
             </div>
           ))}
         </div>

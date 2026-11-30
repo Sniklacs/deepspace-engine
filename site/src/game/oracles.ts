@@ -27,6 +27,10 @@
 
 import type { GameState, RaceId } from "./types";
 import { FAVOR_CONSTANTS, FAVOR_THRESHOLDS } from "./daily";
+import { serverRegistry } from "./server-registry";
+import { WORLD_CONFIG_PUBLIC } from "./world-config";
+import { RACES } from "./races";
+import { noteFirst } from "./firsts";
 
 // ---------------------------------------------------------------------------
 // The Seven
@@ -292,7 +296,52 @@ export interface OracleFavor {
   lastRiddleAt?: number;
   /** Cleansing buff active until this time (Chorus attention reduced). */
   cleansedUntil?: number;
+  /** Audience petitions inside the rolling window (timestamps, ascending).
+   *  The "credit report": she counts how often you come knocking. */
+  audienceAsks: number[];
+  /** Audiences she has granted, lifetime. */
+  audiencesHeld: number;
+  /** Last granted audience time. */
+  lastAudienceAt?: number;
+  /** The line she spoke at the last granted audience. */
+  lastAudienceLine?: string;
+  /** Dings taken for bugging her, lifetime. */
+  audienceDings: number;
+  /** Last ding time. */
+  lastDingAt?: number;
 }
+
+/** One recorded ding — the player must be able to SEE it and why. */
+export interface StandingDing {
+  oracleId: OracleId;
+  /** Favor actually lost (0 when favor was already at the floor). */
+  favorLost: number;
+  /** Petition count inside the window that triggered this ding. */
+  asksInWindow: number;
+  at: number;
+}
+
+/**
+ * A relic laid down to the Oracles (unbound-ascension.md §7) — the
+ * surrender record. A surrender is NOT a transfer: the relic leaves
+ * every player's hands (game/oracle-relinquish.ts does the removal);
+ * this ledger entry is what the world keeps of it. Kept newest-last,
+ * bounded like the Dent ledger.
+ */
+export interface RelicSurrender {
+  relicId: string;
+  /** The name it wore when it was laid down (its keeper name, if cooked). */
+  name: string;
+  /** Cooked (named) or raw (unnamed) when surrendered. */
+  cooked: boolean;
+  /** The Oracle who received it. */
+  oracleId: OracleId;
+  at: number;
+  seasonId: string;
+}
+
+/** Max surrender records kept (bounded history, like the Dent ledger). */
+export const MAX_SURRENDERS = 50;
 
 export interface DentEvent {
   kind: "first_deed" | "frontier_push" | "purified_zone" | "earned_unlock" | "memorial_raised" | "beachhead_named";
@@ -309,6 +358,10 @@ export interface OraclesState {
   dents: DentEvent[];
   /** Server Contribution Award score (§10) — objective, never by spend. */
   contribution: number;
+  /** The ding record — every audience ding, newest last (owner 2026-10-22). */
+  dings: StandingDing[];
+  /** Relics laid down to the Oracles (§7 surrenders), newest last. */
+  surrenders: RelicSurrender[];
 }
 
 function freshOracleFavor(): OracleFavor {
@@ -320,6 +373,9 @@ function freshOracleFavor(): OracleFavor {
     cleansings: 0,
     betrayals: 0,
     riddlesAsked: 0,
+    audienceAsks: [],
+    audiencesHeld: 0,
+    audienceDings: 0,
   };
 }
 
@@ -329,6 +385,8 @@ export function freshOracles(): OraclesState {
     crossServerBattles: 0,
     dents: [],
     contribution: 0,
+    dings: [],
+    surrenders: [],
   };
 }
 
@@ -342,8 +400,16 @@ export function ensureOracles(state: GameState): void {
   if (!s.oracles.oracles) s.oracles.oracles = freshOracles().oracles;
   for (const id of ORACLE_IDS) {
     if (!s.oracles.oracles[id]) s.oracles.oracles[id] = freshOracleFavor();
+    const f = s.oracles.oracles[id];
+    // Audience backfill (owner 2026-10-22) — old saves gain the petition
+    // book without losing a drop of favor.
+    if (!Array.isArray(f.audienceAsks)) f.audienceAsks = [];
+    if (typeof f.audiencesHeld !== "number") f.audiencesHeld = 0;
+    if (typeof f.audienceDings !== "number") f.audienceDings = 0;
   }
   if (!Array.isArray(s.oracles.dents)) s.oracles.dents = [];
+  if (!Array.isArray(s.oracles.dings)) s.oracles.dings = [];
+  if (!Array.isArray(s.oracles.surrenders)) s.oracles.surrenders = [];
   if (typeof s.oracles.crossServerBattles !== "number") s.oracles.crossServerBattles = 0;
   if (typeof s.oracles.contribution !== "number") s.oracles.contribution = 0;
 }
@@ -383,15 +449,23 @@ export function oracleLevelTitle(level: number): string {
 }
 
 /** % bonuses from this Oracle at its current favor. Per-level × weighting. */
-export function oracleBonuses(state: GameState, oracleId: OracleId): OracleWeighting {
-  const o = oraclesOf(state).oracles[oracleId];
-  const def = ORACLE_BY_ID[oracleId];
-  const lvl = oracleLevel(o.favor);
+/** Her blessing weights AT a standing level — the one formula
+ *  (weighting × level) every reader shares: oracleBonuses reads it
+ *  at the player's current level, and Now→Next surfaces read it at
+ *  the next level to show what the climb buys. */
+export function oracleWeightingAtLevel(def: OracleDef, level: number): OracleWeighting {
+  const lvl = Math.max(0, Math.trunc(level) || 0);
   return {
     economy: def.weighting.economy * lvl,
     weaponry: def.weighting.weaponry * lvl,
     soul: def.weighting.soul * lvl,
   };
+}
+
+export function oracleBonuses(state: GameState, oracleId: OracleId): OracleWeighting {
+  const o = oraclesOf(state).oracles[oracleId];
+  const def = ORACLE_BY_ID[oracleId];
+  return oracleWeightingAtLevel(def, oracleLevel(o.favor));
 }
 
 /** Combined % bonuses across all met Oracles. */
@@ -429,6 +503,39 @@ export interface MeetResult {
 }
 
 /**
+ * Which race's soil a world is (one race per server — battle-side §1):
+ * the server registry's raceLock first, then the documented naming
+ * convention (world-config.ts: { worldId: "grays-world", raceLock:
+ * "grays" }) for worlds not yet registered. Null = unknown soil.
+ */
+export function raceForWorldId(worldId: string): RaceId | null {
+  const entry = serverRegistry().find((s) => s.worldId === worldId);
+  const lock = entry?.raceLock ?? (worldId.endsWith("-world") ? worldId.slice(0, -"-world".length) : null);
+  if (!lock) return null;
+  return RACES.some((r) => r.id === lock) ? (lock as RaceId) : null;
+}
+
+/**
+ * The introduction gate at the moment it actually happens in play: a
+ * raid TOUCHES DOWN on another server's soil (engine.advanceRaids).
+ * Until the Oracles build (Oct 31 2026), nothing in production called
+ * noteCrossServerBattle — the gate existed only in tests, and no player
+ * could ever meet an Oracle. Same-server targets are not the gate.
+ */
+export function noteCrossServerLanding(
+  state: GameState,
+  targetServerId: string | undefined,
+  now: number,
+): MeetResult {
+  if (!targetServerId || targetServerId === WORLD_CONFIG_PUBLIC.worldId) {
+    return { ok: true, alreadyMet: true }; // your own soil — not the gate
+  }
+  const race = raceForWorldId(targetServerId);
+  if (!race) return { ok: true, alreadyMet: true }; // unknown soil — no Oracle answers
+  return noteCrossServerBattle(state, race, now);
+}
+
+/**
  * Record a cross-server battle. The FIRST one opens the door: you meet the
  * Oracle of the defender's race. Returns the greeting riddle on first meeting.
  */
@@ -447,6 +554,8 @@ export function noteCrossServerBattle(
   if (oracleId === "unbound") return { ok: true, alreadyMet: true };
   fav.met = true;
   fav.metAt = now;
+  // FIRSTS (Nov 9 2026): the first Oracle ever met pays its first.
+  noteFirst(state, "oracle-met", 1, now);
   const def = ORACLE_BY_ID[oracleId];
   const greeting = def.greetings[0];
   fav.lastRiddle = greeting;
@@ -748,9 +857,217 @@ export function meetUnboundOracle(state: GameState, now: number): UnboundMeetRes
   const fav = o.oracles.unbound;
   fav.met = true;
   fav.metAt = now;
+  // FIRSTS (Nov 9 2026): if the seventh door is somehow the first
+  // meeting of all, it pays the same first (exactly-once stamp).
+  noteFirst(state, "oracle-met", 1, now);
   const greeting = ORACLE_BY_ID.unbound.greetings[0];
   fav.lastRiddle = greeting;
   fav.lastRiddleAt = now;
   noteDent(state, "earned_unlock", "Met the Unbound Oracle", 3, now);
   return { ok: true, greeting };
+}
+
+// ---------------------------------------------------------------------------
+// Audiences — petitioning an Oracle (owner 2026-10-22, design/oracle-standing.md)
+// ---------------------------------------------------------------------------
+//
+// "Oracles don't like to be bugged necessarily — it's almost like checking
+// your credit report: too many times you get dinged. And the Oracle has to
+// accept your appointment — she doesn't have to see you if she doesn't want
+// to. And if you bug her too much she can actually ding your standing or
+// your trust with her."
+//
+// The rule is legible and deterministic — no RNG anywhere:
+//   - Petitions to the same Oracle rest AUDIENCE_COOLDOWN_MS apart. A
+//     petition inside the rest is refused, is NOT recorded as an ask, and
+//     never dings.
+//   - She RECEIVES you iff your standing is at least AUDIENCE_ACCEPT_LEVEL
+//     ("Noticed"). Below that she declines — politely, in a riddle, free.
+//   - Asks inside the rolling AUDIENCE_WINDOW_MS beyond AUDIENCE_FREE_ASKS
+//     each ding AUDIENCE_DING_FAVOR favor. The ding is recorded in the
+//     standing ding ledger, returned on the result (the Hall shows it as a
+//     receipt), and the API layer mails the player a note — the player
+//     always SEES the ding and why.
+//   - A dinged petition is still answered on the standing that remains
+//     after the ding — the ding is the price, not a lockout.
+//   - An audience grants NO favor: favor stays earn-only (deeds, Codices,
+//     purity). The audience is the honor, not a faucet. This module stays
+//     the only favor writer — the ding flows through here like every
+//     other favor change.
+
+/** PROVISIONAL TUNING (owner's pen): rest between petitions to one Oracle. */
+export const AUDIENCE_COOLDOWN_MS = 60 * 60 * 1000; // 1 hour
+/** PROVISIONAL TUNING (owner's pen): the rolling "credit report" window. */
+export const AUDIENCE_WINDOW_MS = 24 * 60 * 60 * 1000; // 24 hours
+/** PROVISIONAL TUNING (owner's pen): free petitions per window per Oracle. */
+export const AUDIENCE_FREE_ASKS = 3;
+/** PROVISIONAL TUNING (owner's pen): favor dinged per petition past free. */
+export const AUDIENCE_DING_FAVOR = 2;
+/** PROVISIONAL TUNING (owner's pen): standing level at which she receives you. */
+export const AUDIENCE_ACCEPT_LEVEL = 1; // level 1 = "Noticed" (favor ≥ 15)
+/** Max ding-record entries kept (bounded history, like the Dent ledger). */
+export const MAX_STANDING_DINGS = 50;
+
+/** Asks by this Oracle's record inside the rolling window ending at `now`. */
+export function audienceAsksInWindow(fav: OracleFavor, now: number): number[] {
+  return (fav.audienceAsks ?? []).filter((at) => now - at < AUDIENCE_WINDOW_MS);
+}
+
+export interface AudienceStatus {
+  /** Petitions recorded inside the current window. */
+  asksInWindow: number;
+  /** Free petitions remaining in the window (0 = the next ask dings). */
+  freeAsksLeft: number;
+  /** When she will hear petitions again (cooldown end), or null if now. */
+  nextAskAt: number | null;
+  /** Would she receive you at your current standing? */
+  wouldAccept: boolean;
+}
+
+/** Read-only audience standing for one Oracle — the Hall renders this. */
+export function audienceStatus(state: GameState, oracleId: OracleId, now: number): AudienceStatus {
+  const fav = oraclesOf(state).oracles[oracleId];
+  const asks = audienceAsksInWindow(fav, now);
+  const last = asks.length > 0 ? asks[asks.length - 1] : undefined;
+  const nextAskAt = last !== undefined && now - last < AUDIENCE_COOLDOWN_MS ? last + AUDIENCE_COOLDOWN_MS : null;
+  return {
+    asksInWindow: asks.length,
+    freeAsksLeft: Math.max(0, AUDIENCE_FREE_ASKS - asks.length),
+    nextAskAt,
+    wouldAccept: fav.met && oracleLevel(fav.favor) >= AUDIENCE_ACCEPT_LEVEL,
+  };
+}
+
+export interface AudienceResult {
+  ok: boolean;
+  /** Present when the petition reached her (ok=true). */
+  outcome?: "accepted" | "declined";
+  /** Her spoken line — a favor line on acceptance at high standing, a
+   *  riddle otherwise. The audience's whole content in v1. */
+  line?: string;
+  /** The credit-report ding fired on this petition. */
+  dinged?: boolean;
+  /** Favor actually lost to the ding (0 at the favor floor). */
+  favorLost?: number;
+  /** Petition count inside the window, this ask included. */
+  asksInWindow?: number;
+  /** Favor after everything this petition did. */
+  favor?: number;
+  /** Level after everything this petition did. */
+  level?: number;
+  /** Cooldown end when refused by the rest (ok=false, nothing recorded). */
+  nextAskAt?: number;
+  error?: string;
+}
+
+/**
+ * Petition an Oracle for an audience. Server-enforced: the cooldown, the
+ * window, the acceptance rule, and the ding all live here — the client
+ * only renders the outcome.
+ */
+export function requestAudience(state: GameState, oracleId: OracleId, now: number): AudienceResult {
+  const o = oraclesOf(state);
+  const fav = o.oracles[oracleId];
+  if (!fav.met) return { ok: false, error: "You have not met this Oracle. She does not know you." };
+
+  // Prune + cooldown gate. A refused petition is not an ask: no record,
+  // no ding — the rest is hers, not a punishment.
+  fav.audienceAsks = audienceAsksInWindow(fav, now);
+  const last = fav.audienceAsks.length > 0 ? fav.audienceAsks[fav.audienceAsks.length - 1] : undefined;
+  if (last !== undefined && now - last < AUDIENCE_COOLDOWN_MS) {
+    return { ok: false, error: "She heard you recently. Let her rest.", nextAskAt: last + AUDIENCE_COOLDOWN_MS };
+  }
+
+  // The petition reaches her — record it in her book.
+  fav.audienceAsks.push(now);
+  const asksInWindow = fav.audienceAsks.length;
+
+  // The credit-report ding: past the free count inside the window, every
+  // ask costs favor. Recorded in the ledger where the player can read it.
+  let dinged = false;
+  let favorLost = 0;
+  if (asksInWindow > AUDIENCE_FREE_ASKS) {
+    dinged = true;
+    favorLost = Math.min(fav.favor, AUDIENCE_DING_FAVOR);
+    fav.favor -= favorLost;
+    fav.audienceDings += 1;
+    fav.lastDingAt = now;
+    o.dings.push({ oracleId, favorLost, asksInWindow, at: now });
+    if (o.dings.length > MAX_STANDING_DINGS) o.dings.splice(0, o.dings.length - MAX_STANDING_DINGS);
+  }
+
+  // Her answer, on the standing that remains: she receives those she has
+  // noticed. Deterministic rotation through her own written voice.
+  const def = ORACLE_BY_ID[oracleId];
+  const level = oracleLevel(fav.favor);
+  if (level >= AUDIENCE_ACCEPT_LEVEL) {
+    const pool = level >= 3 ? def.favorLines : def.riddles;
+    const line = pool[fav.audiencesHeld % pool.length];
+    fav.audiencesHeld += 1;
+    fav.lastAudienceAt = now;
+    fav.lastAudienceLine = line;
+    return { ok: true, outcome: "accepted", line, dinged, favorLost, asksInWindow, favor: fav.favor, level };
+  }
+  const line = def.riddles[asksInWindow % def.riddles.length];
+  return { ok: true, outcome: "declined", line, dinged, favorLost, asksInWindow, favor: fav.favor, level };
+}
+
+// ---------------------------------------------------------------------------
+// Favor reads + charges for OTHER Oracle services (relic readings, §relics)
+// ---------------------------------------------------------------------------
+//
+// ORACLE_FAVOR_EARN_ONLY still holds: nothing here ADDS favor. A charge is
+// a spend of standing the player already earned — the same category as the
+// audience ding — and this module remains the only writer of the favor
+// field, so the earn-only guard's audit stays one file long.
+
+/** Current favor with one Oracle (0 when unmet). Read-only. */
+export function favorOf(state: GameState, oracleId: OracleId): number {
+  const fav = oraclesOf(state).oracles[oracleId];
+  return fav ? Math.max(0, fav.favor) : 0;
+}
+
+/** Whether the colony has met this Oracle. Read-only. */
+export function hasMetOracle(state: GameState, oracleId: OracleId): boolean {
+  return oraclesOf(state).oracles[oracleId]?.met === true;
+}
+
+/**
+ * Charge favor for a service (e.g. a relic reading in game/relics.ts).
+ * Never drives favor below 0; returns what was actually charged. The
+ * CALLER decides affordability first (favorOf) — this is the debit, not
+ * the quote.
+ */
+export function chargeFavor(state: GameState, oracleId: OracleId, amount: number): number {
+  const fav = oraclesOf(state).oracles[oracleId];
+  if (!fav) return 0;
+  const charged = Math.max(0, Math.min(Math.trunc(amount) || 0, fav.favor));
+  fav.favor -= charged;
+  return charged;
+}
+
+// ---------------------------------------------------------------------------
+// The Fall's withdrawal (unbound-ascension.md §8)
+// ---------------------------------------------------------------------------
+//
+// When the six cast an Unbound down, EVERY Oracle withdraws: current
+// favor with all seven goes to zero — re-ascension starts from zero
+// trust. Lifetime favor is NOT erased (it is the historical record the
+// contribution score and the rekindling deed-count read; the Fall costs
+// standing, not history), and neither are the betrayal counts — they
+// are the cause, and the cause stays on the record. This writer lives
+// here so oracles.ts remains the only module that writes the favor
+// field; game/oracle-fall.ts judges and calls it.
+
+/** Withdraw all current favor (the Fall). Returns favor lost per Oracle. */
+export function withdrawAllOracles(state: GameState): Record<OracleId, number> {
+  const o = oraclesOf(state);
+  const lost = {} as Record<OracleId, number>;
+  for (const id of ORACLE_IDS) {
+    const fav = o.oracles[id];
+    lost[id] = Math.max(0, fav.favor);
+    fav.favor = 0;
+    fav.cleansedUntil = undefined;
+  }
+  return lost;
 }

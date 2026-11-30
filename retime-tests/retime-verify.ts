@@ -3,12 +3,19 @@
 // Verbatim: "Go ahead with R = 6 and the 4h-to-168h ladder, and yes — gear gets
 // consumed per run. Start the re-time."  Brief: /home/team/shared/re-time-spec-2026-09-26.md
 //
+// RE-RATIFIED 2026-10-16 (owner): R = 1. Seasons are 12 weeks (84 days) and
+// the ladder must be climbable within one season; at R = 6 it summed to
+// 329.1 income-days, which no season contains. Every R-dependent pin below
+// was recomputed from the formula at R = 1; the ladder, the formula and the
+// income denomination are unchanged.
+//
 // Coverage:
 //   1. THE LADDER — 29 rungs, d(k) = 14.4e6 x 1.1428^k, 4 h -> 168 h, the table
 //      IS the zones' own base durations (no drift), the serial pass = 54.8 d.
 //   2. THE DEMAND IDENTITY — D(k) = R x d(k) x I(k) / 24, income-denominated
 //      (linear in income, so no price list can go stale); the 29 rungs sum to
-//      329.1 income-days. Hand-computed values asserted literally.
+//      54.8 income-days at R = 1 (329.1 at the superseded R = 6).
+//      Hand-computed values asserted literally.
 //   3. GEAR IS CONSUMED PER RUN — hazmat/shots/alloys/fuel/mechanics burn on
 //      launch; ordnance per rung; an under-geared run still leaves (it pays in
 //      radiation loss, as the pre-launch pop-up promises).
@@ -32,8 +39,8 @@
 //      and the engine's own loot multipliers) — both fixed here.
 //  10. THE VALUATION MODULE IS THE SOURCE (added 2026-09-27) — V1–V12 named,
 //      every [E] item tied to the engine, every [P] proposal labelled, the
-//      published figures pinned (shortfall, income-days, the 852,898 📦 bill, the
-//      10,680 📦 build-out, ≈335 days worst case) with FOUR in-memory controls that
+//      published figures pinned (shortfall, income-days, the 142,153 📦 bill, the
+//      10,680 📦 build-out, ≈60 days worst case) with FOUR in-memory controls that
 //      prove the pin can fail, plus one real stubbed resolve tying the loot column
 //      to what the engine actually pays.
 //   9. THE NETS AT EVERY RUNG (added 2026-09-27) — the demand identity at all 29
@@ -81,7 +88,7 @@ function check(name: string, cond: boolean, extra = "") {
   }
 }
 const now = Date.now(); // real clock (never mock time, per project convention)
-const R = 6; // engine.RUNG_ENTRY_R — asserted equal below, then used for the algebra
+const R = 1; // engine.RUNG_ENTRY_R — asserted equal below, then used for the algebra (was 6 until the 2026-10-16 re-ratification)
 
 /** A colony with enough of everything to launch, unless a test says otherwise. */
 function colony(name: string, opts: { supplies?: number; gear?: number; logistics?: number } = {}): GameState {
@@ -138,16 +145,16 @@ console.log("— 1 · THE LADDER (RATIFIED: 4 h at the rim, 168 h at the deepest
 console.log("— 2 · THE DEMAND IDENTITY — D(k) = R x d(k) x I(k) / 24 —");
 // ======================================================================
 {
-  check("R is 6", R === engine.RUNG_ENTRY_R);
+  check("R is 1", R === engine.RUNG_ENTRY_R);
   const st = colony("Demand");
   const income = engine.suppliesIncomePerDay(st);
   check("income is read from the engine's own supplies rate (📦/day)", Math.abs(income - engine.suppliesPerMinute(st) * 1440) < 1e-6, `${income}`);
   // D(k) / I is exactly R x d(k) / 24, independent of the colony — the identity
-  check("rung 0's demand is ONE day of the colony's own income", Math.abs(engine.rungEntryDemandInIncomeDays(ZONES[0]) - 1) < 1e-9);
-  check("rung 4's demand is 1.71 income-days", Math.abs(engine.rungEntryDemandInIncomeDays(ZONES[4]) - 1.71) < 0.005, `${engine.rungEntryDemandInIncomeDays(ZONES[4])}`);
-  check("the deepest rung's demand is 42.0 income-days", Math.abs(engine.rungEntryDemandInIncomeDays(ZONES[28]) - 41.99) < 0.01, `${engine.rungEntryDemandInIncomeDays(ZONES[28])}`);
+  check("rung 0's demand is 1/6 day of the colony's own income (its own 4 h timer at R = 1)", Math.abs(engine.rungEntryDemandInIncomeDays(ZONES[0]) - 4 / 24) < 1e-9);
+  check("rung 4's demand is 0.28 income-days", Math.abs(engine.rungEntryDemandInIncomeDays(ZONES[4]) - 0.284) < 0.005, `${engine.rungEntryDemandInIncomeDays(ZONES[4])}`);
+  check("the deepest rung's demand is 7.0 income-days", Math.abs(engine.rungEntryDemandInIncomeDays(ZONES[28]) - 7.0) < 0.01, `${engine.rungEntryDemandInIncomeDays(ZONES[28])}`);
   const identityDays = RUNG_TIMER_MS.reduce((a, b) => a + (R * (b / 3_600_000)) / 24, 0);
-  check("THE IDENTITY: the 29 rungs sum to 329.1 income-days", Math.abs(identityDays - 329.05) < 0.01, `${identityDays.toFixed(2)}`);
+  check("THE IDENTITY: the 29 rungs sum to 54.8 income-days — inside the 84-day season", Math.abs(identityDays - 54.84) < 0.01, `${identityDays.toFixed(2)}`);
   check("engine.rungEntryDemand agrees with the formula at rung 0", engine.rungEntryDemand(st, ZONES[0]) === Math.round((R * 4 * income) / 24), `${engine.rungEntryDemand(st, ZONES[0])} vs ${Math.round((R * 4 * income) / 24)}`);
   check("engine.rungEntryDemand agrees with the formula at the deepest rung", engine.rungEntryDemand(st, ZONES[28]) === Math.round((R * (604_684_700 / 3_600_000) * income) / 24));
   // income-denominated: NOT a price list. Double the income, double the demand.
@@ -377,7 +384,7 @@ console.log("— 8 · THE MEASUREMENT — what a run costs, what it returns, whe
     Math.abs(rows[0].lootEmbers - 2.1) < 1e-9 && Math.abs(rows[0].loot - 2.1) < 1e-9,
     `${rows[0].lootEmbers}/${rows[0].loot}`,
   );
-  check("rung 0's demand is 1.00 income-days and rung 28's is 42.0", Math.abs(rows[0].incomeDays - 1) < 1e-9 && Math.abs(rows[28].incomeDays - 41.99) < 0.01);
+  check("rung 0's demand is 0.167 income-days and rung 28's is 7.0", Math.abs(rows[0].incomeDays - 4 / 24) < 1e-9 && Math.abs(rows[28].incomeDays - 7.0) < 0.01);
   check(
     "the deepest rung's gear + ordnance SUPPLIES alone is 296 📦 (128 gear + 168 ordnance)",
     rows[28].gear === 128 && rows[28].ordnanceSupplies === 168,
@@ -394,7 +401,7 @@ console.log("— 8 · THE MEASUREMENT — what a run costs, what it returns, whe
     `${rows[28].loot}/${rows[28].net}`,
   );
   check("the shallow ring (rungs 0–4) costs no ordnance at all", rows.slice(0, 5).every((r) => r.ordnance === 0));
-  check("every rung's demand is BELOW its own run timer in days (a run is not priced at a week to save a week)", rows.every((r) => r.incomeDays === (R * r.hours) / 24));
+  check("every rung's demand equals its own run timer expressed in days at R = 1 (a rung is priced at exactly its own length of income)", rows.every((r) => r.incomeDays === (R * r.hours) / 24));
 }
 
 // ======================================================================
@@ -626,8 +633,8 @@ console.log("— 10 · THE VALUATION MODULE IS THE SOURCE, AND THE PIN CANNOT PA
   check("PINNED: the pass costs 4,124.80 📦 and returns 322.36 📦", near(pass.cost, 4124.8, 1) && near(pass.loot, 322.36, 2), `${pass.cost}/${pass.loot}`);
   check("PINNED: the income basis is the bare Watchers floor — 2,592 📦/day", pass.incomePerDay === 2592);
   check(
-    "PINNED: the ladder is 329.05 income-days and an 852,898 📦 bill (the engine's own rounded Σ demand)",
-    near(pass.ladderIncomeDays, 329.05, 0.01) && pass.ladderSupplies === 852898,
+    "PINNED: the ladder is 54.84 income-days and a 142,153 📦 bill (the engine's own rounded Σ demand, at R = 1)",
+    near(pass.ladderIncomeDays, 54.84, 0.01) && pass.ladderSupplies === 142153,
     `${pass.ladderIncomeDays.toFixed(3)}/${pass.ladderSupplies}`,
   );
   check(
@@ -636,8 +643,8 @@ console.log("— 10 · THE VALUATION MODULE IS THE SOURCE, AND THE PIN CANNOT PA
     JSON.stringify(pass.armoryBuildOut),
   );
   check(
-    "PINNED: the worst case is 334.6 days — still the published ≈335 (329.05 + 1.467 + 4.12)",
-    near(pass.worstCaseDays, 334.6, 0.2) && Math.round(pass.worstCaseDays) === 335,
+    "PINNED: the worst case is 60.4 days — inside the 84-day season (54.84 + 1.467 + 4.12); at the superseded R = 6 it was the published ≈335",
+    near(pass.worstCaseDays, 60.4, 0.2) && Math.round(pass.worstCaseDays) === 60,
     `${pass.worstCaseDays.toFixed(2)}`,
   );
 

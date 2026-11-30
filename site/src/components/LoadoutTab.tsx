@@ -10,12 +10,33 @@
 // selected bearer so what you see is what marches.
 import { useEffect, useMemo, useState } from "react";
 import type { GameState } from "../game/types";
-import type { ForgeItem, LoadoutSlot } from "../game/forge";
+import type { ForgeItem, LoadoutSlot, ForgeGradeId } from "../game/forge";
 import { forgeGrade } from "../game/forge";
 import { raceText } from "../game/races";
 import { useT } from "./i18n/I18n";
 import { racePortrait } from "./HeroCard";
 import { Sheet, SheetHeader } from "./Sheet";
+import HeroGearPanel from "./HeroGearPanel";
+import {
+  assignedEscortId,
+  ESCORT_FIELDS,
+  escortCandidates,
+  escortFoldedBends,
+  escortLane,
+  escortSeasoningSummary,
+  escortStepFor,
+  escortXpOf,
+  fieldOfHero,
+  type EscortCandidate,
+  type EscortFieldId,
+} from "../game/escort";
+import { sanitizeBarracksHero, trainXpOf } from "../game/war/barracks-hero";
+import { keeperXpOf, sanctuaryRecord } from "../game/war/sanctuary";
+import { GEAR_BEND_LABELS } from "../game/hero-gear";
+import { VehicleFitWindowBody } from "./windows/VehicleFitWindowBody";
+import ModifierBench from "./ModifierBench";
+import { openWindow } from "../game/windows/window-store";
+import type { FitContext, VehicleFitChange, VehicleId } from "../game/vehicle-loadouts";
 
 /** Race portrait WebPs live in public/art/races (correct RaceId spellings). */
 const RACE_PORTRAIT = (raceId: string): string => racePortrait(raceId);
@@ -52,6 +73,27 @@ interface Props {
   busy: boolean;
   onEquip: (itemId: string, bearer: LoadoutBearer, slot: LoadoutSlot) => void;
   onUnequip: (itemId: string) => void;
+  // HERO GEAR (design/hero-gear.md): the signature armor/modifier panel —
+  // optional so other mounts degrade to the forge loadout alone.
+  onCraftGear?: (defId: string, grade: ForgeGradeId, requestId: string) => Promise<any>;
+  onEquipGear?: (itemId: string, heroId: string) => void;
+  onUnequipGear?: (itemId: string) => void;
+  // FIELD ASSIGNMENTS = ESCORTS (owner 2026-10-22, game/escort.ts): the
+  // desk where heroes are posted to fields — a field's assigned hero IS
+  // that field's Escort. Optional so other mounts degrade gracefully.
+  onAssignField?: (field: EscortFieldId, heroId: string | null) => void;
+  // VEHICLE LOADOUTS (owner Nov 6 2026): the machines' fitting door —
+  // the same verbs the in-world window posts (game/vehicle-loadouts).
+  // Optional so other mounts degrade to the read-only desk.
+  onVehicleFit?: (vehicle: VehicleId, change: VehicleFitChange, ctx: FitContext) => void;
+  onKeeperAttend?: (vehicle: VehicleId) => void;
+  onMachineRefuel?: (vehicle: VehicleId, fuel: number, battery: number) => void;
+  onRecoveryVerb?: (verb: "call-carrier" | "call-refuel" | "tow" | "load-buggy" | "unload-buggy", vehicle?: "ship" | "buggy") => void;
+  onUnloadSalvage?: () => void;
+  // MODIFIER LINES (Nov 21 2026, game/modifiers.ts): the bench where
+  // modifier parts are kept and fitted. Optional like the rest.
+  onModifierFit?: (partId: string, hostKind: import("../game/modifiers").ModifierHostKind, hostRef: string) => void;
+  onModifierUnfit?: (hostKind: import("../game/modifiers").ModifierHostKind, hostRef: string) => void;
 }
 
 const SLOTS: { id: LoadoutSlot; fits: "assault" | "defence" | null; lockedKey: string }[] = [
@@ -62,7 +104,7 @@ const SLOTS: { id: LoadoutSlot; fits: "assault" | "defence" | null; lockedKey: s
   { id: "relic", fits: null, lockedKey: "loadout.lockedRelic" },
 ];
 
-export default function LoadoutTab({ state, busy, onEquip, onUnequip }: Props) {
+export default function LoadoutTab({ state, busy, onEquip, onUnequip, onCraftGear, onEquipGear, onUnequipGear, onAssignField, onVehicleFit, onKeeperAttend, onMachineRefuel, onRecoveryVerb, onUnloadSalvage, onModifierFit, onModifierUnfit }: Props) {
   const t = useT();
   const playerRace = state.race ?? null;
   // Armory scene skin — per-race convention /art/armory/{race}-skin.webp,
@@ -216,7 +258,7 @@ export default function LoadoutTab({ state, busy, onEquip, onUnequip }: Props) {
       </section>
 
       {/* mannequin */}
-      <section aria-label={t("loadout.slots")} className="rounded-xl border border-white/10 bg-white/5 p-4">
+      <section aria-label={t("loadout.slots")} className="rounded-xl border border-white/10 bg-white/5 dial-plate">
         <h3 className="text-sm font-semibold text-text-1">
           {t("loadout.dressing")} — {bearerName}
         </h3>
@@ -322,6 +364,39 @@ export default function LoadoutTab({ state, busy, onEquip, onUnequip }: Props) {
       </section>
       </div>
 
+      {/* HERO GEAR (design/hero-gear.md): the selected hero's signature
+          armor + modifier rack and Forge bench. Heroes only — leaders
+          have no signature gear. */}
+      {bearer?.kind === "hero" && onCraftGear && onEquipGear && onUnequipGear ? (
+        <HeroGearPanel
+          state={state}
+          heroId={bearer.id}
+          heroName={bearerName}
+          busy={busy}
+          onCraftGear={onCraftGear}
+          onEquipGear={onEquipGear}
+          onUnequipGear={onUnequipGear}
+        />
+      ) : null}
+
+      {/* FIELD ASSIGNMENTS (owner 2026-10-22): the desk where heroes are
+          posted to fields. A field's assigned hero IS that field's
+          Escort — the helm Escort holds AUTO in battle; the exploration
+          Escort seasons on every run. Assignments stick until manually
+          changed here (or caught by the first-entry pop-up). */}
+      {onAssignField ? (
+        <FieldAssignmentDesk state={state} busy={busy} onAssignField={onAssignField} />
+      ) : null}
+
+      {/* MACHINES (owner Nov 6 2026): the Doom Buggy and the ship dress
+          on this page too — the SAME fitting body the radial wheel
+          opens at the machine, here at base where the cranes lift.
+          One truth, two doors. */}
+      <VehicleDesk state={state} onVehicleFit={onVehicleFit} onKeeperAttend={onKeeperAttend} onMachineRefuel={onMachineRefuel} onRecoveryVerb={onRecoveryVerb} onUnloadSalvage={onUnloadSalvage} />
+      {onModifierFit && onModifierUnfit && (
+        <ModifierBench state={state} busy={busy} onFit={onModifierFit} onUnfit={onModifierUnfit} />
+      )}
+
       {/* Portrait viewer: a large look at the hero/leader, opened from the
           roster portrait. Selection is untouched — this is view-only. */}
       {portraitBearer ? (
@@ -375,5 +450,217 @@ function PortraitSheet({
         <p className="mt-4 text-sm text-text-2">{subtitle}</p>
       </div>
     </Sheet>
+  );
+}
+
+/**
+ * The assignment desk (owner 2026-10-22): heroes posted to fields, one
+ * hero per field, one field per hero. A field's assigned hero IS that
+ * field's Escort. The desk teaches the specialization doctrine in plain
+ * words and shows each hero's seasoning — their lines, their step, and
+ * (for the helm) the lane their dressed strength bends — so appointing
+ * reads as a strategic choice, not a coin flip.
+ */
+function FieldAssignmentDesk({
+  state,
+  busy,
+  onAssignField,
+}: {
+  state: GameState;
+  busy: boolean;
+  onAssignField: (field: EscortFieldId, heroId: string | null) => void;
+}) {
+  const t = useT();
+  const candidates = escortCandidates(state);
+  const [pick, setPick] = useState<Partial<Record<EscortFieldId, string>>>({});
+
+  const seasoningLine = (c: EscortCandidate): string => {
+    const s = escortSeasoningSummary(c.unit);
+    const xp = escortXpOf(c.unit);
+    const step = escortStepFor(xp);
+    const stepLine =
+      step.nextAt !== null
+        ? t("escort.seasoningStep", { xp: Math.round(xp), step: step.step, scale: Math.round(step.scale * 100), next: step.nextAt })
+        : t("escort.seasoningStepMax", { xp: Math.round(xp), step: step.step, scale: Math.round(step.scale * 100) });
+    if (s.lines.length === 0) return `${t("escort.noSeasoning")} · ${stepLine}`;
+    const head = s.wellRounded
+      ? t("escort.wellRounded")
+      : t("escort.seasonedFast", { line: t(`escort.line.${s.lines[0].line}`) });
+    return `${head} · ${stepLine}`;
+  };
+
+  // On the Barracks card, a candidate's TRAINING record is the line
+  // that decides the post (barracks-hero.ts: musters, formations and
+  // Arena practice season it; the Dream bar reads it).
+  const barracksRec = sanitizeBarracksHero(state.barracksHero);
+  const trainLine = (c: EscortCandidate): string => {
+    const xp = trainXpOf(barracksRec, c.id);
+    return xp > 0 ? t("barracksHero.heroXp", { xp }) : t("barracksHero.heroNoXp");
+  };
+
+  // On the Sanctuary card, a candidate's KEEPER record is the line
+  // that decides the post (war/sanctuary.ts: the healed season him,
+  // and his bends are read off it).
+  const sanctuaryRec = sanctuaryRecord(state);
+  const keeperLine = (c: EscortCandidate): string => {
+    const xp = keeperXpOf(sanctuaryRec, c.id);
+    return xp > 0 ? t("sanctuary.heroXp", { xp }) : t("sanctuary.heroNoXp");
+  };
+
+  return (
+    <section className="mt-6 rounded-2xl border border-white/10 bg-white/[0.03] dial-plate" data-testid="escort-desk">
+      <h3 className="text-sm font-semibold tracking-wide text-text-1">{t("escort.title")}</h3>
+      <p className="mt-1 text-xs leading-relaxed text-text-2">{t("escort.teach")}</p>
+      {candidates.length === 0 ? (
+        <p className="mt-3 text-sm text-text-2">{t("escort.noHeroes")}</p>
+      ) : (
+        ESCORT_FIELDS.map((field) => {
+          const currentId = assignedEscortId(state, field);
+          const current = currentId ? candidates.find((c) => c.id === currentId) : null;
+          const chosen = pick[field] ?? currentId ?? "";
+          return (
+            <div key={field} className="mt-4 rounded-xl border border-white/10 bg-black/20 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-medium text-text-1">
+                  {t("escort.ofField", { field: t(`escort.field.${field}`) })}
+                </p>
+                <p className="text-xs text-text-2" data-testid={`escort-current-${field}`}>
+                  {current ? current.name : t("escort.unassigned")}
+                </p>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <select
+                  data-testid={`escort-select-${field}`}
+                  className="btn-std rounded-lg border border-white/15 bg-black/40 text-sm text-text-1"
+                  value={chosen}
+                  onChange={(e) => setPick((p) => ({ ...p, [field]: e.target.value }))}
+                >
+                  <option value="">{t("escort.pickHero")}</option>
+                  {candidates.map((c) => {
+                    const post = fieldOfHero(state, c.id);
+                    return (
+                      <option key={c.id} value={c.id}>
+                        {post && post !== field ? `${c.name} — ${t("escort.ofField", { field: t(`escort.field.${post}`) })}` : c.name}
+                      </option>
+                    );
+                  })}
+                </select>
+                <button
+                  type="button"
+                  data-testid={`escort-assign-${field}`}
+                  disabled={busy || !chosen || chosen === currentId}
+                  onClick={() => chosen && onAssignField(field, chosen)}
+                  className="btn-std rounded-lg border border-cyan-300/40 bg-cyan-400/15 text-sm font-semibold text-cyan-100 disabled:opacity-40"
+                >
+                  {t("escort.assign")}
+                </button>
+                {currentId ? (
+                  <button
+                    type="button"
+                    data-testid={`escort-clear-${field}`}
+                    disabled={busy}
+                    onClick={() => {
+                      setPick((p) => ({ ...p, [field]: "" }));
+                      onAssignField(field, null);
+                    }}
+                    className="btn-std rounded-lg border border-white/15 text-sm text-text-2 disabled:opacity-40"
+                  >
+                    {t("escort.clear")}
+                  </button>
+                ) : null}
+              </div>
+              <ul className="mt-3 space-y-1.5">
+                {candidates.map((c) => {
+                  const lane = field === "helm" ? escortLane(escortFoldedBends(state, c.id)) : null;
+                  const lanePct = lane
+                    ? Math.max(1, Math.round(lane.pct * escortStepFor(escortXpOf(c.unit)).scale))
+                    : 0;
+                  return (
+                    <li key={c.id} className="text-xs leading-relaxed text-text-2">
+                      <span className="font-medium text-text-1">{c.name}</span> — {seasoningLine(c)}
+                      {lane ? (
+                        <>
+                          {" · "}
+                          {t("escort.whyHelm", { lane: GEAR_BEND_LABELS[lane.key], pct: lanePct })}
+                        </>
+                      ) : null}
+                      {field === "barracks" ? (
+                        <>
+                          {" · "}
+                          {trainLine(c)}
+                        </>
+                      ) : null}
+                      {field === "sanctuary" ? (
+                        <>
+                          {" · "}
+                          {keeperLine(c)}
+                        </>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          );
+        })
+      )}
+    </section>
+  );
+}
+
+/**
+ * THE MACHINE DESK (owner Nov 6 2026): the Loadout page's door to the
+ * vehicle fits. Both machines stand here at base — the cranes lift,
+ * so the fitting bodies run with atBase — and every change posts the
+ * same server verb the in-world wheel's window posts. One truth,
+ * two doors: what you fit here is what the machine wears out there.
+ */
+function VehicleDesk({
+  state,
+  onVehicleFit,
+  onKeeperAttend,
+  onMachineRefuel,
+  onRecoveryVerb,
+  onUnloadSalvage,
+}: {
+  state: GameState;
+  onVehicleFit?: (vehicle: VehicleId, change: VehicleFitChange, ctx: FitContext) => void;
+  onKeeperAttend?: (vehicle: VehicleId) => void;
+  onMachineRefuel?: (vehicle: VehicleId, fuel: number, battery: number) => void;
+  onRecoveryVerb?: (verb: "call-carrier" | "call-refuel" | "tow" | "load-buggy" | "unload-buggy", vehicle?: "ship" | "buggy") => void;
+  onUnloadSalvage?: () => void;
+}) {
+  const t = useT();
+  return (
+    <section className="mt-6 rounded-2xl border border-white/10 bg-white/[0.03] dial-plate" data-testid="vehicle-desk">
+      <h3 className="text-sm font-semibold tracking-wide text-text-1">{t("vehicle.deskTitle")}</h3>
+      <p className="mt-1 text-xs leading-relaxed text-text-2">{t("vehicle.deskTeach")}</p>
+      {/* THE SHIP'S OWN LOADOUT (ship-loadout build, Nov 21 2026):
+          her own window — the as-fitted read over her fitting —
+          opens from the desk too (AppShell's WindowHost renders it
+          above the shell, the same window every door opens). */}
+      <button
+        type="button"
+        data-testid="ship-loadout-desk-open"
+        onClick={() =>
+          openWindow("ship-loadout", {
+            key: "ship",
+            titleKey: "windows.shipLoadoutTitle",
+            titleFallback: "Ship loadout",
+            props: { atBase: true },
+          })
+        }
+        className="mt-2 min-h-[40px] rounded-lg border border-amber-400/50 bg-amber-400/15 px-3 text-xs font-semibold text-amber-100"
+      >
+        🚀 {t("windows.shipLoadoutTitle", "Ship loadout")}
+      </button>
+      <div className="mt-3 grid gap-4 lg:grid-cols-2">
+        {(["buggy", "ship"] as VehicleId[]).map((vehicle) => (
+          <div key={vehicle} className="flex h-[540px] flex-col overflow-hidden rounded-xl border border-white/10 bg-black/25">
+            <VehicleFitWindowBody state={state} vehicle={vehicle} atBase onVehicleFit={onVehicleFit} onKeeperAttend={onKeeperAttend} onMachineRefuel={onMachineRefuel} onRecoveryVerb={onRecoveryVerb} onUnloadSalvage={onUnloadSalvage} />
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }

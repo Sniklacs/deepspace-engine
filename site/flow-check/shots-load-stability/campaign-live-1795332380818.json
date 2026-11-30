@@ -1,0 +1,314 @@
+[
+  {
+    "attempt": 1,
+    "cls": "STABLE-AUTHSURFACE",
+    "ms": 14550,
+    "navs": 1,
+    "navLog": [
+      {
+        "url": "https://theunboundgame.com/play",
+        "atMs": 2096
+      }
+    ],
+    "failed": [],
+    "logErrors": [],
+    "exceptions": [],
+    "bytes": 2625726,
+    "byType": {
+      "Document": 3040,
+      "Script": 2092254,
+      "Manifest": 1199,
+      "Stylesheet": 30903,
+      "Other": 19701,
+      "Image": 478629
+    },
+    "peakHeapMB": 16,
+    "crashed": false,
+    "authBounce": false,
+    "swControlled": true,
+    "cacheNames": [
+      "dse-shell-01de61a",
+      "dse-model-v1"
+    ],
+    "finalText": "DEEPSPACE ENGINE\n\nFound a Colony\n\nCreate an account — your colonies' saves will belong to you and pe",
+    "topUrls": [
+      {
+        "kb": 974,
+        "type": "Script",
+        "url": "https://theunboundgame.com/assets/index-D0Dyafh2.js"
+      },
+      {
+        "kb": 923,
+        "type": "Script",
+        "url": "https://theunboundgame.com/assets/play-Dh7omQbs.js"
+      },
+      {
+        "kb": 467,
+        "type": "Image",
+        "url": "https://theunboundgame.com/art/landing/hero-shatterlands-portrait.webp"
+      },
+      {
+        "kb": 77,
+        "type": "Script",
+        "url": "https://theunboundgame.com/assets/view-projection-nn-Amd4q.js"
+      },
+      {
+        "kb": 30,
+        "type": "Stylesheet",
+        "url": "https://theunboundgame.com/assets/app-DNIWeZ26.css"
+      },
+      {
+        "kb": 27,
+        "type": "Script",
+        "url": "https://theunboundgame.com/assets/BattleReplay-D-iHFq88.js"
+      },
+      {
+        "kb": 24,
+        "type": "Script",
+        "url": "https://theunboundgame.com/assets/StarMap-CYV4h_jS.js"
+      },
+      {
+        "kb": 19,
+        "type": "Other",
+        "url": "https://theunboundgame.com/icons/icon-192.png"
+      },
+      {
+        "kb": 13,
+        "type": "Script",
+        "url": "https://theunboundgame.com/assets/api-ka0ruXZl.js"
+      },
+      {
+        "kb": 5,
+        "type": "Script",
+        "url": "https://theunboundgame.com/assets/troop-xp-D8M-2qqB.js"
+      },
+      {
+        "kb": 3,
+        "type": "Document",
+        "url": "https://theunboundgame.com/play"
+      },
+      {
+        "kb": 1,
+        "type": "Manifest",
+        "url": "https://theunboundgame.com/manifest.webmanifest"
+      }
+    ],
+    "fromCache": 0,
+    "fromSW": 0
+  },
+  {
+    "attempt": 2,
+    "cls": "STABLE-AUTHSURFACE",
+    "ms": 6415,
+    "navs": 1,
+    "navLog": [
+      {
+        "url": "https://theunboundgame.com/play",
+        "atMs": 209
+      }
+    ],
+    "failed": [],
+    "logErrors": [],
+    "exceptions": [],
+    "bytes": 78,
+    "byType": {
+      "Document": 0,
+      "Manifest": 0,
+      "Script": 0,
+      "Stylesheet": 0,
+      "Other": 0,
+      "Image": 78
+    },
+    "peakHeapMB": 16,
+    "crashed": false,
+    "authBounce": false,
+    "swControlled": true,
+    "cacheNames": [
+      "dse-shell-01de61a",
+      "dse-model-v1",
+      "dse-assets-01de61a"
+    ],
+    "finalText": "DEEPSPACE ENGINE\n\nFound a Colony\n\nCreate an account — your colonies' saves will belong to you and pe",
+    "topUrls": [
+      {
+        "kb": 0,
+        "type": "Image",
+        "url": "https://theunboundgame.com/art/landing/hero-shatterlands-portrait.webp"
+      }
+    ],
+    "fromCache": 2,
+    "fromSW": 12
+  },
+  {
+    "attempt": 3,
+    "cls": "STABLE-AUTHSURFACE",
+    "ms": 7788,
+    "navs": 1,
+    "navLog": [
+      {
+        "url": "https://theunboundgame.com/play",
+        "atMs": 1572
+      }
+    ],
+    "failed": [],
+    "logErrors": [],
+    "exceptions": [],
+    "bytes": 105,
+    "byType": {
+      "Stylesheet": 0,
+      "Document": 0,
+      "Script": 0,
+      "Manifest": 0,
+      "Other": 0,
+      "Image": 105
+    },
+    "peakHeapMB": 16,
+    "crashed": false,
+    "authBounce": false,
+    "swControlled": true,
+    "cacheNames": [
+      "dse-shell-01de61a",
+      "dse-model-v1",
+      "dse-assets-01de61a"
+    ],
+    "finalText": "DEEPSPACE ENGINE\n\nFound a Colony\n\nCreate an account — your colonies' saves will belong to you and pe",
+    "topUrls": [
+      {
+        "kb": 0,
+        "type": "Image",
+        "url": "https://theunboundgame.com/art/landing/hero-shatterlands-portrait.webp"
+      }
+    ],
+    "fromCache": 11,
+    "fromSW": 12
+  },
+  {
+    "attempt": 4,
+    "cls": "STABLE-AUTHSURFACE",
+    "ms": 6371,
+    "navs": 1,
+    "navLog": [
+      {
+        "url": "https://theunboundgame.com/play",
+        "atMs": 208
+      }
+    ],
+    "failed": [],
+    "logErrors": [],
+    "exceptions": [],
+    "bytes": 78,
+    "byType": {
+      "Document": 0,
+      "Manifest": 0,
+      "Stylesheet": 0,
+      "Script": 0,
+      "Other": 0,
+      "Image": 78
+    },
+    "peakHeapMB": 16,
+    "crashed": false,
+    "authBounce": false,
+    "swControlled": true,
+    "cacheNames": [
+      "dse-shell-01de61a",
+      "dse-model-v1",
+      "dse-assets-01de61a"
+    ],
+    "finalText": "DEEPSPACE ENGINE\n\nFound a Colony\n\nCreate an account — your colonies' saves will belong to you and pe",
+    "topUrls": [
+      {
+        "kb": 0,
+        "type": "Image",
+        "url": "https://theunboundgame.com/art/landing/hero-shatterlands-portrait.webp"
+      }
+    ],
+    "fromCache": 11,
+    "fromSW": 12
+  },
+  {
+    "attempt": 5,
+    "cls": "STABLE-AUTHSURFACE",
+    "ms": 6294,
+    "navs": 1,
+    "navLog": [
+      {
+        "url": "https://theunboundgame.com/play",
+        "atMs": 186
+      }
+    ],
+    "failed": [],
+    "logErrors": [],
+    "exceptions": [],
+    "bytes": 78,
+    "byType": {
+      "Document": 0,
+      "Manifest": 0,
+      "Stylesheet": 0,
+      "Script": 0,
+      "Other": 0,
+      "Image": 78
+    },
+    "peakHeapMB": 16,
+    "crashed": false,
+    "authBounce": false,
+    "swControlled": true,
+    "cacheNames": [
+      "dse-shell-01de61a",
+      "dse-model-v1",
+      "dse-assets-01de61a"
+    ],
+    "finalText": "DEEPSPACE ENGINE\n\nFound a Colony\n\nCreate an account — your colonies' saves will belong to you and pe",
+    "topUrls": [
+      {
+        "kb": 0,
+        "type": "Image",
+        "url": "https://theunboundgame.com/art/landing/hero-shatterlands-portrait.webp"
+      }
+    ],
+    "fromCache": 11,
+    "fromSW": 12
+  },
+  {
+    "attempt": 6,
+    "cls": "STABLE-AUTHSURFACE",
+    "ms": 6637,
+    "navs": 1,
+    "navLog": [
+      {
+        "url": "https://theunboundgame.com/play",
+        "atMs": 230
+      }
+    ],
+    "failed": [],
+    "logErrors": [],
+    "exceptions": [],
+    "bytes": 105,
+    "byType": {
+      "Document": 0,
+      "Script": 0,
+      "Stylesheet": 0,
+      "Manifest": 0,
+      "Other": 0,
+      "Image": 105
+    },
+    "peakHeapMB": 16,
+    "crashed": false,
+    "authBounce": false,
+    "swControlled": true,
+    "cacheNames": [
+      "dse-shell-01de61a",
+      "dse-model-v1",
+      "dse-assets-01de61a"
+    ],
+    "finalText": "DEEPSPACE ENGINE\n\nFound a Colony\n\nCreate an account — your colonies' saves will belong to you and pe",
+    "topUrls": [
+      {
+        "kb": 0,
+        "type": "Image",
+        "url": "https://theunboundgame.com/art/landing/hero-shatterlands-portrait.webp"
+      }
+    ],
+    "fromCache": 11,
+    "fromSW": 12
+  }
+]

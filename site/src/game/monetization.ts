@@ -168,8 +168,11 @@ export const MONETIZATION_CONFIG = {
   // Votives: Veritas / Lumen / Relics. Swapping is a strings change only.
   currencyNames: { scrip: "Scrip", votives: "Votives" } as const,
   votiveNameAlternates: ["Veritas", "Lumen", "Relics"] as const,
-  // §2.1/§8.8 — pricing anchor: ~100 Votives ≈ $1 at mid/large pack sizes.
-  votivesPerUsd: 100,
+  // §2.1/§8.8 — pricing anchor. OWNER LAW 2026-11-13: 1 Votive = half a
+  // cent, $1 = 200 Votives, FLAT — the same anchor as the time-token minute.
+  // The pack sizes below are struck at it; USD-denominated spend prices
+  // (the XP packs) are swept against it.
+  votivesPerUsd: 200,
   // §1.3/§8.2 — NO premium↔earned conversion, ever. This flag documents the
   // locked recommendation (owner sign-off pending); there is deliberately NO
   // conversion code path in this module (a guardrail test asserts the absence).
@@ -258,20 +261,26 @@ export const COSMETIC_BY_ID = Object.fromEntries(COSMETICS.map((c) => [c.id, c])
 export const PURCHASABLE_COSMETICS = COSMETICS.filter((c) => c.source === "purchasable");
 export const DEED_COSMETICS = COSMETICS.filter((c) => c.source === "deed");
 
-/** §2.3 Votive pack sizes (Cradle Ledger) — the premium-currency IAP table. */
+/** §2.3 Votive pack sizes (Cradle Ledger) — the premium-currency IAP table.
+ *  OWNER LAW 2026-11-13 (re-called live 2026-11-14): 1 Votive = half a cent,
+ *  $1 = 200, FLAT — 1,000 / 2,000 / 4,000 / 8,000 at the four standing price
+ *  points, and NO bonus amounts anywhere (the old trickle bonuses — +80 /
+ *  +300 / +800 — are struck; `bonus` stays on the type at 0 so a pack can
+ *  never quietly grow one back without a diff showing it). Pack names are
+ *  unchanged: none of them ever named an amount. */
 export interface VotivePackDef {
   id: string;
   name: string;
   votives: number; // base
-  bonus: number; // trickle bonus
+  bonus: number; // trickle bonus — owner law 2026-11-13: always 0, no bonuses
   priceUsd: number;
   providerSkuId: string; // "" until payments are wired
 }
 export const VOTIVE_PACKS: VotivePackDef[] = [
-  { id: "Votive-small", name: "Small Offering", votives: 550, bonus: 0, priceUsd: 4.99, providerSkuId: "" },
-  { id: "votive-steady", name: "Steady Devotion", votives: 1200, bonus: 80, priceUsd: 9.99, providerSkuId: "" },
-  { id: "votive-grand", name: "Grand Vow", votives: 3000, bonus: 300, priceUsd: 19.99, providerSkuId: "" },
-  { id: "votive-circuit", name: "The Complete Circuit", votives: 6500, bonus: 800, priceUsd: 39.99, providerSkuId: "" },
+  { id: "Votive-small", name: "Small Offering", votives: 1000, bonus: 0, priceUsd: 4.99, providerSkuId: "" },
+  { id: "votive-steady", name: "Steady Devotion", votives: 2000, bonus: 0, priceUsd: 9.99, providerSkuId: "" },
+  { id: "votive-grand", name: "Grand Vow", votives: 4000, bonus: 0, priceUsd: 19.99, providerSkuId: "" },
+  { id: "votive-circuit", name: "The Complete Circuit", votives: 8000, bonus: 0, priceUsd: 39.99, providerSkuId: "" },
 ];
 
 // ======================================================================
@@ -306,7 +315,7 @@ export const HEAD_START_PACKS: HeadStartPackDef[] = [
     name: "Scavenger's Kit",
     priceUsd: 4.99,
     providerSkuId: "",
-    blurb: "Base supplies bundle, fuel for the first convoys, a basic gear set, and a first offering of Votives.",
+    blurb: "Base supplies bundle, fuel for the first convoys, a basic gear set, battery packs and support shots, and a first offering of Votives.",
     playEquivalent: "≈ one week of steady explorations at a casual pace",
     scrip: 0, // §3.1 lists no Scrip for this pack (and §3.3 caps it at 200 anyway)
     grants: [
@@ -315,6 +324,11 @@ export const HEAD_START_PACKS: HeadStartPackDef[] = [
       { kind: "resource", key: "medkit", amount: 1, note: "basic gear set (tier-1 schematics included)" },
       { kind: "resource", key: "mechkit", amount: 1, note: "basic gear set — mechanics kit" },
       { kind: "resource", key: "armorkit", amount: 1, note: "basic gear set — armor kit" },
+      // STORE PASS 2026-11-22 (rulings §10): topped up to FULL tag value
+      // at the pegged shelf prices (contents 1,014 V ≥ $4.99 × 200) with
+      // sellable goods only — battery packs and support shots join.
+      { kind: "resource", key: "battery", amount: 10, note: "battery packs — quiet running" },
+      { kind: "resource", key: "shots", amount: 4, note: "radiation support shots" },
       { kind: "currency", currency: "votives", amount: 150, note: "Votives" },
     ],
   },
@@ -323,8 +337,12 @@ export const HEAD_START_PACKS: HeadStartPackDef[] = [
     name: "Exploration Kit",
     priceUsd: 9.99,
     providerSkuId: "",
-    blurb: "A crafted gear set, double fuel and supplies, and a deeper offering of Votives.",
-    playEquivalent: "≈ two weeks of a deliberate player, or Cradle Tier 2",
+    blurb: "A crafted gear set, double fuel and supplies, battery packs, hazmat suits and support shots for the road out, and a deeper offering of Votives.",
+    // COPY FIXED (store pass 2026-11-22, rulings §10): this line used to
+    // promise "or Cradle Tier 2" — a step that costs warplate and
+    // Codices, neither of which this kit carries or may carry. Copy may
+    // never promise what the contents cannot pay.
+    playEquivalent: "≈ two weeks of a deliberate player's stores and gear, in hand on day one",
     scrip: 0,
     grants: [
       // Spec §3.1: "crafted tier-2 gear set (armor + tool, no stat beyond craftable
@@ -334,10 +352,22 @@ export const HEAD_START_PACKS: HeadStartPackDef[] = [
       { kind: "resource", key: "mechkit", amount: 2, note: "crafted tier-2 gear set — tool" },
       { kind: "resource", key: "gas", amount: 48, note: "2× fuel (vs Scavenger's Kit base)" },
       { kind: "resource", key: "supplies", amount: 300, note: "2× supplies (vs Scavenger's Kit base)" },
+      // STORE PASS 2026-11-22 (rulings §10): topped up to FULL tag value
+      // at the pegged shelf prices (contents 2,022 V ≥ $9.99 × 200) with
+      // sellable goods only — battery, hazmat and shots join; no war
+      // materials, ever (rulings §6).
+      { kind: "resource", key: "battery", amount: 20, note: "battery packs — quiet running" },
+      { kind: "resource", key: "hazmat", amount: 4, note: "hazmat suits" },
+      { kind: "resource", key: "shots", amount: 4, note: "radiation support shots" },
       { kind: "currency", currency: "votives", amount: 300, note: "Votives" },
     ],
   },
   {
+    // HELD FROM SALE (store pass 2026-11-22, rulings §10): 69% of this
+    // pack's $12.99 tag is the base_cart vehicle — unbuilt and carrying
+    // no price anywhere — so its Xsolla row is enabled:false and the
+    // storefront cannot offer it. The definition stays for the day the
+    // vehicle is built and priced; nothing sells an unbuilt vehicle.
     id: "long-haul-cart",
     name: "Long-Haul Cart",
     priceUsd: 12.99,
@@ -349,6 +379,36 @@ export const HEAD_START_PACKS: HeadStartPackDef[] = [
       { kind: "vehicle", vehicleId: "base_cart", note: "base cart (the vehicle model arrives with the vehicle module)" },
       { kind: "cosmetic", itemId: "emberline", note: "Emberline trim — appearance" },
       { kind: "currency", currency: "votives", amount: 450, note: "Votives" },
+    ],
+  },
+  {
+    // THE QUARTERMASTER'S RESERVE (owner, 2026-11-22 — "put it in";
+    // rulings §11): the luxury pack. Everyday goods, deep — the whole
+    // working shelf in one crate — for the player who has money and no
+    // time: everything in it earns cheaper in the game, and that is the
+    // point. NO war materials (rulings §6) and NO fitted piece in v1
+    // (fitting pricing is its own pencil). Contents at the pegged shelf
+    // prices total 4,108 V against the $19.99 tag (3,998 V) — full
+    // value, asserted in store-expansion.test.ts. Its Xsolla row was
+    // enabled:false until the SKU was registered on the owner's login
+    // (done 2026-11-24); flipped live on the owner's order 2026-11-25.
+    id: "quartermasters-reserve",
+    name: "The Quartermaster's Reserve",
+    priceUsd: 19.99,
+    providerSkuId: "",
+    blurb: "The working shelf, stocked deep in one crate: colony stores, fuel, battery packs, the field kits, hazmat suits, support shots and skilled mechanics — everything a colony burns through in a hard season. No war materials: those are earned, or picked up on the battlefield.",
+    playEquivalent: "≈ a driven colony's gathering across a long season — without the gathering",
+    scrip: 0,
+    grants: [
+      { kind: "resource", key: "supplies", amount: 500, note: "colony stores" },
+      { kind: "resource", key: "gas", amount: 80, note: "fuel for the column" },
+      { kind: "resource", key: "battery", amount: 60, note: "battery packs — quiet running" },
+      { kind: "resource", key: "medkit", amount: 10, note: "field medicine kits" },
+      { kind: "resource", key: "mechkit", amount: 10, note: "mechanics kits" },
+      { kind: "resource", key: "armorkit", amount: 10, note: "armor kits" },
+      { kind: "resource", key: "hazmat", amount: 8, note: "hazmat suits" },
+      { kind: "resource", key: "shots", amount: 10, note: "radiation support shots" },
+      { kind: "resource", key: "skmech", amount: 8, note: "skilled mechanics sets" },
     ],
   },
 ];
@@ -392,7 +452,7 @@ export interface TimeTokenPackDef {
   id: string; // catalogue id: "time-token-<sizeId>"
   sizeId: SellableTimeTokenSizeId; // the SIZE this row sells
   name: string; // English label; the store UI keys it when the rows land
-  priceUsd: number; // owner-decided, and monotonic in value per hour (asserted below)
+  priceUsd: number; // owner law 2026-11-13: HALF A PENNY PER MINUTE, FLAT (asserted below)
   providerSkuId: string; // THE Xsolla SKU, read from payments/xsolla-catalog.ts
 }
 /** The empty product id, named once so a refusal can point at it. A row may still
@@ -400,12 +460,19 @@ export interface TimeTokenPackDef {
  *  the sale referee refuses such a row by name. */
 export const TIME_TOKEN_PRODUCT_ID_UNSET = "";
 export const TIME_TOKEN_PACKS: TimeTokenPackDef[] = [
-  { id: "time-token-30m", sizeId: "30m", name: "Half-Hour Token", priceUsd: 2.99, providerSkuId: xsollaSkuFor("time-token-30m") },
-  { id: "time-token-1h", sizeId: "1h", name: "One-Hour Token", priceUsd: 3.99, providerSkuId: xsollaSkuFor("time-token-1h") },
-  { id: "time-token-8h", sizeId: "8h", name: "Eight-Hour Token", priceUsd: 7.99, providerSkuId: xsollaSkuFor("time-token-8h") },
-  { id: "time-token-12h", sizeId: "12h", name: "Twelve-Hour Token", priceUsd: 9.99, providerSkuId: xsollaSkuFor("time-token-12h") },
-  { id: "time-token-24h", sizeId: "24h", name: "Day Token", priceUsd: 14.99, providerSkuId: xsollaSkuFor("time-token-24h") },
-  { id: "time-token-48h", sizeId: "48h", name: "Two-Day Token", priceUsd: 24.99, providerSkuId: xsollaSkuFor("time-token-48h") },
+  // OWNER LAW 2026-11-13 — TIME COSTS HALF A PENNY PER MINUTE, FLAT. Every
+  // sellable size is priced at exactly $0.005 × its minutes; the old
+  // falling-$/hour ladder ($2.99 → $24.99) is struck, and assertCatalogFair
+  // pins the flat rate so no rung can drift off it. The 2h row (owner order
+  // 2026-10-27, the rung the shelf was missing) goes ON SALE at $0.60 with
+  // this law — its Xsolla row is enabled in the same pass.
+  { id: "time-token-30m", sizeId: "30m", name: "Half-Hour Token", priceUsd: 0.15, providerSkuId: xsollaSkuFor("time-token-30m") },
+  { id: "time-token-1h", sizeId: "1h", name: "One-Hour Token", priceUsd: 0.30, providerSkuId: xsollaSkuFor("time-token-1h") },
+  { id: "time-token-2h", sizeId: "2h", name: "Two-Hour Token", priceUsd: 0.60, providerSkuId: xsollaSkuFor("time-token-2h") },
+  { id: "time-token-8h", sizeId: "8h", name: "Eight-Hour Token", priceUsd: 2.40, providerSkuId: xsollaSkuFor("time-token-8h") },
+  { id: "time-token-12h", sizeId: "12h", name: "Twelve-Hour Token", priceUsd: 3.60, providerSkuId: xsollaSkuFor("time-token-12h") },
+  { id: "time-token-24h", sizeId: "24h", name: "Day Token", priceUsd: 7.20, providerSkuId: xsollaSkuFor("time-token-24h") },
+  { id: "time-token-48h", sizeId: "48h", name: "Two-Day Token", priceUsd: 14.40, providerSkuId: xsollaSkuFor("time-token-48h") },
 ];
 export const TIME_TOKEN_PACK_BY_ID = Object.fromEntries(TIME_TOKEN_PACKS.map((p) => [p.id, p])) as Record<string, TimeTokenPackDef>;
 /** The catalogue id of a size's row — one formula, so a lookup cannot miss. */
@@ -469,6 +536,67 @@ export function timeTokenSaleRefusal(sizeId: string): TimeTokenSaleRefusal | nul
  *  all six product ids are unset — and it is read from the rows, never assumed. */
 export function sellableTimeTokenSizes(): string[] {
   return TIME_TOKEN_PACKS.filter((p) => !!p.providerSkuId).map((p) => p.sizeId);
+}
+
+// ======================================================================
+// TIME-TOKEN BUNDLES — SEVERAL TOKENS, ONE PURCHASE (owner order
+// 2026-10-27: "do the bundles"). A bundle is a catalogue row like a pack
+// row — an id, a name, a price, a product id — whose contents are COUNTS
+// OF SELLABLE SIZES and nothing else: no grants payload, no resources, no
+// strength. A verified purchase lands each token through the SAME
+// purchase door a single token uses (`grantSoldTimeToken`, one call per
+// token, each with its own ledger eventId under the purchase's), so a
+// bundle token is indistinguishable from a singly-bought one once held.
+//
+// PRICES ARE PENCIL (owner grades before anything sells): each is struck
+// at ≈75% of the contents' buy-separately sum — the store's own bundle
+// rate, the one the War Bundles are priced at (store-offers.ts: shelf ≈
+// 75% of standalone sum) — and both Xsolla rows are DRAFT
+// (`enabled: false`) until graded: recognised by the webhook, never
+// offered in the storefront, never minted.
+// ======================================================================
+export interface TimeTokenBundleDef {
+  id: string; // catalogue id: "time-token-bundle-<slug>"
+  name: string; // English label; the store UI keys it
+  /** Tokens the purchase lands, by sellable size. TIME ONLY. */
+  contents: Partial<Record<SellableTimeTokenSizeId, number>>;
+  priceUsd: number; // PENCIL — ≈75% of the contents' separate sum (asserted)
+  providerSkuId: string; // THE Xsolla SKU, read from payments/xsolla-catalog.ts
+}
+
+export const TIME_TOKEN_BUNDLES: TimeTokenBundleDef[] = [
+  {
+    id: "time-token-bundle-field-set",
+    name: "Field Chronometer Set",
+    // 30m + 1h + 2h + 8h = 11½ hours of token time.
+    // Separate (flat-law ladder, 2026-11-13): $0.15 + $0.30 + $0.60 + $2.40
+    // = $3.45 → $2.59 = 75.1%.
+    contents: { "30m": 1, "1h": 1, "2h": 1, "8h": 1 },
+    priceUsd: 2.59,
+    providerSkuId: xsollaSkuFor("time-token-bundle-field-set"),
+  },
+  {
+    id: "time-token-bundle-campaign-vault",
+    name: "Campaign Chronometer Vault",
+    // 24h ×2 + 48h = 96 hours of token time.
+    // Separate (flat-law ladder, 2026-11-13): $7.20 ×2 + $14.40 = $28.80
+    // → $21.60 = 75.0%.
+    contents: { "24h": 2, "48h": 1 },
+    priceUsd: 21.60,
+    providerSkuId: xsollaSkuFor("time-token-bundle-campaign-vault"),
+  },
+];
+
+export const TIME_TOKEN_BUNDLE_BY_ID = Object.fromEntries(TIME_TOKEN_BUNDLES.map((b) => [b.id, b])) as Record<string, TimeTokenBundleDef>;
+
+/** The buy-separately total of a bundle's contents, in USD — the
+ *  discount's denominator, read from TIME_TOKEN_PACKS, never retyped. */
+export function timeTokenBundleSeparateUsd(bundle: TimeTokenBundleDef): number {
+  let total = 0;
+  for (const [sizeId, count] of Object.entries(bundle.contents)) {
+    total += (timeTokenPack(sizeId)?.priceUsd ?? 0) * (count ?? 0);
+  }
+  return total;
 }
 
 // ======================================================================
@@ -596,10 +724,37 @@ export function freshCurrency(): CurrencyState {
 export function freshEntitlements(): EntitlementsState {
   return { cosmetics: [], packs: [], passes: [], vehicles: [], conveniences: [], sigils: 0, scripFromPacks: 0, consumed: [], equips: {} };
 }
-/** UTC day key (same convention as leader-xp's xpDayKey). */
+/** THE GAME DAY (fix, Nov 24 2026): the day turns at
+ *  GAME_DAY_RESET_UTC_HOUR — NOT at UTC midnight. UTC midnight is 19:00
+ *  in Atlanta, mid-evening: an evening's play already belonged to
+ *  "tomorrow", so the next morning's devotions stood finished from the
+ *  night before — the owner's report: "my daily devotions are not
+ *  resetting." At 10:00 UTC the turn falls at 05:00 EST / 06:00 EDT —
+ *  after the night's play, before the morning's first look. This one
+ *  derivation keys EVERY daily system (devotions, debrief, oracle rite,
+ *  check-in, store day, season day) so they all turn together, as they
+ *  were designed to. A pencil: strike a different hour here, nowhere
+ *  else. (leader-xp's xpDayKey is a separate derivation for XP caps and
+ *  does not turn with this one.) */
+export const GAME_DAY_RESET_UTC_HOUR = 10;
+const GAME_DAY_OFFSET_MS = GAME_DAY_RESET_UTC_HOUR * 3600_000;
+
+/** The game-day key for an instant (format shared with leader-xp's
+ *  xpDayKey: unpadded Y-M-D — of the game day, per the offset above). */
 export function utcDayKey(now: number): string {
-  const d = new Date(now);
+  const d = new Date(now - GAME_DAY_OFFSET_MS);
   return `${d.getUTCFullYear()}-${d.getUTCMonth() + 1}-${d.getUTCDate()}`;
+}
+
+/** The instant the game day named by `key` begins (its reset hour), or
+ *  0 for a key that does not parse. The parse-back companion of
+ *  utcDayKey: window math over a day key (the debrief's digest) must
+ *  start at the reset hour, not at UTC midnight, or its day runs out
+ *  of step with the key that named it. */
+export function gameDayStartMs(key: string): number {
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(key);
+  if (!m) return 0;
+  return Date.UTC(+m[1], +m[2] - 1, +m[3]) + GAME_DAY_OFFSET_MS;
 }
 /** UTC week key (ISO-ish week number). */
 export function utcWeekKey(now: number): string {
@@ -821,6 +976,21 @@ export function equipCosmetic(state: GameState, itemId: string, slot: CosmeticSl
   }
   state.entitlements.equips[slot] = itemId;
   log(state, `🎨 ${def.name} equipped (${slot}).`);
+  return { ok: true };
+}
+
+/** Unequip whatever a slot currently shows (skin-show build, Nov 15
+ *  2026: equipping shipped with the entitlement service, but no door
+ *  ever called it and no verb could take a piece back off — the show
+ *  surfaces made both doors necessary). Idempotent: an empty slot is
+ *  a quiet success, never an error. */
+export function unequipCosmetic(state: GameState, slot: CosmeticSlot): EntitlementResult {
+  ensureMonetization(state);
+  const current = state.entitlements.equips[slot];
+  if (!current) return { ok: true, idempotent: true };
+  delete state.entitlements.equips[slot];
+  const def = COSMETIC_BY_ID[current] ?? SEASON_COSMETIC_BY_ID[current];
+  log(state, `🎨 ${def?.name ?? current} taken off (${slot}).`);
   return { ok: true };
 }
 
@@ -1122,6 +1292,23 @@ export function applyExternalPurchase(
     if (!consumedHas(state, eventId)) state.entitlements.consumed.push(eventId);
     return { ok: true, state };
   }
+  // 2c) TIME-TOKEN BUNDLE (2026-10-27) — a verified purchase of a bundle
+  //     SKU lands EVERY token in its contents through the same purchase
+  //     door, one grant per token, each under its own ledger eventId
+  //     derived from the purchase's (`<eventId>:<size>:<n>`), so the
+  //     bundle is idempotent as a whole AND per token: a re-delivered
+  //     webhook replays every per-token eventId and lands nothing twice.
+  const tokenBundle = TIME_TOKEN_BUNDLE_BY_ID[purchase.skuId];
+  if (tokenBundle) {
+    for (const [sizeId, count] of Object.entries(tokenBundle.contents)) {
+      for (let i = 0; i < (count ?? 0); i++) {
+        const r = grantSoldTimeToken(state, sizeId, `${eventId}:${sizeId}:${i}`, `Purchased ${tokenBundle.name} (Xsolla transaction ${purchase.purchaseId})`, now);
+        if (!r.ok) return { ok: false, error: r.error, state };
+      }
+    }
+    if (!consumedHas(state, eventId)) state.entitlements.consumed.push(eventId);
+    return { ok: true, state };
+  }
   // 3) Season pass (premium track, §4.3) — already paid at the provider, so
   //    granted WITHOUT a Votive spend (never double-charge).
   if (purchase.skuId === "season-pass-" + MONETIZATION_CONFIG.season0Id) {
@@ -1248,7 +1435,11 @@ export function createPaymentProvider(options: XsollaProviderOptions = {}): Paym
 // TWO words for the thing we now sell were REMOVED from the list. Every other term
 // stays, including the ones that would MISdescribe a speed-up by promising more
 // than it does: "skip", "rush", "instant", "finish", "boost", "timer", "xp",
-// "tier-skip". A pack may now describe the time it hands over; it may not claim
+// "tier-skip". THE RECORD CHANGED A SECOND TIME, 2026-10-27, IN THE SAME
+// PLACE: the owner put turret packs on the store shelf, so the two KIND
+// NAMES that shelf must speak — "plasma" and "trebuchet" — were removed
+// from the list below, with the amendment recorded at the list itself.
+// "armory" and "weapon" stay banned. A pack may now describe the time it hands over; it may not claim
 // to skip a timer, rush it, finish it or boost anything. `time-token-tests` §E
 // plants all three cases (speed-up accepted, a misdescribing skip-timer refused,
 // and a purchasable key that NAMES WAR HARDWARE refused — the word itself is
@@ -1266,7 +1457,18 @@ const FORBIDDEN_POWER_TERMS = [
   // THIS SENTENCE IS THE SURVIVING HALF of the record change of 2026-09-27: war
   // hardware, plasma, the Forge and the armory stay EARN-ONLY, and this list still
   // refuses a purchasable key that names any of them.
-  "plasma", "armory", "weapon", "trebuchet",
+  //
+  // AMENDED BY NAME (owner order, 2026-10-27): the owner put TURRET PACKS on
+  // the store shelf (game/store-offers.ts §5) — the same packs the Armory
+  // builds, sold for Votives. A shelf that sells a Plasma Lance pack and a
+  // Trebuchet pack must be able to NAME them, so "plasma" and "trebuchet"
+  // leave this list, the same way "speed-up" left it on the owner's signed
+  // sentence of 2026-09-27. The amendment is exactly two words wide:
+  // "armory" and "weapon" STAY refused (no catalog copy needs them — the
+  // packs are named by their kinds), and no other war hardware gains a
+  // purchase path: the grant vocabulary still cannot carry a weapon, and
+  // every other term on this list still stands.
+  "armory", "weapon",
 ];
 
 function hitsForbidden(text: string): string | null {
@@ -1357,10 +1559,32 @@ export function assertCatalogFair(): void {
     }
   }
 
+  // ---- THE VOTIVE PACKS (guard added 2026-11-22, rulings §14). The four
+  // rows were right by hand and pinned by nothing — no assert looped over
+  // them and the Xsolla tripwire skipped them. This loop is the pin:
+  // OWNER LAW 2026-11-13 (flat, no bonuses) with the standing price-point
+  // shape — exactly one cent under the flat value ($4.99 for 1,000
+  // Votives, not $5.00). A reprice, a bonus, or a misshapen new row
+  // fails here by name.
+  const votiveIds = new Set<string>();
+  for (const p of VOTIVE_PACKS) {
+    if (votiveIds.has(p.id)) throw new Error(`Votive pack id "${p.id}" is in the catalogue twice.`);
+    votiveIds.add(p.id);
+    if (p.bonus !== 0) {
+      throw new Error(`Votive pack ${p.id} carries a bonus of ${p.bonus} — the flat law allows none (owner 2026-11-13).`);
+    }
+    const expectedVotivePrice = p.votives * 0.005 - 0.01;
+    if (Math.abs(p.priceUsd - expectedVotivePrice) > 1e-9) {
+      throw new Error(`Votive pack ${p.id} is priced at $${p.priceUsd} — the flat law prices ${p.votives} Votives at $${expectedVotivePrice.toFixed(2)} (half a cent each, one cent under at the price point).`);
+    }
+    const hit = hitsForbidden(p.name);
+    if (hit) throw new Error(`Votive pack ${p.id} touches forbidden power vocabulary ("${hit}").`);
+  }
+
   // ---- THE SIX SPEED-UP ROWS (2026-09-27). The store sells TIME, so the guard
   // around it is STRUCTURAL, and this is where a catalogue that crossed a line
   // fails the build: exactly one row per sellable size, never a row for an earned
-  // size, a real price, a price that gets better per hour as the size grows, a
+  // size, a real price struck at the flat half-penny-a-minute rate, a
   // product id that is either unset or non-blank, and NO grant payload of any kind
   // (a speed-up grants time and nothing else — no resource, no strength, no scored
   // currency, no season tier). The war-hardware tripwire above is UNTOUCHED by all
@@ -1408,19 +1632,64 @@ export function assertCatalogFair(): void {
       throw new Error(`The earned size "${id}" has a price — 1m and 5m are never sold (owner, 2026-09-27).`);
     }
   }
-  // BETTER PER HOUR AS IT GETS BIGGER, strictly: the owner's "monotonic in value
-  // per hour". Smaller first, so the comparison is the one a player makes.
-  const bySize = [...TIME_TOKEN_PACKS].sort((a, b) => timeTokenMs(a.sizeId) - timeTokenMs(b.sizeId));
-  for (let i = 1; i < bySize.length; i++) {
-    const prev = bySize[i - 1].priceUsd / timeTokenMs(bySize[i - 1].sizeId);
-    const cur = bySize[i].priceUsd / timeTokenMs(bySize[i].sizeId);
-    if (!(cur < prev)) {
-      throw new Error(`Time-token prices are not monotonic in value per hour: ${bySize[i].sizeId} costs ${cur.toFixed(8)}/ms against ${bySize[i - 1].sizeId}'s ${prev.toFixed(8)}/ms.`);
+  // HALF A PENNY PER MINUTE, FLAT (owner law 2026-11-13): every sellable
+  // size costs exactly $0.005 × its minutes — no rung cheaper or dearer per
+  // minute than any other. This REPLACES the old falling-$/hour rule (the
+  // owner's earlier "monotonic in value per hour", struck by the flat law):
+  // a size priced off the flat rate fails the build, by name.
+  const FLAT_USD_PER_MINUTE = 0.005;
+  for (const p of TIME_TOKEN_PACKS) {
+    const minutes = timeTokenMs(p.sizeId) / 60_000;
+    const expected = FLAT_USD_PER_MINUTE * minutes;
+    if (Math.abs(p.priceUsd - expected) > 1e-9) {
+      throw new Error(`Time-token row ${p.id} is priced at $${p.priceUsd} — off the flat law: ${minutes} minutes at half a penny a minute is $${expected.toFixed(2)} (owner law 2026-11-13).`);
     }
   }
   // And no head-start pack may smuggle a timer in through the pack path.
   if (HEAD_START_PACKS.some((p) => (p as { grants?: { kind?: string }[] }).grants?.some((g) => g?.kind === "time"))) {
     throw new Error("A head-start pack grants a timer — time is sold as a token, never inside a pack (§3.2).");
+  }
+
+  // ---- THE TOKEN BUNDLES (2026-10-27). Same structural guard as the rows
+  // above, one shape over: contents are counts of SELLABLE sizes only (an
+  // earned size in a bundle would be a priced 1m/5m through the back door),
+  // the price is a real bundle price — positive, below the contents'
+  // buy-separately sum, and never deeper than half that sum (the War
+  // Bundles' misprint floor), the SKU is the row's own Xsolla catalog SKU,
+  // and there is NO payload beyond the token counts themselves.
+  const bundleIds = new Set<string>();
+  for (const b of TIME_TOKEN_BUNDLES) {
+    if (bundleIds.has(b.id)) throw new Error(`Time-token bundle id "${b.id}" is in the catalogue twice.`);
+    bundleIds.add(b.id);
+    if (TIME_TOKEN_PACK_BY_ID[b.id]) throw new Error(`Time-token bundle ${b.id} collides with a single-token row id.`);
+    const hit = hitsForbidden(b.name);
+    if (hit) throw new Error(`Time-token bundle ${b.id} touches forbidden power vocabulary ("${hit}").`);
+    const entries = Object.entries(b.contents);
+    if (entries.length === 0) throw new Error(`Time-token bundle ${b.id} carries no tokens.`);
+    let tokenCount = 0;
+    for (const [sizeId, count] of entries) {
+      if (!isSellableTimeTokenSize(sizeId)) {
+        throw new Error(`Time-token bundle ${b.id} carries "${sizeId}", which is not a sellable size — the earned sizes are never sold, bundled or not (2026-09-27).`);
+      }
+      if (!Number.isInteger(count) || (count ?? 0) < 1) {
+        throw new Error(`Time-token bundle ${b.id} carries a bad count for "${sizeId}" (${count}).`);
+      }
+      tokenCount += count ?? 0;
+    }
+    if (tokenCount < 2) throw new Error(`Time-token bundle ${b.id} holds ${tokenCount} token(s) — a bundle is several tokens, or it is a pack row.`);
+    const separate = timeTokenBundleSeparateUsd(b);
+    if (!(b.priceUsd > 0) || b.priceUsd >= separate) {
+      throw new Error(`Time-token bundle ${b.id} price ${b.priceUsd} must be positive and below its contents' separate sum ${separate}.`);
+    }
+    if (b.priceUsd < separate * 0.5) {
+      throw new Error(`Time-token bundle ${b.id} price ${b.priceUsd} is deeper than half its contents' separate sum ${separate} — a misprint, not a bundle price.`);
+    }
+    if (typeof b.providerSkuId !== "string" || !b.providerSkuId || b.providerSkuId !== xsollaSkuFor(b.id)) {
+      throw new Error(`Time-token bundle ${b.id} carries "${b.providerSkuId}", which is not its Xsolla catalog SKU.`);
+    }
+    if ((b as { grants?: unknown }).grants !== undefined) {
+      throw new Error(`Time-token bundle ${b.id} carries a grant payload — a bundle grants TIME ONLY (owner ruling 2026-09-27).`);
+    }
   }
 
   // §4.3: premium track contains NO Scrip, NO Season Sigils, NO XP, no
@@ -1576,6 +1845,7 @@ export function headStartPackGrantNoteT(t: T, packId: string, g: PackGrant): str
 const TIME_TOKEN_KEY_ID: Record<SellableTimeTokenSizeId, string> = {
   "30m": "halfHour",
   "1h": "oneHour",
+  "2h": "twoHour",
   "8h": "eightHour",
   "12h": "twelveHour",
   "24h": "day",

@@ -1,9 +1,19 @@
 // Ribbon — the sticky 56px HUD (game-ui-shell-spec §1.2).
 //
 // One row of game chrome where the old web header used to be:
-//   identity tile (opens the Cradle sheet) → the resource pills (the ONLY
-//   horizontal scroll region) → the pinned cluster (Chorus alert at ≥50, the
-//   Ledger storefront seam, the reports bell).
+//   identity tile (opens the Cradle sheet) → the Settings door (fixed,
+//   labeled, Nov 8 2026) → the resource pills (a horizontal scroll
+//   region) → the pinned cluster (Chorus alert at ≥50, the
+//   Ledger storefront seam, the reports bell, the mailbox).
+//
+// PHONE FIT (measured Oct 22 2026, flow-check/oracle-check.mjs): the doors
+// outgrew the row — at 390px the pinned cluster's natural width is 476px,
+// the resource row was crushed to 0px and the Ledger/reports/mailbox
+// rendered off the phone's right edge, unreachable by any tap (mailbox
+// centre x≈518 in a 390px viewport). The cluster is now a scroll region
+// too, on the War Room's .tabstrip-scroll pattern: it shrinks (min-w-0)
+// and swipes sideways, every door still ≥44px and fully tappable, and
+// the resource row keeps a floor so the pills never vanish again.
 //
 // Every figure comes from server state through `.num`; every control is ≥44px;
 // the alert is never colour-only (it says the word "Chorus" and the number).
@@ -14,6 +24,10 @@ import { WORLD_CONFIG_PUBLIC } from "../../game/world-config";
 import { tipT, RESOURCE_TIPS, ARMORY_TIPS } from "../../game/tooltips";
 import { Icon } from "../icons";
 import { LedgerButton } from "../LedgerButton";
+import LearnDoorButton from "../tutorial/LearnDoorButton";
+import GameHallDoorButton from "../GameHallDoorButton";
+import OracleHallDoorButton from "../OracleHallDoorButton";
+import UnboundDoorButton from "../UnboundDoorButton";
 import { ResourcePill } from "../ui/ResourcePill";
 import { Tooltip } from "../Tooltip";
 import type { GameState } from "../../game/types";
@@ -21,13 +35,19 @@ import { useT } from "../i18n/I18n";
 import { Bdi } from "../ui/Bdi";
 import { MailboxButton } from "../Mailbox";
 import { PlayerAvatar } from "../PlayerAvatar";
+import SettingsDoorButton from "./SettingsDoorButton";
 
 export default function Ribbon({
   state,
   unread,
   busy = false,
   onIdentity,
+  onSettings,
   onLedger,
+  onLearn,
+  onHall,
+  onOracle,
+  onUnbound,
   onReports,
   onMailbox,
   onOpenStores,
@@ -38,13 +58,34 @@ export default function Ribbon({
   busy?: boolean;
   /** opens the Cradle sheet (§1.5) — the home of every old header control */
   onIdentity: () => void;
+  /** THE SETTINGS DOOR (owner, Nov 8 2026): the word "Settings",
+   *  standing in the fixed zone beside the identity tile — a player
+   *  must KNOW the area exists and that changing things is his to do */
+  onSettings: () => void;
   onLedger: () => void;
+  /** THE LEARN DOOR (owner 2026-10-17): the school's front door, pinned in
+   *  the cluster so the lessons are one tap from every shelled surface */
+  onLearn: () => void;
+  /** THE GAME HALL DOOR (owner 2026-10-17): the Hall's front door, pinned
+   *  beside Learn so the season's games, banners and Book are one tap
+   *  from every shelled surface */
+  onHall: () => void;
+  /** THE ORACLE HALL DOOR (owner 2026-10-22): the Oracles' front door,
+   *  pinned beside the Game Hall so a player can check their standing —
+   *  the overall goal — one tap from every shelled surface */
+  onOracle: () => void;
+  /** THE UNBOUND PAGE DOOR (owner 2026-11-26): the hub in play — the six
+   *  trusts and the book filling in — pinned beside the Oracle door */
+  onUnbound: () => void;
   onReports: () => void;
   /** opens the mailbox sheet (owner 2026-10-03) */
   onMailbox: () => void;
   /** the pills' touch path: the Cradle sheet's Stores section (§1.5/§5.5.9) */
   onOpenStores: () => void;
-  /** the alert chip's door — the home screen, where the status strip lives */
+  /** the alert chip's door — tap-to-fly to the Chorus heart on the globe,
+   *  chorus layer forced standing (play.tsx). The chip is the attention
+   *  gauge; it never promised anything but the Chorus, so the Chorus is
+   *  where it lands. */
   onAlertGo: () => void;
 }) {
   const t = useT();
@@ -91,9 +132,19 @@ export default function Ribbon({
           ) : null}
         </button>
 
-        {/* 2 · resources — the ONLY horizontal scroll region in the chrome */}
+        {/* 1.5 · THE SETTINGS DOOR (owner, Nov 8 2026): gear + the
+            WORD, in the fixed zone — it never scrolls away with the
+            pinned cluster, and it stands on every shelled surface, so
+            the dials are one tap from wherever a player stands. The
+            resource row's 7rem floor below keeps its promise still:
+            the row shrinks to the floor, never to nothing. */}
+        <SettingsDoorButton onClick={onSettings} />
+
+        {/* 2 · resources — a horizontal scroll region; the 7rem floor keeps
+            at least a pill and a peek on a phone (measured: the cluster's
+            overflow used to crush this row to 0px wide) */}
         <div
-          className="resource-row flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:overflow-visible"
+          className="resource-row flex min-w-[7rem] flex-1 items-center gap-1.5 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:overflow-visible"
           data-testid="ribbon-stores"
         >
           <Tooltip className="flex-none" content={tipT(t, "resource", "embers", RESOURCE_TIPS.embers)}>
@@ -113,8 +164,16 @@ export default function Ribbon({
           </Tooltip>
         </div>
 
-        {/* 3 · the pinned cluster: alert chip, store seam, reports */}
-        <div className="ms-auto flex flex-none items-center gap-1.5" aria-busy={busy || undefined}>
+        {/* 3 · the pinned cluster: alert chip, the doors, the store seam,
+            reports, mailbox. On a phone the cluster is wider than the row
+            left for it, so it scrolls sideways (.tabstrip-scroll, the War
+            Room pattern) instead of spilling off the screen: min-w-0 lets
+            it shrink into the space the resource floor leaves, and
+            self-stretch gives the box the ribbon's full height so the
+            unread badges riding -top-1 on reports/mailbox paint INSIDE
+            the scroll box, never clipped by it. Nothing is removed or
+            hidden — a swipe brings every door under the thumb. */}
+        <div className="tabstrip-scroll ms-auto flex min-w-0 items-center gap-1.5 self-stretch" aria-busy={busy || undefined}>
           {alert ? (
             <button
               type="button"
@@ -129,6 +188,10 @@ export default function Ribbon({
               </span>
             </button>
           ) : null}
+          <LearnDoorButton onClick={onLearn} />
+          <GameHallDoorButton onClick={onHall} />
+          <OracleHallDoorButton onClick={onOracle} />
+          <UnboundDoorButton onClick={onUnbound} />
           <LedgerButton
             scrip={state.currency.scrip}
             votives={state.currency.votives}

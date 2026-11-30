@@ -20,6 +20,8 @@ import type { RaceId } from "./types";
 import type { MercenaryBand, MusterOrder, TroopRoster } from "./war/troops";
 import type { PersonalShipyard } from "./shipyard";
 import type { RaidParty, RaidWarning } from "./raids";
+import type { ColonyDefenseSummary, WorldCensus } from "./census";
+import { sanitizeShipJump, type ShipJumpPayload, type VisitingShipRecord } from "./ship-jump";
 
 /** 30 days of silence → abandoned. Hans: the first month has no gleaning so
  *  everybody gets a fair chance to grow (30d ≈ 1/3 of a 12-week season). */
@@ -38,6 +40,12 @@ export const SCOUT_PROBE_COST_SUPPLIES = 500;
 
 /** How long a gleaning expedition takes (out and back). Tunable. */
 export const GLEAN_DURATION_MS = 2 * 3600_000; // 2 hours
+
+/** How long a gleaning PARTY works a husk on site (owner Nov 13 2026:
+ *  gleaning rides the raid machinery — travel rides the raid clocks,
+ *  this is the work between touchdown and the flight home). PENCIL —
+ *  30 minutes of work reads honest next to the 5-minute legs. */
+export const GLEAN_WORK_MS = 30 * 60_000;
 
 /** Jump charge is fuel/supplies, never real money (forward-base.md §4). */
 export const WORLD_JUMP_FUEL = 10;
@@ -94,6 +102,25 @@ export interface KnownColony {
   /** Planetary reverb (overall strength signature) — only from a visit, never
    *  a probe. Reverb tells you HOW MUCH, not WHAT (design §14). */
   reverb?: number;
+  /** Defenses as a probe last reported them (census.ts — public by owner
+   *  law: fielded turrets + held bunkers). Refreshed by every probe of the
+   *  colony's world; stale between probes like all intel. A probe NEVER
+   *  sets approxTroops or reverb — those stay visit-only. */
+  defenses?: ColonyDefenseSummary;
+  /** Defense Systems LEVEL as a probe last reported it (census.ts —
+   *  PUBLIC by the same owner law as the defenses: a level gates which
+   *  defenses may stand; it is never a store or a headcount). Feeds
+   *  hive template scaling for allied members (Q10A). Absent = no
+   *  probe has ever reported this colony's level — readers must say
+   *  "unknown", never guess. */
+  defenseLevel?: number;
+  /** SKIN SHOW (Nov 15 2026): the colony's equipped SHOWCASE as a
+   *  probe last reported it (census.ts — cosmetic ids in the facade /
+   *  banner / leader-garb slots; pure looks, public by the same law
+   *  as the defenses). The colony card dresses the face from this.
+   *  Absent = no probe has reported a showcase (or the colony shows
+   *  nothing) — readers render the plain face, never a guessed one. */
+  showcase?: import("./cosmetic-art").ColonyShowcase;
   /** Sub-colony claim (subcolonies.ts). Set when a husk is claimed; the
    *  colony's status moves husk → setting_up → sub_colony. */
   subClaim?: import("./subcolonies").SubColonyClaim | null;
@@ -102,6 +129,23 @@ export interface KnownColony {
   subTroops?: TroopRoster | null;
   /** Muster queue for the sub colony garrison — 2x build speed. */
   subMusterQueue?: MusterOrder[] | null;
+  /** THE KITTY (subcolony-kitty.ts, owner Nov 4 2026): the sub colony's
+   *  own supply pool — shipments land here, upkeep and turret shots
+   *  draw from here, NO CAP. The holder's alone: never read by any
+   *  public or raid surface. */
+  subKitty?: import("./subcolony-kitty").SubColonyKitty | null;
+  /** DEFECTION LEDGER (owner, Nov 4 2026): every time this place's
+   *  garrison went unfed past the grace and walked — date + headcount
+   *  by kind, newest last (capped at 10). The defections themselves
+   *  live as MercenaryBands in the server's deserter pool. */
+  subDefections?: import("./subcolonies").SubColonyDefection[] | null;
+  /** THE SECTION (subcolony-defense.ts, owner Nov 4 2026): the sub
+   *  colony's own visitable ground — a Beachhead-shaped record keyed
+   *  by this colony, rendered by GroundView. Lives and dies with the
+   *  claim (starve/seize clears it with everything else stationed
+   *  there). Never placed in `state.beachheads` — the war advance
+   *  loop never touches a player's places. */
+  subSection?: import("./war/beachheads").Beachhead | null;
 }
 
 /** A scout probe in flight. One-time use: launched → returns → consumed. */
@@ -113,8 +157,12 @@ export interface ScoutProbe {
   status: "inflight" | "returned";
 }
 
-/** What a probe brings back: player count vs colony count. Odds, not promises —
- *  it never says whether colonies were already raided/gleaned. */
+/** What a probe brings back: the REAL census of the probed world, counted.
+ *  playerCount = distinct holders with a founded colony there; colonyCount
+ *  and abandonedCount count the actual colonies the probe charted (the same
+ *  colonies discovery writes to the map — the counts hide nothing the list
+ *  doesn't show). Odds, not promises — it never says whether colonies were
+ *  already raided/gleaned, and it NEVER carries troop strength. */
 export interface ScoutReport {
   id: string; // `report-<probeId>`
   serverId: string;
@@ -122,6 +170,12 @@ export interface ScoutReport {
   colonyCount: number;
   abandonedCount: number; // subset of colonyCount
   receivedAt: number;
+  /** The sites the probe charted on that world (owner, Nov 13 2026:
+   *  the probe carries the sites — a visitor flies for the Tier-1
+   *  relic-dust ground). Copied whole from the world's own census
+   *  answer; absent on reports filed before the census carried
+   *  sites — every read defaults it to an empty list. */
+  sites?: import("./census").CensusSite[];
 }
 
 /** A gleaning expedition to an abandoned colony. No battle — no defenders. */
@@ -140,8 +194,12 @@ export interface GleanRun {
 
 /** Per-colony world-map state. Optional on GameState for migration. */
 export interface WorldMapState {
-  /** This colony's last authenticated activity (server authoritative; the
-   *  client mirrors it for "abandons in Xd" UI). */
+  /** Stamped once at world-map creation. NOT the activity clock by itself:
+   *  a colony's true last activity is lastActivityOf(state) — the max of
+   *  this stamp, engine.lastTick, and createdAt. (This field used to be the
+   *  sole reader input, so active colonies read abandoned 30 days after
+   *  their map was created; fixed 2026-11-03.) Kept as one input so old
+   *  saves keep their creation-era stamp in the max. */
   lastActive: number;
   /** True once scout probe research completes (unlocks probe building). */
   scoutTechResearched: boolean;
@@ -151,6 +209,15 @@ export interface WorldMapState {
   inflight: ScoutProbe[];
   /** Latest report per serverId. */
   reports: Record<string, ScoutReport>;
+  /** PROBE REPORT ARCHIVE (owner, Nov 13 2026 — "the report is the
+   *  door, not just reading material"): every report ever collected,
+   *  filed at collect time by fileReportInArchive and NEVER rewritten
+   *  — `reports` above keeps only the latest word per world, but the
+   *  archive keeps the whole file, so any report can be re-opened any
+   *  time from the shelf (game/report-archive.ts reads this).
+   *  Optional for migration: saves filed before the archive existed
+   *  carry none, and ensureWorldMap defaults it to an empty file. */
+  reportArchive?: ScoutReport[];
   /** Colonies revealed by scouts/visits. Key: `${serverId}:${colonyId}`. */
   known: Record<string, KnownColony>;
   /** Gleaning expeditions in flight. */
@@ -166,16 +233,45 @@ export interface WorldMapState {
   /** Incoming raids from OTHER worlds (cross-server). Populated by the
    *  /api/raid-incoming endpoint. The defender sees these as warnings. */
   incomingRaids: import("./raid-protocol").IncomingRaidAlert[];
+  /** PILOTED JUMPS INBOUND (space follow-ons F3): hulls other worlds
+   *  delivered to THIS colony via /api/ship-jump, in flight until
+   *  arrivesAt, then settled into visitingShips by the colony's own
+   *  reads (ship-jump.ts settleShipArrivals). */
+  shipArrivals?: ShipJumpPayload[];
+  /** Hulls standing at this colony's berth after a piloted jump —
+   *  the player's own ships, flown here from his colonies on other
+   *  worlds. Listed at the belt stand with a Jump-home door. */
+  visitingShips?: VisitingShipRecord[];
   /** HIVE RELOCATION (owner 2026-10-04, Globe Wave 2 WS-E): the player's
    *  chosen home position on the globe. Optional for migration — absent
    *  (or null) means the deterministic hash position
    *  (colonyGlobePosition("home:" + gameId)). buildGlobeMarkers reads it
    *  via currentHomeGlobePosition(). */
   homeGlobeOverride?: { lat: number; lon: number } | null;
+  /** THE SECTION (Wave 5 — World + Hives, Q1 free placement): the grid
+   *  section the home colony stands on, stamped by a founding
+   *  placement or a relocation (hive-relocation.ts). Optional for
+   *  migration — absent means DERIVED: the section containing the
+   *  standing position (homeSectionOf). Existing colonies keep their
+   *  ground by derivation; nobody is ever moved by the read. When
+   *  stamped, homeGlobeOverride stands at the section's centre so
+   *  every globe reader agrees with the grid. */
+  homeSection?: { col: number; row: number } | null;
   /** HIVE RELOCATION: epoch ms of the last completed relocation. The hive
    *  kit needs 7 days to recharge (HIVE_MOVE_COOLDOWN_MS). Optional for
    *  migration — absent = never moved, no cooldown. */
   lastHiveMoveAt?: number;
+  /** THE MOVE WINDOW (owner ruling, Nov 10 2026): epoch ms of the
+   *  colony's explicit founding placement (applyFoundingPlacement).
+   *  The free FIRST MOVE's 48 h runs from here when a placement was
+   *  made, else from the founding itself. Optional — absent = the
+   *  colony never made an explicit placement. */
+  foundingPlacedAt?: number;
+  /** THE MOVE WINDOW: epoch ms when the free first move was spent.
+   *  Once set (or once any relocation stands in lastHiveMoveAt), no
+   *  free move remains. The free move sets THIS stamp and deliberately
+   *  NOT lastHiveMoveAt — it starts no cooldown. */
+  firstMoveUsedAt?: number;
   /** Monotonic counters for id generation. */
   seq: number;
 }
@@ -187,6 +283,7 @@ export function emptyWorldMap(now: number): WorldMapState {
     probes: 0,
     inflight: [],
     reports: {},
+    reportArchive: [],
     known: {},
     gleanRuns: [],
     visited: [],
@@ -201,10 +298,82 @@ export function emptyWorldMap(now: number): WorldMapState {
 export function ensureWorldMap(state: { worldMap?: WorldMapState }, now: number = Date.now()): WorldMapState {
   if (!state.worldMap) state.worldMap = emptyWorldMap(now);
   const wm = state.worldMap;
+  // The known-colonies map was never repaired here: a legacy save
+  // whose worldMap predates it (or holds it null) threw in every
+  // Object.values(wm.known) walk — resolveSubColonies first — and
+  // killed the state read (timer re-hunt, Nov 23 2026).
+  if (!wm.known || typeof wm.known !== "object" || Array.isArray(wm.known)) wm.known = {};
   if (!Array.isArray(wm.raids)) wm.raids = [];
   if (!Array.isArray(wm.raidWarnings)) wm.raidWarnings = [];
   if (!Array.isArray(wm.incomingRaids)) wm.incomingRaids = [];
+  if (!Array.isArray(wm.reportArchive)) wm.reportArchive = [];
+  // The ENTRIES were never repaired here (command-center null hunt,
+  // Nov 24 2026): the array checks above let a scarred entry sail
+  // through — a null known-colony entry threw in every Object.values
+  // walk, a colony whose ownerName never landed printed "null's
+  // Colony" on the globe, and an incoming raid holding a null entry
+  // or a null attackerNames threw inside buildGlobeMarkers
+  // (r.resolved / attackerNames.join) and unmounted the app on the
+  // pre-boundary build. Heal at the owning ensure, the house pattern:
+  // strike entries that are not records; a colony whose name is
+  // unreadable is named Unknown until the census speaks again; a
+  // raid's attacker names coerce to the string names it does carry.
+  for (const key of Object.keys(wm.known)) {
+    const c = wm.known[key] as KnownColony | null;
+    if (!c || typeof c !== "object" || Array.isArray(c)) {
+      delete wm.known[key];
+      continue;
+    }
+    if (typeof c.ownerName !== "string" || !c.ownerName.trim()) {
+      (c as { ownerName: string }).ownerName = "Unknown";
+    }
+  }
+  wm.incomingRaids = wm.incomingRaids.filter(
+    (r) => !!r && typeof r === "object" && !Array.isArray(r),
+  );
+  for (const r of wm.incomingRaids) {
+    const names = (r as { attackerNames?: unknown }).attackerNames;
+    (r as { attackerNames: string[] }).attackerNames = Array.isArray(names)
+      ? names.filter((n): n is string => typeof n === "string" && !!n)
+      : [];
+  }
+  // Piloted-jump records (follow-ons F3): re-sanitized whole on every
+  // ensure — a malformed arrival reads as absent, never half-trusted.
+  wm.shipArrivals = Array.isArray(wm.shipArrivals)
+    ? wm.shipArrivals.map((a) => sanitizeShipJump(a)).filter((a): a is ShipJumpPayload => a !== null)
+    : [];
+  wm.visitingShips = Array.isArray(wm.visitingShips)
+    ? wm.visitingShips
+        .map((v) => {
+          const clean = sanitizeShipJump(v);
+          return clean && typeof v?.arrivedAt === "number" && Number.isFinite(v.arrivedAt)
+            ? { ...clean, arrivedAt: v.arrivedAt }
+            : null;
+        })
+        .filter((v): v is VisitingShipRecord => v !== null)
+    : [];
   return wm;
+}
+
+/** The ONE activity clock for a colony's own save: the freshest activity
+ *  stamp the save carries. worldMap.lastActive is stamped only at map
+ *  creation and never advances; engine.lastTick advances on every engine
+ *  advance (the owner's real play); createdAt floors brand-new saves.
+ *  Every abandonment reader (WorldMapView here, the world census) must
+ *  read activity through this helper — never worldMap.lastActive alone.
+ *  Same formula the census adopted (census.ts lastActivityOf), kept in
+ *  one place so all readers agree by construction. Structural parameter
+ *  (not GameState) to keep worldmap.ts free of an import cycle. */
+export function lastActivityOf(state: {
+  worldMap?: { lastActive?: number } | null;
+  lastTick?: number | null;
+  createdAt?: number | null;
+}): number {
+  return Math.max(
+    state.worldMap?.lastActive ?? 0,
+    state.lastTick ?? 0,
+    state.createdAt ?? 0,
+  );
 }
 
 /** True when `now - lastActive` has crossed the 30-day abandonment threshold. */
@@ -222,8 +391,13 @@ export function colonyKey(serverId: string, colonyId: string): string {
   return `${serverId}:${colonyId}`;
 }
 
-/** Display name for a map marker: "Hans's Colony". */
+/** Display name for a map marker: "Hans's Colony". An unreadable
+ *  owner name (a scarred record whose name never landed) reads as an
+ *  unknown colony — NEVER the raw value: this exact seam printed
+ *  "null's Colony" on the Command Center's glass (null hunt,
+ *  Nov 24 2026). */
 export function colonyMarkerName(ownerName: string): string {
+  if (typeof ownerName !== "string" || !ownerName.trim()) return "Unknown colony";
   return `${ownerName}'s Colony`;
 }
 
@@ -252,61 +426,148 @@ export function launchProbe(
   return { ok: true, probe };
 }
 
-/** Collect a returned probe: marks it returned and files its report. */
+/**
+ * Collect a returned probe: the probe's sweep is the target world's REAL
+ * census (census.ts), fetched by the server layer at collect time
+ * (api.ts → raid-delivery.fetchWorldCensus, or built locally for the
+ * prober's own world). Marks the probe returned, files the report built
+ * from that answer, and writes every discovered colony into the map —
+ * that write (learnColoniesFromCensus) is what makes a probed colony a
+ * valid raid target. There is no local fallback report: if the world
+ * doesn't answer, the server layer refuses the collect and the probe
+ * stays uncollected (see api.ts collectProbeFn). A report is NEVER
+ * invented from the server's name again.
+ */
 export function collectProbe(
   wm: WorldMapState,
   probeId: string,
   now: number,
-): { ok: boolean; report?: ScoutReport; error?: string } {
+  census: WorldCensus,
+  excludeGameId?: string,
+): { ok: boolean; report?: ScoutReport; discovered?: KnownColony[]; error?: string } {
   const probe = wm.inflight.find((p) => p.id === probeId);
   if (!probe) return { ok: false, error: "Probe not found." };
   if (!probeReady(probe, now)) return { ok: false, error: "Probe is still in flight." };
-  probe.status = "returned";
-  const report = generateScoutReport(probe.targetServerId, now, probe.id);
-  wm.reports[probe.targetServerId] = report;
-  return { ok: true, report };
-}
-
-// ---------------------------------------------------------------------------
-// Scout reports (MOCK — server data later)
-// ---------------------------------------------------------------------------
-//
-// The real report comes from the server (it knows every colony). Until the
-// multiplayer server exists, generate deterministic mock values from the
-// serverId so the UI has something honest to render in beta.
-
-/** Deterministic 32-bit hash of a string (for stable mock values). */
-function hash32(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 16777619);
+  if (!census || census.worldId !== probe.targetServerId) {
+    return { ok: false, error: "That answer came from the wrong world — the probe's sweep is still aboard." };
   }
-  return h >>> 0;
+  probe.status = "returned";
+  const report = scoutReportFromCensus(census, now, probe.id);
+  wm.reports[probe.targetServerId] = report;
+  fileReportInArchive(wm, report);
+  const discovered = learnColoniesFromCensus(wm, census, now, excludeGameId);
+  return { ok: true, report, discovered };
 }
 
 /**
- * Mock scout report for a server. Deterministic per serverId: the same planet
- * always reports the same numbers (until the server replaces this). Values
- * are plausible for a live server — tens to ~a thousand players, a fraction
- * of colonies abandoned. NEVER include per-colony loot: the report is odds.
+ * FILE A REPORT IN THE ARCHIVE (owner, Nov 13 2026): collectProbe is
+ * the one choke point every collect walks (planet sheet, Probe
+ * Station, Lab card — all the same server fn), so the filing lives
+ * here and no surface can collect a report without filing it. The
+ * archived copy is a DEEP copy taken at filing time: `reports` keeps
+ * only the latest word per world and later probes overwrite it, but
+ * an archived copy never changes — re-probing a world files a NEW
+ * entry beside the old ones, it never edits them. Filing the same
+ * report id twice files it once (a retried collect is one report).
  */
-export function generateScoutReport(serverId: string, now: number, probeId: string): ScoutReport {
-  const h = hash32(serverId);
-  // 40–1200 players: small quiet worlds to near-cap servers.
-  const playerCount = 40 + (h % 1161);
-  // Colonies track players (1.0–1.4x — some players run two colonies).
-  const colonyCount = Math.round(playerCount * (1 + ((h >>> 8) % 41) / 100));
-  // 5–25% of colonies abandoned (older servers skew higher).
-  const abandonedCount = Math.round(colonyCount * (0.05 + ((h >>> 16) % 21) / 100));
+export function fileReportInArchive(wm: WorldMapState, report: ScoutReport): void {
+  if (!Array.isArray(wm.reportArchive)) wm.reportArchive = [];
+  if (wm.reportArchive.some((r) => r.id === report.id)) return;
+  wm.reportArchive.push({
+    ...report,
+    sites: report.sites ? report.sites.map((s) => ({ ...s })) : undefined,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Scout reports — built from the real census (census.ts), never invented
+// ---------------------------------------------------------------------------
+
+/** Count a world's census into a probe report. Every number is a count
+ *  OF the answer the world actually gave — see ScoutReport's contract. */
+export function scoutReportFromCensus(census: WorldCensus, now: number, probeId: string): ScoutReport {
   return {
     id: `report-${probeId}`,
-    serverId,
-    playerCount,
-    colonyCount,
-    abandonedCount,
+    serverId: census.worldId,
+    playerCount: census.holderCount,
+    colonyCount: census.colonies.length,
+    abandonedCount: census.colonies.filter((c) => c.status === "abandoned").length,
     receivedAt: now,
+    sites: (census.sites ?? []).map((s) => ({ zoneId: s.zoneId, name: s.name, tier: s.tier })),
   };
+}
+
+/** True for the seed's invented colony ids (mock-active-N and kin). No
+ *  real save ever carries one — a real gameId is an account/colony id. */
+export function isMockColonyId(id: string): boolean {
+  return id.startsWith("mock-");
+}
+
+/**
+ * DISCOVERY: write a probed world's real colonies into the map. Each
+ * census colony becomes (or refreshes) a KnownColony under its REAL
+ * gameId — targetable by setRaidTarget the moment it lands.
+ *
+ * Intel discipline:
+ *  - probe-grade fields are refreshed: ownerName, race, status,
+ *    lastScouted, defenses (public).
+ *  - visit-grade fields are NEVER touched by a probe: approxTroops,
+ *    reverb, loot, lootObserved, mercenaries keep whatever a visit (or
+ *    the abandonment pipeline) put there.
+ *  - locally managed entries (the player's own sub-colonies: subClaim /
+ *    setting_up / sub_colony) are left entirely alone.
+ *  - the prober's own colony (excludeGameId) is never written — you
+ *    don't discover yourself as a target.
+ *  - invented seed entries for the probed world (mock-* ids) are
+ *    DELETED: no fake target survives a real probe of its world.
+ *
+ * Returns the entries written/refreshed (the probe's discoveries).
+ */
+export function learnColoniesFromCensus(
+  wm: WorldMapState,
+  census: WorldCensus,
+  now: number,
+  excludeGameId?: string,
+): KnownColony[] {
+  // Sweep the seed's invented colonies for this world first.
+  for (const [key, col] of Object.entries(wm.known)) {
+    if (col.serverId === census.worldId && isMockColonyId(col.id)) {
+      delete wm.known[key];
+    }
+  }
+  const written: KnownColony[] = [];
+  for (const c of census.colonies) {
+    if (excludeGameId && c.gameId === excludeGameId) continue;
+    const key = colonyKey(census.worldId, c.gameId);
+    const existing = wm.known[key];
+    if (existing && (existing.subClaim || existing.status === "sub_colony" || existing.status === "setting_up")) {
+      continue; // locally managed — not the census's business
+    }
+    const entry: KnownColony = {
+      ...existing,
+      id: c.gameId,
+      serverId: census.worldId,
+      ownerName: c.colonyName,
+      race: c.race,
+      // A husk stays a husk: gleaned-empty is local truth the census
+      // (which never sees loot) must not resurrect into "abandoned".
+      status: existing?.status === "husk" ? "husk" : c.status,
+      lastScouted: now,
+      defenses: c.defenses,
+      // A census from an older build may carry no level — then the
+      // level stays whatever a previous probe reported (possibly
+      // still unknown), never a fabricated number.
+      defenseLevel: typeof c.defenseLevel === "number" ? c.defenseLevel : existing?.defenseLevel,
+      // SKIN SHOW: the showcase refreshes like the other probe-grade
+      // fields — a colony that takes its banner down must stop
+      // flying it on other players' maps, so a reported absence
+      // (undefined) REPLACES, never keeps, the older dress.
+      showcase: c.showcase,
+    };
+    wm.known[key] = entry;
+    written.push(entry);
+  }
+  return written;
 }
 
 /** Loot left after gleaners took their share (never negative). */
@@ -343,6 +604,34 @@ export function lootTotal(loot: ColonyLoot): number {
 /** True when nothing lootable remains (colony is a husk). */
 export function isHusk(loot: ColonyLoot, mercenaries: MercenaryBand | null): boolean {
   return lootTotal(loot) === 0 && mercenaries === null;
+}
+
+/** The gleaning take: what a working party loads from a husk's CURRENT
+ *  truth into `room` units of free hold, in the loot ledger's own
+ *  field order (supplies first — the colony's main store — then
+ *  embers, fuel, and the kits). Deterministic: the same husk, the
+ *  same room, the same take. What doesn't fit stays in the husk
+ *  (lootAfterTake is the caller's decrement). Cargo-class salvage
+ *  only — ColonyLoot carries no equipped modules or artifacts, so
+ *  none can ever be gleaned (LOOT RULE). */
+export function gleanTakeFor(truth: ColonyLoot, room: number): ColonyLoot {
+  let left = Math.max(0, Math.floor(room));
+  const take = (n: number) => {
+    const t = Math.max(0, Math.min(Math.floor(n), left));
+    left -= t;
+    return t;
+  };
+  return {
+    supplies: take(truth.supplies),
+    embers: take(truth.embers),
+    fuel: take(truth.fuel),
+    battery: take(truth.battery),
+    medkit: take(truth.medkit),
+    mechkit: take(truth.mechkit),
+    armorkit: take(truth.armorkit),
+    hazmat: take(truth.hazmat),
+    shots: take(truth.shots),
+  };
 }
 
 /** True if the tech ID is the scout probe research. */
@@ -435,15 +724,17 @@ export function resolveGleanRun(
 }
 
 /** Scout probe research cost (codices) and duration. Tunable. */
-export const SCOUT_TECH_CODICES = 10;
+export const SCOUT_TECH_CODICES = 5;
 export const SCOUT_TECH_DURATION_MS = 60_000;
 
 /* ── Jump ships (design/abandoned-colonies-world-map.md §10) ── */
 
-/** Six ship classes. Each race builds their own variant with a unique name. */
-export type ShipClass = "scout" | "frigate" | "bulwark" | "vanguard" | "fatcat" | "herald";
+/** Seven ship classes. Each race builds their own variant with a unique name.
+ *  The seventh — the Tender — joined the line Nov 21 2026 (owner ruling,
+ *  spec addendum): the logistics hull that works the fleet. */
+export type ShipClass = "scout" | "frigate" | "bulwark" | "vanguard" | "fatcat" | "herald" | "tender";
 
-export const SHIP_CLASSES: ShipClass[] = ["scout", "frigate", "bulwark", "vanguard", "fatcat", "herald"];
+export const SHIP_CLASSES: ShipClass[] = ["scout", "frigate", "bulwark", "vanguard", "fatcat", "herald", "tender"];
 
 /** Race-specific ship names. Key: `${raceId}:${shipClass}`. */
 export const SHIP_RACE_NAMES: Record<string, string> = {
@@ -471,6 +762,10 @@ export const SHIP_RACE_NAMES: Record<string, string> = {
   "grays:herald": "Array Herald", "draconians:herald": "War-Drum", "watchers:herald": "Trumpet Herald",
   "ashtar:herald": "Concord Herald", "anunnaki:herald": "Royal Signal", "nephilim:herald": "Thunder Call",
   "unbound:herald": "Dawn Herald",
+  // Tender (the seventh hull — logistics; she answers call-carrier / tow)
+  "grays:tender": "Triage Array", "draconians:tender": "Ashen Tender", "watchers:tender": "Seraph Mercy",
+  "ashtar:tender": "Accord Mercy", "anunnaki:tender": "Golden Mercy", "nephilim:tender": "Stone Bearer",
+  "unbound:tender": "Dawn Mercy",
 };
 
 /** Get the race-specific name for a ship class. Falls back to class id. */
@@ -484,6 +779,11 @@ export function shipName(raceId: string, shipClass: ShipClass): string {
  *  celestial). Races without a set yet return null; callers render no
  *  image then. */
 export function shipArtUrl(raceId: string, shipClass: ShipClass): string | null {
+  // TENDER ART IS OWED for every race (ships-program wave 1, Nov 22 2026):
+  // no tender portrait exists on disk yet, so the pattern paths below would
+  // invent 404s. Null until the art lands — callers render no image then.
+  // (Art debt named in SHIPS-PROGRAM-CHECKPOINT.md.)
+  if (shipClass === "tender") return null;
   if (raceId === "draconians") return `/art/ships/${shipClass}-v3.webp`;
   if (raceId === "annunaki" || raceId === "ashtar" || raceId === "watchers")
     return `/art/ships/${raceId}-${shipClass}.webp`;
@@ -498,6 +798,7 @@ export const SHIP_BUILD_MS: Record<ShipClass, number> = {
   vanguard: 6 * 3600_000,   // 6 hours (tunable — between frigate and bulwark)
   fatcat: 10 * 3600_000,   // 10 hours (big, heavy, slow to print)
   herald: 5 * 3600_000,    // 5 hours (complex systems, no weapons)
+  tender: 5 * 3600_000,    // 5 hours (PENCIL — support systems, deep hold)
 };
 
 /** Ship build cost: supplies + race material + alloys (tunable). */
@@ -509,6 +810,9 @@ export const SHIP_COST: Record<ShipClass, ShipCost> = {
   vanguard: { supplies: 1500, raceMaterial: 30, alloys: 3 },
   fatcat: { supplies: 3000, raceMaterial: 50, alloys: 8 },
   herald: { supplies: 1200, raceMaterial: 25, alloys: 2 },
+  // PENCIL (ships-program wave 1): between frigate and vanguard — the race
+  // material line is KEPT (spec ruling: race material in hull costs stands).
+  tender: { supplies: 1400, raceMaterial: 28, alloys: 3 },
 };
 
 /** True if the ship class requires alliance membership (all except scout). */

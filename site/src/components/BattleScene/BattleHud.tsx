@@ -8,32 +8,37 @@
 //   • the CONTROLS window — command, speed, turrets, siege panic, camera,
 //     vectors, gunner cam.
 // This HUD keeps only what is INFORMATION, never controls:
-//   • comms bubbles (transient field reports, tap to confirm read)
+//   • comms bubbles (transient field reports — auto-close in ~1 s,
+//     tap-transparent; owner Nov 8 2026)
 //   • the radar widget (the whole field at a glance)
-//   • a slim window-launcher strip — small buttons that summon the Squads
-//     and Controls windows when closed, plus the fullscreen toggle in the
-//     embedded battle view. The strip is the only chrome on the field.
+//   • a slim information strip — force strength + the AUTO/MANUAL mode
+//     pill, plus the fullscreen toggle in the embedded battle view.
+// ONE HOME PER CONTROL (owner 2026-10-25): the Squads / Controls /
+// Enemy Forces windows open from the SIDE RAIL tabs and nowhere else —
+// the launcher buttons that used to duplicate the rail at the field's
+// bottom-right corner are gone.
 
-import { useEffect, useRef, useSyncExternalStore, useState } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import {
   subscribeSceneUI,
   sceneUISnapshot,
   sceneUIServerSnapshot,
   setMoveArmedFor,
   setSelectedSquad,
+  setRadarBig as setRadarBigStore,
   queueRadarMove,
 } from "../../game/war/battle-scene-ui-store";
 import {
   subscribeWindows,
   windowSnapshot,
   windowServerSnapshot,
-  openWindow,
-  isWindowOpen,
   minimizeBattleWindows,
 } from "../../game/windows/window-store";
 import { battleSfx } from "../../game/war/battle-sfx";
-import type { CommsBubble } from "../../game/war/battle-comms";
+import { useDeviceSettings } from "../i18n/I18n";
+import { commsView, type CommsBubble } from "../../game/war/battle-comms";
 import { CommsBubbles } from "./CommsBubbles";
+import { BattleSideRail } from "./BattleSideRail";
 import { BattleRadar } from "./BattleRadar";
 import {
   cockpitThemeById,
@@ -65,22 +70,40 @@ export function BattleHud({
   useSyncExternalStore(subscribeWindows, windowSnapshot, windowServerSnapshot);
   const fs = variant === "fullscreen";
   // Below the slim header overlay in fullscreen; top of the wrap embedded.
+  // The bubbles perch under the header — ride the header's MEASURED
+  // height (--win-top-reserve, set by the scene's header effect), not
+  // a fixed rem guess: when the header grew (Nov 19 2026: its content
+  // padded clear of the cockpit frame), the fixed 6.75rem perch left
+  // the bubbles sitting inside the clock row.
   const commsStyle = fs
-    ? { top: "calc(env(safe-area-inset-top) + 6.75rem)" }
+    ? { top: "calc(var(--win-top-reserve, 6.75rem) + 0.5rem)" }
     : undefined;
 
-  const squadsOpen = isWindowOpen("battle-squads");
-  const controlsOpen = isWindowOpen("battle-controls");
-  const enemyForcesOpen = isWindowOpen("battle-enemy-forces");
   const ui = useSyncExternalStore(subscribeSceneUI, sceneUISnapshot, sceneUIServerSnapshot);
-  // The cockpit deck (owner 2026-10-12) owns the bottom edge — the strip
-  // and radar ride above it while the frame is up.
-  const stripBottom = fs
-    ? `calc(env(safe-area-inset-bottom) + ${ui.cockpitOn ? "8.5rem" : "4.25rem"})`
-    : ui.cockpitOn
-      ? "4.9rem"
-      : "0.5rem";
-  const [radarBig, setRadarBig] = useState(false);
+  // THE DISPLAY DIALS ON THE BOARD (owner, Nov 8 2026): the HUD's own
+  // standing pieces answer to the same dials as the ground's — HUD
+  // scale re-prices the radar and the strip's padding, HUD text size
+  // their words — read live off the device record, so a change made in
+  // the sheet (which now opens over this very board) lands here in the
+  // same session, the moment the slider moves.
+  const device = useDeviceSettings();
+  const pillFont = { fontSize: Math.round(11 * device.hudText) };
+  const pillPad = {
+    paddingLeft: Math.round(12 * device.hudScale),
+    paddingRight: Math.round(12 * device.hudScale),
+    paddingTop: Math.round(8 * device.hudScale),
+    paddingBottom: Math.round(8 * device.hudScale),
+  };
+  // The cockpit's bottom deck is GONE (owner Nov 2 2026 — the bottom bar
+  // duplicated the side rail): nothing owns the bottom edge anymore, so
+  // the strip and radar sit at the plain offsets the folded cockpit
+  // used to leave.
+  const stripBottom = fs ? "calc(env(safe-area-inset-bottom) + 4.25rem)" : "0.5rem";
+  // The expanded-radar state lives in the scene UI store (Window Law) —
+  // the ⤢ button, the move-arm auto-open below, and the VOICE HELM
+  // ("expand radar") all drive the same window (owner 2026-10-22).
+  const radarBig = ui.radarBig;
+  const setRadarBig = setRadarBigStore;
   const moveArmed = ui.moveArmedFor !== null;
   const armedSquad = ui.squads.find((s) => s.id === ui.moveArmedFor) ?? null;
   // Hans 2026-10-13: the radar commands with a squad SELECTED, not only
@@ -144,13 +167,22 @@ export function BattleHud({
 
   return (
     <>
-      {/* comms — persistent bubbles, tap to confirm read */}
+      {/* comms — auto-closing bubbles (Nov 8 2026 law: ~1 s, no stack,
+          tap-transparent). The stack's home is the side rail's column
+          now (owner 2026-10-24): docked against the right edge, under
+          the rail tab that opens the channel answering them. */}
       <CommsBubbles
         comms={comms}
         onDismiss={onDismissComms}
         className={fs ? "" : "top-2"}
         style={commsStyle}
       />
+
+      {/* THE SIDE RAIL (owner 2026-10-24): comms + the three battle
+          windows park as tabs down the right edge — tap to slide open,
+          minimize back to the tab. The launcher strip below remains as
+          the second face of the same doors (redundancy law). */}
+      <BattleSideRail battleId={battleId} commsUnread={commsView(comms).unread} />
 
       {/* radar — bottom-left, above the Legend chip. The whole field in one
           glance: friend/foe dots, turret diamonds, event pings, scale bar.
@@ -170,7 +202,7 @@ export function BattleHud({
             interactive={moveArmed}
             onTapWorld={onRadarTap}
             selectedSquadId={ui.selectedSquadId}
-            size={148}
+            size={Math.round(148 * device.hudScale)}
           />
           {moveArmed && armedSquad && (
             <p className="pointer-events-none absolute -top-6 left-0 whitespace-nowrap rounded border border-[var(--cmd-accent)] bg-[#0b0f16] px-1.5 py-0.5 text-[8px] font-bold text-[var(--cmd-accent)]">
@@ -272,14 +304,33 @@ export function BattleHud({
         </div>
       )}
 
-      {/* window launchers — the only chrome on the field. Each button
-          summons its EVE window; when the window is open the button hides
-          (the window's own − / × park or close it, the tray restores it). */}
+      {/* information strip — read-only pills (strength, mode) plus the
+          embedded variant's fullscreen jump. The battle WINDOWS have
+          exactly one launcher home: the side rail (owner 2026-10-25). */}
       <div
         className="pointer-events-none absolute right-2 z-30 flex flex-col items-end gap-1.5"
         style={{ bottom: stripBottom }}
         data-testid="battle-hud-launchers"
       >
+        {/* WIDE PICTURE strength read (owner 2026-10-24, battle crew):
+            both sides' living / committed strength, readable at ANY
+            zoom — zoomed all the way out, unit dots and type labels stop
+            carrying the fight, and the commander still has to know who
+            is winning. The enemy side stays UNSCOUTED until the scout
+            reveals them (the intel gate). Read-only, like the mode pill
+            below; labels follow this file's hardcoded-HUD convention. */}
+        <p
+          data-testid="hud-force-strength"
+          aria-live="off"
+          style={{ ...pillFont, ...pillPad }}
+          className="pointer-events-none rounded-full border border-white/15 bg-black/55 px-3 py-2 text-[11px] font-bold tabular-nums text-zinc-100 backdrop-blur-md"
+        >
+          <span className="text-teal-300">US {ui.forceStrength.attacker.alive}/{ui.forceStrength.attacker.total}</span>
+          <span aria-hidden="true" className="mx-1.5 text-zinc-500">·</span>
+          {ui.forceStrength.defender
+            ? <span className="text-red-300">THEM {ui.forceStrength.defender.alive}/{ui.forceStrength.defender.total}</span>
+            : <span className="text-zinc-400">THEM — UNSCOUTED</span>}
+        </p>
         {/* MODE, ALWAYS VISIBLE (owner 2026-10-14: "if I'm under AUTO it
             should tell me"). The Manual/Auto toggle lived only inside the
             Controls window — a battle could run under AUTO with nothing
@@ -291,73 +342,34 @@ export function BattleHud({
         <p
           data-testid="hud-mode-pill"
           data-mode={ui.manual ? "manual" : "auto"}
+          data-escort={ui.escort?.name ?? ""}
           aria-live="polite"
+          style={{ ...pillFont, ...pillPad }}
           className={`rounded-full border px-3 py-2 text-[11px] font-bold backdrop-blur-md ${
             ui.manual
               ? "border-red-300/50 bg-red-950/70 text-red-200"
               : "border-lime-300/40 bg-lime-950/60 text-lime-200"
           }`}
         >
-          {ui.manual ? "🎛 MANUAL — you have the helm" : "🤖 AUTO — the plan is driving"}
+          {ui.manual
+            ? "🎛 MANUAL — you have the helm"
+            : ui.escort
+              ? `🤖 AUTO — ${ui.escort.name} has the helm`
+              : "🤖 AUTO — the plan is driving"}
         </p>
-        {!squadsOpen && (
-          <button
-            type="button"
-            onClick={() => { battleSfx.uiClick(); openWindow("battle-squads", { titleFallback: "Squads", props: { battleId } }); }}
-            data-testid="hud-launch-squads"
-            aria-label="Open the squads window"
-            className={LAUNCHER}
-          >
-            🪖 Squads
-          </button>
-        )}
-        {!controlsOpen && (
-          <button
-            type="button"
-            onClick={() => { battleSfx.uiClick(); openWindow("battle-controls", { titleFallback: "Battle controls", props: { battleId } }); }}
-            data-testid="hud-launch-controls"
-            aria-label="Open the battle controls window"
-            className={LAUNCHER}
-          >
-            ⚙ Controls
-          </button>
-        )}
-        {/* Hans 2026-10-12: the Enemy Forces window — scout intel per enemy
-            squad, tap to assign Pressure/Target. Always rendered (UI rule);
-            tapping before the scout returns says what's missing. */}
-        {!enemyForcesOpen && (
-          <button
-            type="button"
-            onClick={() => {
-              battleSfx.uiClick();
-              if (ui.scoutIntelReady) {
-                openWindow("battle-enemy-forces", { titleFallback: "Enemy Forces", props: { battleId } });
-              } else {
-                battleSfx.orderRejected();
-              }
-            }}
-            data-testid="hud-launch-enemy-forces"
-            aria-label={
-              ui.scoutIntelReady
-                ? "Open the enemy forces intel window"
-                : "Enemy forces: scout hasn't returned yet"
-            }
-            title={
-              ui.scoutIntelReady
-                ? "Enemy forces intel"
-                : "Scout hasn't completed its flyby yet"
-            }
-            className={LAUNCHER}
-          >
-            🎯 Enemy Forces{ui.scoutIntelReady ? "" : "…"}
-          </button>
-        )}
+        {/* The Squads / Controls / Enemy Forces launchers that used to
+            stack here are REMOVED (owner 2026-10-25): they duplicated
+            the side rail tab for tab. The rail carries the same gates —
+            Enemy Forces still refuses with a "…" until the scout returns
+            (BattleSideRail) — so no function is lost, only the second
+            home. */}
         {!fs && onRequestFullscreen && (
           <button
             type="button"
             onClick={() => { battleSfx.uiClick(); onRequestFullscreen(); }}
             data-testid="hud-fullscreen-toggle"
             aria-label="Watch this battle fullscreen"
+            style={{ ...pillFont, ...pillPad }}
             className={LAUNCHER}
           >
             ⤢ Fullscreen
