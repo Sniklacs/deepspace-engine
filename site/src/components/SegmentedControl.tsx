@@ -6,6 +6,13 @@
 // 44px hit target, ember active fill, reduced-motion-safe (transition-colors
 // is zeroed by the global A.5 media query). A third segment (Battles) can be
 // added later by passing a longer `options` array — nothing else changes.
+//
+// The raised hit target is a SIZE, not the default: the compact default
+// segments measure 28px, so a surface under the Button Law passes
+// size="tap" and each segment carries the compact standard's height
+// (.btn-std; the Settings sheet does — Oct 22 2026 driven-pass defect:
+// its segments measured 28px; the standard replaced the fixed 44px
+// min-h-tap on Nov 12 2026).
 import { useRef } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 
@@ -20,12 +27,17 @@ export function SegmentedControl({
   onChange,
   ariaLabel,
   className = "",
+  size = "default",
 }: {
   options: SegmentedOption[];
   value: string;
   onChange: (id: string) => void;
   ariaLabel: string;
   className?: string;
+  /** "tap" raises every segment to the COMPACT STANDARD's height
+   *  (.btn-std — 36px at dial 1, dial-priced; it was the fixed 44px
+   *  min-h-tap until the owner's small-buttons order, Nov 12 2026). */
+  size?: "default" | "tap";
 }) {
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
 
@@ -76,6 +88,8 @@ export function SegmentedControl({
             onClick={() => onChange(o.id)}
             onKeyDown={(e) => onKeyDown(e, i)}
             className={`rounded-md px-3 py-1.5 transition-colors ${
+              size === "tap" ? "btn-std inline-flex items-center justify-center" : ""
+            } ${
               active ? "bg-ember text-black" : "text-text-2 hover:text-white"
             }`}
           >

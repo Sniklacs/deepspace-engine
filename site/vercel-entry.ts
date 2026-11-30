@@ -16,6 +16,23 @@ import {
   handleXsollaWebhookRequest,
   webhookResponse,
 } from "./src/game/payments/webhook-route";
+import {
+  BETA_SIGNUP_PATH,
+  betaSignupCorsHeaders,
+  handleBetaSignupRequest,
+  betaSignupResponse,
+} from "./src/game/beta-signup-route";
+import {
+  BETA_UNSUBSCRIBE_PATH,
+  handleBetaUnsubscribeRequest,
+  betaUnsubscribeResponse,
+} from "./src/game/beta-unsubscribe-route";
+import { HIT_PATH, handleHitRequest, hitResponse } from "./src/game/hit-route";
+import { TICK_PATH, handleTickRequest, tickResponse } from "./src/game/tick-route";
+import { isPortalWorldId } from "./src/game/site-origin";
+import { OWNER_PATH, handleOwnerRequest, ownerResponse } from "./src/game/owner-route";
+import { RESET_PASSWORD_PATH, handleResetPasswordRequest, resetPasswordResponse } from "./src/game/reset-route";
+import { OWNER_RECOVERY_PATH, handleOwnerRecoveryRequest, ownerRecoveryResponse } from "./src/game/owner-recovery-route";
 
 const fetchHandler = handler as {
   fetch: (request: Request) => Response | Promise<Response>;
@@ -67,7 +84,7 @@ async function readJsonBody(req: IncomingMessage): Promise<any> {
 
 /**
  * Seed the test server with a day-60 raid-testing scenario.
- * Creates test accounts, game states, mock colonies, and test alliance.
+ * Creates test accounts, game states, real inter-known colonies, and test alliance.
  */
 async function runSeed(): Promise<Record<string, any>> {
   const { neon } = await import("@neondatabase/serverless");
@@ -133,70 +150,14 @@ async function runSeed(): Promise<Record<string, any>> {
   const { newGame } = await import("./src/game/engine.js");
   const { emptyWorldMap } = await import("./src/game/worldmap.js");
 
-  // Mock colonies for the world map
-  const mockColonies: any[] = [];
-  const draconianNames = [
-    "Ashkar the Render", "Vexnal Bloodwing", "Korath Embermaw", "Drakmor Ashfall",
-    "Sylvax Cinderclaw", "Morgath Flameheart", "Zevran Scaleward", "Karthus Ironhide",
-    "Vorgath Stormwing", "Desskar Nightfire", "Ravok Bloodscale", "Therax Doomwing",
-  ];
-  // 12 active colonies
-  for (let i = 0; i < 12; i++) {
-    const isSwarm = i % 3 === 0; // Every 3rd is a T1 swarm
-    mockColonies.push({
-      id: `mock-active-${i}`,
-      serverId: "draconians-world",
-      ownerName: draconianNames[i],
-      race: "draconians",
-      status: "active",
-      lastScouted: now - Math.floor(Math.random() * 6 * 3600 * 1000),
-      approxTroops: isSwarm ? 25000 + Math.floor(Math.random() * 10000) : 3000 + Math.floor(Math.random() * 5000),
-      reverb: isSwarm ? 8000 + Math.floor(Math.random() * 4000) : 15000 + Math.floor(Math.random() * 10000),
-    });
-  }
-  // 5 abandoned colonies (30+ days inactive, with loot)
-  const abandonedNames = ["Fallen Emberhold", "Silent Ashfall", "Broken Wing", "Cinder Ruins", "Lost Stronghold"];
-  for (let i = 0; i < 5; i++) {
-    mockColonies.push({
-      id: `mock-abandoned-${i}`,
-      serverId: "draconians-world",
-      ownerName: abandonedNames[i],
-      race: "draconians",
-      status: "abandoned",
-      lastScouted: now - Math.floor(Math.random() * 24 * 3600 * 1000),
-      loot: {
-        supplies: 5000 + Math.floor(Math.random() * 15000),
-        embers: 100 + Math.floor(Math.random() * 500),
-        chipsets: 10 + Math.floor(Math.random() * 50),
-      },
-      lootObserved: {
-        supplies: 5000 + Math.floor(Math.random() * 15000),
-        embers: 100 + Math.floor(Math.random() * 500),
-        chipsets: 10 + Math.floor(Math.random() * 50),
-      },
-      mercenaries: {
-        count: 50 + Math.floor(Math.random() * 200),
-        tier: 1 + Math.floor(Math.random() * 3),
-      },
-      reverb: 2000 + Math.floor(Math.random() * 3000),
-    });
-  }
-  // 3 husks (fully gleaned)
-  for (let i = 0; i < 3; i++) {
-    mockColonies.push({
-      id: `mock-husk-${i}`,
-      serverId: "draconians-world",
-      ownerName: `Husk ${i + 1}`,
-      race: "draconians",
-      status: "husk",
-      lastScouted: now - Math.floor(Math.random() * 48 * 3600 * 1000),
-      loot: { supplies: 0, embers: 0, chipsets: 0 },
-      mercenaries: null,
-    });
-  }
-  results.colonies = mockColonies.length;
+  // (The colonies each warlord's world map starts with are planted in
+  // the second pass below, built from the REAL game states — see
+  // "World maps + saves". This seed used to invent 20 mock colonies
+  // here (mock-active-N and kin); the census (census.ts) ended that.)
 
-  // Create game states for each test player
+  // Create game states for each test player (world maps + saves are
+  // written in the second pass below, once every real state exists).
+  const createdGames: { uname: string; game: any }[] = [];
   for (const tp of testPlayers) {
     const uname = tp.name.toLowerCase();
     const game = newGame(tp.display, "draconians", day60);
@@ -222,19 +183,42 @@ async function runSeed(): Promise<Record<string, any>> {
     for (const t of ["bulwark", "reaver", "longeye", "thunder", "warden"] as const) {
       addCohort((game as any).troops.home.roster, t, 1000, now);
     }
-    // World map with mock colonies
-    const wm = emptyWorldMap(now);
-    wm.scoutTechResearched = true;
-    wm.probes = 5;
-    for (const colony of mockColonies) {
-      wm.known[`${colony.serverId}:${colony.id}`] = colony;
-    }
-    (game as any).worldMap = wm;
-    // Mark as mock/test
+    // Mark as test account
     (game as any).isTestAccount = true;
     // Unique colony ID per test account (prevents "0" collision across accounts)
     (game as any).gameId = uname;
+    createdGames.push({ uname, game });
+  }
 
+  // ── World maps + saves (second pass) ──
+  // Each warlord's map starts knowing the OTHER FOUR real colonies on
+  // this world — the exact entries a real probe's census would write
+  // (built by censusColonyOf from the real states), under their REAL
+  // gameIds, so every planted target is a real save that can actually
+  // be raided. The invented abandoned/husk fixtures are NOT replaced:
+  // no real abandoned colony exists in this scenario, and faking one
+  // is what the census exists to end.
+  const { censusColonyOf } = await import("./src/game/census.js");
+  const seedWorldId = process.env.WORLD_ID || "draconians-world";
+  for (const { uname, game } of createdGames) {
+    const wm = emptyWorldMap(now);
+    wm.scoutTechResearched = true;
+    wm.probes = 5;
+    for (const other of createdGames) {
+      if (other.uname === uname) continue;
+      const c = censusColonyOf(other.uname, other.game, now);
+      if (!c) continue;
+      wm.known[`${seedWorldId}:${c.gameId}`] = {
+        id: c.gameId,
+        serverId: seedWorldId,
+        ownerName: c.colonyName,
+        race: c.race,
+        status: c.status,
+        lastScouted: now,
+        defenses: c.defenses,
+      };
+    }
+    (game as any).worldMap = wm;
     const saves = {
       version: 2,
       activeGameId: uname,
@@ -244,6 +228,7 @@ async function runSeed(): Promise<Record<string, any>> {
       VALUES (${uname}, ${JSON.stringify(saves)}::jsonb)
       ON CONFLICT (account_id) DO UPDATE SET data = ${JSON.stringify(saves)}::jsonb`;
   }
+  results.colonies = createdGames.length;
 
   // ── Test alliance with ships ──
   const allianceId = "ashen-vanguard";
@@ -374,55 +359,11 @@ async function runSeedWarlord(uname: string): Promise<Record<string, any>> {
     const wm = emptyWorldMap(now);
     wm.scoutTechResearched = true;
     wm.probes = 5;
-    // Same mock colonies as the main seed so the world map isn't empty.
-    const draconianNames = [
-      "Ashkar the Render", "Vexnal Bloodwing", "Korath Embermaw", "Drakmor Ashfall",
-      "Sylvax Cinderclaw", "Morgath Flameheart", "Zevran Scaleward", "Karthus Ironhide",
-      "Vorgath Stormwing", "Desskar Nightfire", "Ravok Bloodscale", "Therax Doomwing",
-    ];
-    for (let i = 0; i < 12; i++) {
-      const isSwarm = i % 3 === 0;
-      const colony: any = {
-        id: `mock-active-${i}`,
-        serverId: "draconians-world",
-        ownerName: draconianNames[i],
-        race: "draconians",
-        status: "active",
-        lastScouted: now - Math.floor(Math.random() * 6 * 3600 * 1000),
-        approxTroops: isSwarm ? 25000 + Math.floor(Math.random() * 10000) : 3000 + Math.floor(Math.random() * 5000),
-        reverb: isSwarm ? 8000 + Math.floor(Math.random() * 4000) : 15000 + Math.floor(Math.random() * 10000),
-      };
-      wm.known[`${colony.serverId}:${colony.id}`] = colony;
-    }
-    const abandonedNames = ["Fallen Emberhold", "Silent Ashfall", "Broken Wing", "Cinder Ruins", "Lost Stronghold"];
-    for (let i = 0; i < 5; i++) {
-      const colony: any = {
-        id: `mock-abandoned-${i}`,
-        serverId: "draconians-world",
-        ownerName: abandonedNames[i],
-        race: "draconians",
-        status: "abandoned",
-        lastScouted: now - Math.floor(Math.random() * 24 * 3600 * 1000),
-        loot: { supplies: 5000 + Math.floor(Math.random() * 15000), embers: 100 + Math.floor(Math.random() * 500), chipsets: 10 + Math.floor(Math.random() * 50) },
-        lootObserved: { supplies: 5000 + Math.floor(Math.random() * 15000), embers: 100 + Math.floor(Math.random() * 500), chipsets: 10 + Math.floor(Math.random() * 50) },
-        mercenaries: { count: 50 + Math.floor(Math.random() * 200), tier: 1 + Math.floor(Math.random() * 3) },
-        reverb: 2000 + Math.floor(Math.random() * 3000),
-      };
-      wm.known[`${colony.serverId}:${colony.id}`] = colony;
-    }
-    for (let i = 0; i < 3; i++) {
-      const colony: any = {
-        id: `mock-husk-${i}`,
-        serverId: "draconians-world",
-        ownerName: `Husk ${i + 1}`,
-        race: "draconians",
-        status: "husk",
-        lastScouted: now - Math.floor(Math.random() * 48 * 3600 * 1000),
-        loot: { supplies: 0, embers: 0, chipsets: 0 },
-        mercenaries: null,
-      };
-      wm.known[`${colony.serverId}:${colony.id}`] = colony;
-    }
+    // The world map starts EMPTY — on purpose. This seed used to plant
+    // the same 20 invented colonies as the main seed "so the world map
+    // isn't empty"; those were fake targets with fake loot. Discovery
+    // is real now (census.ts): this account carries 5 probes, and a
+    // probe of its own world charts the real colonies on it.
     (game as any).worldMap = wm;
     (game as any).isTestAccount = true;
     (game as any).gameId = uname;
@@ -457,6 +398,10 @@ async function runSeedWarlord(uname: string): Promise<Record<string, any>> {
 interface HealthAggregate {
   reverb: number;
   war: { attackers: string[]; raids: number; nextLandingAt?: number } | null;
+  /** Public diplomatic facts (Hans, Nov 26 2026): declared wars +
+   *  standing pacts + alliance names, aggregated from the same saves
+   *  scan (game/portal-relations.ts). Null = the world stands quiet. */
+  relations: import("./src/game/portal-relations").PortalRelations | null;
 }
 
 const HEALTH_AGG_TTL_MS = 20_000;
@@ -466,7 +411,7 @@ async function healthAggregate(now: number): Promise<HealthAggregate> {
   if (healthAggCache && now - healthAggCache.at < HEALTH_AGG_TTL_MS) {
     return healthAggCache.agg;
   }
-  let agg: HealthAggregate = { reverb: 0, war: null };
+  let agg: HealthAggregate = { reverb: 0, war: null, relations: null };
   try {
     const [{ loadAllSaves }, { formationReverb }] = await Promise.all([
       import("./src/game/store"),
@@ -477,9 +422,11 @@ async function healthAggregate(now: number): Promise<HealthAggregate> {
     let raids = 0;
     let nextLandingAt: number | undefined;
     const attackers = new Set<string>();
+    const scannedGames: unknown[] = [];
     for (const { saves } of all) {
       const games = (saves as { games?: Record<string, unknown> })?.games ?? {};
       for (const game of Object.values(games)) {
+        scannedGames.push(game);
         const g = game as {
           formations?: { formations?: unknown[] };
           worldMap?: { incomingRaids?: unknown[] };
@@ -511,11 +458,19 @@ async function healthAggregate(now: number): Promise<HealthAggregate> {
         }
       }
     }
+    // The relations feed is its own best-effort: a failure here leaves
+    // relations null and never sinks reverb/war with it.
+    let relations: HealthAggregate["relations"] = null;
+    try {
+      const { relationsFromSaves } = await import("./src/game/portal-relations");
+      relations = relationsFromSaves(scannedGames);
+    } catch { /* quiet world on failure — the page just omits the line */ }
     agg = {
       reverb: Math.round(reverb),
       war: raids > 0
         ? { attackers: [...attackers], raids, ...(nextLandingAt !== undefined ? { nextLandingAt } : {}) }
         : null,
+      relations,
     };
   } catch {
     // Aggregate is decorative next to the health core — stay quiet, stay up.
@@ -535,7 +490,7 @@ export default async function vercelHandler(
     ).pathname;
     // Seed endpoint for test server population.
     // POST /api/seed?key=YOUR_SEED_KEY
-    // Creates test accounts, day-60 game states, mock colonies, and test alliance.
+    // Creates test accounts, day-60 game states, real inter-known colonies, and test alliance.
     // POST /api/seed?key=YOUR_SEED_KEY&only=testwarlord6
     // Creates ONLY testwarlord6 (not in any alliance) for join-flow testing.
     // POST /api/seed?key=YOUR_SEED_KEY&only=testwarlord7 (7-10)
@@ -586,6 +541,24 @@ export default async function vercelHandler(
         res.end();
         return;
       }
+      // THE PORTAL HUB (Nov 12 2026 rebuild): the hub owns no database —
+      // its liveness is its own. A portal build answers UP under the
+      // portal identity (PORTAL_WORLD_ID, game/site-origin.ts) with
+      // surface "portal": never as a world, and never "down" over a
+      // database it does not have. The coordinator's post-pour stamp
+      // reads worldId + surface + serverBuild from this payload.
+      if (isPortalWorldId(worldId)) {
+        res.statusCode = 200;
+        res.end(JSON.stringify({
+          status: "up",
+          surface: "portal",
+          worldId,
+          worldName,
+          serverBuild: serverBuildSha(),
+          timestamp: new Date().toISOString(),
+        }));
+        return;
+      }
       if (!dbUrl) {
         res.statusCode = 503;
         res.end(JSON.stringify({
@@ -611,19 +584,24 @@ export default async function vercelHandler(
         // cap (WORLD_MAX_PLAYERS, default 1000) closes the gate; no cap is
         // configured today, so every live world accepts. `reverb`/`war`
         // come from the memoized saves aggregate (see healthAggregate).
+        // PROBE LAW (owner, Nov 26 2026): the account count above stays
+        // SERVER-SIDE — it feeds the cap verdict and nothing else. Player
+        // totals are probe information, never public: the count is NOT
+        // published in this payload (it was, until this fix).
         const maxPlayers = Number(process.env.WORLD_MAX_PLAYERS) || 1000;
         const accepting = process.env.WORLD_ACCEPTING !== "0" && playerCount < maxPlayers;
         const agg = await healthAggregate(Date.now());
         res.statusCode = 200;
         res.end(JSON.stringify({
           status: "up",
+          surface: "world",
           worldId,
           worldName,
           raceLock,
-          playerCount,
           reverb: agg.reverb,
           accepting,
           war: agg.war,
+          relations: agg.relations,
           serverBuild: serverBuildSha(),
           timestamp: new Date().toISOString(),
         }));
@@ -651,7 +629,14 @@ export default async function vercelHandler(
       res.setHeader("cache-control", "no-store");
       try {
         const body = await readJsonBody(req);
-        const expectedSecret = process.env.RAID_SHARED_SECRET || "unbound-raid-test-2026";
+        // FAIL CLOSED (owner 2026-11-03): no configured secret, no service.
+        // There is no fallback — the old test default was printed in source.
+        const expectedSecret = process.env.RAID_SHARED_SECRET;
+        if (!expectedSecret) {
+          res.statusCode = 503;
+          res.end(JSON.stringify({ ok: false, error: "secret_not_configured" }));
+          return;
+        }
         if (body.secret !== expectedSecret) {
           res.statusCode = 403;
           res.end(JSON.stringify({ ok: false, error: "invalid_secret" }));
@@ -663,77 +648,70 @@ export default async function vercelHandler(
           res.end(JSON.stringify({ ok: false, error: "bad_payload" }));
           return;
         }
-        const { loadAllSaves, saveAccountSaves } = await import("./src/game/store");
+        const { findSaveByGameId, findSaveBySubColonyId, saveAccountSaves } = await import("./src/game/store");
         const { checkRaidAlarm, colonyNodeId } = await import("./src/game/satellites.js");
         const { allianceOf } = await import("./src/game/war/alliances.js");
-        const all = await loadAllSaves();
+        // Indexed lookup (Nov 3 2026): the defender's save directly by
+        // colonyId — no world-wide scan on the raid hot path. A SUB
+        // COLONY target's id is the husk's, not the owner's gameId —
+        // the sub-colony owner scan answers those (Nov 4 2026).
+        const found =
+          (await findSaveByGameId(raid.targetColonyId)) ??
+          (await findSaveBySubColonyId(raid.targetColonyId));
         let delivered = false;
-        // Collect saves we touch so the alliance broadcast persists.
-        const touched = new Map<string, any>();
-        for (const { accountId, saves } of all) {
-          for (const [gameId, st] of Object.entries(saves.games || {})) {
-            const state = st as any;
-            if (state.gameId !== raid.targetColonyId && gameId !== raid.targetColonyId) continue;
-            // Found the defender. File the incoming raid alert.
-            if (!state.worldMap) state.worldMap = { incomingRaids: [] };
-            if (!Array.isArray(state.worldMap.incomingRaids)) state.worldMap.incomingRaids = [];
-            // Dedupe by raidId.
-            if (!state.worldMap.incomingRaids.some((r: any) => r.raidId === raid.raidId)) {
-              state.worldMap.incomingRaids.push({
-                raidId: raid.raidId,
-                attackerWorldId: raid.attackerWorldId,
-                attackerWorldName: raid.attackerWorldName || raid.attackerWorldId,
-                attackerNames: raid.attackerNames || [],
-                targetColonyId: raid.targetColonyId,
-                targetOwnerName: raid.targetOwnerName || "",
-                shipCount: raid.shipCount || 0,
-                shipClasses: Array.isArray(raid.shipClasses) ? raid.shipClasses : [],
-                troopCount: raid.troopCount || 0,
-                landsAt: raid.landsAt,
-                launchedAt: raid.launchedAt,
-                seen: false,
-              });
-            }
-            // NO mailbox warning (owner 2026-10-03). Detection is satellite-only.
-            // Satellite klaxon: if the defender's node satellite (stage >= 1)
-            // sees the raid, fire the alarm on the defender's state AND every
-            // alliance member's state. Blind (stage 0) = nothing.
-            colonyNodeId(state);
-            const rec = state.worldMap.incomingRaids.find((r: any) => r.raidId === raid.raidId);
-            const alarm = rec ? checkRaidAlarm(state, rec, Date.now()) : null;
-            if (alarm) {
-              state.raidAlarm = alarm;
-              rec.alarmFired = true;
-              // Alliance-wide: the whole war band hears the klaxon.
-              const alliance = allianceOf(state, raid.targetColonyId);
-              const memberIds = new Set((alliance?.members ?? []).map((m: any) => m.colonyId));
-              memberIds.delete(raid.targetColonyId);
-              if (memberIds.size > 0) {
-                for (const { accountId: aid2, saves: saves2 } of all) {
-                  for (const [gid2, st2] of Object.entries(saves2.games || {})) {
-                    const ms = st2 as any;
-                    const cid = ms.gameId || gid2;
-                    if (!memberIds.has(cid)) continue;
-                    if (!ms.raidAlarm) {
-                      ms.raidAlarm = JSON.parse(JSON.stringify(alarm));
-                    }
-                    // Mark their copy of the raid alarmed too (if they hold one).
-                    const mrec = ms.worldMap?.incomingRaids?.find((r: any) => r.raidId === raid.raidId);
-                    if (mrec) mrec.alarmFired = true;
-                    if (!touched.has(aid2)) touched.set(aid2, saves2);
-                    memberIds.delete(cid);
-                  }
-                  if (memberIds.size === 0) break;
-                }
-              }
-            }
-            await saveAccountSaves(accountId, saves);
-            delivered = true;
-            break;
+        if (found) {
+          const saves = found.saves;
+          const state = saves.games[found.gameId] as any;
+          // File the incoming raid alert.
+          if (!state.worldMap) state.worldMap = { incomingRaids: [] };
+          if (!Array.isArray(state.worldMap.incomingRaids)) state.worldMap.incomingRaids = [];
+          // Dedupe by raidId.
+          if (!state.worldMap.incomingRaids.some((r: any) => r.raidId === raid.raidId)) {
+            state.worldMap.incomingRaids.push({
+              raidId: raid.raidId,
+              attackerWorldId: raid.attackerWorldId,
+              attackerWorldName: raid.attackerWorldName || raid.attackerWorldId,
+              attackerNames: raid.attackerNames || [],
+              targetColonyId: raid.targetColonyId,
+              targetOwnerName: raid.targetOwnerName || "",
+              shipCount: raid.shipCount || 0,
+              shipClasses: Array.isArray(raid.shipClasses) ? raid.shipClasses : [],
+              troopCount: raid.troopCount || 0,
+              landsAt: raid.landsAt,
+              launchedAt: raid.launchedAt,
+              seen: false,
+            });
           }
-          if (delivered) break;
+          // NO mailbox warning (owner 2026-10-03). Detection is satellite-only.
+          // Satellite klaxon: if the defender's node satellite (stage >= 1)
+          // sees the raid, fire the alarm on the defender's state AND every
+          // alliance member's state. Blind (stage 0) = nothing.
+          colonyNodeId(state);
+          const rec = state.worldMap.incomingRaids.find((r: any) => r.raidId === raid.raidId);
+          const alarm = rec ? checkRaidAlarm(state, rec, Date.now()) : null;
+          if (alarm) {
+            state.raidAlarm = alarm;
+            rec.alarmFired = true;
+            // Alliance-wide: the whole war band hears the klaxon.
+            const alliance = allianceOf(state, raid.targetColonyId);
+            const memberIds = new Set((alliance?.members ?? []).map((m: any) => m.colonyId));
+            memberIds.delete(raid.targetColonyId);
+            for (const cid of [...memberIds]) {
+              const mf = await findSaveByGameId(cid);
+              if (!mf) continue;
+              const ms = mf.saves.games[mf.gameId] as any;
+              if (!ms.raidAlarm) {
+                ms.raidAlarm = JSON.parse(JSON.stringify(alarm));
+              }
+              // Mark their copy of the raid alarmed too (if they hold one).
+              const mrec = ms.worldMap?.incomingRaids?.find((r: any) => r.raidId === raid.raidId);
+              if (mrec) mrec.alarmFired = true;
+              await saveAccountSaves(mf.accountId, mf.saves);
+            }
+          }
+          await saveAccountSaves(found.accountId, saves);
+          delivered = true;
         }
-        for (const [aid, saves] of touched) await saveAccountSaves(aid, saves);
         res.statusCode = 200;
         res.end(JSON.stringify({ ok: true, delivered }));
       } catch (e: any) {
@@ -743,6 +721,7 @@ export default async function vercelHandler(
       }
       return;
     }
+
     // Cross-server raid battle results (owner 2026-10-03).
     // POST /api/raid-result { secret, result: RaidResultPayload }
     // Called by the attacker's server when the battle resolves.
@@ -751,7 +730,13 @@ export default async function vercelHandler(
       res.setHeader("cache-control", "no-store");
       try {
         const body = await readJsonBody(req);
-        const expectedSecret = process.env.RAID_SHARED_SECRET || "unbound-raid-test-2026";
+        // FAIL CLOSED (owner 2026-11-03): no configured secret, no service.
+        const expectedSecret = process.env.RAID_SHARED_SECRET;
+        if (!expectedSecret) {
+          res.statusCode = 503;
+          res.end(JSON.stringify({ ok: false, error: "secret_not_configured" }));
+          return;
+        }
         if (body.secret !== expectedSecret) {
           res.statusCode = 403;
           res.end(JSON.stringify({ ok: false, error: "invalid_secret" }));
@@ -763,78 +748,443 @@ export default async function vercelHandler(
           res.end(JSON.stringify({ ok: false, error: "bad_payload" }));
           return;
         }
-        const { loadAllSaves, saveAccountSaves } = await import("./src/game/store");
-        const { sendMail } = await import("./src/game/mailbox");
-        const all = await loadAllSaves();
+        const { findSaveByGameId, findSaveBySubColonyId, saveAccountSaves } = await import("./src/game/store");
+        const { applyRaidResultToDefender } = await import("./src/game/raid-resolution.js");
+        const { allianceOf } = await import("./src/game/war/alliances.js");
+        // Indexed lookup (Nov 3 2026): the defender's save directly.
+        // Sub-colony targets resolve to their OWNER's save (Nov 4 2026).
+        const found =
+          (await findSaveByGameId(result.targetColonyId)) ??
+          (await findSaveBySubColonyId(result.targetColonyId));
         let delivered = false;
-        for (const { accountId, saves } of all) {
-          for (const [gameId, st] of Object.entries(saves.games || {})) {
-            const state = st as any;
-            if (state.gameId !== result.targetColonyId && gameId !== result.targetColonyId) continue;
-            // Mark the incoming alert as resolved.
-            if (Array.isArray(state.worldMap?.incomingRaids)) {
-              const alert = state.worldMap.incomingRaids.find((r: any) => r.raidId === result.raidId);
-              if (alert) {
-                alert.resolved = true;
-                alert.won = result.won;
-                alert.lootTaken = result.lootTaken;
-              }
-            }
-            // The fight is over — stand down the klaxon (defender + allies).
-            if (state.raidAlarm?.raidId === result.raidId) state.raidAlarm = null;
-            const { allianceOf: allianceOf2 } = await import("./src/game/war/alliances.js");
-            const alliance2 = allianceOf2(state, result.targetColonyId);
-            const allyIds = new Set((alliance2?.members ?? []).map((m: any) => m.colonyId));
-            allyIds.delete(result.targetColonyId);
-            const touched2 = new Map<string, any>();
-            if (allyIds.size > 0) {
-              for (const { accountId: aid3, saves: saves3 } of all) {
-                for (const [gid3, st3] of Object.entries(saves3.games || {})) {
-                  const ms3 = st3 as any;
-                  const cid3 = ms3.gameId || gid3;
-                  if (!allyIds.has(cid3)) continue;
-                  if (ms3.raidAlarm?.raidId === result.raidId) ms3.raidAlarm = null;
-                  const ar3 = ms3.worldMap?.incomingRaids?.find((r: any) => r.raidId === result.raidId);
-                  if (ar3) ar3.resolved = true;
-                  if (!touched2.has(aid3)) touched2.set(aid3, saves3);
-                  allyIds.delete(cid3);
-                }
-                if (allyIds.size === 0) break;
-              }
-              for (const [aid, sv] of touched2) await saveAccountSaves(aid, sv);
-            }
-            // Apply resource losses (what was looted).
-            const loot = result.lootTaken || {};
-            if (state.resources) {
-              state.resources.supplies = Math.max(0, (state.resources.supplies || 0) - (loot.supplies || 0));
-              state.resources.embers = Math.max(0, (state.resources.embers || 0) - (loot.embers || 0));
-              state.resources.gas = Math.max(0, (state.resources.gas || 0) - (loot.fuel || 0));
-            }
-            // Mailbox battle report.
-            const names = (result.attackerNames || []).join(", ") || "raiders";
-            const outcome = result.won
-              ? `They broke through and looted your stores.`
-              : `Your defenses held — they were repelled.`;
-            sendMail(state, {
-              from: "system",
-              subject: `⚔️ Raid ${result.won ? "lost" : "repelled"}: ${names}`,
-              body: `${outcome} Your losses: ~${result.defenderLosses || 0} troops. Loot taken: ${loot.supplies || 0} supplies, ${loot.embers || 0} embers.`,
-              category: "battle",
-              sentAt: Date.now(),
-            });
-            await saveAccountSaves(accountId, saves);
-            delivered = true;
-            break;
+        let appliedLoot: unknown = undefined;
+        let defenderLossesApplied: number | undefined = undefined;
+        if (found) {
+          const saves = found.saves;
+          const state = saves.games[found.gameId] as any;
+          // Apply the verdict to the defender's REAL state — real garrison
+          // bleed, a symmetric loot deduction capped at what the colony
+          // holds, the transaction record, and the mailbox report, all on
+          // the applied numbers (defender-judged resolution, Nov 3 2026).
+          // Idempotent: a re-delivered result returns the stored record.
+          const applied = applyRaidResultToDefender(state, result, Date.now());
+          appliedLoot = applied.appliedLoot;
+          defenderLossesApplied = applied.defenderLossesApplied;
+          // The fight is over — stand down the klaxon (defender + allies).
+          if (state.raidAlarm?.raidId === result.raidId) state.raidAlarm = null;
+          await saveAccountSaves(found.accountId, saves);
+          const alliance = allianceOf(state, result.targetColonyId);
+          const allyIds = new Set((alliance?.members ?? []).map((m: any) => m.colonyId));
+          allyIds.delete(result.targetColonyId);
+          for (const cid of [...allyIds]) {
+            const mf = await findSaveByGameId(cid);
+            if (!mf) continue;
+            const ms = mf.saves.games[mf.gameId] as any;
+            let changed = false;
+            if (ms.raidAlarm?.raidId === result.raidId) { ms.raidAlarm = null; changed = true; }
+            const ar = ms.worldMap?.incomingRaids?.find((r: any) => r.raidId === result.raidId);
+            if (ar && !ar.resolved) { ar.resolved = true; changed = true; }
+            if (changed) await saveAccountSaves(mf.accountId, mf.saves);
           }
-          if (delivered) break;
+          delivered = true;
         }
         res.statusCode = 200;
-        res.end(JSON.stringify({ ok: true, delivered }));
+        res.end(JSON.stringify({ ok: true, delivered, appliedLoot, defenderLossesApplied }));
       } catch (e: any) {
         console.error("[raid-result] failed", e);
         res.statusCode = 500;
         res.end(JSON.stringify({ ok: false, error: e?.message || "failed" }));
       }
+      return;
+    }
+    // POST /api/ship-jump { secret, jump: ShipJumpPayload }
+    // A piloted hull arriving from another world (space follow-ons
+    // F3). The berth law is judged in raid-inbox's fileShipJump:
+    // the named colony must exist here AND belong to the pilot's
+    // own account — anything else is a clean delivered:false.
+    if (pathname === "/api/ship-jump" && req.method === "POST") {
+      res.setHeader("content-type", "application/json; charset=utf-8");
+      res.setHeader("cache-control", "no-store");
+      try {
+        const body = await readJsonBody(req);
+        // FAIL CLOSED (owner 2026-11-03): no configured secret, no service.
+        const expectedSecret = process.env.RAID_SHARED_SECRET;
+        if (!expectedSecret) {
+          res.statusCode = 503;
+          res.end(JSON.stringify({ ok: false, error: "secret_not_configured" }));
+          return;
+        }
+        if (body.secret !== expectedSecret) {
+          res.statusCode = 403;
+          res.end(JSON.stringify({ ok: false, error: "invalid_secret" }));
+          return;
+        }
+        const { sanitizeShipJump } = await import("./src/game/ship-jump");
+        const jump = sanitizeShipJump(body.jump);
+        if (!jump) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ ok: false, error: "bad_payload" }));
+          return;
+        }
+        const { fileShipJump } = await import("./src/game/raid-inbox");
+        const filed = await fileShipJump(jump);
+        res.statusCode = 200;
+        res.end(JSON.stringify({ ok: true, delivered: filed.delivered, error: filed.error }));
+      } catch (e: any) {
+        console.error("[ship-jump] failed", e);
+        res.statusCode = 500;
+        res.end(JSON.stringify({ ok: false, error: e?.message || "failed" }));
+      }
+      return;
+    }
+    // POST /api/oracle-standing { secret, accountId }
+    // Six-server standing (unbound-ascension.md §2, oracle-standing-
+    // wire.ts): a world asks "what is THIS account's Oracle standing
+    // on YOUR soil?" and we answer about OURSELVES, from our own
+    // store — the standing envelope and nothing else (met / favor /
+    // level per Oracle, the title's state, the contribution score).
+    // An account with no active colony here answers no_colony_here,
+    // honestly. The answer is display-only on the asking side; it
+    // never writes favor anywhere.
+    if (pathname === "/api/oracle-standing" && req.method === "POST") {
+      res.setHeader("content-type", "application/json; charset=utf-8");
+      res.setHeader("cache-control", "no-store");
+      try {
+        const body = await readJsonBody(req);
+        // FAIL CLOSED (owner 2026-11-03, uniform with every raid-wire
+        // door): no configured secret, no service.
+        const expectedSecret = process.env.RAID_SHARED_SECRET;
+        if (!expectedSecret) {
+          res.statusCode = 503;
+          res.end(JSON.stringify({ ok: false, error: "secret_not_configured" }));
+          return;
+        }
+        if (body.secret !== expectedSecret) {
+          res.statusCode = 403;
+          res.end(JSON.stringify({ ok: false, error: "invalid_secret" }));
+          return;
+        }
+        if (typeof body.accountId !== "string" || body.accountId.length === 0 || body.accountId.length > 128) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ ok: false, error: "bad_payload" }));
+          return;
+        }
+        const { loadAccountSaves, saveAccountSaves } = await import("./src/game/store");
+        const { oracleStandingAnswerFor } = await import("./src/game/oracle-standing-wire");
+        const engine = await import("./src/game/engine");
+        const saves = await loadAccountSaves(body.accountId);
+        if (!saves || !saves.activeGameId || !saves.games[saves.activeGameId]) {
+          res.statusCode = 200;
+          res.end(JSON.stringify({ ok: false, error: "no_colony_here" }));
+          return;
+        }
+        // Read as the game itself reads: advance first (the Fall's
+        // sweep and the season reconcile judge there), persist the
+        // judged record, then answer from it.
+        const active = saves.games[saves.activeGameId];
+        engine.advance(active, Date.now());
+        await saveAccountSaves(body.accountId, saves);
+        const standing = oracleStandingAnswerFor(saves, body.accountId, Date.now());
+        if (!standing) {
+          res.statusCode = 200;
+          res.end(JSON.stringify({ ok: false, error: "no_colony_here" }));
+          return;
+        }
+        res.statusCode = 200;
+        res.end(JSON.stringify({ ok: true, standing }));
+      } catch (e: any) {
+        console.error("[oracle-standing] failed", e);
+        res.statusCode = 500;
+        res.end(JSON.stringify({ ok: false, error: e?.message || "failed" }));
+      }
+      return;
+    }
+    // Cross-server world census (census.ts — raid infrastructure step 3:
+    // target discovery, owner Nov 3 2026).
+    // POST /api/world-census { secret }
+    // A probing world asks "who is here?" and we answer about OURSELVES:
+    // our real colonies at probe grade (presence, position, public
+    // defenses). NEVER stores/depot, NEVER troop headcounts — the census
+    // builder carries neither, and the answer is re-checked clean before
+    // it leaves. The prober's probe report and map discovery are built
+    // from this answer (api.ts collectProbeFn).
+    if (pathname === "/api/world-census" && req.method === "POST") {
+      res.setHeader("content-type", "application/json; charset=utf-8");
+      res.setHeader("cache-control", "no-store");
+      try {
+        const body = await readJsonBody(req);
+        // FAIL CLOSED (owner 2026-11-03, uniform with /api/raid-incoming
+        // and /api/raid-result): no configured secret, no service. The
+        // printed test default this endpoint was drafted against is GONE
+        // — the addressing sweep deleted it; never reintroduce a fallback.
+        const expectedSecret = process.env.RAID_SHARED_SECRET;
+        if (!expectedSecret) {
+          res.statusCode = 503;
+          res.end(JSON.stringify({ ok: false, error: "secret_not_configured" }));
+          return;
+        }
+        if (body.secret !== expectedSecret) {
+          res.statusCode = 403;
+          res.end(JSON.stringify({ ok: false, error: "invalid_secret" }));
+          return;
+        }
+        const { loadAllSaves } = await import("./src/game/store");
+        const { buildWorldCensus, ownWorldId, censusIsClean } = await import("./src/game/census");
+        const all = await loadAllSaves();
+        const census = buildWorldCensus(all, ownWorldId(), Date.now());
+        // Belt and braces: clean by construction, verified on the way
+        // out — a dirty census must never leave this server.
+        if (!censusIsClean(census)) {
+          res.statusCode = 500;
+          res.end(JSON.stringify({ ok: false, error: "census_dirty" }));
+          return;
+        }
+        res.statusCode = 200;
+        res.end(JSON.stringify({ ok: true, census }));
+      } catch (e: any) {
+        console.error("[world-census] failed", e);
+        res.statusCode = 500;
+        res.end(JSON.stringify({ ok: false, error: e?.message || "failed" }));
+      }
+      return;
+    }
+    // Cross-server raid grounding (defender-judged resolution, Nov 3 2026).
+    // POST /api/raid-grounding { secret, raidId, targetColonyId }
+    // Called by the attacker's server after touchdown, before the battle:
+    // the DEFENDER's server answers with the fight's real inputs — its
+    // own garrison and stores, read from its own save. It answers ONLY
+    // for a raid it holds a filed, unresolved warning for (the launch
+    // warning is the entitlement — no warning on file, no card), and it
+    // changes nothing: the card is a read of real state, not a mutation.
+    if (pathname === "/api/raid-grounding" && req.method === "POST") {
+      res.setHeader("content-type", "application/json; charset=utf-8");
+      res.setHeader("cache-control", "no-store");
+      try {
+        const body = await readJsonBody(req);
+        // FAIL CLOSED (owner 2026-11-03, uniform with its siblings —
+        // rewired at the train rebase 2026-11-04: the grounding draft
+        // still carried the printed test default; it is GONE).
+        const expectedSecret = process.env.RAID_SHARED_SECRET;
+        if (!expectedSecret) {
+          res.statusCode = 503;
+          res.end(JSON.stringify({ ok: false, error: "secret_not_configured" }));
+          return;
+        }
+        if (body.secret !== expectedSecret) {
+          res.statusCode = 403;
+          res.end(JSON.stringify({ ok: false, error: "invalid_secret" }));
+          return;
+        }
+        const { raidId, targetColonyId } = body as { raidId?: string; targetColonyId?: string };
+        if (!raidId || !targetColonyId) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ ok: false, error: "bad_payload" }));
+          return;
+        }
+        const { findSaveByGameId, findSaveBySubColonyId } = await import("./src/game/store");
+        const { buildDefenderCardForTarget } = await import("./src/game/raid-resolution.js");
+        const found =
+          (await findSaveByGameId(targetColonyId)) ??
+          (await findSaveBySubColonyId(targetColonyId));
+        if (!found) {
+          // Definitive: no colony by that name answers on this world.
+          res.statusCode = 200;
+          res.end(JSON.stringify({ ok: false, delivered: false, error: "target_not_found" }));
+          return;
+        }
+        const state = found.saves.games[found.gameId] as any;
+        const alert = (state.worldMap?.incomingRaids ?? []).find((r: any) => r.raidId === raidId);
+        if (!alert || alert.resolved) {
+          // Definitive: this world was never warned of that raid (or it
+          // already resolved) — there is nothing to ground.
+          res.statusCode = 200;
+          res.end(JSON.stringify({ ok: false, delivered: false, error: "no_raid_on_file" }));
+          return;
+        }
+        const card = buildDefenderCardForTarget(state, targetColonyId, Date.now());
+        if (!card) {
+          // The save answered, but nothing real there answers the
+          // target id (the place fell or changed hands since the
+          // warning) — a definitive no, same as a missing colony.
+          res.statusCode = 200;
+          res.end(JSON.stringify({ ok: false, delivered: false, error: "target_not_found" }));
+          return;
+        }
+        res.statusCode = 200;
+        res.end(JSON.stringify({ ok: true, delivered: true, card }));
+      } catch (e: any) {
+        console.error("[raid-grounding] failed", e);
+        res.statusCode = 500;
+        res.end(JSON.stringify({ ok: false, error: e?.message || "failed" }));
+      }
+      return;
+    }
+    // The Early Access beta signup (owner 2026-10-25) — the landing panel's
+    // one POST, intercepted at the transport layer exactly like serve.ts.
+    if (pathname === BETA_SIGNUP_PATH) {
+      res.setHeader("cache-control", "no-store");
+      // The portal hub's form posts here cross-origin (Nov 12 2026): the
+      // CORS set is allowlisted to the portal origin only — every other
+      // origin gets no headers and the browser blocks it, as before.
+      const cors = betaSignupCorsHeaders(req.headers.origin);
+      for (const [key, value] of Object.entries(cors)) res.setHeader(key, value);
+      if (req.method === "OPTIONS") {
+        res.statusCode = 204;
+        res.end();
+        return;
+      }
+      if (req.method !== "POST") {
+        res.statusCode = 405;
+        res.setHeader("content-type", "application/json; charset=utf-8");
+        res.setHeader("allow", "POST");
+        res.end(JSON.stringify({ ok: false, error: "method_not_allowed" }));
+        return;
+      }
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const rawBody = Buffer.concat(chunks).toString("utf-8");
+      const webRes = betaSignupResponse(await handleBetaSignupRequest({ rawBody }));
+      res.statusCode = webRes.status;
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      res.end(await webRes.text());
+      return;
+    }
+    // The beta unsubscribe door (Nov 29 2026) — the mailed link's
+    // landing, intercepted at the transport layer exactly like serve.ts.
+    if (pathname === BETA_UNSUBSCRIBE_PATH) {
+      res.setHeader("cache-control", "no-store");
+      if (req.method !== "GET") {
+        res.statusCode = 405;
+        res.setHeader("content-type", "application/json; charset=utf-8");
+        res.setHeader("allow", "GET");
+        res.end(JSON.stringify({ ok: false, error: "method_not_allowed" }));
+        return;
+      }
+      const search = new URL(req.url ?? "/", `https://${req.headers.host ?? "localhost"}`).search;
+      const webRes = betaUnsubscribeResponse(await handleBetaUnsubscribeRequest({ search }));
+      res.statusCode = webRes.status;
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      res.end(await webRes.text());
+      return;
+    }
+    // The traffic counter (owner 2026-10-26) — the landing page's beacon,
+    // intercepted at the transport layer exactly like serve.ts.
+    if (pathname === HIT_PATH) {
+      res.setHeader("cache-control", "no-store");
+      if (req.method !== "POST") {
+        res.statusCode = 405;
+        res.setHeader("content-type", "application/json; charset=utf-8");
+        res.setHeader("allow", "POST");
+        res.end(JSON.stringify({ ok: false, error: "method_not_allowed" }));
+        return;
+      }
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const rawBody = Buffer.concat(chunks).toString("utf-8");
+      const webRes = hitResponse(await handleHitRequest({ rawBody }));
+      res.statusCode = webRes.status;
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      res.end(await webRes.text());
+      return;
+    }
+    // The server ticker (Nov 24 2026) — the clock for away saves.
+    // POST /api/tick { secret } runs one strikes-only sweep of this
+    // world's saves (game/ticker.ts). The handler owns the fail-closed
+    // secret gate (503 unconfigured / 403 mismatch, the raid
+    // endpoints' shape); this host only hands it the body + the
+    // Authorization header, exactly like serve.ts.
+    if (pathname === TICK_PATH) {
+      res.setHeader("cache-control", "no-store");
+      if (req.method !== "POST") {
+        res.statusCode = 405;
+        res.setHeader("content-type", "application/json; charset=utf-8");
+        res.setHeader("allow", "POST");
+        res.end(JSON.stringify({ ok: false, error: "method_not_allowed" }));
+        return;
+      }
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const rawBody = Buffer.concat(chunks).toString("utf-8");
+      const webRes = tickResponse(
+        await handleTickRequest({
+          rawBody,
+          authorization: typeof req.headers.authorization === "string" ? req.headers.authorization : null,
+        }),
+      );
+      res.statusCode = webRes.status;
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      res.end(await webRes.text());
+      return;
+    }
+    // The owner readout (owner 2026-10-26) — traffic + the beta list. The
+    // handler answers 404 without the OWNER_VIEW_KEY key; this host only
+    // hands it the query param, exactly like serve.ts.
+    if (pathname === OWNER_PATH) {
+      res.setHeader("cache-control", "no-store");
+      if (req.method !== "GET") {
+        res.statusCode = 405;
+        res.setHeader("content-type", "application/json; charset=utf-8");
+        res.setHeader("allow", "GET");
+        res.end(JSON.stringify({ ok: false, error: "method_not_allowed" }));
+        return;
+      }
+      const url = new URL(req.url ?? "/", `https://${req.headers.host ?? "localhost"}`);
+      const webRes = ownerResponse(await handleOwnerRequest({ key: url.searchParams.get("key") }));
+      res.statusCode = webRes.status;
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      res.end(await webRes.text());
+      return;
+    }
+    // Account recovery (Nov 6 2026) — the reset page a mailed link lands
+    // on, and the owner's keyed recovery path, intercepted at the
+    // transport layer exactly like serve.ts.
+    if (pathname === RESET_PASSWORD_PATH) {
+      res.setHeader("cache-control", "no-store");
+      if (req.method !== "GET" && req.method !== "POST") {
+        res.statusCode = 405;
+        res.setHeader("content-type", "application/json; charset=utf-8");
+        res.setHeader("allow", "GET, POST");
+        res.end(JSON.stringify({ ok: false, error: "method_not_allowed" }));
+        return;
+      }
+      const url = new URL(req.url ?? "/", `https://${req.headers.host ?? "localhost"}`);
+      let rawBody = "";
+      if (req.method === "POST") {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(chunk as Buffer);
+        rawBody = Buffer.concat(chunks).toString("utf-8");
+      }
+      const webRes = resetPasswordResponse(
+        await handleResetPasswordRequest({
+          method: req.method,
+          token: url.searchParams.get("token"),
+          rawBody,
+        })
+      );
+      res.statusCode = webRes.status;
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      res.end(await webRes.text());
+      return;
+    }
+    if (pathname === OWNER_RECOVERY_PATH) {
+      res.setHeader("cache-control", "no-store");
+      if (req.method !== "POST") {
+        res.statusCode = 405;
+        res.setHeader("content-type", "application/json; charset=utf-8");
+        res.setHeader("allow", "POST");
+        res.end(JSON.stringify({ ok: false, error: "method_not_allowed" }));
+        return;
+      }
+      const url = new URL(req.url ?? "/", `https://${req.headers.host ?? "localhost"}`);
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const rawBody = Buffer.concat(chunks).toString("utf-8");
+      const webRes = ownerRecoveryResponse(
+        await handleOwnerRecoveryRequest({ key: url.searchParams.get("key"), rawBody })
+      );
+      res.statusCode = webRes.status;
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      res.end(await webRes.text());
       return;
     }
     // The Xsolla webhook is intercepted at the transport layer, exactly like

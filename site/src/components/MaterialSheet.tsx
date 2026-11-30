@@ -9,7 +9,16 @@
 // how) big enough to actually read.
 //
 // EXIT LAW: a 44px ✕, a tap on the backdrop, and Escape all close it.
-import { useEffect, useSyncExternalStore, type ReactNode } from "react";
+//
+// MOVABLE + SHRINKABLE (owner 2026-10-24): this sheet was the named
+// complaint — pinned to the phone's bottom edge, unreadable on a
+// damaged screen. The header row now drags the sheet anywhere (clamped
+// so it can never be lost), and the − button parks it as just its
+// header bar. Position + parked state persist for the session via
+// game/windows/sheet-mobility.
+import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { useSheetMobility } from "./use-sheet-mobility";
+import type { PanelRect } from "../game/windows/sheet-mobility";
 import {
   closeMaterialSheet,
   getMaterialSheet,
@@ -139,6 +148,18 @@ export function MaterialInfoButton({
 export default function MaterialSheet() {
   const t = useT();
   const req = useSyncExternalStore(subscribeMaterialSheet, getMaterialSheet, getMaterialSheet);
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const mobility = useSheetMobility("material-sheet", {
+    // the header row is the grab strip: icon + name + park/close buttons
+    grabH: 84,
+    onFlingClose: closeMaterialSheet,
+  });
+  const getRect = (): PanelRect | null => {
+    const r = sectionRef.current?.getBoundingClientRect();
+    return r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
+  };
+  const drag = mobility.dragProps(getRect);
+  const minimized = mobility.minimized;
 
   useEffect(() => {
     if (!req) return;
@@ -163,8 +184,14 @@ export default function MaterialSheet() {
         onClick={closeMaterialSheet}
         className="absolute inset-0 h-full w-full cursor-default bg-black/60"
       />
-      <section className="absolute inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-line bg-surf-1 p-4 pb-8 shadow-2xl">
-        <div className="mb-3 flex items-start gap-3">
+      <section
+        ref={sectionRef}
+        data-testid="material-sheet"
+        data-minimized={minimized || undefined}
+        className="absolute inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-line bg-surf-1 p-4 pb-8 shadow-2xl"
+        style={{ transform: `translate(${mobility.dx}px, ${mobility.dy}px)` }}
+      >
+        <div className="mb-3 flex cursor-grab touch-none items-start gap-3 active:cursor-grabbing" {...drag}>
           <span className="flex h-11 w-11 flex-none items-center justify-center rounded-xl border border-line bg-surf-2">
             <Icon name={MATERIAL_ICONS[req.id]} size={20} aria-hidden="true" className="text-amber-300" />
           </span>
@@ -181,6 +208,19 @@ export default function MaterialSheet() {
           </div>
           <button
             type="button"
+            onClick={() => mobility.setMinimized(!minimized)}
+            aria-label={minimized ? t("sheet.restore") : t("sheet.minimize")}
+            data-testid={minimized ? "material-restore" : "material-minimize"}
+            className="flex h-11 w-11 flex-none items-center justify-center rounded-full border border-line text-text-1 hover:bg-surf-3"
+          >
+            {minimized ? (
+              <span aria-hidden="true" className="text-[15px] leading-none">▢</span>
+            ) : (
+              <Icon name="minus" size={16} aria-hidden="true" />
+            )}
+          </button>
+          <button
+            type="button"
             onClick={closeMaterialSheet}
             aria-label={t("common.close", "Close")}
             className="flex h-11 w-11 flex-none items-center justify-center rounded-full border border-line text-text-1 hover:bg-surf-3"
@@ -189,22 +229,26 @@ export default function MaterialSheet() {
           </button>
         </div>
 
-        <div className="text-sm leading-relaxed text-text-2">{tipT(t, "resource", req.id, block)}</div>
+        {!minimized && (
+          <>
+            <div className="text-sm leading-relaxed text-text-2">{tipT(t, "resource", req.id, block)}</div>
 
-        {matsEntries.length > 0 && (
-          <ul className="mt-3 space-y-1">
-            {matsEntries.map(([rid, n]) => (
-              <li
-                key={rid}
-                className="flex items-center justify-between rounded-lg border border-line bg-surf-2/60 px-3 py-2 text-[13px]"
-              >
-                <span className="text-text-2">{getRace(rid as RaceId)?.name ?? rid}</span>
-                <b className="text-text-1">
-                  <Bdi dir="ltr" className="num">{n}</Bdi>
-                </b>
-              </li>
-            ))}
-          </ul>
+            {matsEntries.length > 0 && (
+              <ul className="mt-3 space-y-1">
+                {matsEntries.map(([rid, n]) => (
+                  <li
+                    key={rid}
+                    className="flex items-center justify-between rounded-lg border border-line bg-surf-2/60 px-3 py-2 text-[13px]"
+                  >
+                    <span className="text-text-2">{getRace(rid as RaceId)?.name ?? rid}</span>
+                    <b className="text-text-1">
+                      <Bdi dir="ltr" className="num">{n}</Bdi>
+                    </b>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
         )}
       </section>
     </div>

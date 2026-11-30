@@ -1,17 +1,20 @@
 // Shared Web Audio core for the star map — DOLBY-level low end.
-// One AudioContext, one master chain: sources → master gain → compressor →
-// destination, with a generated cathedral impulse convolver on a send bus.
+// One AudioContext, one master chain: sources → master gain → the
+// speaker master (game/sound.ts buildSpeakerMaster — the same EQ +
+// density + limiter-ceiling chain the SoundManager runs, maxed on the
+// owner's 2026-11-01 order) → destination, with a generated cathedral
+// impulse convolver on a send bus.
 //
 // Browser autoplay rule: the context is only created/resumed on the first
 // user gesture. Respects the game's global mute (game/sound.ts).
 
-import { sound } from "../sound";
+import { sound, registerAudioResume, installAudioUnlock, buildSpeakerMaster } from "../sound";
 
 type Ctx = AudioContext;
 
 let ctx: Ctx | null = null;
 let master: GainNode | null = null;
-let comp: DynamicsCompressorNode | null = null;
+let chainOut: GainNode | null = null;
 let verb: ConvolverNode | null = null;
 let wetGain: GainNode | null = null;
 
@@ -40,17 +43,15 @@ function ensure(): Ctx | null {
     if (!AC) return null;
     ctx = new AC();
 
-    // master → compressor → destination (glues the big low end, prevents clipping)
+    // master → speaker master → destination. Was a lone 0.9 gain into a
+    // −14 dB compressor; now the game's one master recipe at full scale
+    // (the treated star-map recipes — shadow drops, entrance shadow boom
+    // — were built to be heard through exactly this chain).
     master = ctx.createGain();
-    master.gain.value = 0.9;
-    comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -14;
-    comp.knee.value = 22;
-    comp.ratio.value = 8;
-    comp.attack.value = 0.004;
-    comp.release.value = 0.24;
-    master.connect(comp);
-    comp.connect(ctx.destination);
+    master.gain.value = 1.0;
+    const chain = buildSpeakerMaster(ctx);
+    master.connect(chain.input);
+    chainOut = chain.output;
 
     // cathedral send
     verb = ctx.createConvolver();
@@ -59,6 +60,17 @@ function ensure(): Ctx | null {
     wetGain.gain.value = 0.5;
     verb.connect(wetGain);
     wetGain.connect(master);
+
+    // This is a SECOND context beside the SoundManager's, and its first
+    // creation can happen outside a gesture (the star map's entrance
+    // sound fires from a timer). Register its resume with the unlock
+    // keeper so any later tap anywhere re-wakes it, and arm the keeper
+    // from here too — whichever module makes sound first installs it.
+    const mine = ctx;
+    registerAudioResume(() => {
+      if (mine.state !== "running") void mine.resume();
+    });
+    installAudioUnlock();
   }
   if (ctx.state === "suspended") void ctx.resume();
   return ctx;
@@ -73,6 +85,14 @@ export function ac(): Ctx | null {
 export function out(): GainNode | null {
   ensure();
   return master;
+}
+
+/** The speaker master's output trim — the last node before the
+ *  destination. The measurement harness taps this to capture what
+ *  actually reaches the speaker on this context. */
+export function masterChainOut(): GainNode | null {
+  ensure();
+  return chainOut;
 }
 
 /** Wet reverb send — connect a source here too for spaciousness. */
@@ -259,7 +279,11 @@ export function subDrop(opts: DropOpts = {}): void {
 
 /** Deep impact boom — sub drop + lowpassed noise thump + reverb tail. */
 export function boom(delay = 0, size = 1): void {
-  subDrop({ from: 58, to: 28, dur: 1.6 * size, gain: 0.6 * size, delay, wet: 0.35 });
+  // Sub eased 0.6 → 0.45 (sound-max build): its only caller is the star
+  // map entrance, whose treated recipe carries a shadow boom in the
+  // playable band — under the maxed master the raw sub-drop still
+  // measured ~46% of the cue. The drop stays; it stops being the event.
+  subDrop({ from: 58, to: 28, dur: 1.6 * size, gain: 0.45 * size, delay, wet: 0.35 });
   noiseBurst({
     dur: 0.5 * size, gain: 0.22 * size, delay,
     filterType: "lowpass", filterFreq: 320, filterQ: 0.6,

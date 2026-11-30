@@ -14,6 +14,7 @@ import {
   GRAPHICS_LEVELS,
   GRAPHICS_MODES,
   autoRungLevel,
+  budgetScale,
   effectiveDpr,
   getGraphicsMode,
   maybeDropRung,
@@ -25,6 +26,8 @@ import {
   RAISE_REST_SHARE_MAX,
   RAISE_WINDOWS,
   particleBudgetMultiplier,
+  RENDER_PIXEL_BUDGET,
+  renderScale,
   resetAutoLadder,
   resolveGraphicsLevel,
   setGraphicsMode,
@@ -64,11 +67,13 @@ describe("the ladder table (spec §9)", () => {
     expect(GRAPHICS_LADDER.performance.particleBudget).toBe(0.15);
   });
 
-  test("DPR caps: min(2, device) / min(1.5, device) / 1", () => {
+  test("DPR caps: FULL on every rung (owner ruling, Nov 8 2026)", () => {
     fresh();
-    expect(GRAPHICS_LADDER.cinematic.dprCap).toBe(2);
-    expect(GRAPHICS_LADDER.balanced.dprCap).toBe(1.5);
-    expect(GRAPHICS_LADDER.performance.dprCap).toBe(1);
+    // Resolution is not a ladder economy: all three rungs carry the
+    // device-truth ceiling; only fx load differs between rungs.
+    expect(GRAPHICS_LADDER.cinematic.dprCap).toBe(2.625);
+    expect(GRAPHICS_LADDER.balanced.dprCap).toBe(2.625);
+    expect(GRAPHICS_LADDER.performance.dprCap).toBe(2.625);
   });
 
   test("bloom / shadows / shake / overlays / explosion layers / orbit dust", () => {
@@ -102,11 +107,71 @@ describe("the ladder table (spec §9)", () => {
 describe("effectiveDpr", () => {
   test("caps at the rung's ceiling, never below 1", () => {
     fresh();
-    expect(effectiveDpr(3, "balanced")).toBe(1.5);
-    expect(effectiveDpr(2, "performance")).toBe(1);
+    // FULL RENDERING (Nov 8 2026): the ceiling is 2.625 on every
+    // rung, so effectiveDpr is the device truth under that ceiling.
+    expect(effectiveDpr(3, "balanced")).toBe(2.625);
+    expect(effectiveDpr(2, "performance")).toBe(2);
     expect(effectiveDpr(1, "cinematic")).toBe(1);
     expect(effectiveDpr(1.5, "cinematic")).toBe(1.5);
     expect(effectiveDpr(0.5, "performance")).toBe(1);
+  });
+});
+
+describe("THE PIXEL BUDGET (owner ruling, Nov 9 2026 — 0.8M, amended to 0.6M the same evening, then 0.4M on Nov 10, then 0.38M that evening, then 0.30M on Nov 15 2026 — still crashing on the A17: 'take them down to point three')", () => {
+  test("the budget is exactly 300,000 pixels — one number, every device", () => {
+    expect(RENDER_PIXEL_BUDGET).toBe(300_000);
+  });
+
+  test("the owner's phone class (412×859 CSS, DPR 2.625): scale ≈0.921, buffer ≈0.30M", () => {
+    const s = renderScale(412, 859, 2.625, 2.625);
+    expect(s).toBeCloseTo(0.921, 2);
+    const px = Math.round(412 * s) * Math.round(859 * s);
+    expect(px).toBeLessThan(RENDER_PIXEL_BUDGET * 1.01);
+    expect(px).toBeGreaterThan(RENDER_PIXEL_BUDGET * 0.99);
+  });
+
+  test("a big tablet (800×1280 CSS, DPR 2): the same total, spread thinner (≈0.541)", () => {
+    const s = renderScale(800, 1280, 2, 2.625);
+    expect(s).toBeCloseTo(0.541, 2);
+    const px = Math.round(800 * s) * Math.round(1280 * s);
+    expect(px).toBeLessThan(RENDER_PIXEL_BUDGET * 1.01);
+    expect(px).toBeGreaterThan(RENDER_PIXEL_BUDGET * 0.99);
+  });
+
+  test("the budget never upscales past the device: a small screen keeps its full DPR where the budget clears it", () => {
+    // At 0.30M the budget scale at 240×320 is ≈1.98 — under DPR 2,
+    // so the budget now BINDS even there (at 0.38M it was ≈2.20 and
+    // the device won). At DPR 1 the device still wins outright.
+    expect(renderScale(240, 320, 1, 2.625)).toBe(1);
+    expect(renderScale(240, 320, 2, 2.625)).toBeCloseTo(1.976, 2);
+    expect(budgetScale(240, 320)).toBeCloseTo(1.976, 2);
+    expect(renderScale(320, 480, 1, 2.625)).toBe(1);
+  });
+
+  test("the standing ceiling still binds where it binds first", () => {
+    // A smaller screen at a high-DPR panel: the budget scale at
+    // 200×200 is ≈2.74, above the 2.625 device-truth ceiling — the
+    // ceiling rules, the budget never raises a canvas above the old
+    // full-render size. (At 280×280 the 0.30M budget scale is ≈1.96
+    // and binds FIRST — that case moved to the budget tests above.)
+    expect(renderScale(200, 200, 3, 2.625)).toBe(2.625);
+    // A surface with no standing ceiling (the star map's raw device
+    // truth) renders at the device DPR when the budget doesn't bind —
+    // and at the budget scale where it does (240×320 at 0.30M).
+    expect(renderScale(240, 320, 2)).toBeCloseTo(1.976, 2);
+    expect(renderScale(200, 200, 2)).toBe(2);
+  });
+
+  test("no ladder rung can raise a canvas above the budget", () => {
+    fresh();
+    // The WorldGlobe read: the ladder's effective DPR bound by the
+    // budget scale — on a binding screen every rung lands on the
+    // budget, never above it (the ladder trades fx, never pixels).
+    for (const level of GRAPHICS_LEVELS) {
+      const s = Math.min(effectiveDpr(2.625, level), budgetScale(412, 859));
+      expect(s).toBeCloseTo(0.921, 2);
+      expect(s).toBeLessThan(2.625);
+    }
   });
 });
 
@@ -236,7 +301,10 @@ describe("AUTO climb-back (maybeRaiseRung) — Oct 13 2026 blur fix", () => {
     expect(autoRungLevel()).toBe("performance");
     expect(maybeRaiseRung(RAISE_FRAME_MAX_MS)).toBe(true); // the RAISE_WINDOWS-th cheap window
     expect(autoRungLevel()).toBe("balanced");
-    expect(effectiveDpr(2)).toBe(1.5); // the DPR the canvas actually gets back
+    // FULL RENDERING (Nov 8 2026): the canvas gets the device's full
+    // DPR back at ANY rung — the climb-back now restores fx load,
+    // never resolution (there is no resolution left to restore).
+    expect(effectiveDpr(2)).toBe(2);
     for (let i = 0; i < RAISE_WINDOWS; i++) maybeRaiseRung(4);
     expect(autoRungLevel()).toBe("cinematic");
     expect(effectiveDpr(2)).toBe(2);

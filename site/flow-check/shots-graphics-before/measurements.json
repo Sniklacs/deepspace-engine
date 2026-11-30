@@ -1,0 +1,266 @@
+{
+  "phase": "before",
+  "account": "GfxCrew659420",
+  "viewport": {
+    "w": 412,
+    "h": 915,
+    "dsf": 2.625
+  },
+  "measures": {
+    "landing": {
+      "dpr": 2.625,
+      "canvases": [],
+      "imgs": [
+        {
+          "src": "art/landing/hero-shatterlands.webp",
+          "nat": [
+            1600,
+            686
+          ],
+          "css": [
+            489,
+            1052
+          ]
+        },
+        {
+          "src": "landing/collage/title-alpha.webp",
+          "nat": [
+            1180,
+            393
+          ],
+          "css": [
+            354,
+            118
+          ]
+        },
+        {
+          "src": "landing/collage/face-gray.webp",
+          "nat": [
+            360,
+            360
+          ],
+          "css": [
+            130,
+            130
+          ]
+        },
+        {
+          "src": "landing/collage/face-nephilim.webp",
+          "nat": [
+            360,
+            360
+          ],
+          "css": [
+            128,
+            128
+          ]
+        },
+        {
+          "src": "landing/collage/face-draconian.webp",
+          "nat": [
+            360,
+            360
+          ],
+          "css": [
+            127,
+            127
+          ]
+        },
+        {
+          "src": "landing/collage/face-anunnaki.webp",
+          "nat": [
+            360,
+            360
+          ],
+          "css": [
+            126,
+            126
+          ]
+        },
+        {
+          "src": "landing/collage/face-ashtar.webp",
+          "nat": [
+            360,
+            360
+          ],
+          "css": [
+            125,
+            125
+          ]
+        },
+        {
+          "src": "landing/collage/face-watcher.webp",
+          "nat": [
+            360,
+            360
+          ],
+          "css": [
+            125,
+            125
+          ]
+        },
+        {
+          "src": "landing/collage/tile-battle.webp",
+          "nat": [
+            760,
+            507
+          ],
+          "css": [
+            197,
+            123
+          ]
+        },
+        {
+          "src": "landing/collage/tile-races.webp",
+          "nat": [
+            760,
+            507
+          ],
+          "css": [
+            194,
+            122
+          ]
+        },
+        {
+          "src": "landing/collage/tile-forge.webp",
+          "nat": [
+            1180,
+            394
+          ],
+          "css": [
+            397,
+            58
+          ]
+        },
+        {
+          "src": "art/landing/hero-shatterlands.webp",
+          "nat": [
+            1600,
+            686
+          ],
+          "css": [
+            412,
+            915
+          ]
+        }
+      ]
+    },
+    "cradle": {
+      "dpr": 2.625,
+      "canvases": [],
+      "imgs": [
+        {
+          "src": "art/cradle/draconians-skin.webp",
+          "nat": [
+            1920,
+            1280
+          ],
+          "css": [
+            1329,
+            886
+          ]
+        }
+      ]
+    },
+    "heroesList": {
+      "dpr": 2.625,
+      "canvases": [],
+      "imgs": []
+    },
+    "heroSheet": {
+      "dpr": 2.625,
+      "canvases": [],
+      "imgs": []
+    },
+    "ground": {
+      "dpr": 2.625,
+      "canvases": [
+        {
+          "testid": "",
+          "cls": "block h-full w-full",
+          "backing": [
+            824,
+            1718
+          ],
+          "css": [
+            412,
+            859
+          ],
+          "ratio": 2
+        }
+      ],
+      "imgs": [
+        {
+          "src": "art/cradle/draconians-skin.webp",
+          "nat": [
+            1920,
+            1280
+          ],
+          "css": [
+            1329,
+            886
+          ]
+        }
+      ]
+    },
+    "groundProbe": {
+      "early": {
+        "scale": 0.62,
+        "fps": 6,
+        "backing": [
+          824,
+          1718
+        ],
+        "css": [
+          412,
+          859
+        ]
+      },
+      "settled": {
+        "scale": 0.55,
+        "fps": 5,
+        "backing": [
+          824,
+          1718
+        ],
+        "css": [
+          412,
+          859
+        ]
+      }
+    },
+    "beachhead": {
+      "dpr": 2.625,
+      "canvases": [
+        {
+          "testid": "",
+          "cls": "absolute inset-0 block h-full w-full touch-none cu",
+          "backing": [
+            824,
+            1718
+          ],
+          "css": [
+            412,
+            859
+          ],
+          "ratio": 2
+        },
+        {
+          "testid": "",
+          "cls": "absolute bottom-2 left-2 z-20 block touch-none rou",
+          "backing": [
+            296,
+            184
+          ],
+          "css": [
+            148,
+            92
+          ],
+          "ratio": 2
+        }
+      ],
+      "imgs": []
+    }
+  },
+  "exceptions": []
+}

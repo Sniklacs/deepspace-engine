@@ -15,6 +15,7 @@ import type { BattlePlan, PlannedManeuver } from "../game/war/maneuvers";
 import type { Rally } from "../game/war/rallies";
 import { rallyForce } from "../game/war/rallies";
 import { availableWeight } from "../game/war/troops";
+import { sanitizeReinforcementBin } from "../game/war/reinforcement-bin";
 import {
   allianceAnswerFn,
   allianceApplyFn,
@@ -40,10 +41,14 @@ import {
 } from "../game/api";
 import { Icon } from "./icons";
 import PageBanner from "./PageBanner";
+import { allianceSceneArtFor } from "./AllianceHallScene";
 import { AllianceShipyardSection } from "./AllianceShipyard";
+import { AllianceKittySection } from "./AllianceKitty";
 import { MemberAvatar } from "./alliance/MemberAvatar";
 import { MemberProfile } from "./alliance/MemberProfile";
 import { AllianceDoctrines } from "./alliance/AllianceDoctrines";
+import { HiveStampSection } from "./alliance/HiveStampSection";
+import { RallyMusterPanel } from "./RallyMusterPanel";
 import { Bdi } from "./ui/Bdi";
 import { useT } from "./i18n/I18n";
 
@@ -205,14 +210,15 @@ export function NoAlliance({ state, me, token, onAction }: { state: GameState; m
     onAction(fn, label);
   };
   return (
-    <section className="rounded-xl border border-line bg-surf-2/40 p-4">
+    <section className="rounded-xl border border-line bg-surf-2/40 dial-plate">
       {/* The header wears the CURRENT hall art — the same panorama as the
-          hall scene — not the retired council-hall banner (owner report
-          2026-10-14: the founding view still sat on the old skin after the
-          member page was fixed; the old file is now referenced nowhere in
-          the alliance flow). */}
+          hall scene, in the player's own race (race-fit, Nov 22 2026) —
+          not the retired council-hall banner (owner report 2026-10-14:
+          the founding view still sat on the old skin after the member
+          page was fixed; the old file is now referenced nowhere in the
+          alliance flow). */}
       <PageBanner
-        image="/art/alliance/scene-panorama.webp"
+        image={allianceSceneArtFor(state.race)}
         title={<span className="flex items-center gap-2"><Icon name="shield" size={16} /> War band</span>}
         sub="No colony stands alone. Found a war band — or answer an invite — and rallies, reinforcements, and help ticks unlock."
         className="-m-4 mb-4 rounded-t-xl"
@@ -494,7 +500,7 @@ export function AllianceHome({
     [state, alliance.id],
   );
   return (
-    <section className="space-y-4 rounded-xl border border-line bg-surf-2/40 p-4">
+    <section className="space-y-4 rounded-xl border border-line bg-surf-2/40 dial-plate">
       {/* No art banner (owner 2026-10-14, the World-stage law): this section
           used to re-banner the alliance with the same pre-scene art the tab
           header carried, so the member page wore the OLD skin twice and the
@@ -533,16 +539,19 @@ export function AllianceHome({
 
       <Members me={me} alliance={alliance} isLeader={isLeader} isOfficer={isOfficer} token={token} onAction={onAction} />
       <AllianceDoctrines state={state} alliance={alliance} me={me} token={token} onAction={onAction} />
+      <HiveStampSection state={state} alliance={alliance} me={me} token={token} onAction={onAction} />
       {isOfficer && alliance.applications.length > 0 && (
         <Applications alliance={alliance} token={token} onAction={onAction} />
       )}
-      <RallyBoard now={now} me={me} isOfficer={isOfficer} rallies={rallies} token={token} onAction={onAction} />
+      <RallyBoard now={now} me={me} isOfficer={isOfficer} rallies={rallies} token={token} onAction={onAction} binDefault={sanitizeReinforcementBin(state.reinforcementBin).supplyByDefault} />
+      <RallyMusterPanel state={state} now={now} me={me} alliance={alliance} token={token} onAction={onAction} />
       <Reinforcements state={state} me={me} alliance={alliance} token={token} onAction={onAction} />
       <HelpBoard state={state} now={now} me={me} alliance={alliance} token={token} onAction={onAction} />
       <AllianceShipyardSection alliance={alliance} now={now} me={me} state={state} token={token} onAction={onAction} />
+      <AllianceKittySection alliance={alliance} me={me} state={state} token={token} onAction={onAction} />
       {/* Danger zone — the leave button lives here, big and impossible to miss
           (owner 2026-10-04: the old header button was too hidden). */}
-      <div className="rounded-xl border-2 border-red-800/70 bg-red-950/20 p-4">
+      <div className="rounded-xl border-2 border-red-800/70 bg-red-950/20 dial-plate">
         <h4 className="text-sm font-black uppercase tracking-widest text-red-400">Danger zone</h4>
         <p className="mt-1 text-xs text-text-2">
           Leaving ends your oath to {alliance.name}. You keep your colonies and your ships — everything shared stays shared.
@@ -680,13 +689,17 @@ function Applications({ alliance, token, onAction }: { alliance: Alliance; token
 }
 
 // ---------------------------------------------------------------------------
-function RallyBoard({ now, me, isOfficer, rallies, token, onAction }: {
+function RallyBoard({ now, me, isOfficer, rallies, token, onAction, binDefault = true }: {
   now: number; me: string; isOfficer: boolean; rallies: Rally[]; token?: string; onAction: Act;
+  /** THE REINFORCEMENT BIN (owner Nov 26 2026): my standing supply
+   *  order — the launch toggle starts here until I set it per rally. */
+  binDefault?: boolean;
 }) {
   const t = useT();
   const [name, setName] = useState("");
   const [target, setTarget] = useState("");
   const [leadMin, setLeadMin] = useState(60);
+  const [binSupply, setBinSupply] = useState<Record<string, boolean>>({});
   const [pledgeAmt, setPledgeAmt] = useState<Record<string, string>>({});
   const [preset, setPreset] = useState<Record<string, PresetId>>({});
   const [hint, setHint] = useState<string | null>(null);
@@ -751,8 +764,17 @@ function RallyBoard({ now, me, isOfficer, rallies, token, onAction }: {
                   )}
                 </div>
                 {(isCaller || isOfficer) && r.state === "open" && (
-                  <span className="flex gap-1">
-                    <button className="rounded bg-acc px-2 py-1 text-[11px] font-semibold text-white" onClick={() => post(() => rallyLaunchFn({ data: { token: token!, rallyId: r.id } }), "launch")}>Launch now</button>
+                  <span className="flex items-center gap-1">
+                    {/* THE REINFORCEMENT BIN toggle (owner Nov 26 2026): stamped for my own squads at launch. */}
+                    <label className="flex min-h-[44px] items-center gap-1 px-1 text-[11px] text-text-2">
+                      <input
+                        type="checkbox"
+                        checked={binSupply[r.id] ?? binDefault}
+                        onChange={(e) => setBinSupply((m) => ({ ...m, [r.id]: e.target.checked }))}
+                      />
+                      🧺 {t("bin.battleToggle", "Reinforcements from the bin")}
+                    </label>
+                    <button className="rounded bg-acc px-2 py-1 text-[11px] font-semibold text-white" onClick={() => post(() => rallyLaunchFn({ data: { token: token!, rallyId: r.id, binSupply: binSupply[r.id] ?? binDefault } }), "launch")}>Launch now</button>
                     <button className="rounded border border-line px-2 py-1 text-[11px] text-text-2" onClick={() => { if (window.confirm("Call off this rally? Pledges march home.")) post(() => rallyCancelFn({ data: { token: token!, rallyId: r.id } }), "cancel"); }}>Cancel</button>
                   </span>
                 )}

@@ -154,9 +154,9 @@ export function satelliteTechId(nodeId: string, stage: 1 | 2 | 3): string {
  *  NEVER accelerable — no time-token path may touch these jobs. Stage
  *  durations (owner 2026-10-04): 3 hours / 12 hours / 24 hours. */
 const SAT_STAGE_COST: Record<1 | 2 | 3, { codices: number; durationMs: number }> = {
-  1: { codices: 4, durationMs: 3 * 3_600_000 },
-  2: { codices: 8, durationMs: 12 * 3_600_000 },
-  3: { codices: 15, durationMs: 24 * 3_600_000 },
+  1: { codices: 2, durationMs: 3 * 3_600_000 },
+  2: { codices: 4, durationMs: 12 * 3_600_000 },
+  3: { codices: 8, durationMs: 24 * 3_600_000 },
 };
 
 export function satelliteTechFor(nodeId: string, stage: 1 | 2 | 3): SatelliteTech {
@@ -192,10 +192,17 @@ export function nextSatelliteTech(state: GameState, nodeId: string): SatelliteTe
  *  about a foreign arrival. "none" = blind: no alarm, no ping. */
 export type SatelliteIntel = "none" | "presence" | "identity" | "full";
 
+/** The reveal a STAGE carries, stage alone (0 dormant … 3 full
+ *  picture) — the one stage→reveal mapping; satelliteIntelFor reads
+ *  it through the node's current stage, and Now→Next surfaces read
+ *  it for the stage a climb would reach. */
+export function satelliteIntelForStage(stage: number): SatelliteIntel {
+  return stage <= 0 ? "none" : stage === 1 ? "presence" : stage === 2 ? "identity" : "full";
+}
+
 /** What a node's satellite currently reveals about a foreign arrival. */
 export function satelliteIntelFor(state: GameState, nodeId: string): SatelliteIntel {
-  const stage = satelliteStage(state, nodeId);
-  return stage === 0 ? "none" : stage === 1 ? "presence" : stage === 2 ? "identity" : "full";
+  return satelliteIntelForStage(satelliteStage(state, nodeId));
 }
 
 // ---- colony ground — which node a colony sits on --------------------------------
@@ -307,12 +314,13 @@ export function sweepRaidAlarms(state: GameState, now: number): RaidAlarm | null
   // Expire a live alarm whose raid is done.
   const live = state.raidAlarm;
   if (live) {
-    const rec = raids?.find((r) => r.raidId === live.raidId);
+    const rec = raids?.find((r) => !!r && typeof r === "object" && r.raidId === live.raidId);
     const done = !rec || rec.resolved || (typeof rec.landsAt === "number" && rec.landsAt <= now);
     if (done) state.raidAlarm = null;
   }
   if (state.raidAlarm || !Array.isArray(raids)) return null; // one klaxon at a time
   for (const r of raids) {
+    if (!r || typeof r !== "object") continue; // SCAR GUARD (Nov 23 2026): not an alert record
     if (r.alarmFired || r.resolved) continue;
     const alarm = checkRaidAlarm(state, r, now);
     if (alarm) {

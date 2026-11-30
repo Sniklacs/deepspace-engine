@@ -29,7 +29,6 @@ function upPayload(extra: Partial<ServerHealthPayload> = {}): ServerHealthPayloa
   return {
     status: "up",
     worldId: "draconians-world",
-    playerCount: 14,
     reverb: 12000,
     accepting: true,
     war: null,
@@ -44,7 +43,6 @@ describe("parseHealthPayload", () => {
       worldId: "draconians-world",
       worldName: "The Ashen Wastes",
       raceLock: "draconians",
-      playerCount: 14,
       reverb: 12000,
       accepting: true,
       war: { attackers: ["watchers-beta"], raids: 2, nextLandingAt: 123 },
@@ -53,13 +51,13 @@ describe("parseHealthPayload", () => {
     });
     expect(p).not.toBeNull();
     expect(p!.status).toBe("up");
-    expect(p!.playerCount).toBe(14);
+    expect(p!.reverb).toBe(12000);
     expect(p!.accepting).toBe(true);
     expect(p!.war).toEqual({ attackers: ["watchers-beta"], raids: 2, nextLandingAt: 123 });
   });
 
   test("parses a legacy payload (production: no accepting/war fields)", () => {
-    const p = parseHealthPayload({ status: "up", worldId: "watchers-beta", playerCount: 3, reverb: 0 });
+    const p = parseHealthPayload({ status: "up", worldId: "watchers-beta", reverb: 0 });
     expect(p).not.toBeNull();
     expect(p!.accepting).toBeUndefined();
     expect(p!.war).toBeUndefined();
@@ -75,18 +73,16 @@ describe("parseHealthPayload", () => {
     expect(parseHealthPayload(null)).toBeNull();
     expect(parseHealthPayload([1, 2])).toBeNull();
     expect(parseHealthPayload({ status: "sideways" })).toBeNull();
-    expect(parseHealthPayload({ playerCount: 5 })).toBeNull();
+    expect(parseHealthPayload({ reverb: 5 })).toBeNull();
   });
 
   test("drops mistyped fields instead of trusting them", () => {
     const p = parseHealthPayload({
       status: "up",
-      playerCount: "fourteen",
       reverb: Number.NaN,
       accepting: "yes",
       war: { attackers: ["watchers-beta", 42, ""], raids: "two" },
     });
-    expect(p!.playerCount).toBeUndefined();
     expect(p!.reverb).toBeUndefined();
     expect(p!.accepting).toBeUndefined();
     // war with a non-numeric raids count is not a war summary at all
@@ -99,6 +95,33 @@ describe("parseHealthPayload", () => {
       war: { attackers: ["watchers-beta", "watchers-beta", "grays-world"], raids: 3 },
     });
     expect(p!.war).toEqual({ attackers: ["watchers-beta", "grays-world"], raids: 3 });
+  });
+
+  test("PROBE LAW (Hans, Nov 26 2026): a payload carrying a player count parses with the count DROPPED", () => {
+    // Player totals are probe information, never public. Even if a stale
+    // deployment still publishes one, the portal must not carry it.
+    const p = parseHealthPayload({ status: "up", worldId: "watchers-beta", playerCount: 14, reverb: 5 });
+    expect(p).not.toBeNull();
+    expect((p as unknown as Record<string, unknown>).playerCount).toBeUndefined();
+    expect(p!.reverb).toBe(5);
+  });
+
+  test("relations parse: wars + pacts + alliances, junk dropped, null stays null", () => {
+    const p = parseHealthPayload({
+      status: "up",
+      relations: {
+        wars: [{ a: "Alpha", b: "Beta" }, { a: "Alpha", b: "Alpha" }, { a: 7, b: "X" }, "junk"],
+        pacts: [{ a: "Gamma", b: "Delta" }],
+        alliances: ["The Ember Pact", 42, ""],
+      },
+    });
+    expect(p!.relations).toEqual({
+      wars: [{ a: "Alpha", b: "Beta" }],
+      pacts: [{ a: "Gamma", b: "Delta" }],
+      alliances: ["The Ember Pact"],
+    });
+    expect(parseHealthPayload({ status: "up", relations: null })!.relations).toBeNull();
+    expect(parseHealthPayload({ status: "up" })!.relations).toBeUndefined();
   });
 
   test("war: null stays null (quiet world), absent war stays undefined", () => {
@@ -121,7 +144,7 @@ describe("portal freshness reducer", () => {
     expect(s.phase).toBe("up");
     expect(s.stale).toBe(false);
     expect(s.lastOkAt).toBe(T0);
-    expect(s.lastUp!.playerCount).toBe(14);
+    expect(s.lastUp!.reverb).toBe(12000);
     expect(s.consecutiveFailures).toBe(0);
   });
 
@@ -130,7 +153,7 @@ describe("portal freshness reducer", () => {
     const down = portalPollDown(up, T0 + PORTAL_POLL_MS);
     expect(down.phase).toBe("down");
     expect(down.stale).toBe(true); // values shown dimmed, never fake-fresh
-    expect(down.lastUp!.playerCount).toBe(14);
+    expect(down.lastUp!.reverb).toBe(12000);
     expect(down.lastOkAt).toBe(T0); // freshness clock does NOT move
     expect(down.consecutiveFailures).toBe(1);
   });
@@ -148,10 +171,10 @@ describe("portal freshness reducer", () => {
   test("down → up recovers clean: fresh values replace last-known", () => {
     let s = portalPollUp(initialPortalState(DRAC), upPayload(), T0);
     s = portalPollDown(s, T0 + PORTAL_POLL_MS);
-    s = portalPollUp(s, upPayload({ playerCount: 20 }), T0 + 2 * PORTAL_POLL_MS);
+    s = portalPollUp(s, upPayload({ reverb: 20000 }), T0 + 2 * PORTAL_POLL_MS);
     expect(s.phase).toBe("up");
     expect(s.stale).toBe(false);
-    expect(s.lastUp!.playerCount).toBe(20);
+    expect(s.lastUp!.reverb).toBe(20000);
     expect(s.consecutiveFailures).toBe(0);
   });
 

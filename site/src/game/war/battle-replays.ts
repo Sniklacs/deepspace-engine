@@ -29,7 +29,7 @@ export interface ReplayFrame {
   units: ReplayKeyframeUnit[];
 }
 
-export type ReplayEventKind = "kill" | "shell" | "drop" | "order" | "phase";
+export type ReplayEventKind = "kill" | "shell" | "drop" | "order" | "phase" | "turret-down";
 
 export interface ReplayEvent {
   t: number;

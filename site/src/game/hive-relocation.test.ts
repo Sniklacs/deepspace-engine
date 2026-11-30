@@ -3,23 +3,33 @@
 // Run: bun test site/src/game/hive-relocation.test.ts
 import { describe, expect, test } from "bun:test";
 import {
+  FOUNDING_GRACE_MS,
   HIVE_BLOCKING_RAID_STATUSES,
   HIVE_MAX_LAT,
-  HIVE_MIN_MOVE_DEG,
-  HIVE_MIN_SEPARATION_DEG,
   HIVE_MOVE_COOLDOWN_MS,
-  HIVE_MOVE_FUEL_PER_DEGREE,
+  HIVE_MOVE_FUEL_PER_SECTION,
   HIVE_MOVE_SUPPLIES_FLAT,
   alliedKnownColonies,
+  applyFoundingPlacement,
   applyHiveMove,
   clampHiveCandidate,
   formatHiveDuration,
+  foundingPlacementAvailable,
   hiveMoveBlockers,
   hiveMoveCost,
   hiveMoveCooldownRemainingMs,
+  homeSectionOf,
   meanAllyDistanceKm,
+  placedColoniesForState,
+  validateFoundingPlacement,
   validateHiveMove,
 } from "./hive-relocation";
+import {
+  DEFAULT_WORLD_SIZE,
+  sectionCentre,
+  sectionOfPosition,
+  type PlacedColony,
+} from "./world-grid";
 import {
   buildGlobeMarkers,
   colonyGlobePosition,
@@ -88,25 +98,40 @@ function incomingRaid(raidId: string, resolved = false): IncomingRaidAlert {
   };
 }
 
-describe("hiveMoveCost", () => {
-  test("supplies is the flat kit fee, fuel scales with angular distance", () => {
-    const from = { lat: 0, lon: 0 };
-    const to = { lat: 0, lon: 60 };
+describe("hiveMoveCost — 7A: fuel by GRID distance, not degrees", () => {
+  // The old pins (1.5 fuel/degree; a half-globe move = 270 fuel) died
+  // with the 4° regime. 7A prices the move in sections: 0.1 fuel per
+  // section of grid distance, the kit fee flat.
+  test("supplies is the flat kit fee; fuel reads the sections crossed", () => {
+    const from = sectionCentre({ col: 10, row: 10 }, DEFAULT_WORLD_SIZE);
+    const to = sectionCentre({ col: 20, row: 10 }, DEFAULT_WORLD_SIZE);
     const cost = hiveMoveCost(from, to);
-    expect(cost.distanceDeg).toBeCloseTo(60, 6);
     expect(cost.supplies).toBe(HIVE_MOVE_SUPPLIES_FLAT);
-    expect(cost.fuel).toBe(Math.ceil(60 * HIVE_MOVE_FUEL_PER_DEGREE));
-    expect(cost.distanceKm).toBeCloseTo(60 * GLOBE_KM_PER_DEGREE, 4);
+    expect(cost.distanceSections).toBeCloseTo(10, 6);
+    expect(cost.fuel).toBe(Math.ceil(10 * HIVE_MOVE_FUEL_PER_SECTION)); // 1
+    expect(cost.distanceDeg).toBeGreaterThan(0);
+    expect(cost.distanceKm).toBeCloseTo(cost.distanceDeg * GLOBE_KM_PER_DEGREE, 4);
   });
 
-  test("half-globe move costs ~270 fuel, never free", () => {
-    const cost = hiveMoveCost({ lat: 0, lon: 0 }, { lat: 0, lon: 180 });
-    expect(cost.distanceDeg).toBeCloseTo(180, 6);
-    expect(cost.fuel).toBe(270);
+  test("crossing the whole world the LONG way is gone — the seam is 1 section (the wrap, Nov 10 2026)", () => {
+    // Was: 127 sections = 13 fuel. The world wraps now: col 0 and col
+    // 127 are NEIGHBOURS across the seam — the price reads the short
+    // way around, "by the hourly time" (the owner's words).
+    const from = sectionCentre({ col: 0, row: 64 }, DEFAULT_WORLD_SIZE);
+    const to = sectionCentre({ col: 127, row: 64 }, DEFAULT_WORLD_SIZE);
+    const cost = hiveMoveCost(from, to);
+    expect(cost.distanceSections).toBeCloseTo(1, 6);
+    expect(cost.fuel).toBe(1);
+    // The longest ride left in a wrapped 128-world is half the world:
+    // 64 sections = 7 fuel.
+    const far = hiveMoveCost(from, sectionCentre({ col: 64, row: 64 }, DEFAULT_WORLD_SIZE));
+    expect(far.distanceSections).toBeCloseTo(64, 6);
+    expect(far.fuel).toBe(7);
   });
 
-  test("tiny move still costs at least 1 fuel", () => {
-    const cost = hiveMoveCost({ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 });
+  test("a move inside one section still costs at least 1 fuel", () => {
+    const c = sectionCentre({ col: 40, row: 40 }, DEFAULT_WORLD_SIZE);
+    const cost = hiveMoveCost(c, { lat: c.lat + 0.1, lon: c.lon + 0.1 });
     expect(cost.fuel).toBe(1);
   });
 });
@@ -204,24 +229,51 @@ describe("anti-abuse blocks", () => {
   });
 });
 
-describe("destination validity", () => {
-  test("rejects a point <4° from another known colony and names it", () => {
+describe("destination validity — THE Q1 JUDGE (Wave 5): occupancy + edge, NO distance law", () => {
+  // The old pins (refuse <4° from a colony; "min separation is 4°")
+  // encoded the regime Q1 struck. The hive stands on their graves:
+  // ADJACENT to a neighbour is the whole point.
+  test("landing ADJACENT to a known colony is legal — that is the hive (Q1)", () => {
     const s = testState();
     addKnown(s, "col-neighbor", "NeighborOne");
     const nPos = colonyGlobePosition("home:col-neighbor");
-    const v = validateHiveMove(s, { lat: nPos.lat + 1, lon: nPos.lon + 1 }, NOW);
-    expect(v.ok).toBe(false);
-    expect(v.error ?? "").toMatch(/NeighborOne's Colony/);
+    const nSec = sectionOfPosition(nPos, DEFAULT_WORLD_SIZE);
+    const adj = sectionCentre({ col: nSec.col + 1, row: nSec.row + 1 }, DEFAULT_WORLD_SIZE);
+    const v = validateHiveMove(s, adj, NOW);
+    expect(v.ok).toBe(true);
+    expect(v.section).toEqual({ col: nSec.col + 1, row: nSec.row + 1 });
   });
 
-  test("accepts a point ≥4° from every known colony", () => {
+  test("landing ON a held section refuses and names the holder", () => {
     const s = testState();
     addKnown(s, "col-neighbor", "NeighborOne");
     const nPos = colonyGlobePosition("home:col-neighbor");
-    // antipode of the neighbor is safely far away
-    const v = validateHiveMove(s, { lat: -nPos.lat, lon: nPos.lon + 180 }, NOW);
+    const v = validateHiveMove(s, nPos, NOW);
+    expect(v.ok).toBe(false);
+    expect(v.error ?? "").toMatch(/NeighborOne already holds that section/);
+  });
+
+  test("the server's census list rules occupancy even when the local map is blind", () => {
+    const s = testState();
+    const world: PlacedColony[] = [
+      { id: "colony-1", ownerName: "TestWarlord", section: homeSectionOf(s), trebuchets: 0, own: true },
+      { id: "col-x", ownerName: "CensusOnly", section: { col: 30, row: 30 }, trebuchets: 0 },
+    ];
+    const v = validateHiveMove(s, sectionCentre({ col: 30, row: 30 }, DEFAULT_WORLD_SIZE), NOW, { colonies: world });
+    expect(v.ok).toBe(false);
+    expect(v.error ?? "").toMatch(/CensusOnly already holds/);
+  });
+
+  test("inside a stranger's Trebuchet reach: allowed, WITH the warning named (Q1)", () => {
+    const s = testState();
+    const world: PlacedColony[] = [
+      { id: "colony-1", ownerName: "TestWarlord", section: { col: 10, row: 10 }, trebuchets: 0, own: true },
+      { id: "col-g", ownerName: "Gunner", section: { col: 20, row: 20 }, trebuchets: 1 },
+    ];
+    const v = validateHiveMove(s, sectionCentre({ col: 22, row: 20 }, DEFAULT_WORLD_SIZE), NOW, { colonies: world });
     expect(v.ok).toBe(true);
-    expect(v.cost).toBeDefined();
+    expect(v.warnings.length).toBe(1);
+    expect(v.warnings[0]).toMatch(/Gunner's Trebuchet reach/);
   });
 
   test("poles clamp to |lat| ≤ 78 instead of rejecting", () => {
@@ -230,25 +282,26 @@ describe("destination validity", () => {
     expect(clampHiveCandidate({ lat: 45, lon: 190 }).lon).toBe(-170);
     const s = testState();
     const v = validateHiveMove(s, { lat: 89, lon: 10 }, NOW);
-    // 89° clamps to 78°; valid unless it lands within 4° of a known colony
+    // 89° clamps to 78° and resolves to that section; refused only if held
     expect(typeof v.ok).toBe("boolean");
   });
 
-  test("rejects a no-op move (already there)", () => {
+  test("rejects a no-op move (your own section)", () => {
     const s = testState();
     const home = currentHomeGlobePosition(s);
     const v = validateHiveMove(s, home, NOW);
     expect(v.ok).toBe(false);
-    expect(v.error ?? "").toMatch(/already is/i);
-    expect(greatCircleDeg(home.lat, home.lon, home.lat, home.lon)).toBeLessThan(HIVE_MIN_MOVE_DEG);
+    expect(v.error ?? "").toMatch(/already holds/i);
   });
 
-  test("rejects when supplies or fuel can't cover the cost", () => {
+  test("rejects when supplies or fuel can't cover the cost — NEED/HAVE/SHORT spelled out", () => {
     const poor = testState(100, 1);
     const home = currentHomeGlobePosition(poor);
     const v1 = validateHiveMove(poor, { lat: home.lat + 30, lon: home.lon + 30 }, NOW);
     expect(v1.ok).toBe(false);
     expect(v1.error ?? "").toMatch(/supplies/i);
+    expect(v1.error ?? "").toMatch(/short 400/);
+    expect(v1.shortfall?.suppliesNeeded).toBe(500);
 
     const noFuel = testState(100_000, 0);
     const home2 = currentHomeGlobePosition(noFuel);
@@ -256,14 +309,71 @@ describe("destination validity", () => {
     expect(v2.ok).toBe(false);
     expect(v2.error ?? "").toMatch(/fuel/i);
   });
+});
 
-  test("min separation constant is 4°", () => {
-    expect(HIVE_MIN_SEPARATION_DEG).toBe(4);
+describe("founding placement — the new colony's free first ground (Wave 5)", () => {
+  function freshState(): GameState {
+    const s = testState();
+    (s as unknown as { createdAt: number }).createdAt = NOW - 3600_000;
+    return s;
+  }
+
+  test("available inside the grace; spent once a placement stands", () => {
+    const s = freshState();
+    expect(foundingPlacementAvailable(s, NOW)).toBe(true);
+    // THE WINDOW (owner, Nov 10 2026): the grace is 7 DAYS, not 24 h.
+    expect(FOUNDING_GRACE_MS).toBe(7 * 24 * 3600_000);
+    applyFoundingPlacement(s, { lat: 10, lon: 10 }, NOW);
+    expect(foundingPlacementAvailable(s, NOW)).toBe(false);
+    expect(s.worldMap!.homeSection).toEqual(sectionOfPosition({ lat: 10, lon: 10 }, DEFAULT_WORLD_SIZE));
+    // a founding placement sets NO relocation stamp — the kit stays fresh
+    expect(s.worldMap!.lastHiveMoveAt).toBeUndefined();
+    // …but it DOES stamp the placement moment (the first move's clock)
+    expect(s.worldMap!.foundingPlacedAt).toBe(NOW);
+  });
+
+  test("an old colony past the grace cannot place for free — and keeps its derived ground", () => {
+    const s = testState();
+    (s as unknown as { createdAt: number }).createdAt = NOW - 40 * 24 * 3600_000;
+    expect(foundingPlacementAvailable(s, NOW)).toBe(false);
+    const v = validateFoundingPlacement(s, { lat: 0, lon: 0 }, NOW);
+    expect(v.ok).toBe(false);
+    expect(v.error ?? "").toMatch(/relocations/);
+    // derivation still names its section — nobody was moved
+    expect(homeSectionOf(s)).toEqual(sectionOfPosition(currentHomeGlobePosition(s), DEFAULT_WORLD_SIZE));
+  });
+
+  test("a founding placement into a held section refuses like any placement", () => {
+    const s = freshState();
+    addKnown(s, "col-neighbor", "NeighborOne");
+    const nPos = colonyGlobePosition("home:col-neighbor");
+    const v = validateFoundingPlacement(s, nPos, NOW);
+    expect(v.ok).toBe(false);
+    expect(v.error ?? "").toMatch(/NeighborOne already holds/);
+  });
+});
+
+describe("placedColoniesForState — Defense Systems levels ride the read (Wave 5 wiring)", () => {
+  test("own home carries the colony's REAL level; a sub-colony scales on its owner's", () => {
+    const s = testState();
+    (s as unknown as { techsResearched: string[] }).techsResearched = ["defense_1", "defense_2", "defense_3"];
+    const placed = placedColoniesForState(s);
+    expect(placed.find((c) => c.own && c.id === "colony-1")!.defenseLevel).toBe(3);
+  });
+
+  test("a foreign colony carries the level its last census reported — or null, never a guess", () => {
+    const s = testState();
+    const key = addKnown(s, "col-scouted", "ScoutedOne");
+    s.worldMap!.known[key].defenseLevel = 4;
+    addKnown(s, "col-unscouted", "UnscoutedOne");
+    const placed = placedColoniesForState(s);
+    expect(placed.find((c) => c.id === "col-scouted")!.defenseLevel).toBe(4);
+    expect(placed.find((c) => c.id === "col-unscouted")!.defenseLevel).toBeNull();
   });
 });
 
 describe("applyHiveMove", () => {
-  test("deducts cost, sets override + timestamp", () => {
+  test("deducts cost, stamps the SECTION + the centre override + timestamp", () => {
     const s = testState(10_000, 1_000);
     const home = currentHomeGlobePosition(s);
     const dest = { lat: home.lat + 20, lon: home.lon + 20 };
@@ -273,12 +383,15 @@ describe("applyHiveMove", () => {
     applyHiveMove(s, cost, dest, NOW);
     expect(s.resources.supplies).toBe(10_000 - cost.supplies);
     expect(s.resources.gas).toBe(1_000 - cost.fuel);
-    expect(s.worldMap!.homeGlobeOverride).toEqual(clampHiveCandidate(dest));
+    // the colony stands on the destination's SECTION, at its centre —
+    // every globe reader and the grid agree by construction
+    const section = sectionOfPosition(clampHiveCandidate(dest), DEFAULT_WORLD_SIZE);
+    expect(s.worldMap!.homeSection).toEqual(section);
+    expect(s.worldMap!.homeGlobeOverride).toEqual(sectionCentre(section, DEFAULT_WORLD_SIZE));
     expect(s.worldMap!.lastHiveMoveAt).toBe(NOW);
-    // the marker now reads the override
+    expect(homeSectionOf(s)).toEqual(section);
     const after = currentHomeGlobePosition(s);
-    expect(after.lat).toBeCloseTo(dest.lat, 6);
-    expect(after.lon).toBeCloseTo(dest.lon, 6);
+    expect(after).toEqual(sectionCentre(section, DEFAULT_WORLD_SIZE));
     // cooldown is now active
     expect(hiveMoveCooldownRemainingMs(s.worldMap!, NOW)).toBe(HIVE_MOVE_COOLDOWN_MS);
   });

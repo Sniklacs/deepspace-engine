@@ -33,9 +33,22 @@
 //   • CONVERSION TICKS on the engine advance (advanceBeachhead, called from
 //     engine.advance alongside advanceBattles) — the front keeps working
 //     while the commander is elsewhere (the multitask doctrine).
+//   • TURRETS + THE DEPOT (turret slices 1+2, design/turrets.md — §1C):
+//     Chaingun / Plasma Lance / Supply Turret (slice 1) and Thunder /
+//     EMP / Longeye Post (slice 2) emplaced on held bunkers, fighting
+//     as fixed squads in the assault judge, fed from the bunker's
+//     depot (THE SUPPLY LAW: an unfed gun is silent), the depot
+//     refilling behind held ground. Slice 2 adds the spotter rule +
+//     locked siege falloff, the EMP field over the warden-shield
+//     layer, and the Longeye's approach read. Surviving guns pass to
+//     the taker at conversion (§4). The supply LINE (cut/starvation)
+//     was beachhead-build slice 3 — BUILT Nov 26 2026, see §1F.
 //
 // WHAT IS DELIBERATELY NOT HERE (marked seams, §8 — do not invent):
-//   • Q1 bunker capacity limits (garrisons are uncapped in phase 1).
+//   • Q1 bunker capacity limits — BUILT in slice 1 (design/beachhead-build.md):
+//     size-derived capacity enforced at the verbs with grandfathering, and
+//     the satellite read (§7) is the only surface another holder's ground
+//     is viewed through.
 //   • Q2 player-built/upgraded positions (layout is fixed data).
 //   • Q4 HOLD fire behavior, Q5 siege-vs-bunker, Q6 bunkers-vs-breach —
 //     combat BETWEEN garrisons resolves through the assault verb's
@@ -59,13 +72,17 @@
 // Math.random anywhere: every outcome is a pure function of (state, now).
 
 import { BATTLES_CONFIG } from "./war-types";
+import { siegeFalloff } from "./battle-scene-model";
 import {
   TROOP_TYPES,
   addCohort,
   availableWeight,
+  cohortCount,
+  cohortType,
   rosterByType,
   supplyWeight,
   tierPowerMult,
+  weaponKindFor,
   type TroopRoster,
   type TroopTier,
   type TroopType,
@@ -85,11 +102,15 @@ export const BEACHHEAD_CONFIG = {
   designTargetBunkers: 1000,
   /** Bunkers per sector — sectors are the wide view's reading unit. */
   sectorSize: 25,
-  /** Depth rows in the phase-1 default layout (SEAM Q9 — geometry is
-   *  data + an open ruling, not a mechanic): shore line, mid line, rear. */
+  /** Depth bands (shore line, mid line, rear). Since the Oct 20 2026
+   *  geometry ruling these are read off the layout grid's rows — the
+   *  type stays, the three-line generator is gone. */
   depthRows: ["shore", "mid", "rear"] as const,
-  /** Within a sector, the share of bunkers on each depth row. */
-  depthShare: [0.5, 0.3, 0.2] as const,
+  /** Layout grid columns per sector (owner, Oct 20 2026: the field is a
+   *  spread node grid like the circuit map's — every bunker gets its own
+   *  cell of ground, never a share of a firing line). sectorSize 25 lays
+   *  out as a 5×5 grid per sector. */
+  layoutCols: 5,
   /** §6 seed: the Chorus holds this share-block of the first strip, in a
    *  contiguous eastern strongpoint + pickets (G3 Bulwark flavor). */
   seedChorusEveryNth: 5,
@@ -99,6 +120,135 @@ export const BEACHHEAD_CONFIG = {
    *  tanks forward (bulwark), ranged behind (longeye), siege pre-sighted
    *  (thunder), shields on the line (warden) — chorus-doctrine §6. */
   seedChorusGarrison: { bulwark: 6, longeye: 3, thunder: 2, warden: 2 } as Partial<Record<TroopType, number>>,
+  /** Slice 1 (Oct 22 2026 ruling 2): capacity by bunker SIZE — the
+   *  headcount a bunker holds, by size. Provisional calibration. */
+  capacityBySize: { outpost: 12, bastion: 24, fortress: 48 },
+  /** Slice 2 (Oct 22 2026 ruling 3): column travel — XY distance is the
+   *  clock (the Oct 19 travel law): milliseconds per 1.0 of normalized
+   *  field distance, with a floor so even a hop takes real time.
+   *  Provisional calibration. */
+  columnMsPerUnit: 300_000,
+  columnMinMs: 30_000,
+  /** Slice 2: siege range — a column whose destination stands within
+   *  this normalized distance of an enemy-held bunker fielding thunder
+   *  takes the entry toll as it arrives. Provisional calibration. */
+  siegeRange: 0.18,
+  /** Slice 2: the siege entry toll — the fraction of the arriving
+   *  column lost to siege fire on the approach. Provisional. */
+  siegeEntryTollFrac: 0.15,
+  /** Turret slice 1 (design/turrets.md §6, Oct 24 2026): the DEPOT —
+   *  supply units stored AT the bunker. Turrets eat from it to fire
+   *  (THE SUPPLY LAW, turrets.md §0). The caps are beachhead-build
+   *  slice 3's provisional depot caps, landed early because slice 1's
+   *  guns need a table to eat from; slice 3's cut-line/starvation
+   *  clocks are NOT built here. */
+  depotCapBySize: { outpost: 48, bastion: 96, fortress: 192 },
+  /** Depot refill per hour for held ground (slice 3's named rate,
+   *  provisional value): the line behind the bunker keeps its table
+   *  stocked while the bunker is held. */
+  depotRefillPerHour: 6,
+  /** Turret slice 1: the supply-line link range (beachhead-build
+   *  slice 3, provisional): bunkers within this distance are
+   *  neighbours on the line — a Supply Turret speeds its neighbours'
+   *  refill across it. */
+  supplyLinkRange: 0.22,
+  /** Slice 3 (Nov 26 2026): a PLACED supply line's haul rate —
+   *  feed moved feeder depot → fed depot per hour along a
+   *  standing line (§1F). Crew pencil: twice the rear refill —
+   *  a laid line is a deliberate haul, not the rear's drift. */
+  supplyLineFlowPerHour: 12,
+  /** Owner STRUCK (Nov 26 2026 — not a pencil): a supply line's
+   *  reach is 100 m of real ground. A turret stands up to 100 m
+   *  from the bunker that supplies it, and the line feeding it
+   *  cannot stretch past that — spacing is the point (bunched
+   *  guns die together to siege). Measured in TRUE meters
+   *  (bunkerDistanceM), never the normalized grid: the old
+   *  supplyLinkRange (0.22 of the grid) was worth a different
+   *  distance on every beachhead, so it never was a reach.
+   *  This is the LINE's physical reach only — hand-feeding from
+   *  the pack and every other supply door keep their own laws;
+   *  the number fences no placement and no strategy (the owner's
+   *  standing principle: laws must not inhibit strategies).
+   *  supplyLinkRange survives above for the Supply Turret's
+   *  neighbour-refill link (turrets.md §2.7) — a different
+   *  mechanism, not the placed line. */
+  supplyLineReachM: 100,
+  /** DESERTION (owner, Nov 26 2026): the cut-off bunker's
+   *  countdown — a grace before the first man walks, then
+   *  deserters per hour while the starving verdict stands (§1F).
+   *  BOTH NUMBERS ARE CREW PENCILS: the owner struck the law
+   *  (the countdown runs; the losses are real and permanent),
+   *  not these rates. His red pen is pending. */
+  desertionGraceHours: 2,
+  desertionPerHour: 1,
+  /** Owner STRUCK (Nov 26 2026): a section holds AT LEAST TEN
+   *  bunkers a player can place — the per-player, per-sector
+   *  PLACEMENT allowance. 10 is the struck floor ("10+"): the
+   *  number stands at 10 until the owner raises it. Found while
+   *  building (§1G): NO placement allowance existed before —
+   *  there was no build-a-bunker door at all; sectorSize (25)
+   *  is the world generator's layout count, not an allowance,
+   *  and it already reads above the floor. */
+  sectionBunkerAllowance: 10,
+  /** Turret slice 1: mounts per bunker size (turrets.md §7 Q3 pencil
+   *  1/2/3 — built to the pencil; the owner's red pen is pending). */
+  mountsBySize: { outpost: 1, bastion: 2, fortress: 3 },
+  /** Turret slice 2 (design/turrets.md §2.3): bunker widths in meters
+   *  (the ground model's footprints — ground/ground-model.ts
+   *  BUNKER_DIMS). A BLIND Thunder fires its pre-sighted points at the
+   *  bunker's threshold: the strike's bulk stands a half-width from
+   *  the position's heart, and the locked siege falloff
+   *  (battle-scene-model siegeFalloff) prices that distance. Painted
+   *  fire lands ON the position (2 m — the ladder's full-effect ring).
+   *  Pencil: the half-width reading of "pre-sighted" is calibration. */
+  bunkerWidthMBySize: { outpost: 13, bastion: 19, fortress: 27 },
+  /** Turret slice 2 (turrets.md §2.4): the strike force's WARDEN
+   *  SHIELD, in assault-judge power units — the judge's shield math
+   *  (battle-scene-model: the shield pool derives from the covering
+   *  Warden count; it absorbs damage before hull and REGENERATES
+   *  while the Wardens stand — Playbook: "the shield regenerates if
+   *  the Wardens survive"). One assault compresses many exchanges:
+   *  a recharging shield drinks turret fire shieldRechargeCycles
+   *  times over; under a fed EMP field it never re-forms (×1).
+   *  Pencil: pool size and cycle count are calibration. The pool
+   *  cap is the owner's 2026-11-23 strike. */
+  wardenShieldPerTroop: 0.5,
+  wardenShieldPoolCap: 2.4,
+  shieldRechargeCycles: 2,
+  /** Turret slice 2 (turrets.md §2.4): while a fed EMP field stands,
+   *  the strike's energy-cycling power (weaponKindFor ≠ kinetic —
+   *  warden emitters, thunder siege cannons, per the §7 Q1 pencil:
+   *  systems that cycle electronically) is cut by this fraction.
+   *  Kinetic power walks through untouched (§3: EMP is answered by
+   *  kinetic). Pencil: the fraction is calibration. */
+  empEnergySlowFrac: 0.5,
+  /** Turret slice 2 (turrets.md §2.8): the Longeye Post's approach
+   *  read — an enemy column marching on ground within this distance
+   *  of a bunker whose fed Longeye stands is flagged in the HOLDER's
+   *  satellite read (spottedByPost). Presence only — the post never
+   *  yields a count (§4: satellites and posts read kit and movement,
+   *  never headcount). Pencil: the reach is calibration. */
+  longeyeSightRange: 0.3,
+  /** Turret slice 3 (design/turrets.md §2.6/§5): the AEGIS under the
+   *  attrition governor. Of the siege fire it answers, this fraction
+   *  of shells is destroyed — never 1: nobody is perfectly shielded
+   *  (§5). And however big the strike, one Aegis destroys at most
+   *  aegisGovernorCap power of siege fire per fight — saturation
+   *  leaks past the cap at full effect (§2.6's named death, §3).
+   *  Pencil: both numbers are calibration (§7 Q6: if the Aegis ever
+   *  reads as a wall instead of a tax, it returns to the red pen). */
+  aegisInterceptFrac: 0.5,
+  aegisGovernorCap: 6,
+  /** GT2 Piece 4d (Oct 21 2026 ruling): the raze window a breakthrough
+   *  opens — a full 48 hours, ended by the planet's Oracle ("be gone
+   *  with you"). Not a timer on the fight; the exploitation window
+   *  after it. */
+  razeWindowMs: 48 * 3_600_000,
+  /** GT2 Piece 4c (Oct 21 2026 ranked-bunkers ruling): hold-strength
+   *  bonus per depth rank above the rear — the shell is the toughest.
+   *  Shore rank 3 reads ×1.30, mid rank 2 ×1.15, rear rank 1 ×1.00 in
+   *  the assault judge. PROVISIONAL calibration. */
+  holdBonusPerRank: 0.15,
 } as const;
 
 export type BeachheadDepth = (typeof BEACHHEAD_CONFIG.depthRows)[number];
@@ -166,6 +316,63 @@ export interface CommittedForce {
   committedAt: number;
 }
 
+/** SCAR REPAIR (Nov 24 2026, beachhead eject hunt): a committed force's
+ *  parts, healed in place. Force records are long-lived and were never
+ *  repaired by any ensure, so a scar an older build wrote — a null
+ *  part, a kind in a legacy field or capitalized ("Warden"), a count
+ *  stored as a string, the parts container itself drifted off-array —
+ *  sailed through every read and threw at RENDER in the room's
+ *  derivations (forceCounts iterates the parts; the room reduces a
+ *  column's parts directly). With no error boundary standing, that
+ *  throw unmounted the whole game: the eject.
+ *
+ *  The heal reads through the ONE kind source (cohortType/cohortCount,
+ *  the formation-load fix's): a part naming a recoverable kind keeps
+ *  its bodies under the canonical kind with its count coerced to a
+ *  number; a part naming no known kind, or no readable bodies, is
+ *  struck. A non-array parts container reads as no readable bodies.
+ *  Healthy parts pass through untouched. Idempotent. */
+export function repairForceParts(parts: unknown): ForcePart[] {
+  if (!Array.isArray(parts)) return [];
+  const out: ForcePart[] = [];
+  for (const p of parts) {
+    if (!p || typeof p !== "object") continue;
+    const type = cohortType(p);
+    const count = cohortCount(p);
+    if (!type || count <= 0) continue;
+    const rec = p as ForcePart;
+    out.push(rec.type === type && rec.count === count ? rec : { ...rec, type, count });
+  }
+  return out;
+}
+
+/** A committed force healed at its owning ensure: a non-record force
+ *  (or one whose owner is not a record) reads as NO force — the honest
+ *  fallback, exactly as an absent garrison reads. A record force keeps
+ *  its owner and stamp; only its parts are repaired. */
+export function repairCommittedForce(f: unknown): CommittedForce | null {
+  if (!f || typeof f !== "object") return null;
+  const rec = f as CommittedForce;
+  if (!rec.owner || typeof rec.owner !== "object") return null;
+  rec.parts = repairForceParts(rec.parts);
+  return rec;
+}
+
+/** A conversion state healed at the same ensure: unreadable as a
+ *  record, or its crew unreadable, reads as NO conversion (the bunker
+ *  stands as its garrison/controller say). A readable conversion
+ *  keeps its clock and both forces, parts repaired. */
+export function repairConversionState(c: unknown): ConversionState | null {
+  if (!c || typeof c !== "object") return null;
+  const rec = c as ConversionState;
+  if (!rec.by || typeof rec.by !== "object") return null;
+  const crew = repairCommittedForce(rec.crew);
+  if (!crew) return null;
+  rec.crew = crew;
+  rec.defenderForce = repairCommittedForce(rec.defenderForce);
+  return rec;
+}
+
 export function forceCounts(f: CommittedForce | null | undefined): Record<TroopType, number> {
   const out: Record<TroopType, number> = { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 };
   for (const p of f?.parts ?? []) out[p.type] += p.count;
@@ -208,6 +415,107 @@ export interface ConversionState {
   defenderForce: CommittedForce | null;
 }
 
+// ============================================================================
+// §1A SIZE + CAPACITY + EMPLACED SEAM (slice 1, design/beachhead-build.md —
+// Oct 22 2026 rulings 1+2). Size is DERIVED deterministically from the
+// depth band (the Oct 21 ranked-bunkers law: the shell is the toughest)
+// plus the layout hash, so every client and the server agree and pre-slice
+// saves backfill identically: shore never small, rear strongpoints exist.
+// ============================================================================
+
+export type BunkerSize = "outpost" | "bastion" | "fortress";
+
+/** Derive a bunker's size from its depth band + the layout hash of its
+ *  id. Bands: shore → fortress/bastion, mid → bastion/outpost,
+ *  rear → outpost/bastion. A pure function of (id, depth) — the same
+ *  bunker derives the same size everywhere, forever. */
+export function deriveBunkerSize(id: string, depth: BeachheadDepth): BunkerSize {
+  const h = hash01(`${id}:size`);
+  if (depth === "shore") return h < 0.5 ? "fortress" : "bastion";
+  if (depth === "mid") return h < 0.5 ? "bastion" : "outpost";
+  return h < 0.5 ? "outpost" : "bastion";
+}
+
+/** A bunker's size: the stored field wins; absent (pre-slice saves) it
+ *  derives on the fly — the identical value, so reads agree everywhere. */
+export function bunkerSize(b: Bunker): BunkerSize {
+  return b.size ?? deriveBunkerSize(b.id, b.depth);
+}
+
+/** Headcount capacity of a bunker, from its size (BEACHHEAD_CONFIG). */
+export function bunkerCapacity(b: Bunker): number {
+  return BEACHHEAD_CONFIG.capacityBySize[bunkerSize(b)];
+}
+
+// ============================================================================
+// §1A-2 DEPTH RANK (GT2 Piece 4c — Oct 21 2026 ruling: "bunkers are ranked
+// by depth: the toughest bunkers stand on the outside — the shell is the
+// defense — and positions get progressively weaker further in"). Rank is
+// a pure function of the depth band: shore 3, mid 2, rear 1. Rank drives
+// BOTH readings of a bunker's worth:
+//   • STRENGTH — a held garrison's power in the assault judge is scaled
+//     by bunkerHoldMultiplier (the shell fights harder);
+//   • HOLD VALUE — bunkerHoldValue, the ground's worth in the wide
+//     view's weak-spot read: capacity × rank, plus its emplaced kit.
+// ============================================================================
+
+export const DEPTH_RANK: Record<BeachheadDepth, number> = { shore: 3, mid: 2, rear: 1 };
+
+export function bunkerDepthRank(b: Bunker): number {
+  return DEPTH_RANK[b.depth] ?? 1;
+}
+
+/** The assault-judge multiplier on a held garrison's power from the
+ *  bunker's depth rank. Rear positions fight at face value. */
+export function bunkerHoldMultiplier(b: Bunker): number {
+  return 1 + (bunkerDepthRank(b) - 1) * BEACHHEAD_CONFIG.holdBonusPerRank;
+}
+
+/** A bunker's hold value: how much ground it is worth holding —
+ *  capacity scaled by depth rank, emplaced kit adding its weight. */
+export function bunkerHoldValue(b: Bunker): number {
+  return bunkerCapacity(b) * bunkerDepthRank(b) + (b.emplaced?.length ?? 0) * 6;
+}
+
+/** Emplaced kit (Oct 21 2026 ruling — the tripod plasma gun class):
+ *  fixed defenses bolted onto a bunker. Slice 1 lays the DATA seam only —
+ *  no verbs, no economy; kit is empty everywhere until the kit build. */
+export interface EmplacedKit {
+  kind: string;
+  name: string;
+  /** TURRET DEATH (owner, Nov 3 2026 — "guns have to die"): the gun's
+   *  hull in the battle scene's own unit — hp01, 0..1, and hp01 <= 0
+   *  IS the destroyed verdict every surface reads (the battle scene's
+   *  SceneTurret law, shared — one damage truth). Absent = 1: a gun
+   *  bolted down before this law stands at full hull (legacy saves
+   *  heal on read, like `depot`/`size`). A wrecked gun fires nothing,
+   *  eats no feed, and still OCCUPIES its mount — it stands on the
+   *  spot as its kind's ruin until its holder clears it
+   *  (clearEmplacedWreck). In the beachhead judge the writers are
+   *  COMMANDED BOMBARDMENT (§1E) and the siege toll — assault math
+   *  still never tolls turrets (slice 1's law stands there). */
+  hp01?: number;
+}
+
+/** A kit entry's hull, 0..1 (absent = full). */
+export function kitHp01(kit: EmplacedKit): number {
+  const h = kit.hp01;
+  return typeof h === "number" && Number.isFinite(h) ? Math.min(1, Math.max(0, h)) : 1;
+}
+
+/** THE DESTROYED VERDICT — the battle scene's hp01 <= 0, read here
+ *  identically. One truth, every surface. */
+export function kitWrecked(kit: EmplacedKit): boolean {
+  return kitHp01(kit) <= 0;
+}
+
+/** The bunker's outside defenses (the satellite-visible emplaced kit).
+ *  [] when nothing is emplaced. Returns copies — a read never hands out
+ *  the bunker's own array. */
+export function bunkerDefenses(b: Bunker): EmplacedKit[] {
+  return (b.emplaced ?? []).map((k) => ({ ...k }));
+}
+
 export interface Bunker {
   id: string; // `bk-<beachheadId>-<n>`
   sectorId: string;
@@ -218,6 +526,21 @@ export interface Bunker {
   x: number;
   y: number;
   depth: BeachheadDepth;
+  /** Slice 1: bunker size — capacity follows it (§1A). Optional:
+   *  pre-slice saves derive it deterministically via bunkerSize();
+   *  layout generation and ensureBeachheads stamp it. */
+  size?: BunkerSize;
+  /** Slice 1 seam: emplaced kit (outside defenses). Turret slice 1
+   *  gives the seam its verbs — see §1C; read through
+   *  bunkerDefenses(). */
+  emplaced?: EmplacedKit[];
+  /** Turret slice 1: the bunker's DEPOT — supply units stored at the
+   *  position; emplaced turrets eat from it to fire (turrets.md §0,
+   *  THE SUPPLY LAW). Absent (pre-slice saves) reads as 0 through
+   *  bunkerDepot(). The depot lives on the bunker, so capture yields
+   *  it: a change of hands changes whose table it is (beachhead-build
+   *  slice 3, ruling 5). */
+  depot?: number;
   /** Whose ground this is. Null = never claimed. A controller with no
    *  garrison and no conversion is a CLAIM WITHOUT BODIES — still an open
    *  door (§2): anyone who moves in takes it, no conversion needed, since
@@ -228,6 +551,1281 @@ export interface Bunker {
   /** §4A: a takeover being converted. Mutually exclusive with `garrison`
    *  EXCEPT the defender's re-entered force lives inside the conversion. */
   conversion: ConversionState | null;
+  /** §1F desertion clock (Nov 26 2026): when the current starvation
+   *  episode was first observed by the advance. Absent = this bunker
+   *  is not on the clock. The episode belongs to the cut-off GROUND,
+   *  not to one force: it survives relief and reinforcement, and
+   *  resets only when the bunker changes hands or the verdict ends. */
+  starvingSince?: number;
+  /** §1F: deserters already collected in the current episode — the
+   *  advance collects cumulatively against the clock, so no tick
+   *  ever charges the same hour twice. Cleared with the episode;
+   *  the losses themselves are permanent (the event log keeps them). */
+  desertedThisEpisode?: number;
+  /** §1G (Nov 26 2026): who BUILT this bunker (placeBunker), when
+   *  a player placed it. Absent = the world generator laid it.
+   *  The section placement allowance counts a player's standing
+   *  placements by this stamp. */
+  placedBy?: ControllerRef;
+}
+
+// ============================================================================
+// §1C TURRETS + THE DEPOT (turret slice 1 — design/turrets.md §§0/2/4/5/6,
+// owner build order Oct 24 2026: "let's get it in there"). The array on
+// the §1A emplaced seam, fighting as FIXED SQUADS in the assault
+// judge (§5): a turret is a squad that does not move, with a weapon, a prey
+// profile, and a feed. THE SUPPLY LAW (§0) runs the table: turrets eat from
+// the bunker's DEPOT to fire — an unfed gun is a silent gun, visibly.
+// Slice 1's scope is the book's §6: Chaingun + Plasma Lance + Supply Turret
+// AT THE DEPOT (cap + refill on its own ground; the supply-LINE join —
+// cut line, starvation clocks — is beachhead-build slice 3, §1F).
+// Slice 2 (below, same section) adds the sight layer: Thunder, EMP,
+// Longeye Post — siege through the locked falloff and the spotter
+// rule, the field over the shield layer, and the mast that paints.
+// Turrets are positions, not bodies: the assault math never tolls them;
+// when their bunker falls they pass to the taker at conversion (§4).
+// CALIBRATION: every number in TURRETS / the depot block is provisional
+// pencil (the book's names and shapes are ruled; its appetites await the
+// owner's red pen — §7). Mount counts are §7 Q3's pencil 1/2/3.
+//
+// SLICE 2 (turrets.md §6 — Longeye Post + Thunder + EMP) extends the
+// same seam, no second engine:
+//   • THUNDER (§2.3) — siege, ARCING. Its power runs through the
+//     LOCKED falloff (battle-scene-model siegeFalloff — no private
+//     ladder): blind, it fires pre-sighted points at the bunker's
+//     threshold (a half-width out, priced by the ladder); painted —
+//     a fed Longeye Post on the bunker, or longeye troops in the
+//     garrison spotting (the §2.3 spotter rule's pencil) — the shell
+//     lands on the position at 2 m, full effect. Siege never flanks:
+//     the contribution is flat defensive power, no positional bonus.
+//     Friendly fire (§2.3) is NOT modeled in this seam — the bunker's
+//     hard shell is the garrison's protection from its own arcs.
+//   • EMP (§2.4) — FIELD, no damage, the owner's own invention. While
+//     fed, its field stands over the bunker: the strike's warden
+//     shield does not recharge (resolveEmpField) and the strike's
+//     energy-cycling power cycles slow. Kinetic walks through (§3).
+//   • LONGEYE POST (§2.8) — the sensor mast, glass, no gun. It paints
+//     for the bunker's siege (above) and its fed presence flags
+//     approaching enemy columns in the holder's satellite read.
+//     Stealth-approach sight (§2.8) is NOT built: this seam's
+//     satellites already read all movement; there is no blind-spot
+//     layer for the post to pierce yet (recorded seam).
+// Turret DESTRUCTION (owner, Nov 3 2026 — "guns have to die"): siege
+// that lands on the bunker tolls its guns in the SAME hp01 truth the
+// battle scene reads (assaultBunker's siege toll, below): a gun
+// driven to zero stops firing, stops eating feed, and stands as its
+// kind's wreck on the mount until its holder clears it
+// (clearEmplacedWreck). A fallen bunker's surviving array — wrecks
+// included — still passes to the taker at conversion (§4). A
+// Longeye's feed running dry still drops the Thunder back to blind.
+//
+// §1E UPDATE (owner, Nov 3 2026 — cross-bunker ruling): destruction
+// IS now modeled for COMMANDED BOMBARDMENT (the bombardBunker verb,
+// §1E below): a designated siege shell writes hp01 on the target
+// turret and a turret at 0 is destroyed where it stands. The slice-1
+// law above still governs the ASSAULT judge exactly as written —
+// assault math never tolls turrets; only a commanded shell does.
+//
+// SLICE 3 (turrets.md §6 — Flak + Aegis Interceptor) completes the
+// original eight on the same seam:
+//   • AEGIS INTERCEPTOR (§2.6) — point-defense, FIELD, pencil-thin
+//     per §7 Q6. It shoots SHELLS, not soldiers: a fed Aegis answers
+//     a fraction of the siege fire aimed at its bunker — the strike's
+//     thunder-troop power, this judge's siege class — capped twice
+//     (the answered fraction, and the attrition governor's per-fight
+//     ceiling, §5): a bigger strike leaks past the cap, and no strike
+//     is ever fully shielded (resolveAegis). Saturation is its named
+//     death (§3); direct troops walk under it exactly as they walk
+//     under Flak — it contributes no power against men.
+//   • FLAK (§2.5) — the sky gun, and the honest limit of this seam:
+//     THE ASSAULT JUDGE FIELDS NO AIR. Strikes are the five ground
+//     troop types; columns march overland; nothing in beachheads.ts
+//     arrives by dropship or strikes from the sky (the dropship /
+//     rear-entry war lives in the battle-scene engine, which never
+//     resolves Bunker.emplaced). So Flak is built to the book's own
+//     ground truth — §2.5: it cannot depress onto troops at its
+//     feet, prey 0 against every ground type, §3: answered by boots.
+//     It mounts, eats feed to stand its sky watch, reads on the
+//     satellite as emplaced kit, and passes at conversion like the
+//     rest of the array; its air prey is a RECORDED SEAM (below),
+//     not an invented air war. The day air delivery reaches this
+//     judge, Flak's prey plugs in where Aegis's interception did —
+//     against the air component of the strike — and not one ground
+//     number here changes.
+// ============================================================================
+
+export type TurretKind =
+  | "chaingun"
+  | "plasma-lance"
+  | "thunder-turret"
+  | "emp-turret"
+  | "flak-turret"
+  | "aegis-interceptor"
+  | "longeye-post"
+  | "supply-turret"
+  // Wave 2 roster (Defense Systems line, Hans Oct 26 2026): the designed
+  // kinds the unlock table names. Trebuchet is FULLY real below; Rocket
+  // fires as salvo siege; Targeting Array sharpens linked guns; Radar
+  // Tower and Graviton carry their field effects in this seam (see the
+  // per-spec notes).
+  | "rocket-turret"
+  | "targeting-array"
+  | "radar-tower"
+  // The Small Radar (Hans, Nov 26 2026): the level-1 ear — a cheap
+  // sensor-core post whose eye is half the tower's, so a young colony
+  // has radar long before Defense Systems 4. Same family, shorter reach.
+  | "small-radar"
+  | "graviton-turret"
+  | "trebuchet"
+  // The Beam Turret (owner, Nov 23 2026): "put the beam turret in —
+  // we didn't draw it just to bank it — write it in." The stamped
+  // drawing (coils + glowing lens, CLASS-III BEAM TURRET) stood
+  // banked with no kind to wear it; this is its kind. A CONTINUOUS
+  // ray, not a gun that fires shots: the burn designations below.
+  | "beam-turret";
+export const TURRET_KINDS: readonly TurretKind[] = [
+  "chaingun",
+  "plasma-lance",
+  "thunder-turret",
+  "emp-turret",
+  "flak-turret",
+  "aegis-interceptor",
+  "longeye-post",
+  "supply-turret",
+  "rocket-turret",
+  "targeting-array",
+  "radar-tower",
+  "small-radar",
+  "graviton-turret",
+  "trebuchet",
+  "beam-turret",
+];
+
+export interface TurretSpec {
+  kind: TurretKind;
+  /** The name stamped into EmplacedKit at emplacement — the satellite
+   *  read and the bunker sheet speak this name (defenses are data). */
+  name: string;
+  /** Build cost, drawn from the holder's home stores at emplacement. */
+  build: { supplies: number; warplate: number; plasma: number };
+  /** Depot units eaten per assault the turret fires in. 0 = never
+   *  fires (the Supply Turret has no gun). */
+  feedPerFight: number;
+  /** Fixed-squad power at prey factor 1.0 — priced on rosterPower's
+   *  scale (a T1 troop is its supply weight: 1, thunder 2). */
+  power: number;
+  /** A weapon — it shoots at SOMETHING (troops, shells, aircraft).
+   *  An unfed weapon's silence is a named event in the assault note
+   *  (the Supply Law made visible); a no-gun piece (Supply, Longeye
+   *  Post) and the EMP's field — which fires nothing — never read as
+   *  "stood silent", exactly as slices 1–2 kept them out of it. */
+  weapon: boolean;
+  /** Prey profile: the share of this turret's power that lands on each
+   *  attacker type. The counter web (turrets.md §3) as fractions:
+   *  the Chaingun shreds infantry and glances off armor; the Lance
+   *  burns armor and is swarmed by infantry. */
+  prey: Record<TroopType, number>;
+  /** Mount physics (turrets.md §4): the smallest bunker whose mount
+   *  takes this turret. Null = any bunker. */
+  minSize: BunkerSize | null;
+  /** Sight class (turrets.md §2's ledger): DIRECT needs sight,
+   *  ARCING is siege (no sight needed — the spotter rule prices it),
+   *  FIELD is an aura on its own ground. Null = no sight (no weapon). */
+  sight: "direct" | "arcing" | "field" | null;
+  /** Supply Turret only: depot-cap bonus per turret, as a fraction of
+   *  the bunker's base cap. */
+  capBonusFrac: number;
+  /** Supply Turret only: refill multiplier on its OWN bunker. */
+  refillMultOwn: number;
+  /** Supply Turret only: refill multiplier it grants a same-holder
+   *  neighbour across the supply-link range. */
+  refillMultLinked: number;
+  /** Reach in meters, RE-BASED TO THE SECTION GRID (owner anchor,
+   *  Oct 27 2026 ~04:50 EDT — turrets.md §12): the war lives on
+   *  1-mile sections now, so reach is struck in grid jobs — POINT
+   *  (guards a dig point: hundreds of meters), AREA (reaches across
+   *  its own section), SIEGE (reaches across sections), SENSOR
+   *  (detection, struck in miles). The Trebuchet's 4,828 m — 3 mi,
+   *  three sections across — is RULED: the longest gun. The Radar
+   *  Tower's 8,047 m (5 mi) is the longest eye. Every other value
+   *  is PENCIL for the owner's grade. The assault judge fields no
+   *  range bands (turrets.md §5) — the readers today are
+   *  site-sections' coverage geometry and the section sheet. (The
+   *  ground fight reads this table now — ground-turret-auto.ts
+   *  fields the standing turrets as firing entities on this reach,
+   *  Nov 3 2026.) */
+  rangeM: number;
+  /** Wave 2 roster data: seconds between shots/salvos where a cycle
+   *  is the piece's story (the Trebuchet's is the slowest on the
+   *  roster); 0 = continuous / not cycle-priced in this seam. */
+  cycleS: number;
+  /** Build time in minutes (owner's BUILD TIME ladder, turrets.md §0:
+   *  the slowest build in the array is 10 — the Trebuchet stands at
+   *  the top of the ladder). */
+  buildMinutes: number;
+}
+
+export const TURRETS: Record<TurretKind, TurretSpec> = {
+  chaingun: {
+    kind: "chaingun",
+    name: "Double Chaingun Turret",
+    build: { supplies: 40, warplate: 0, plasma: 0 },
+    feedPerFight: 2,
+    power: 6,
+    prey: { bulwark: 0.15, reaver: 1, longeye: 1, thunder: 0.25, warden: 0.35 },
+    weapon: true,
+    minSize: null,
+    sight: "direct",
+    capBonusFrac: 0,
+    refillMultOwn: 0,
+    refillMultLinked: 0,
+    // Grid (turrets.md §12, PENCIL): POINT — 400 m (0.25 mi) of beaten
+    // ground around a dig point. Deliberately fenced UNDER the real
+    // Vulcan's 1–2 km: on a mile of ground a 1 km disc is the whole
+    // section, and the Chaingun's job is the dig point, not the mile.
+    rangeM: 400,
+    cycleS: 0,
+    buildMinutes: 2,
+  },
+  "plasma-lance": {
+    kind: "plasma-lance",
+    name: "Plasma Lance",
+    build: { supplies: 0, warplate: 30, plasma: 10 },
+    feedPerFight: 4,
+    power: 9,
+    prey: { bulwark: 1, reaver: 0.3, longeye: 0.3, thunder: 1, warden: 1 },
+    weapon: true,
+    minSize: "bastion",
+    sight: "direct",
+    capBonusFrac: 0,
+    refillMultOwn: 0,
+    refillMultLinked: 0,
+    // Grid (§12, PENCIL): AREA — 1,609 m, one full mile: the direct-
+    // fire line gun reaches any point of its own section, and no
+    // farther — a lance needs a line, and lines end at the horizon
+    // of its own ground. Arcing pieces reach past it (§12).
+    rangeM: 1609,
+    cycleS: 4,
+    buildMinutes: 4,
+  },
+  // Slice 2 (§2.3): the siege gun. Shells are the dearest feed on the
+  // line — its feedPerFight tops the array's — and its raw power is
+  // priced BEFORE the locked falloff prices the shot: painted it is
+  // the heaviest single contribution on the bench; blind on a
+  // fortress threshold the ladder cuts it to a third. Prey: siege
+  // breaks dug-in ground (bulwark/thunder whole), fast movers under
+  // arcs are its named answer (§3 — speed), so reaver reads low.
+  "thunder-turret": {
+    kind: "thunder-turret",
+    name: "Thunder Turret",
+    build: { supplies: 60, warplate: 10, plasma: 0 },
+    feedPerFight: 6,
+    power: 10,
+    prey: { bulwark: 1, reaver: 0.6, longeye: 0.9, thunder: 1, warden: 0.8 },
+    weapon: true,
+    minSize: "bastion",
+    sight: "arcing",
+    capBonusFrac: 0,
+    refillMultOwn: 0,
+    refillMultLinked: 0,
+    // Grid (§12, PENCIL): SIEGE — 3,219 m, two miles, two sections
+    // across. Half the Trebuchet's ruled reach; its spotter (the
+    // Longeye, §2.8) is struck at the same 2 mi so the paint holds
+    // at the gun's full reach.
+    rangeM: 3219,
+    // RATE (RULED — owner, Nov 2 2026): the Thunder Turret fires every
+    // 52 seconds. This roster constant is the ONE place the rate
+    // lives — the optics rail's countdown circle reads cycleS here.
+    cycleS: 52,
+    buildMinutes: 7,
+  },
+  // Slice 2 (§2.4): the blanket-remover. No gun, no damage — power 0.
+  // Its plasma appetite rides its feed like the Lance's does (slice
+  // 1's fold): holding the field up is the dearest trickle after the
+  // Thunder's shells. What it DOES lives in resolveEmpField.
+  "emp-turret": {
+    kind: "emp-turret",
+    name: "EMP Turret",
+    build: { supplies: 20, warplate: 0, plasma: 25 },
+    feedPerFight: 3,
+    power: 0,
+    prey: { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 },
+    weapon: false,
+    minSize: "bastion",
+    sight: "field",
+    capBonusFrac: 0,
+    refillMultOwn: 0,
+    refillMultLinked: 0,
+    // Grid (§12, PENCIL): POINT field — a 250 m blanket. The shortest
+    // reach on the roster, as it was on the beachhead field: the
+    // field works the ground it stands on, nothing farther.
+    rangeM: 250,
+    cycleS: 0,
+    buildMinutes: 5,
+  },
+  // Slice 3 (§2.5): the sky gun. DIRECT — sky arc only. Its prey is
+  // air, and THIS JUDGE FIELDS NO AIR (the §1C slice-3 note has the
+  // whole census): against the five ground types its prey is 0 —
+  // the book's own law, not a gap (§2.5: it cannot depress onto
+  // troops at its feet; §3: Flak is answered by boots). It eats
+  // feed to stand its sky watch through the fight, like the Longeye
+  // Post eats to run its mast. Bastion/fortress roofs (§2.5).
+  "flak-turret": {
+    kind: "flak-turret",
+    name: "Flak Turret",
+    build: { supplies: 45, warplate: 0, plasma: 0 },
+    feedPerFight: 2,
+    power: 0,
+    prey: { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 },
+    weapon: true,
+    minSize: "bastion",
+    sight: "direct",
+    capBonusFrac: 0,
+    refillMultOwn: 0,
+    refillMultLinked: 0,
+    // Grid (§12, PENCIL): AREA sky — 1,609 m, a mile of sky over its
+    // own section. (Its feed is a peacetime pencil — §11: when the
+    // ships price the air layer, the Flak's numbers re-derive.)
+    rangeM: 1609,
+    cycleS: 1,
+    buildMinutes: 5,
+  },
+  // Slice 3 (§2.6): the interceptor. FIELD — its own sky. It kills
+  // shells, not shooters: power 0 against men, and what it DOES
+  // lives in resolveAegis (a capped fraction of incoming siege
+  // fire). It spends in bursts — its feed tops the trickle class.
+  // Mounts any size (§2.6); the book's one-per-bunker pencil (§2.6)
+  // is NOT enforced — mounts already price iron (§7 Q3), and no
+  // slice has capped a kind per bunker (recorded pencil).
+  "aegis-interceptor": {
+    kind: "aegis-interceptor",
+    name: "Aegis Interceptor",
+    build: { supplies: 40, warplate: 0, plasma: 0 },
+    feedPerFight: 3,
+    power: 0,
+    prey: { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 },
+    weapon: true,
+    minSize: null,
+    sight: "field",
+    capBonusFrac: 0,
+    refillMultOwn: 0,
+    refillMultLinked: 0,
+    // Grid (§12, PENCIL): POINT sky — a 300 m interception umbrella
+    // over the ground it guards (~0.19 mi across, ≈11% of a section).
+    // The Trebuchet era makes this the premier defensive gun (§12's
+    // promotion note): it answers shells at the TARGET's sky, so its
+    // radius is struck around the defended dig point, not the gun
+    // firing the shells.
+    rangeM: 300,
+    cycleS: 0,
+    buildMinutes: 9,
+  },
+  // Slice 2 (§2.8): the spotter. No gun — power 0 — but it eats a
+  // trickle to run, and the feed plan's fed flag on it IS the paint
+  // switch for every Thunder on the bunker (siegePainted). Mounts
+  // anywhere: every size of ground wants eyes.
+  "longeye-post": {
+    kind: "longeye-post",
+    name: "Longeye Post",
+    build: { supplies: 25, warplate: 0, plasma: 0 },
+    feedPerFight: 1,
+    power: 0,
+    prey: { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 },
+    weapon: false,
+    minSize: null,
+    sight: "direct",
+    capBonusFrac: 0,
+    refillMultOwn: 0,
+    refillMultLinked: 0,
+    // Grid (§12, PENCIL): SENSOR sight — 3,219 m, two miles: struck
+    // to the Thunder's reach (§2.3), the gun it paints for — the
+    // paint must hold at the siege gun's full range. The Trebuchet
+    // out-ranges it (3 mi): beyond the paint, the big gun fires
+    // blind on pre-sighted lanes, exactly as the spotter rule says.
+    rangeM: 3219,
+    cycleS: 0,
+    buildMinutes: 3,
+  },
+  "supply-turret": {
+    kind: "supply-turret",
+    name: "Supply Turret",
+    build: { supplies: 50, warplate: 10, plasma: 0 },
+    feedPerFight: 0,
+    power: 0,
+    prey: { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 },
+    weapon: false,
+    minSize: null,
+    sight: null,
+    capBonusFrac: 0.5,
+    refillMultOwn: 3,
+    refillMultLinked: 2,
+    // Grid (§12): 0 — service, not reach: its hands work its own
+    // bunker's depot and the supply-link, priced in the refill
+    // fields above, never in meters.
+    rangeM: 0,
+    cycleS: 0,
+    buildMinutes: 3,
+  },
+  // Wave 2 (§2.9): the salvo rack. ARCING like the Thunder — blind, it
+  // fires pre-sighted lanes; painted, the blanket lands on the position
+  // — and priced through the same LOCKED falloff in resolveTurretFire.
+  // The hungriest gun on the line (rockets are physical ammunition).
+  // Prey (§2.9): movement and crowds — reavers whole, dug-in armor and
+  // bunker-crackers are the Thunder's job, so bulwark/thunder read low.
+  // Its ~45 m dead zone (W2-7 pencil) is a ground-fight fact, not an
+  // assault-judge band (this judge fields no ranges, §5).
+  "rocket-turret": {
+    kind: "rocket-turret",
+    name: "Rocket Turret — The Thresher",
+    build: { supplies: 70, warplate: 10, plasma: 0 },
+    feedPerFight: 8,
+    power: 8,
+    prey: { bulwark: 0.3, reaver: 1, longeye: 0.9, thunder: 0.5, warden: 0.4 },
+    weapon: true,
+    minSize: "bastion",
+    sight: "arcing",
+    capBonusFrac: 0,
+    refillMultOwn: 0,
+    refillMultLinked: 0,
+    // Grid (§12, PENCIL): AREA reaching SIEGE — 2,414 m, a mile and
+    // a half: the salvo arcs over its own section into the next.
+    // Arcing out-reaches the direct Lance (1 mi) — the arc-over-line
+    // distinction the sight classes already carry.
+    rangeM: 2414,
+    // RATE (RULED — owner, Nov 2 2026): the Thresher fires every 45
+    // seconds. This roster constant is the ONE place the rate lives —
+    // the optics rail's countdown circle reads cycleS here.
+    cycleS: 45,
+    buildMinutes: 7,
+  },
+  // Wave 2 (§2.10): the fire-control node. It never shoots — power 0 —
+  // and what it DOES lives in resolveTurretFire: a fed array sharpens
+  // every OTHER gun on its bunker (TARGETING_ARRAY_SHARPEN, pencil
+  // calibration: tighter aim priced as a flat power lift; the locked
+  // falloff ladder itself is unchanged, exactly as §2.10 rules). When
+  // the array is unfed, the lift dies with it — the line goes clumsy.
+  "targeting-array": {
+    kind: "targeting-array",
+    name: "Targeting Array",
+    build: { supplies: 30, warplate: 15, plasma: 0 },
+    feedPerFight: 1,
+    power: 0,
+    prey: { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 },
+    weapon: false,
+    minSize: null,
+    sight: null,
+    capBonusFrac: 0,
+    refillMultOwn: 0,
+    refillMultLinked: 0,
+    // Grid (§12): 0 — the array's reach is its own bunker's mounts
+    // (every OTHER gun standing with it), not a radius of its own.
+    rangeM: 0,
+    cycleS: 0,
+    buildMinutes: 8,
+  },
+  // Wave 2 (§2.11): the local ear. It never shoots — power 0 — and in
+  // this seam it stands its watch: TurretFireResult.radarUp flags a fed
+  // tower for the wide picture / klaxon readers. The full detection
+  // layer (approach tracks + real counts on the wide view) is a
+  // REMAINDER: this judge's satellites already read all movement, and
+  // no approach-track surface exists yet for the tower to feed.
+  "radar-tower": {
+    kind: "radar-tower",
+    name: "Radar Tower",
+    build: { supplies: 35, warplate: 0, plasma: 0 },
+    feedPerFight: 1,
+    power: 0,
+    prey: { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 },
+    weapon: false,
+    minSize: null,
+    sight: "field",
+    capBonusFrac: 0,
+    refillMultOwn: 0,
+    refillMultLinked: 0,
+    // Grid (§12, PENCIL): SENSOR detection — 8,047 m, five miles,
+    // five sections out: the longest eye on the roster, as the
+    // 300 m tower was on the beachhead field. Detection, never
+    // counts — the standing radar law stands: a tower reads only
+    // from ground its own side holds (turrets.md §2.11).
+    rangeM: 8047,
+    cycleS: 0,
+    buildMinutes: 10,
+  },
+  // The Small Radar (Hans, Nov 26 2026): the level-1 ear. It never
+  // shoots — power 0 — and its watch is the ground read's small grade
+  // (ground/ground-radar.ts radarGrade): contacts inside HALF the
+  // tower's eye (4,024 m — the fraction is a PENCIL, Hans's ~half
+  // intent). Cheap because it is only a sensor-core on a post: a
+  // colony's first warning, not its perimeter.
+  "small-radar": {
+    kind: "small-radar",
+    name: "Small Radar",
+    build: { supplies: 20, warplate: 0, plasma: 0 },
+    feedPerFight: 1,
+    power: 0,
+    prey: { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 },
+    weapon: false,
+    minSize: null,
+    sight: "field",
+    capBonusFrac: 0,
+    refillMultOwn: 0,
+    refillMultLinked: 0,
+    // Grid (§12, PENCIL): SENSOR detection — 4,024 m, half the
+    // tower's eye (see ground-radar.ts SMALL_RADAR_EYE_M; the two
+    // numbers are one pencil written in two places, like the
+    // tower's 8,047 above).
+    rangeM: 4024,
+    cycleS: 0,
+    buildMinutes: 3,
+  },
+  // Wave 2 (§2.12): the protection-eater. It has NEVER killed anything
+  // — power 0, prey 0 — and what it DOES lives in resolveEmpField: a
+  // fed Graviton tears the strike's shield pool (and armor story)
+  // down by GRAVITON_TEAR_FRAC before the pool drinks turret fire.
+  // Heavy plasma appetite, as the book prices the dearest trick.
+  "graviton-turret": {
+    kind: "graviton-turret",
+    name: "Graviton Turret",
+    build: { supplies: 20, warplate: 10, plasma: 30 },
+    feedPerFight: 5,
+    power: 0,
+    prey: { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 },
+    weapon: false,
+    minSize: "bastion",
+    sight: "field",
+    capBonusFrac: 0,
+    refillMultOwn: 0,
+    refillMultLinked: 0,
+    // Grid (§12, PENCIL): POINT field — a 300 m working radius: the
+    // tear falls on the ground the projector guards, the dig point
+    // and its close approaches.
+    rangeM: 300,
+    cycleS: 0,
+    buildMinutes: 10,
+  },
+  // Wave 2 (Hans, Oct 26 2026): THE TREBUCHET — the top of the Defense
+  // Systems line (L5), a long-distance volley engine. ARCING siege:
+  // its shells fly the LONGEST range on the roster (rangeM) on the
+  // slowest cycle (cycleS), land through the LOCKED siege falloff —
+  // the task's ladder IS the ladder: 2m 100% / 5m 70% / 10m 50% /
+  // 15m 30% / 20m 10% / beyond 20m 0 (siegeFalloff, battle-scene-
+  // model) — priced in resolveTurretFire exactly like the Thunder's,
+  // under the same spotter rule (painted = on the position at 2 m,
+  // blind = pre-sighted threshold). Heaviest raw power on the bench
+  // BEFORE the falloff prices the shot. Build time stands at the top
+  // of the ≤10-minute ladder (§0 BUILD TIME ruling).
+  trebuchet: {
+    kind: "trebuchet",
+    name: "Trebuchet",
+    build: { supplies: 80, warplate: 20, plasma: 0 },
+    feedPerFight: 8,
+    power: 12,
+    prey: { bulwark: 1, reaver: 0.5, longeye: 0.9, thunder: 1, warden: 0.8 },
+    weapon: true,
+    minSize: "bastion",
+    sight: "arcing",
+    capBonusFrac: 0,
+    refillMultOwn: 0,
+    refillMultLinked: 0,
+    // Grid (§12, RULED — owner, Oct 27 2026 ~04:50 EDT): "how far
+    // can a trebuchet fire — 3 MI, that's three sections going
+    // across." 4,828 m: the longest gun on the roster, its disc
+    // (≈28 sections of ground) the largest field any piece fields.
+    // (A real trebuchet throws ~300 m; the owner's 3-mile gun
+    // outranks physics, and the roster knows it departs.)
+    rangeM: 4828,
+    // RATE (RULED — owner, Nov 2 2026): "a trebuchet only fires every
+    // 60 seconds, one time a minute." This roster constant is the ONE
+    // place the rate lives — the optics rail's countdown circle, the
+    // scene turret, and the feed cadence all read cycleS from here.
+    cycleS: 60,
+    buildMinutes: 10,
+  },
+  // The Beam Turret (owner, Nov 23 2026 — the kind written in so the
+  // stamped drawing has its slot). The beam family's standing law
+  // (Nov 22 2026): a CONTINUOUS ray from coils and a glowing lens —
+  // no barrel, no projectiles — that BURNS DEEPER the longer it
+  // holds on one target, and ABLATIVE armor is its counter (the
+  // armor table's beam pool eats the burn first; weapons.ts carries
+  // the kind's damage word "beam" so every strike prices it). DIRECT
+  // sight, like its medium sibling the Plasma Lance: it needs a
+  // line, and the line ends at its own section's horizon. Every
+  // number below is DERIVED from the sibling kinds' shape (the Lance
+  // is its base; the exotic premium rides the build bill and the
+  // ramp, not a fatter base) — pencils for the owner's strike, the
+  // kind's EXISTENCE is what is ruled.
+  "beam-turret": {
+    kind: "beam-turret",
+    name: "Beam Turret",
+    // DERIVED build: the dearest bill on the roster in dear
+    // materials — coils eat warplate, the lens eats plasma (the
+    // Lance's 30/10 grown to the heavy seat, supplies for the frame).
+    build: { supplies: 30, warplate: 25, plasma: 20 },
+    // DERIVED feed: it sips plasma the whole fight it burns in —
+    // under the Thresher's physical rockets (8), over the Lance (4).
+    feedPerFight: 6,
+    // DERIVED power: the Lance's 9 as the base burn BEFORE the hold
+    // ramp prices the sustained ray (BEAM_HOLD_FACTOR in the judge,
+    // beamRampFactor on the ground) — the ramp is its multiplier,
+    // exactly as the falloff is the siege guns'.
+    power: 9,
+    // DERIVED prey (§3 shape): it melts what it can hold — armor and
+    // siege whole (bulwark/thunder 1), Wardens near-whole under
+    // their shields (0.8); fast movers break the hold (reaver 0.4)
+    // and a lone spotter is a poor trade for the ray (longeye 0.5).
+    prey: { bulwark: 1, reaver: 0.4, longeye: 0.5, thunder: 1, warden: 0.8 },
+    weapon: true,
+    minSize: "bastion",
+    sight: "direct",
+    capBonusFrac: 0,
+    refillMultOwn: 0,
+    refillMultLinked: 0,
+    // Grid (§12, DERIVED): AREA — 1,609 m, one full mile, the Lance's
+    // own line: a beam needs a line, and lines end at the horizon
+    // of its own ground.
+    rangeM: 1609,
+    // CONTINUOUS: cycleS 0, the roster's own word for a piece with
+    // no cycle — the ray is either held or it is not. Its cadence
+    // story is the ramp (BEAM_RAMP_FULL_S), not a rate.
+    cycleS: 0,
+    // The build ladder's top rung (10) with the Trebuchet, the
+    // Radar Tower and the Graviton — the exotic takes the longest
+    // crane time on the roster.
+    buildMinutes: 10,
+  },
+};
+
+/** Pencil calibration (§2.10): a fed Targeting Array lifts every other
+ *  gun on its bunker by this factor — tighter aim, same falloff. */
+export const TARGETING_ARRAY_SHARPEN = 1.15;
+
+/** Pencil calibration (§2.12): a fed Graviton tears this fraction off
+ *  the strike's shield pool before the pool drinks turret fire. */
+export const GRAVITON_TEAR_FRAC = 0.5;
+
+/** DAMAGE DESIGNATION — THE TREBUCHET (owner, Nov 2 2026): center
+ *  damage 75 on the troop scale (0.75 normalized), splash radius
+ *  20 m, falling off inside it on the siege falloff
+ *  (battle-scene-model siegeFalloff — the trebuchet is the reference
+ *  siege gun; its curve does not change). A direct hit leaves a
+ *  full-health plain troop at 25: an area grinder, two shells kill.
+ *  Read by every scene that deals the shell's damage per body — the
+ *  ground (ground-fight turretShoot) and the battle scene (shell
+ *  detonation). The beachhead assault judge deals in aggregate
+ *  roster power, where the trebuchet's `power` remains its number;
+ *  this per-body designation does not convert into judge units. */
+export const TREBUCHET_SHELL_DAMAGE = 0.75;
+/** The trebuchet's splash radius — the siege falloff's own reach
+ *  (SIEGE_BLAST_R_M); the two are pinned equal in tests so the
+ *  designated radius and the curve can never drift apart. */
+export const TREBUCHET_SPLASH_R_M = 20;
+
+/** DAMAGE DESIGNATION — THE THRESHER (owner, Nov 2 2026): 15 per
+ *  rocket (0.15 normalized), FOUR rockets per salvo — "a chewer at
+ *  a good distance: a squad in the open bleeds a little every 45 s."
+ *  Dealt where rocket damage is computed per body (the ground's
+ *  arcing resolution, ground-fight turretShoot): the salvo lands as
+ *  one splash of 4 × 0.15 on the siege falloff rockets already use.
+ *  The salvo's LOOSE LOCK-ON (it tracks the moving squad loosely; a
+ *  lone man who bursts and cuts sharp sheds direct hits) is a
+ *  separate follow-on build, NOT part of this designation. The
+ *  battle scene fires its rocket turrets as a beam abstraction and
+ *  the beachhead judge deals in aggregate power — neither computes
+ *  per-rocket damage, so neither reads this yet. */
+export const THRESHER_DAMAGE_PER_ROCKET = 0.15;
+export const THRESHER_ROCKETS_PER_SALVO = 4;
+
+/** DAMAGE DESIGNATION — THE THUNDER TURRET (owner, Nov 2 2026:
+ *  "the thunder is good for 100"): center damage 100 on the troop
+ *  scale (1.00 normalized), stepping down its existing locked
+ *  falloff ladder (2 m 100% / 5 m 70% / 10 m 50% / 15 m 30% /
+ *  20 m 10% — battle-scene-model siegeFalloff, unchanged). A direct
+ *  hit kills any unshielded troop; Warden cover still saves. Dealt
+ *  where Thunder shell damage is computed per body (the ground's
+ *  arcing resolution). The battle scene fires its thunder turrets
+ *  as a beam abstraction and the judge deals in aggregate power —
+ *  neither computes a Thunder shell per body, so neither reads
+ *  this yet. With this, all four rail guns carry owner-designated
+ *  damage: Eye 250 · Thunder 100 · Trebuchet 75 · Thresher 15/rocket. */
+export const THUNDER_TURRET_SHELL_DAMAGE = 1.0;
+
+/** DAMAGE DESIGNATION — THE BEAM TURRET (Nov 23 2026; the numbers
+ *  are DERIVED pencils — struck from the family's shape, named for
+ *  the owner's grade; the mechanic itself is the Nov 22 2026 beam
+ *  family law: a continuous ray that burns deeper the longer it
+ *  holds). The ground judge (ground-fight.ts beamBurn) deals the
+ *  burn per second: BEAM_BURN_PER_SEC at the moment the ray lands,
+ *  deepening on beamRampFactor to BEAM_RAMP_MAX × over
+ *  BEAM_RAMP_FULL_S seconds of UNBROKEN hold on one target — the
+ *  target dying, leaving the line, or breaking sight ends the hold
+ *  and the next target starts cold at ×1. The base burn sits just
+ *  under the Plasma Lance's per-second price (its 0.72 shot every
+ *  4 s ≈ 0.18/s): the beam opens weaker than the Lance and ends
+ *  far hotter — that trade IS the piece. Ablative armor answers
+ *  it: the burn's word is "beam", so an ablative soak pool eats
+ *  the burn first (armor.ts), and a spent pool is gone until
+ *  repair — a held ray is exactly how a pool gets spent. */
+export const BEAM_BURN_PER_SEC = 0.12;
+/** The burn's deepest multiplier over a held ray (DERIVED). */
+export const BEAM_RAMP_MAX = 4;
+/** Seconds of unbroken hold to reach full depth (DERIVED). */
+export const BEAM_RAMP_FULL_S = 8;
+
+/** The held-ray multiplier at `holdS` seconds of unbroken hold:
+ *  ×1 at contact, deepening linearly to BEAM_RAMP_MAX at
+ *  BEAM_RAMP_FULL_S, flat past it. One curve, every judge: the
+ *  ground's per-second burn, the battle scene's packet, and (as
+ *  its fight-average) the assault judge's BEAM_HOLD_FACTOR. */
+export function beamRampFactor(holdS: number): number {
+  if (!(holdS > 0)) return 1;
+  const t = Math.min(holdS / BEAM_RAMP_FULL_S, 1);
+  return 1 + t * (BEAM_RAMP_MAX - 1);
+}
+
+/** The assault judge's price of a held ray (DERIVED): the ramp's
+ *  fight-average over a strike the beam can hold on — under the
+ *  curve's sustained midpoint (2.5), because assaults break holds
+ *  (the strike moves, screens, dies in pieces). The judge deals in
+ *  one contribution per fight; this is that contribution's ramp. */
+export const BEAM_HOLD_FACTOR = 2;
+
+export function isTurretKind(kind: string): kind is TurretKind {
+  return (TURRET_KINDS as readonly string[]).includes(kind);
+}
+
+/** The spec for an emplaced kit entry — null for kit that is not one
+ *  of the array's turrets (legacy seam entries like the tripod ride
+ *  the bunker as defenses but do not fight under this slice's law). */
+export function turretSpecOf(kit: EmplacedKit): TurretSpec | null {
+  return isTurretKind(kit.kind) ? TURRETS[kit.kind] : null;
+}
+
+export const SIZE_RANK: Record<BunkerSize, number> = { outpost: 1, bastion: 2, fortress: 3 };
+
+/** Mount state of a bunker's defenses against a size: how many of its
+ *  mounts the turret array has taken, and how many the size offers
+ *  (BEACHHEAD_CONFIG.mountsBySize — turrets.md §7 Q3 pencil). */
+export function turretMountState(size: BunkerSize, defenses: readonly EmplacedKit[]): { used: number; max: number } {
+  return {
+    used: defenses.filter((k) => turretSpecOf(k) !== null).length,
+    max: BEACHHEAD_CONFIG.mountsBySize[size],
+  };
+}
+
+/** Supply units stored at the bunker (0 for pre-slice saves). */
+export function bunkerDepot(b: Bunker): number {
+  return typeof b.depot === "number" && isFinite(b.depot) && b.depot > 0 ? b.depot : 0;
+}
+
+/** The bunker's depot cap: the size's base cap (beachhead-build slice
+ *  3 provisional) raised by every Supply Turret mounted on it —
+ *  +50% of base per turret (turrets.md §2.7: it raises its bunker's
+ *  depot cap). */
+export function depotCap(b: Bunker): number {
+  const base = BEACHHEAD_CONFIG.depotCapBySize[bunkerSize(b)];
+  const spec = TURRETS["supply-turret"];
+  // A WRECKED Supply Turret pumps nothing — the cap counts standing
+  // pumps only (turret death, Nov 3 2026).
+  const pumps = (b.emplaced ?? []).filter((k) => k.kind === "supply-turret" && !kitWrecked(k)).length;
+  return Math.round(base * (1 + spec.capBonusFrac * pumps));
+}
+
+export interface TurretFeedEntry {
+  kit: EmplacedKit;
+  spec: TurretSpec;
+  /** True when the depot, paying in emplacement order, covers this
+   *  turret's feed. THE SUPPLY LAW made readable: an entry with
+   *  fed=false is a gun that will stand silent in the next fight. */
+  fed: boolean;
+  /** TURRET DEATH (Nov 3 2026): this entry is a WRECK — it eats
+   *  nothing, fires nothing, and is not "silent for no feed"; it is
+   *  dead. It stays IN the plan (fed=false) so plan indexes keep
+   *  aligning with the emplaced list the bench renders. */
+  wrecked?: boolean;
+}
+
+/** The feed plan for a defenses list against a depot level: turrets
+ *  eat in emplacement order (the order they were bolted down), each
+ *  drawing its feedPerFight before the next is considered. Pure — the
+ *  judge resolves its fire from this same plan, so the sheet's chip
+ *  and the battle's debit can never disagree. */
+export function turretFeedPlanFor(defenses: readonly EmplacedKit[], depotUnits: number): TurretFeedEntry[] {
+  let remaining = depotUnits;
+  const out: TurretFeedEntry[] = [];
+  for (const kit of defenses) {
+    const spec = turretSpecOf(kit);
+    if (!spec) continue;
+    if (kitWrecked(kit)) {
+      // A wreck draws NO feed (the Ledger Rule: the depot read must
+      // not carry it as a live gun) — it rides the plan as a dead
+      // entry so indexes stay aligned with the emplaced list.
+      out.push({ kit, spec, fed: false, wrecked: true });
+      continue;
+    }
+    const fed = spec.feedPerFight <= remaining;
+    if (fed) remaining -= spec.feedPerFight;
+    out.push({ kit, spec, fed });
+  }
+  return out;
+}
+
+/** The bunker's own feed plan, against its live depot. */
+export function turretFeedPlan(b: Bunker): TurretFeedEntry[] {
+  return turretFeedPlanFor(b.emplaced ?? [], bunkerDepot(b));
+}
+
+// ---------------------------------------------------------------------------
+// PACK TURRETS AT THE JUDGE (owner, Nov 1 2026 — "go ahead and pour
+// them"). The break this closes: deployPack wrote the fielded record
+// and the turrets showed, built, stood, held a section and dismantled —
+// but nothing under src/game/war/ ever read that record, so a
+// pack-fielded turret NEVER FIRED in a beachhead battle while emplaced
+// kit fought on this same seam. There is ONE fire seam now: a live
+// fielded pack turret joins its bunker's array as kit and eats, fires,
+// paints, fields and stands silent under the exact rules emplaced kit
+// has always had. No second damage model, no second feed model.
+// ---------------------------------------------------------------------------
+
+/** A fielded turret-pack record as the judge reads it — the structural
+ *  shape of turret-packs.ts's FieldedTurret. That module imports this
+ *  one's catalog, so the judge takes the record structurally rather
+ *  than importing the pack ledger back. `spotId` is the bunker id for
+ *  a beachhead fielding (the deploy verb writes it so); section
+ *  fieldings name a section id and never match a bunker. */
+export interface FieldedTurretRecord {
+  /** The pack record's own id (turret-packs.ts FieldedTurret.id) —
+   *  destruction receipts name it; structural readers that never
+   *  destroy may omit it. */
+  id?: string;
+  kind: string;
+  spotId: string;
+  status: "building" | "live";
+  readyAt: number;
+  /** Hull, as a fraction — absent = whole (1.00, the shared turret
+   *  HP truth). TURRET DEATH (Nov 3 2026): hp01 <= 0 = wrecked — a
+   *  LIVE turret fires nothing, feeds nothing, and stands as a ruin
+   *  until cleared. COMMANDED BOMBARDMENT (§1E) is a writer; a
+   *  MID-BUILD placement it kills is removed by the caller instead —
+   *  destroyed, no pack back. */
+  hp01?: number;
+}
+
+/** The pack turrets standing LIVE on this bunker at `now`, as kit
+ *  entries on the bunker's own defense list — the shape the feed plan
+ *  and the fire resolver already read. Readiness mirrors the pack
+ *  model's own law (turretCanFire): status live and the build clock
+ *  run out. A pack turret still under construction is NOT here:
+ *  silent AND non-feeding while it builds, exactly as it is absent
+ *  from the section table — the pack model never lets a building
+ *  turret eat. */
+export function fieldedKitAt(
+  b: Bunker,
+  fielded: readonly FieldedTurretRecord[] | undefined,
+  now: number,
+): EmplacedKit[] {
+  if (!fielded) return [];
+  const out: EmplacedKit[] = [];
+  for (const t of fielded) {
+    if (t.spotId !== b.id) continue;
+    if (t.status !== "live" || t.readyAt > now) continue;
+    if (!isTurretKind(t.kind)) continue;
+    // A WRECKED pack turret does not join the array (turret death,
+    // Nov 3 2026): it stands on its spot as a ruin, not as a gun.
+    if (typeof t.hp01 === "number" && t.hp01 <= 0) continue;
+    out.push({ kind: t.kind, name: TURRETS[t.kind].name, hp01: t.hp01 });
+  }
+  return out;
+}
+
+/** THE ONE FEED PLAN with packs counted (Nov 1 2026): the bunker's
+ *  whole array — emplaced kit first (emplacement order), then its
+ *  live fielded pack turrets (deployment order) — eating from the
+ *  same depot in that order. The bench's chips and the judge's debit
+ *  read this same plan whenever a pack record is in hand, so they can
+ *  never disagree about whether a gun is fed. */
+export function turretFeedPlanCombined(
+  b: Bunker,
+  fielded: readonly FieldedTurretRecord[] | undefined,
+  now: number,
+): TurretFeedEntry[] {
+  return turretFeedPlanFor([...(b.emplaced ?? []), ...fieldedKitAt(b, fielded, now)], bunkerDepot(b));
+}
+
+export interface TurretFireResult {
+  /** Prey-weighted fixed-squad power joining the defense (Thunder
+   *  already priced through the locked falloff + the spotter rule). */
+  power: number;
+  /** Depot units the bunker's awake array ate: every fed turret with
+   *  an appetite pays for the fight it stood in — guns for their
+   *  fire, the EMP for holding its field, the Longeye Post for
+   *  running its mast. The Supply Turret's appetite is 0. */
+  debit: number;
+  /** Names of the gun turrets that fired (one entry per turret). */
+  fired: string[];
+  /** Names of the gun turrets that stood silent — no feed (THE
+   *  SUPPLY LAW). Supply Turrets never appear: they have no gun. */
+  silent: string[];
+  /** Slice 2: the bunker's siege was PAINTED this fight (a fed
+   *  Longeye Post, or longeye troops in the garrison) — the Thunder
+   *  fired at full effect. False when no Thunder fired at all. */
+  painted: boolean;
+  /** Slice 2: how many Thunder Turrets fired this fight. */
+  thunderFired: number;
+  /** Slice 2: a fed EMP Turret's field stood over the bunker for
+   *  this fight (resolveEmpField reads the consequences). */
+  empUp: boolean;
+  /** Slice 3: a fed Aegis Interceptor stood over the bunker for this
+   *  fight (resolveAegis reads the consequences). */
+  aegisUp: boolean;
+  /** Slice 3: a fed Flak Turret stood its sky watch for this fight.
+   *  This judge fields no air for it to answer (the §1C slice-3
+   *  note) — the flag is the watch's truth for the bench and the
+   *  tests; it changes no ground number. */
+  flakUp: boolean;
+  /** Wave 2: how many Trebuchets fired this fight (siege, priced
+   *  through the locked falloff under the spotter rule, like the
+   *  Thunder — the volley's arcs ride the same painted flag). */
+  trebuchetFired: number;
+  /** Wave 2: how many Rocket Turrets fired this fight (salvo siege,
+   *  same falloff + spotter pricing as the Thunder). */
+  rocketsFired: number;
+  /** The Beam Turret (Nov 23 2026): how many Beam Turrets held
+   *  their ray on the strike this fight — their power contribution
+   *  already carries BEAM_HOLD_FACTOR (the held ray's ramp, priced
+   *  as the fight-average the designation names). */
+  beamFired: number;
+  /** Wave 2: a fed Targeting Array sharpened the bunker's guns this
+   *  fight (their power carries TARGETING_ARRAY_SHARPEN). */
+  arrayUp: boolean;
+  /** Wave 2: a fed Radar Tower stood its watch (detection layer is a
+   *  recorded remainder — see the spec note). */
+  radarUp: boolean;
+  /** Wave 2: a fed Graviton Turret's field tore at the strike's
+   *  protection (resolveEmpField reads the consequence). */
+  gravitonUp: boolean;
+}
+
+/** THE SPOTTER RULE (turrets.md §2.3 pencil, §7 Q5 — built to the
+ *  pencil): siege fires at full effect only on a painted target.
+ *  The paint is a fed Longeye Post on the bunker, or longeye troops
+ *  standing in the garrison (a Longeye squad spots for its own
+ *  ground). One paint serves every Thunder on the bunker. The bench
+ *  and the judge read this same function — they cannot disagree. */
+export function siegePainted(plan: readonly TurretFeedEntry[], spotterLongeyes: number): boolean {
+  return spotterLongeyes > 0 || plan.some((e) => e.spec.kind === "longeye-post" && e.fed);
+}
+
+/** Where a Thunder shell lands, in meters from the strike's heart —
+ *  the distance the LOCKED falloff prices. Painted: on the position,
+ *  2 m (the ladder's full-effect ring). Blind: the pre-sighted point
+ *  at the bunker's threshold — a half-width out (BEACHHEAD_CONFIG
+ *  .bunkerWidthMBySize, the ground model's footprints). */
+export function thunderImpactMeters(b: Bunker, painted: boolean): number {
+  if (painted) return 2;
+  return BEACHHEAD_CONFIG.bunkerWidthMBySize[bunkerSize(b)] / 2;
+}
+
+/** Resolve the bunker's turret fire against an attacking force's
+ *  composition (assault judge, §5): each fed gun turret contributes
+ *  power × the prey-weighted share of the strike it faces — a
+ *  Chaingun across open infantry lands whole; across a Bulwark line
+ *  it lands as the glance the book promises. The Thunder's share is
+ *  further priced by the locked siege falloff at its impact
+ *  distance (the spotter rule decides the distance — blind siege
+ *  lands at the threshold, painted siege lands on the position).
+ *  Pure: the caller debits the depot, so a refused or re-read
+ *  resolution never double-eats. */
+export function resolveTurretFire(
+  b: Bunker,
+  atkCounts: Record<TroopType, number>,
+  fielded?: readonly FieldedTurretRecord[],
+  now: number = 0,
+): TurretFireResult {
+  const total = TROOP_TYPES.reduce((n, t) => n + (atkCounts[t] ?? 0), 0);
+  const out: TurretFireResult = { power: 0, debit: 0, fired: [], silent: [], painted: false, thunderFired: 0, empUp: false, aegisUp: false, flakUp: false, trebuchetFired: 0, rocketsFired: 0, beamFired: 0, arrayUp: false, radarUp: false, gravitonUp: false };
+  if (total <= 0) return out;
+  // ONE FIRE SEAM (Nov 1 2026): with the pack record in hand, the
+  // bunker's live fielded pack turrets stand in the same plan as its
+  // emplaced kit — same feed, same prey math, same silence. Without
+  // it, the plan is the emplaced plan exactly as it always was.
+  const plan = fielded ? turretFeedPlanCombined(b, fielded, now) : turretFeedPlan(b);
+  const painted = siegePainted(plan, forceCounts(b.garrison).longeye);
+  out.empUp = plan.some((e) => e.spec.kind === "emp-turret" && e.fed);
+  out.aegisUp = plan.some((e) => e.spec.kind === "aegis-interceptor" && e.fed);
+  out.flakUp = plan.some((e) => e.spec.kind === "flak-turret" && e.fed);
+  out.arrayUp = plan.some((e) => e.spec.kind === "targeting-array" && e.fed);
+  out.radarUp = plan.some((e) => e.spec.kind === "radar-tower" && e.fed);
+  out.gravitonUp = plan.some((e) => e.spec.kind === "graviton-turret" && e.fed);
+  for (const entry of plan) {
+    if (entry.wrecked) continue; // a ruin fires nothing — and it is not "silent for no feed"; it is dead
+    if (!entry.fed) {
+      // An unfed WEAPON reads as silence (slices 1–2: the firing
+      // guns; slice 3 adds the Aegis and the Flak — they shoot at
+      // shells and sky, and their silence is the same named event).
+      if (entry.spec.weapon) out.silent.push(entry.spec.name);
+      continue;
+    }
+    // THE SUPPLY LAW's ledger: an awake turret eats for the fight it
+    // stood in, gun or no gun (the Supply Turret's appetite is 0).
+    out.debit += entry.spec.feedPerFight;
+    if (entry.spec.power <= 0) continue; // Supply / EMP / Longeye / Flak / Aegis: no power against men
+    let factor = 0;
+    for (const t of TROOP_TYPES) factor += ((atkCounts[t] ?? 0) / total) * entry.spec.prey[t];
+    let power = entry.spec.power * factor;
+    // Siege class (ARCING): the Thunder, the Rocket salvo, and the
+    // Trebuchet volley all land through the LOCKED falloff at the
+    // spotter rule's impact distance — no private ladders (§5).
+    if (entry.spec.kind === "thunder-turret" || entry.spec.kind === "rocket-turret" || entry.spec.kind === "trebuchet") {
+      power *= siegeFalloff(thunderImpactMeters(b, painted));
+      if (entry.spec.kind === "thunder-turret") out.thunderFired += 1;
+      if (entry.spec.kind === "rocket-turret") out.rocketsFired += 1;
+      if (entry.spec.kind === "trebuchet") out.trebuchetFired += 1;
+      out.painted = painted;
+    }
+    // The Beam Turret (Nov 23 2026): no falloff and no spotter rule
+    // — a ray is priced by the HOLD: its contribution carries
+    // BEAM_HOLD_FACTOR, the ramp's fight-average (the designation
+    // block names the derivation). Direct fire: if the ray can be
+    // held on the strike at all, this is what a held burn is worth
+    // across the assault's exchanges.
+    if (entry.spec.kind === "beam-turret") {
+      power *= BEAM_HOLD_FACTOR;
+      out.beamFired += 1;
+    }
+    // The Targeting Array sharpens every gun but itself (§2.10).
+    if (out.arrayUp && entry.spec.kind !== "targeting-array") {
+      power *= TARGETING_ARRAY_SHARPEN;
+    }
+    out.power += power;
+    out.fired.push(entry.spec.name);
+  }
+  return out;
+}
+
+export interface EmpFieldResult {
+  /** A fed EMP Turret's field stood over the bunker for this fight. */
+  empUp: boolean;
+  /** The strike's warden shield pool, in judge power units
+   *  (wardens × BEACHHEAD_CONFIG.wardenShieldPerTroop, capped at
+   *  BEACHHEAD_CONFIG.wardenShieldPoolCap — the judge's shield math:
+   *  the pool derives from the covering Warden count). */
+  shieldPool: number;
+  /** Turret power the shield drank. A recharging shield (no EMP)
+   *  drinks the pool shieldRechargeCycles times over the assault's
+   *  exchanges; under the field it forms once and never re-forms. */
+  shieldSoak: number;
+  /** Turret power that reached the strike past its shield. */
+  landedTurretPower: number;
+  /** Attacker power lost to slowed energy cycles (EMP only; kinetic
+   *  power is never cut — §3: EMP is answered by kinetic). */
+  energyCut: number;
+  /** The strike's effective power after the cut. */
+  atkPowerEff: number;
+  /** Wave 2: a fed Graviton Turret tore at the strike's protection —
+   *  shieldPool above is already the TORN pool (see resolveEmpField). */
+  gravitonUp: boolean;
+}
+
+/** THE EMP FIELD + THE SHIELD LAYER (turrets.md §2.4, slice 2),
+ *  resolved against the bunker's turret fire and the strike force:
+ *  the strike's Warden shield — projected by its own wardens, the
+ *  judge's existing shield math — drinks the bunker's turret fire
+ *  before any of it lands on hulls, re-forming between exchanges
+ *  while its Wardens stand. A fed EMP field over the bunker stops
+ *  the re-forming (the shield spends once) and slows the strike's
+ *  energy-cycling power (weaponKindFor ≠ kinetic: warden emitters
+ *  and thunder siege cannons — the §7 Q1 pencil's line: systems
+ *  that cycle electronically; hulls, kinetics and legs, no). The
+ *  garrison's own troop power is never the field's prey — the EMP
+ *  kills nothing with a hull, and this layer touches only the
+ *  emplaced fire and the strike's cycling systems. Pure. */
+export function resolveEmpField(fire: TurretFireResult, strike: CommittedForce): EmpFieldResult {
+  const atkPower = forcePower(strike);
+  // The Graviton's tear (§2.12): a fed Graviton pulls the shield pool
+  // apart BEFORE it drinks — the pool that stands is what is left of
+  // the strike's protection. It kills nothing; it makes things killable.
+  const shieldPool = Math.min(
+    forceCounts(strike).warden *
+      BEACHHEAD_CONFIG.wardenShieldPerTroop *
+      (fire.gravitonUp ? 1 - GRAVITON_TEAR_FRAC : 1),
+    BEACHHEAD_CONFIG.wardenShieldPoolCap,
+  );
+  const cycles = fire.empUp ? 1 : BEACHHEAD_CONFIG.shieldRechargeCycles;
+  const shieldSoak = Math.min(fire.power, shieldPool * cycles);
+  let energyCut = 0;
+  if (fire.empUp) {
+    let energyPower = 0;
+    for (const p of strike.parts) {
+      if (weaponKindFor(p.type) === "kinetic") continue;
+      energyPower += p.count * supplyWeight(p.type) * tierPowerMult(p.tier);
+    }
+    energyCut = energyPower * BEACHHEAD_CONFIG.empEnergySlowFrac;
+  }
+  return {
+    empUp: fire.empUp,
+    gravitonUp: fire.gravitonUp,
+    shieldPool,
+    shieldSoak,
+    landedTurretPower: fire.power - shieldSoak,
+    energyCut,
+    atkPowerEff: atkPower - energyCut,
+  };
+}
+
+/** Group a fired/silent name list for a battle note: "Chaingun
+ *  Turret" / "Chaingun Turret ×2" / "Chaingun Turret and Plasma
+ *  Lance". */
+function nameList(names: string[]): string {
+  const counts = new Map<string, number>();
+  for (const n of names) counts.set(n, (counts.get(n) ?? 0) + 1);
+  const parts = [...counts.entries()].map(([n, c]) => (c > 1 ? `${n} ×${c}` : n));
+  if (parts.length <= 1) return parts.join("");
+  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
+/** Assault-note number voice: whole numbers print plain; fractions
+ *  (the shield layer's arithmetic) print to one decimal. */
+function noteNum(n: number): string {
+  return Number.isInteger(n) ? String(n) : n.toFixed(1);
+}
+
+/** The turret sentence of an assault note — empty when the bunker
+ *  fields no gun turrets, so turretless fights read exactly as they
+ *  always have. Slice 2: a fired Thunder names its sight — painted
+ *  (full effect) or blind (pre-sighted points only). */
+function turretFireNote(fire: TurretFireResult): string {
+  let s = "";
+  if (fire.fired.length > 0) s += ` The bunker's ${nameList(fire.fired)} fired on depot feed (−${fire.debit}).`;
+  if (fire.silent.length > 0) s += ` Its ${nameList(fire.silent)} stood silent — no feed in the depot.`;
+  if (fire.thunderFired > 0) {
+    s += fire.painted
+      ? " The Thunder fire fell on a painted target — full effect."
+      : " The Thunder fire fell blind — pre-sighted points only.";
+  }
+  if (fire.trebuchetFired > 0) {
+    s += fire.painted
+      ? " The Trebuchet volleys arced onto a painted target — full effect."
+      : " The Trebuchet volleys fell blind — pre-sighted points only.";
+  }
+  if (fire.rocketsFired > 0) {
+    s += " Rocket salvos blanketed the approach.";
+  }
+  if (fire.beamFired > 0) {
+    s += " The Beam Turret's ray held on the strike and burned deeper the longer it held.";
+  }
+  return s;
+}
+
+/** The slice-2 field sentences of an assault note: the strike's
+ *  shield drinking turret fire (and, under a fed EMP, never
+ *  re-forming), and the field slowing the strike's energy cycles.
+ *  Empty whenever neither happened, so fights the field never
+ *  touched read exactly as they always have. */
+function empFieldNote(emp: EmpFieldResult): string {
+  let s = "";
+  if (emp.shieldSoak > 0) {
+    s += ` The strike's Warden shield drank ${noteNum(emp.shieldSoak)} of the turret fire`;
+    s += emp.empUp ? ", and under the EMP field it never re-formed." : ".";
+  }
+  if (emp.empUp && emp.energyCut > 0) {
+    s += ` The EMP field slowed the strike's energy cycles (−${noteNum(emp.energyCut)} power).`;
+  }
+  if (emp.gravitonUp && emp.shieldPool > 0) {
+    s += " The Graviton field tore at the strike's protection — shields pulled apart before they drank.";
+  }
+  return s;
+}
+
+export interface AegisResult {
+  /** A fed Aegis Interceptor stood over the bunker for this fight. */
+  aegisUp: boolean;
+  /** Siege power aimed at the bunker, in judge power units: the
+   *  strike's thunder-troop power (the siege class this judge
+   *  fields), scaled by the EMP layer's cut when a field stood —
+   *  the Aegis answers the shells that actually flew. */
+  siegePower: number;
+  /** Siege power destroyed in the air — the answered fraction,
+   *  under the attrition governor's per-fight cap (§5). Whatever
+   *  the strike brought past the cap lands at full effect:
+   *  saturation is the umbrella's named death (§2.6/§3). */
+  intercepted: number;
+  /** The strike's effective power after interception. */
+  atkPowerEff: number;
+}
+
+/** THE AEGIS UMBRELLA (turrets.md §2.6, slice 3), resolved against
+ *  the strike AFTER the EMP/shield layer: a fed Aegis Interceptor on
+ *  the bunker shoots down a fraction of the incoming SIEGE fire —
+ *  here, the strike's thunder power (siege is the only shell fire
+ *  this judge throws at a bunker; the §2.9 rocket duel plugs into
+ *  this same function when rockets exist). The fraction is capped
+ *  (aegisInterceptFrac — never a wall), and the whole interception
+ *  is capped again by the attrition governor (aegisGovernorCap —
+ *  nobody is deleted at once, §5), so a strike sized past the cap
+ *  leaks at honest cost. The Aegis kills no shooter and adds no
+ *  defensive power: intercepted power simply never lands. Pure:
+ *  reads the feed plan's fed flag off the fire result, like
+ *  resolveEmpField. */
+export function resolveAegis(fire: TurretFireResult, strike: CommittedForce, atkPowerIn: number): AegisResult {
+  let siegeRaw = 0;
+  for (const p of strike.parts) {
+    if (p.type !== "thunder") continue;
+    siegeRaw += p.count * supplyWeight(p.type) * tierPowerMult(p.tier);
+  }
+  // The EMP layer may already have slowed the strike's cycles; the
+  // siege component scales with the whole (the siege cannons cycle
+  // electronically like every energy system — §7 Q1's pencil line).
+  const atkRaw = forcePower(strike);
+  const siegePower = atkRaw > 0 ? siegeRaw * (atkPowerIn / atkRaw) : 0;
+  const intercepted = fire.aegisUp
+    ? Math.min(siegePower * BEACHHEAD_CONFIG.aegisInterceptFrac, BEACHHEAD_CONFIG.aegisGovernorCap, atkPowerIn)
+    : 0;
+  return { aegisUp: fire.aegisUp, siegePower, intercepted, atkPowerEff: atkPowerIn - intercepted };
+}
+
+/** The slice-3 sentence of an assault note: the umbrella answering
+ *  siege fire. Empty whenever nothing was intercepted, so fights
+ *  the Aegis never touched read exactly as they always have. (A fed
+ *  Flak adds no sentence at this seam: it answered nothing in a
+ *  ground fight — its watch is the bench chip's truth, §2.5.) */
+function aegisNote(aegis: AegisResult): string {
+  if (aegis.intercepted <= 0) return "";
+  return ` The bunker's Aegis answered the siege fire — ${noteNum(aegis.intercepted)} of it never landed.`;
+}
+
+/** TURRET DEATH — THE SIEGE TOLL (owner, Nov 3 2026): apply siege
+ *  hull damage, in the shared hp01 units, to every STANDING gun on
+ *  the bunker — emplaced kit and its live fielded pack turrets
+ *  alike — and return the names of the guns this toll WRECKED (hull
+ *  reached zero). Mutates the bunker and, for packs, the fielded
+ *  records handed in (their caller owns persistence). Guns already
+ *  wrecked are not tolled again; a wreck is a wreck. */
+export function applySiegeTollToGuns(
+  b: Bunker,
+  fielded: readonly FieldedTurretRecord[] | undefined,
+  now: number,
+  dmg01: number,
+): string[] {
+  const downed: string[] = [];
+  for (const kit of b.emplaced ?? []) {
+    const before = kitHp01(kit);
+    if (before <= 0) continue;
+    const after = Math.max(0, before - dmg01);
+    kit.hp01 = after;
+    if (after <= 0) downed.push(kit.name);
+  }
+  if (fielded) {
+    for (const t of fielded) {
+      if (t.spotId !== b.id || t.status !== "live" || t.readyAt > now) continue;
+      if (!isTurretKind(t.kind)) continue;
+      const before = typeof t.hp01 === "number" ? Math.min(1, Math.max(0, t.hp01)) : 1;
+      if (before <= 0) continue;
+      const after = Math.max(0, before - dmg01);
+      t.hp01 = after;
+      if (after <= 0) downed.push(TURRETS[t.kind].name);
+    }
+  }
+  return downed;
 }
 
 export interface BeachheadSector {
@@ -237,20 +1835,268 @@ export interface BeachheadSector {
   bunkerIds: string[];
 }
 
+/** Layout geometry version. v1 = the three depth lines (retired —
+ *  bunkers clumped on shared lines, unreadable at fit zoom). v2 = the
+ *  spread node grid (owner, Oct 20 2026). Stored beachheads carrying an
+ *  older stamp are re-laid in place by ensureBeachheads/relayoutBeachhead
+ *  — positions only; garrisons, controllers and conversions never move. */
+export const BEACHHEAD_LAYOUT_V = 2;
+
+// ============================================================================
+// §1B COLUMNS (slice 2, design/beachhead-build.md — Oct 22 2026 ruling 3).
+// Garrison-family orders no longer land instantly: the drawn force MARCHES
+// as a column from the owner's nearest held bunker (or the rear staging
+// edge) and resolves on arrival in advanceBeachhead. Assault / relieve /
+// withdraw keep phase-1 timing this slice (recorded seam).
+// ============================================================================
+
+/** Which garrison path a column fulfills on arrival — captured at launch
+ *  from the same branch logic garrisonBunker validates against:
+ *  `occupy` (empty position), `reinforce` (own garrison), `reenter`
+ *  (defender into own conversion), `restock` (defenderForce merge),
+ *  `crew` (taker's crew merge). */
+export type ColumnIntent = "occupy" | "reinforce" | "reenter" | "restock" | "crew";
+
+/** A force on the road. The bodies were drawn from the home roster at
+ *  launch (the dedication is unchanged — they are gone from home while
+ *  they march); `parts` are the column's real bodies, resolved by the
+ *  arrival ladder in advanceBeachhead. */
+export interface BeachheadColumn {
+  id: string; // `col-<beachheadId>-<seq>`
+  owner: ControllerRef;
+  parts: ForcePart[];
+  toBunkerId: string;
+  intent: ColumnIntent;
+  /** Origin on the field (normalized x/y): the owner's nearest held
+   *  bunker, or the rear staging point (destination.x, 1.08). */
+  fromX: number;
+  fromY: number;
+  departAt: number;
+  arriveAt: number;
+}
+
+/** GT2 Piece 3 — a column's march progress 0..1 at `now`: 0 at depart,
+ *  1 at arrive. The column's bodies exist ONLY in the column until
+ *  advanceBeachhead resolves the arrival — a reinforcement that has
+ *  not arrived is not in any garrison and does not fight. */
+export function columnProgress01(col: BeachheadColumn, now: number): number {
+  const span = col.arriveAt - col.departAt;
+  if (span <= 0) return now >= col.arriveAt ? 1 : 0;
+  return Math.max(0, Math.min(1, (now - col.departAt) / span));
+}
+
+/** GT2 Piece 3 — where the column STANDS at `now`, interpolated along
+ *  its road from origin to destination at constant march speed (the
+ *  travel law: distance is the clock, so position is time made
+ *  visible). Pure. */
+export function columnPositionAt(
+  col: BeachheadColumn,
+  dest: { x: number; y: number },
+  now: number,
+): { x: number; y: number } {
+  const k = columnProgress01(col, now);
+  return { x: col.fromX + (dest.x - col.fromX) * k, y: col.fromY + (dest.y - col.fromY) * k };
+}
+
 export interface Beachhead {
   id: string; // `bh-<seq>`
   /** Display name (beachhead-names.ts owns the naming honors; phase 1
    *  seeds the generic phonetic form). */
   name: string;
+  /** Layout geometry stamp (BEACHHEAD_LAYOUT_V). Absent = v1. */
+  layoutV?: number;
+  /** THE SITE BUILD (Nov 7 2026): bare ground — NO bunkers stand here
+   *  and none are invented: a resource site's section record carries
+   *  this so buildGroundScene stands the command post alone instead
+   *  of falling back to the demo layout. Absent = a war front. */
+  bareGround?: boolean;
   /** The world this front sits ON — the defending world. Attackers carry
    *  their own home worldId in their ControllerRef (§5). */
   worldId: string;
   /** The designed layout (§3) — data: sectors of fixed positions. */
   sectors: BeachheadSector[];
   bunkers: Bunker[];
+  /** Slice 2: columns on the road on this beachhead (ruling 3). */
+  columns: BeachheadColumn[];
+  /** Slice 2: monotonic column id sequence for this beachhead. */
+  columnSeq: number;
   createdAt: number;
   /** Monotonic stamp for the advance loop's per-bunker tick bookkeeping. */
   lastAdvanceAt: number;
+  /** GT2 Piece 4d: the open raze window, once a breakthrough opens it.
+   *  Absent/null = no window. Optional: pre-GT2 saves carry none. */
+  raze?: RazeState | null;
+  /** ORDNANCE IN FLIGHT (owner, Nov 2 2026: a heavy shell must be
+   *  SEEN in flight — "we should be able to track that baby"): the
+   *  judge's live shell records, written at the moment siege fire is
+   *  dealt (the arrival toll, and — Nov 3 2026 — every COMMANDED
+   *  BOMBARDMENT shell, §1E: cross-bunker fire is on the record from
+   *  the moment it is ordered, so the defender's sky is never a
+   *  silent one). Optional: older saves carry none. Pruned by the
+   *  advance; the tactical map draws from this list and nothing
+   *  else — no record, no shell. */
+  ordnance?: OrdnanceEvent[];
+  /** Slice 3 (Nov 26 2026): PLACED supply lines on this front
+   *  (§1F) — visible, placeable hauls between held bunkers.
+   *  Optional: pre-slice saves carry none; read through
+   *  supplyLinesOf(). */
+  supplyLines?: SupplyLine[];
+  /** Slice 3: monotonic supply-line id sequence for this beachhead. */
+  lineSeq?: number;
+  /** §1G (Nov 26 2026): monotonic player-built bunker id sequence.
+   *  Optional: pre-slice saves carry none; placeBunker derives it
+   *  from the standing bunkers on first use. */
+  bunkerSeq?: number;
+}
+
+/** One shell in the air, as the judge dealt it: real launch point,
+ *  real target, real fire moment; the landing moment is the flight
+ *  pencil below. The map interpolates the track between these facts
+ *  and labels it as exactly that — an interpolation of a real shot. */
+export interface OrdnanceEvent {
+  id: string;
+  /** The firing piece: a turret kind, or "thunder" for thunder troops. */
+  kind: TurretKind | "thunder";
+  fromBunkerId: string;
+  toBunkerId: string;
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  firedAt: number;
+  landAt: number;
+}
+
+/** PENCIL (owner's grade pending): a heavy shell's mean speed over
+ *  its arc, m/s — the flight clock the map's track runs on. A 3-mile
+ *  trebuchet-class shot would ride ~28 s at this speed; the toll's
+ *  sub-mile shots ride 3–6 s. */
+export const ORDNANCE_MEAN_SPEED_MPS = 170;
+
+/** The flight window for a shot of `distM` meters (pencil above). */
+export function ordnanceFlightMs(distM: number): number {
+  return Math.round(Math.min(30_000, Math.max(2_500, (distM / ORDNANCE_MEAN_SPEED_MPS) * 1000)));
+}
+
+/** True distance in meters between two bunker points, on the same
+ *  grid the tactical law uses (sectors × section across, one section
+ *  deep). Inlined — beachhead-tactical.ts imports this module. */
+export function bunkerDistanceM(bh: Beachhead, a: Bunker, b: Bunker): number {
+  const spanX = Math.max(1, bh.sectors.length) * 1609.34;
+  return Math.hypot((a.x - b.x) * spanX, (a.y - b.y) * 1609.34);
+}
+
+let ordnanceSeq = 0;
+
+/** Record one shell in the air. Caps the list (a barrage reads as
+ *  its last two dozen shots) and drops landed history past a
+ *  minute — the record is a live sky, not an archive. */
+export function recordOrdnance(
+  bh: Beachhead,
+  kind: OrdnanceEvent["kind"],
+  from: Bunker,
+  to: Bunker,
+  now: number,
+): OrdnanceEvent {
+  if (!Array.isArray(bh.ordnance)) bh.ordnance = [];
+  bh.ordnance = bh.ordnance.filter((o) => o.landAt > now - 60_000);
+  const ev: OrdnanceEvent = {
+    id: `ord-${now}-${++ordnanceSeq}`,
+    kind,
+    fromBunkerId: from.id,
+    toBunkerId: to.id,
+    fromX: from.x,
+    fromY: from.y,
+    toX: to.x,
+    toY: to.y,
+    firedAt: now,
+    landAt: now + ordnanceFlightMs(bunkerDistanceM(bh, from, to)),
+  };
+  bh.ordnance.push(ev);
+  if (bh.ordnance.length > 24) bh.ordnance = bh.ordnance.slice(-24);
+  return ev;
+}
+
+// ============================================================================
+// §1D BREAKTHROUGH + THE RAZE WINDOW (GT2 Piece 4d — Oct 21 2026 ruling,
+// design/beachhead.md "The breakthrough objective" + "The raze window").
+//
+// A beachhead assault is won by BREAKTHROUGH, and nothing else:
+//   • NOT most-territory — holding half the bunkers wins nothing.
+//   • NOT sustain/hold — sitting on a line wins nothing.
+//   • The attacker must bust through the line and REACH THE OTHER
+//     SIDE: in this layout's terms, a foreign (invading) controller
+//     holding SOLID garrisons — real bodies, conversion finished — in
+//     ALL THREE depth bands at once: shore, mid, and rear. A through-
+//     line. A converting bunker does not count: the ground is not
+//     theirs until it goes solid (§4A).
+//   • There is NO time limit on the fight itself.
+// Breaking through opens the 48-HOUR RAZE WINDOW: the attacker may
+// raze and work the planet, until the window ends — ended by the
+// planet's Oracle, who turns the raiders back ("be gone with you").
+// The expulsion is the expiry: at expiresAt the window closes and the
+// raze state clears. What a raze YIELDS (spoils, the planet's reverb
+// drop) is ruled-but-unbuilt tuning (design §"War goes in the Books")
+// — recorded as a remainder, not invented here. Cross-server state
+// (whose world, real foreign rosters) rides the existing ControllerRef
+// worldId seam; nothing here assumes a second server exists.
+// ============================================================================
+
+export interface RazeState {
+  /** The invader who broke through. */
+  by: ControllerRef;
+  openedAt: number;
+  /** openedAt + BEACHHEAD_CONFIG.razeWindowMs (48 h). */
+  expiresAt: number;
+  /** The rear bunker whose solid garrison completed the through-line. */
+  bunkerId: string;
+}
+
+/** The depth bands where `actor` holds a SOLID garrison (bodies in a
+ *  held bunker — conversions in progress never count). */
+export function heldDepths(bh: Beachhead, actor: ControllerRef): Set<BeachheadDepth> {
+  const out = new Set<BeachheadDepth>();
+  for (const b of bh.bunkers) {
+    if (b.garrison && !b.conversion && sameController(b.garrison.owner, actor)) out.add(b.depth);
+  }
+  return out;
+}
+
+/** True when `actor` — a FOREIGN controller on this beachhead's world —
+ *  holds a through-line: solid garrisons in shore + mid + rear at once.
+ *  The home world's own forces can never "break through" their own
+ *  beachhead; holding your own line is defense, not victory. */
+export function detectBreakthrough(bh: Beachhead, actor: ControllerRef): boolean {
+  if (actor.worldId === bh.worldId) return false;
+  const held = heldDepths(bh, actor);
+  return held.has("shore") && held.has("mid") && held.has("rear");
+}
+
+/** The ONLY victory read for a beachhead (Piece 4d): won ⟺ breakthrough
+ *  (a through-line now, or a raze window this actor opened). Territory
+ *  share is reported for the wide view but NEVER decides the win. */
+export function beachheadVictory(
+  bh: Beachhead,
+  actor: ControllerRef,
+  now: number,
+): { won: boolean; via: "breakthrough" | null; heldBunkers: number; totalBunkers: number } {
+  const heldBunkers = bh.bunkers.filter(
+    (b) => b.garrison && !b.conversion && sameController(b.garrison.owner, actor),
+  ).length;
+  const won =
+    detectBreakthrough(bh, actor) ||
+    (!!bh.raze && sameController(bh.raze.by, actor) && now < bh.raze.expiresAt);
+  return { won, via: won ? "breakthrough" : null, heldBunkers, totalBunkers: bh.bunkers.length };
+}
+
+/** The raze window as it stands at `now` — null when none is open. */
+export function activeRaze(bh: Beachhead, now: number): RazeState | null {
+  return bh.raze && now < bh.raze.expiresAt ? bh.raze : null;
+}
+
+export function razeRemainingMs(bh: Beachhead, now: number): number {
+  const r = activeRaze(bh, now);
+  return r ? Math.max(0, r.expiresAt - now) : 0;
 }
 
 /** The at-a-glance control state the wide view renders (§1 / §8 Q11 —
@@ -291,17 +2137,24 @@ function hash01(key: string): number {
 
 /**
  * Generate a beachhead layout: `totalBunkers` fixed positions in sectors
- * of BEACHHEAD_CONFIG.sectorSize along a shore, each sector spread over
- * the depth rows by depthShare. Positions are normalized (x 0..1 across
- * the whole front, y by depth row with deterministic jitter).
- * SEAM (Q9): the row structure is the phase-1 default geometry — Hans's
- * layout ruling replaces the generator's shape, not its contract.
+ * of BEACHHEAD_CONFIG.sectorSize along a shore. Positions are normalized
+ * (x 0..1 across the whole front, y depth 0..1).
+ *
+ * GEOMETRY (owner ruling, Oct 20 2026 — replaces the v1 three-line
+ * layout, which packed half of every sector onto one shore line and
+ * read as an unreadable clump at fit zoom): each sector is a NODE GRID,
+ * the circuit map's layout language — layoutCols columns × as many rows
+ * as the sector needs, one bunker per cell, deterministic jitter inside
+ * the cell so the grid breathes without ever letting two bunkers share
+ * ground. A bunker's depth band reads off its grid row: the shore rows
+ * are "shore", the deep row is "rear", everything between is "mid" —
+ * every full sector still fields all three depths behind its shore.
  */
 export function generateBeachheadLayout(
   beachheadId: string,
   totalBunkers: number,
 ): { sectors: BeachheadSector[]; bunkers: Bunker[] } {
-  const { sectorSize, depthRows, depthShare } = BEACHHEAD_CONFIG;
+  const { sectorSize, depthRows, layoutCols } = BEACHHEAD_CONFIG;
   const total = Math.max(1, Math.trunc(totalBunkers));
   const sectorCount = Math.ceil(total / sectorSize);
   const sectors: BeachheadSector[] = [];
@@ -315,30 +2168,29 @@ export function generateBeachheadLayout(
       bunkerIds: [],
     };
     const inSector = Math.min(sectorSize, total - s * sectorSize);
+    const rows = Math.max(1, Math.ceil(inSector / layoutCols));
     for (let i = 0; i < inSector; i++, n++) {
-      // Depth assignment by share, interleaved so every stretch of shore
-      // has its depth behind it: cumulative-share walk over the sector.
-      const frac = (i + 0.5) / inSector;
-      let row = depthRows.length - 1;
-      let acc = 0;
-      for (let r = 0; r < depthRows.length; r++) {
-        acc += depthShare[r];
-        if (frac <= acc) { row = r; break; }
-      }
-      const depth = depthRows[row];
-      // x: even spread within the sector's band + deterministic jitter.
-      const bandX = (s + (i + 0.5) / inSector) / sectorCount;
-      const jitter = (hash01(`${beachheadId}:${n}:x`) - 0.5) * (0.6 / total);
-      const x = Math.min(0.999, Math.max(0.001, bandX + jitter));
-      // y: the depth row's band + jitter (shore 0 → rear 1).
-      const yBase = row / (depthRows.length - 1);
-      const y = Math.min(0.99, Math.max(0.01, yBase + (hash01(`${beachheadId}:${n}:y`) - 0.5) * 0.18));
+      const col = i % layoutCols;
+      const rowIdx = Math.floor(i / layoutCols);
+      // Depth off the grid row: first rows hold the shore, the last row
+      // is the rear, the middle is the mid line. A one-row sector is all
+      // shore; a two-row sector is shore + rear.
+      const rowFrac = rows === 1 ? 0 : rowIdx / (rows - 1);
+      const depth = rowFrac < 0.3 ? depthRows[0] : rowFrac > 0.85 ? depthRows[2] : depthRows[1];
+      // Cell center + deterministic jitter (±28% of the cell, so cells
+      // can never bleed into each other — separation is structural).
+      const jx = (hash01(`${beachheadId}:${n}:x`) - 0.5) * 0.56;
+      const jy = (hash01(`${beachheadId}:${n}:y`) - 0.5) * 0.56;
+      const fx = (col + 0.5) / layoutCols + jx / layoutCols;
+      const x = Math.min(0.999, Math.max(0.001, (s + fx) / sectorCount));
+      const y = Math.min(0.98, Math.max(0.02, (rowIdx + 0.5) / rows + jy / rows));
       const bunker: Bunker = {
         id: `bk-${beachheadId}-${n}`,
         sectorId: sector.id,
         x,
         y,
         depth,
+        size: deriveBunkerSize(`bk-${beachheadId}-${n}`, depth),
         controller: null,
         garrison: null,
         conversion: null,
@@ -349,6 +2201,31 @@ export function generateBeachheadLayout(
     sectors.push(sector);
   }
   return { sectors, bunkers };
+}
+
+/**
+ * Re-lay an existing beachhead's POSITIONS onto the current geometry
+ * (BEACHHEAD_LAYOUT_V) without touching anything that happened on the
+ * ground: bunkers are matched by id, and only x / y / depth / sectorId
+ * are re-stamped. Garrisons, controllers and conversions stay exactly
+ * where the war put them — the map is redrawn, the war is not.
+ */
+export function relayoutBeachhead(bh: Beachhead): void {
+  if (bh.bunkers.length === 0) {
+    bh.layoutV = BEACHHEAD_LAYOUT_V;
+    return;
+  }
+  const fresh = generateBeachheadLayout(bh.id, bh.bunkers.length);
+  const byId = new Map(fresh.bunkers.map((b) => [b.id, b]));
+  for (const b of bh.bunkers) {
+    const f = byId.get(b.id);
+    if (!f) continue;
+    b.x = f.x;
+    b.y = f.y;
+    b.depth = f.depth;
+    b.sectorId = f.sectorId;
+  }
+  bh.layoutV = BEACHHEAD_LAYOUT_V;
 }
 
 /**
@@ -381,8 +2258,11 @@ export function seedFirstStripBeachhead(args: {
     id: args.id,
     name: args.name,
     worldId: args.worldId,
+    layoutV: BEACHHEAD_LAYOUT_V,
     sectors,
     bunkers,
+    columns: [],
+    columnSeq: 0,
     createdAt: args.now,
     lastAdvanceAt: args.now,
   };
@@ -486,6 +2366,29 @@ function tollForce(force: CommittedForce, frac: number): CommittedForce {
   return { ...force, parts };
 }
 
+/**
+ * Split a force at a headcount cap: the first `cap` bodies (in parts
+ * order) are kept; the excess — trimmed from the END of the parts list,
+ * last-in-first-out by part order — becomes the overflow. Deterministic:
+ * parts are ordered by type, then tier (drawForce's sort), so the same
+ * force always sheds the same bodies.
+ */
+function splitForceAt(force: CommittedForce, cap: number): { kept: CommittedForce; overflow: CommittedForce } {
+  const keptParts: ForcePart[] = [];
+  const overflowParts: ForcePart[] = [];
+  let room = Math.max(0, cap);
+  for (const p of force.parts) {
+    const keep = Math.min(p.count, room);
+    if (keep > 0) keptParts.push({ ...p, count: keep });
+    if (p.count - keep > 0) overflowParts.push({ ...p, count: p.count - keep });
+    room -= keep;
+  }
+  return {
+    kept: { ...force, parts: keptParts },
+    overflow: { ...force, parts: overflowParts },
+  };
+}
+
 /** BATTLES_CONFIG's published casualty curve, mirrored for the assault
  *  seam: winner pays win-frac (falls with the gap), loser pays lose-frac
  *  (rises with it), a standoff bleeds both at the standoff fraction. */
@@ -510,22 +2413,123 @@ export interface BeachheadOrderResult {
   error?: string;
   /** What happened, in the war layer's voice — the caller logs it. */
   note?: string;
+  /** COMPENSATION (owner Nov 26 2026): the assault's judged fight
+   *  facts — set by assaultBunker only, so the caller can run the
+   *  loss-compensation judge on the actor's real losses
+   *  (war/compensation.ts, war-theater door). */
+  fight?: { attackerLosses: number; defenderLosses: number; targetOwner: ControllerRef };
 }
 
 function findBunker(bh: Beachhead, bunkerId: string): Bunker | undefined {
   return bh.bunkers.find((b) => b.id === bunkerId);
 }
 
+/** Headcount an order asks to put inside (the cleaned request). */
+function requestedTotal(counts: TroopCounts): number {
+  const clean = cleanCounts(counts);
+  return TROOP_TYPES.reduce((n, t) => n + clean[t], 0);
+}
+
+/**
+ * Slice 1 capacity law: an order is refused when its RESULTING inside
+ * total exceeds the bunker's capacity — with GRANDFATHERING: a force
+ * already over capacity when the law landed (phase-1 saves) may shrink
+ * or hold, never grow, so refusal requires resulting > capacity AND
+ * resulting > the total currently inside. Checked BEFORE any draw, so a
+ * refused order mutates nothing. The refusal is one plain line naming
+ * the size, the capacity, and the number the order would put inside.
+ */
+function capacityRefusal(b: Bunker, resulting: number, currentInside: number): string | null {
+  const cap = bunkerCapacity(b);
+  if (resulting > cap && resulting > currentInside) {
+    return `That ${bunkerSize(b)} bunker holds ${cap} — this order would put ${resulting} inside.`;
+  }
+  return null;
+}
+
+/**
+ * Slice 2: a column's origin — the owner's nearest HELD bunker on this
+ * beachhead (XY distance over bunker x/y), EXCLUDING the destination
+ * itself. Only a garrison counts as an origin (a held conversion does
+ * not feed the line). With no held bunker to march from, the column
+ * forms up at the rear staging point behind the field (destination.x,
+ * 1.08 — off the rear edge).
+ */
+function columnOrigin(bh: Beachhead, actor: ControllerRef, dest: Bunker): { x: number; y: number } {
+  let best: Bunker | null = null;
+  let bestDist = Infinity;
+  for (const b of bh.bunkers) {
+    if (b.id === dest.id) continue;
+    if (!b.garrison || !sameController(b.garrison.owner, actor)) continue;
+    const d = Math.hypot(b.x - dest.x, b.y - dest.y);
+    if (d < bestDist) {
+      bestDist = d;
+      best = b;
+    }
+  }
+  return best ? { x: best.x, y: best.y } : { x: dest.x, y: 1.08 };
+}
+
+/** Slice 2: march time for a column — distance is the clock (Oct 19
+ *  law): XY distance × columnMsPerUnit, floored at columnMinMs. */
+function columnTravelMs(fromX: number, fromY: number, dest: Bunker): number {
+  const dist = Math.hypot(dest.x - fromX, dest.y - fromY);
+  return Math.max(BEACHHEAD_CONFIG.columnMinMs, dist * BEACHHEAD_CONFIG.columnMsPerUnit);
+}
+
+/**
+ * Slice 2: LAUNCH a drawn force as a column (the garrison family's new
+ * landing). The bodies are already out of the home roster (drawForce);
+ * they ride the beachhead until advanceBeachhead resolves the arrival.
+ * The note is the launch receipt the API logs and players read.
+ */
+function launchColumn(
+  bh: Beachhead,
+  dest: Bunker,
+  drawn: CommittedForce,
+  intent: ColumnIntent,
+  now: number,
+  from?: { x: number; y: number },
+): BeachheadOrderResult {
+  if (!Array.isArray(bh.columns)) bh.columns = [];
+  if (typeof bh.columnSeq !== "number") bh.columnSeq = bh.columns.length;
+  const origin = from ?? columnOrigin(bh, drawn.owner, dest);
+  const travelMs = columnTravelMs(origin.x, origin.y, dest);
+  bh.columnSeq += 1;
+  bh.columns.push({
+    id: `col-${bh.id}-${bh.columnSeq}`,
+    owner: drawn.owner,
+    parts: drawn.parts,
+    toBunkerId: dest.id,
+    intent,
+    fromX: origin.x,
+    fromY: origin.y,
+    departAt: now,
+    arriveAt: now + travelMs,
+  });
+  const mins = Math.max(1, Math.ceil(travelMs / 60_000));
+  return { ok: true, note: `Column marching to ${dest.id} — about ${mins} min on the road.` };
+}
+
 /**
  * GARRISON — move troops into a position (§2/§4). The one verb, four
- * ruled cases:
- *   • Empty position (no garrison, no conversion): the mover OWNS it the
- *     moment bodies arrive — presence = control, even over a stale claim.
- *   • Converting, actor is the DEFENDER (§4A re-entry): the force moves
- *     back in as the conversion's defenderForce; the clock pauses.
- *   • Converting, defenderForce already in and actor is the defender:
- *     restocking — the force merges into defenderForce.
- *   • Converting, actor is the TAKER: the force reinforces the crew.
+ * ruled cases — and since slice 2 (Oct 22 2026 ruling 3) every case is a
+ * LAUNCH, not a landing: validations and capacity-at-launch checks are
+ * exactly the phase-1/slice-1 law, the force is drawn the same way, and
+ * then it MARCHES as a BeachheadColumn (see launchColumn); the case it
+ * was launched under is captured as the column's intent and applied by
+ * the arrival ladder in advanceBeachhead:
+ *   • Empty position (no garrison, no conversion): intent `occupy` —
+ *     presence = control the moment bodies ARRIVE, even over a stale
+ *     claim.
+ *   • Converting, actor is the DEFENDER (§4A re-entry): intent `reenter`
+ *     (or `restock` when a defenderForce already lives inside — the
+ *     column merges into it on arrival); a re-entered force pauses the
+ *     conversion clock.
+ *   • Converting, actor is the TAKER: intent `crew` — the column
+ *     reinforces the crew on arrival.
+ *   • Own garrison inside: intent `reinforce` — the column merges into
+ *     the garrison on arrival.
  * Anyone else's garrison already inside → refused (that's an assault).
  * A THIRD world walking into someone else's conversion → refused (seam:
  * multi-party conversion contests are §8 Q10 territory, unruled).
@@ -544,36 +2548,127 @@ export function garrisonBunker(
   if (b.conversion) {
     const conv = b.conversion;
     if (sameController(conv.by, actor)) {
+      const inside = forceCount(conv.crew);
+      const refusal = capacityRefusal(b, inside + requestedTotal(counts), inside);
+      if (refusal) return { ok: false, error: refusal };
       const drawn = drawForce(roster, counts, actor, now);
       if (!drawn.ok) return drawn;
-      mergeInto(conv.crew, drawn.force);
-      return { ok: true, note: `Conversion crew reinforced at ${b.id}.` };
+      return launchColumn(bh, b, drawn.force, "crew", now);
     }
     if (sameController(conv.defender, actor)) {
+      // Re-entry and restock share one check: the defenderForce that
+      // will live inside must fit (the crew is the taker's force, not
+      // the defender's — each inside force is capped on its own).
+      const inside = forceCount(conv.defenderForce);
+      const refusal = capacityRefusal(b, inside + requestedTotal(counts), inside);
+      if (refusal) return { ok: false, error: refusal };
       const drawn = drawForce(roster, counts, actor, now);
       if (!drawn.ok) return drawn;
-      if (conv.defenderForce) mergeInto(conv.defenderForce, drawn.force);
-      else conv.defenderForce = drawn.force;
-      return { ok: true, note: `Defenders re-entered ${b.id} — the conversion clock is paused while they hold inside.` };
+      return launchColumn(bh, b, drawn.force, conv.defenderForce ? "restock" : "reenter", now);
     }
     return { ok: false, error: "That position is being converted — the fight for it is between its taker and its defender." };
   }
 
   if (b.garrison) {
     if (sameController(b.garrison.owner, actor)) {
+      const inside = forceCount(b.garrison);
+      const refusal = capacityRefusal(b, inside + requestedTotal(counts), inside);
+      if (refusal) return { ok: false, error: refusal };
       const drawn = drawForce(roster, counts, actor, now);
       if (!drawn.ok) return drawn;
-      mergeInto(b.garrison, drawn.force);
-      return { ok: true, note: `${b.id} garrison reinforced.` };
+      return launchColumn(bh, b, drawn.force, "reinforce", now);
     }
     return { ok: false, error: "That bunker is held — you'll have to assault it, not walk in." };
   }
 
+  const refusal = capacityRefusal(b, requestedTotal(counts), 0);
+  if (refusal) return { ok: false, error: refusal };
   const drawn = drawForce(roster, counts, actor, now);
   if (!drawn.ok) return drawn;
-  b.garrison = drawn.force;
-  b.controller = actor;
-  return { ok: true, note: `${actor.colonyName} garrisoned ${b.id} — the position is held.` };
+  return launchColumn(bh, b, drawn.force, "occupy", now);
+}
+
+/**
+ * REPOSITION — move YOUR OWN MEN from one bunker to another (owner,
+ * Nov 1 2026: "Move your men — move your troops around it… at bunker
+ * height the player moves their troops around the bunker"). The map's
+ * own order: the bodies come OUT of the source garrison (real bodies,
+ * tiers kept — never the home roster, never fabricated), march as a
+ * REAL column from the source's own ground (distance is the clock,
+ * the 30 s hop floor included), and land by the same arrival ladder
+ * every column lands by — occupy an empty bunker, reinforce your own.
+ * The gates, in plain words (his Button Law: a refused order says
+ * why and what would work):
+ *   • The source must be YOUR garrison — a commander moves his own
+ *     men, never another holder's (view-only is the satellite law).
+ *   • A converting source has no garrison to draw — its roads are
+ *     the conversion family's.
+ *   • Another holder's bunker or a conversion at the destination is
+ *     a fight, not a move — the assault family's road.
+ *   • Drawing the source dry disbands it in place: garrison and
+ *     claim lapse together (the withdraw law's ground truth — an
+ *     empty claim is nobody's ground).
+ */
+export function repositionGarrison(
+  bh: Beachhead,
+  fromBunkerId: string,
+  toBunkerId: string,
+  actor: ControllerRef,
+  counts: TroopCounts,
+  now: number,
+): BeachheadOrderResult {
+  const src = findBunker(bh, fromBunkerId);
+  const dst = findBunker(bh, toBunkerId);
+  if (!src || !dst) return { ok: false, error: "No such bunker on this beachhead." };
+  if (src.id === dst.id) return { ok: false, error: "They're already there — pick the ground they should move TO." };
+  if (src.conversion) return { ok: false, error: "That position is mid-conversion — there's no garrison to move; its roads are the conversion orders." };
+  if (!src.garrison) return { ok: false, error: "That position stands empty — there are no men there to move." };
+  if (!sameController(src.garrison.owner, actor)) return { ok: false, error: "Those aren't your men — a commander moves only his own troops." };
+  if (dst.conversion) return { ok: false, error: "That bunker is being converted — moving in on it is a fight, not a march. Assault it or re-enter it." };
+  if (dst.garrison && !sameController(dst.garrison.owner, actor)) {
+    return { ok: false, error: "That bunker is held by another commander — taking it is an assault, not a move." };
+  }
+  const total = requestedTotal(counts);
+  if (total <= 0) return { ok: false, error: "Name the men who march — the counts ARE the order." };
+  if (dst.garrison) {
+    const refusal = capacityRefusal(dst, forceCount(dst.garrison) + total, forceCount(dst.garrison));
+    if (refusal) return { ok: false, error: refusal };
+  } else {
+    const refusal = capacityRefusal(dst, total, 0);
+    if (refusal) return { ok: false, error: refusal };
+  }
+  const have = forceCounts(src.garrison);
+  for (const kind of TROOP_TYPES) {
+    const want = counts[kind] ?? 0;
+    if (want > (have[kind] ?? 0)) {
+      return { ok: false, error: `The source garrison holds ${have[kind] ?? 0} ${kind} — the order names ${want}.` };
+    }
+  }
+  // Draw the bodies out of the source garrison, tiers kept: walk the
+  // parts in order, taking what the order names; the rest stand fast.
+  const remaining: ForcePart[] = [];
+  const drawnParts: ForcePart[] = [];
+  const wantByKind = new Map<TroopType, number>();
+  for (const kind of TROOP_TYPES) wantByKind.set(kind, counts[kind] ?? 0);
+  for (const part of src.garrison.parts) {
+    const want = wantByKind.get(part.type) ?? 0;
+    const take = Math.min(want, part.count);
+    if (take > 0) {
+      drawnParts.push({ type: part.type, tier: part.tier, count: take });
+      wantByKind.set(part.type, want - take);
+    }
+    if (part.count - take > 0) remaining.push({ type: part.type, tier: part.tier, count: part.count - take });
+  }
+  src.garrison.parts = remaining;
+  if (forceCount(src.garrison) <= 0) {
+    // Drawn dry: the garrison disbands in place and the claim
+    // lapses with the bodies (withdraw's law).
+    src.garrison = null;
+    src.controller = null;
+  }
+  const drawn: CommittedForce = { owner: actor, parts: drawnParts, committedAt: now };
+  const intent: ColumnIntent = dst.garrison ? "reinforce" : "occupy";
+  return launchColumn(bh, dst, drawn, intent, now, { x: src.x, y: src.y });
 }
 
 /**
@@ -599,6 +2694,7 @@ export function assaultBunker(
   roster: TroopRoster,
   counts: TroopCounts,
   now: number,
+  fielded?: readonly FieldedTurretRecord[],
 ): BeachheadOrderResult {
   const b = findBunker(bh, bunkerId);
   if (!b) return { ok: false, error: "No such bunker on this beachhead." };
@@ -630,9 +2726,67 @@ export function assaultBunker(
   if (!drawn.ok) return drawn;
   const strike = drawn.force;
   const atkPower = forcePower(strike);
-  const defPower = forcePower(target);
-  const { winFrac, loseFrac } = casualtyFracs(atkPower, defPower);
-  const won = atkPower > defPower;
+  // GT2 Piece 4c: a held bunker's garrison fights at its depth rank —
+  // the shell is the toughest (bunkerHoldMultiplier). Conversion crews
+  // and re-entered defenders are not dug into the position's rank and
+  // fight at face value.
+  const defPower = forcePower(target) * (targetKind === "garrison" ? bunkerHoldMultiplier(b) : 1);
+  // Turret slice 1 (§1C / turrets.md §5): the bunker's emplaced guns
+  // fight as FIXED SQUADS for the garrison — prey-weighted power on
+  // top of the garrison's own, fed from the bunker's depot (an unfed
+  // gun is silent, and the note says so). Only the garrison case:
+  // mid-conversion the guns are being hauled out and re-stocked (§4A)
+  // and stay out of the fight — they change hands at conversion, not
+  // during it. The depot is debited for the fire that actually flew.
+  // Turret slice 2 (§2.3/§2.4/§2.8): the Thunder's contribution is
+  // already falloff-priced inside resolveTurretFire; the SHIELD +
+  // FIELD layer (resolveEmpField) then decides how much of the
+  // turret fire lands past the strike's warden shield and how much
+  // of the strike's own power a fed EMP field slows. Both powers —
+  // and the casualty curve — read the effective totals, so the
+  // governor caps the whole fight exactly as it always has.
+  // Turret slice 3 (§2.6): the AEGIS layer (resolveAegis) reads the
+  // strike next — a fed interceptor over the bunker destroys a
+  // capped fraction of the strike's siege power before it lands.
+  // The Flak (§2.5) stands its sky watch in the same resolution and
+  // touches no ground number — this judge fields no air.
+  let turretNote = "";
+  let defPowerTotal = defPower;
+  let atkPowerTotal = atkPower;
+  let siegeLanded = 0;
+  if (targetKind === "garrison") {
+    const fire = resolveTurretFire(b, forceCounts(strike), fielded, now);
+    if (fire.debit > 0) b.depot = Math.max(0, bunkerDepot(b) - fire.debit);
+    const emp = resolveEmpField(fire, strike);
+    const aegis = resolveAegis(fire, strike, emp.atkPowerEff);
+    defPowerTotal = defPower + emp.landedTurretPower;
+    atkPowerTotal = aegis.atkPowerEff;
+    // TURRET DEATH (owner, Nov 3 2026): the siege that got THROUGH
+    // the umbrella is the only fire that can kill a gun — battle
+    // law: rifles never write turret hull, only siege does.
+    siegeLanded = Math.max(0, aegis.siegePower - aegis.intercepted);
+    turretNote = turretFireNote(fire) + empFieldNote(emp) + aegisNote(aegis);
+  }
+  const { winFrac, loseFrac } = casualtyFracs(atkPowerTotal, defPowerTotal);
+  const won = atkPowerTotal > defPowerTotal;
+  // THE GUNS' TOLL: shells landed during the fight regardless of who
+  // held the field at the end, so the toll is struck on both
+  // branches. The guns share the DEFENDER force's casualty exchange,
+  // scaled by the siege share of the strike's effective power: when
+  // the bunker falls the garrison is destroyed outright (frac 1);
+  // when it holds, its guns take the same winner's toll its men
+  // took. An all-siege strike that takes the bunker wrecks every
+  // gun on it; a rifle rush barely scratches them.
+  let wreckNote = "";
+  if (targetKind === "garrison" && siegeLanded > 0 && atkPowerTotal > 0) {
+    const dmg01 = Math.min(1, (won ? 1 : winFrac) * (siegeLanded / atkPowerTotal));
+    if (dmg01 > 0) {
+      const downed = applySiegeTollToGuns(b, fielded, now, dmg01);
+      if (downed.length > 0) {
+        wreckNote = ` Siege fire wrecked ${downed.join(", ")} on ${b.id} — the ruins stand on their mounts until cleared.`;
+      }
+    }
+  }
 
   if (!won) {
     // Attacker pays the loser toll and comes home; the defenders pay the
@@ -645,7 +2799,12 @@ export function assaultBunker(
     else if (targetKind === "crew" && b.conversion) b.conversion.crew = tolled;
     return {
       ok: true,
-      note: `Assault on ${b.id} repelled — ${forceCount(strike) - forceCount(survivors)} attackers lost; the position holds.`,
+      note: `Assault on ${b.id} repelled — ${forceCount(strike) - forceCount(survivors)} attackers lost; the position holds.${turretNote}${wreckNote}`,
+      fight: {
+        attackerLosses: forceCount(strike) - forceCount(survivors),
+        defenderLosses: forceCount(target) - forceCount(tolled),
+        targetOwner: target.owner,
+      },
     };
   }
 
@@ -655,6 +2814,14 @@ export function assaultBunker(
   const survivors = tollForce(strike, winFrac);
   if (targetKind === "garrison") {
     const previous = b.controller ?? target.owner;
+    // Slice 1: the conversion CREW is capped at the bunker's capacity.
+    // Survivors beyond it march home at the moment the conversion starts
+    // — here, where the roster is in hand, so the advance tick stays a
+    // pure timer with no roster access. The excess is trimmed from the
+    // END of the parts list (splitForceAt — deterministic).
+    const { kept: crew, overflow } = splitForceAt(survivors, bunkerCapacity(b));
+    const overflowHome = forceCount(overflow);
+    if (overflowHome > 0) returnForce(roster, overflow, now);
     b.garrison = null;
     b.conversion = {
       by: actor,
@@ -662,22 +2829,42 @@ export function assaultBunker(
       startedAt: now,
       progressMs: 0,
       durationMs: BEACHHEAD_CONFIG.conversionMs,
-      crew: survivors,
+      crew,
       defenderForce: null,
     };
     // Control passes to the taker on the map the moment the fight is won;
     // SOLIDITY is what the timer decides (§4A) — until then the defender
     // may re-enter, and the wide view reads the bunker as converting.
     b.controller = actor;
+    // CAPTURE CUTS THE LINE (§1F, Nov 26 2026): this ground stood
+    // in between on any enemy line whose path crosses it — the
+    // take severs them here. The fresh force also starts with a
+    // clean desertion clock: the episode belonged to the old hold.
+    const severed = captureCutsSupplyLines(bh, b, actor, now);
+    resetStarvationClock(b);
+    const cutNote =
+      severed.length > 0
+        ? ` The ground taken severs ${severed.length} supply line${severed.length === 1 ? "" : "s"} that ran across it.`
+        : "";
     return {
       ok: true,
-      note: `${actor.colonyName} took ${b.id} — conversion begun. It goes solid in ${Math.round(BEACHHEAD_CONFIG.conversionMs / 60000)} minutes unless the defender re-enters.`,
+      note:
+        `${actor.colonyName} took ${b.id} — conversion begun. It goes solid in ${Math.round(BEACHHEAD_CONFIG.conversionMs / 60000)} minutes unless the defender re-enters.` +
+        (overflowHome > 0 ? ` ${overflowHome} survivors over the bunker's ${bunkerCapacity(b)} capacity marched home.` : "") +
+        turretNote +
+        wreckNote +
+        cutNote,
+      fight: { attackerLosses: forceCount(strike) - forceCount(survivors), defenderLosses: forceCount(target), targetOwner: target.owner },
     };
   }
   if (targetKind === "defenderForce" && b.conversion) {
     b.conversion.defenderForce = null;
     mergeInto(b.conversion.crew, survivors);
-    return { ok: true, note: `Re-entry at ${b.id} cleared — the conversion clock runs again.` };
+    return {
+      ok: true,
+      note: `Re-entry at ${b.id} cleared — the conversion clock runs again.`,
+      fight: { attackerLosses: forceCount(strike) - forceCount(survivors), defenderLosses: forceCount(target), targetOwner: target.owner },
+    };
   }
   // targetKind === "crew": the defender retook their ground mid-conversion.
   if (b.conversion) {
@@ -685,14 +2872,28 @@ export function assaultBunker(
   }
   b.garrison = survivors;
   b.controller = actor;
-  return { ok: true, note: `${actor.colonyName} retook ${b.id} — the conversion is undone and the position is held again.` };
+  // CAPTURE CUTS THE LINE (§1F): a retake is a take — enemy lines
+  // running across this ground die with the change of hands, and
+  // the restored force starts with a clean desertion clock.
+  const severed = captureCutsSupplyLines(bh, b, actor, now);
+  resetStarvationClock(b);
+  return {
+    ok: true,
+    note:
+      `${actor.colonyName} retook ${b.id} — the conversion is undone and the position is held again.` +
+      (severed.length > 0
+        ? ` The ground retaken severs ${severed.length} supply line${severed.length === 1 ? "" : "s"} that ran across it.`
+        : ""),
+    fight: { attackerLosses: forceCount(strike) - forceCount(survivors), defenderLosses: forceCount(target), targetOwner: target.owner },
+  };
 }
 
 /**
  * RELIEVE — the doctrine-blessed release (§4): a fresh force takes the
  * bunker and the old garrison's surviving bodies return home. Only the
  * garrison's owner, only a held (non-converting) bunker. Free recall
- * without relief is NOT a verb — §8 Q7 is unruled (seam).
+ * without a relief force is WITHDRAW below (owner ruling, Oct 21 2026 —
+ * the garrison door must swing both ways).
  */
 export function relieveBunker(
   bh: Beachhead,
@@ -707,6 +2908,11 @@ export function relieveBunker(
   if (b.conversion) return { ok: false, error: "That position is mid-conversion — there's no garrison to relieve." };
   if (!b.garrison) return { ok: false, error: "The position stands empty — nothing to relieve." };
   if (!sameController(b.garrison.owner, actor)) return { ok: false, error: "Only the garrison's own commander can relieve it." };
+  // Slice 1: the relief force must fit — measured against the garrison
+  // it replaces, so relieving an over-capacity (grandfathered) garrison
+  // with a fitting or smaller force succeeds.
+  const refusal = capacityRefusal(b, requestedTotal(counts), forceCount(b.garrison));
+  if (refusal) return { ok: false, error: refusal };
   const drawn = drawForce(roster, counts, actor, now);
   if (!drawn.ok) return drawn;
   returnForce(roster, b.garrison, now);
@@ -715,23 +2921,1713 @@ export function relieveBunker(
   return { ok: true, note: `${b.id} relieved — the old garrison marched home; the fresh force holds.` };
 }
 
+/**
+ * WITHDRAW — disband and march home (owner ruling, Oct 21 2026: "I have
+ * no disband Garrison, I have no return" — a garrison that can be
+ * reinforced and relieved but never released is a one-way door). The
+ * owner's own hand only, and no troops are drawn — counts are not part
+ * of this order:
+ *   • Held bunker, actor is the garrison's owner: the garrison's real
+ *     bodies return to the home roster (returnForce — the same bodies,
+ *     tiers included) and the bunker stands empty. The claim lapses
+ *     with the bodies (controller cleared): an abandoned position is
+ *     nobody's ground, not a claim without bodies — that state is what
+ *     battle leaves behind, not what a commander folding his own tent
+ *     leaves. Anyone may now walk in (§2).
+ *   • Converting, actor is the TAKER: the conversion is cancelled and
+ *     the crew marches home the same way. Defender bodies back inside
+ *     (§4A re-entry) stay where they stand — they become the garrison
+ *     and the ground is the defender's again.
+ *   • Converting, anyone else (the defender included): refused — an
+ *     enemy conversion is a fight in progress, not a garrison of yours
+ *     to release. The defender's roads back are re-entry and retaking.
+ *   • Empty position: refused — nothing to disband.
+ */
+export function withdrawBunker(
+  bh: Beachhead,
+  bunkerId: string,
+  actor: ControllerRef,
+  roster: TroopRoster,
+  now: number,
+): BeachheadOrderResult {
+  const b = findBunker(bh, bunkerId);
+  if (!b) return { ok: false, error: "No such bunker on this beachhead." };
+
+  if (b.conversion) {
+    const conv = b.conversion;
+    if (!sameController(conv.by, actor)) {
+      return { ok: false, error: "That position is being converted by an enemy — there's no garrison of yours to disband." };
+    }
+    returnForce(roster, conv.crew, now);
+    b.conversion = null;
+    if (conv.defenderForce) {
+      b.garrison = conv.defenderForce;
+      b.controller = conv.defender;
+      return { ok: true, note: `${b.id} conversion abandoned — your crew marched home; the defenders hold the ground they re-entered.` };
+    }
+    b.garrison = null;
+    b.controller = null;
+    return { ok: true, note: `${b.id} conversion abandoned — the crew marched home and the position stands empty.` };
+  }
+
+  if (!b.garrison) return { ok: false, error: "The position stands empty — nothing to disband." };
+  if (!sameController(b.garrison.owner, actor)) return { ok: false, error: "Only the garrison's own commander can disband it." };
+  returnForce(roster, b.garrison, now);
+  b.garrison = null;
+  b.controller = null;
+  return { ok: true, note: `${b.id} garrison disbanded — the troops marched home.` };
+}
+
+/** The holder's home stores a turret build draws from — the caller's
+ *  resource pool, mutated ONLY on a successful emplacement (the same
+ *  mutate-on-success discipline drawForce keeps for the roster). */
+export interface TurretStores {
+  supplies: number;
+  warplate: number;
+  plasma: number;
+}
+
+type ResourceKind = keyof TurretStores;
+const RESOURCE_KINDS: readonly ResourceKind[] = ["supplies", "warplate", "plasma"];
+
+/** Who may work a bunker's defenses and depot: the commander whose
+ *  garrison holds it, or the taker whose conversion crew works it.
+ *  A bare claim, another holder's ground, and a defender re-entered
+ *  into someone else's conversion all fail this — their roads are the
+ *  garrison family's, not the workbench's. */
+export function holdsForWork(b: Bunker, actor: ControllerRef): boolean {
+  if (b.garrison && sameController(b.garrison.owner, actor)) return true;
+  if (b.conversion && sameController(b.conversion.by, actor)) return true;
+  return false;
+}
+
+function shortList(need: TurretStores, have: TurretStores): string {
+  const parts: string[] = [];
+  for (const r of RESOURCE_KINDS) {
+    const short = Math.ceil(need[r] - have[r]);
+    if (need[r] > 0 && short > 0) parts.push(`${short} ${r}`);
+  }
+  return parts.join(" + ");
+}
+
+/**
+ * EMPLACE — bolt a turret onto a bunker you hold (turret slice 1,
+ * turrets.md §4: placement freedom — mounts are the only physics).
+ * Validates holder, mount count, the turret's size gate, and the
+ * build cost against home stores; on success the stores are debited
+ * and the kit joins the bunker's emplaced list (satellite-visible
+ * from that moment, §4: the plan is legible from orbit). Emplacement
+ * is instant in this slice — emplace TIME (turrets.md §7 Q8's pencil:
+ * conversion-paced work) is not modeled; the question stands open.
+ * The turret fights with the garrison from the next assault, fed
+ * from the depot — it does not stock the depot itself.
+ */
+export function emplaceTurret(
+  bh: Beachhead,
+  bunkerId: string,
+  actor: ControllerRef,
+  kind: TurretKind,
+  stores: TurretStores,
+  now: number,
+): BeachheadOrderResult {
+  void now;
+  const b = findBunker(bh, bunkerId);
+  if (!b) return { ok: false, error: "No such bunker on this beachhead." };
+  const spec = TURRETS[kind];
+  if (!spec) return { ok: false, error: "No such turret in the array." };
+  if (!holdsForWork(b, actor)) return { ok: false, error: "Only the bunker's holder can emplace defenses on it." };
+  const size = bunkerSize(b);
+  if (spec.minSize && SIZE_RANK[size] < SIZE_RANK[spec.minSize]) {
+    return { ok: false, error: `The ${spec.name} needs a ${spec.minSize} or fortress mount — this ${size} has none.` };
+  }
+  const mounts = turretMountState(size, b.emplaced ?? []);
+  if (mounts.used >= mounts.max) {
+    return { ok: false, error: `That ${size} bunker's mounts are full (${mounts.used}/${mounts.max}) — no room for another turret.` };
+  }
+  const short = shortList(spec.build, stores);
+  if (short) return { ok: false, error: `${spec.name} build — short ${short}.` };
+  for (const r of RESOURCE_KINDS) stores[r] -= spec.build[r];
+  if (!Array.isArray(b.emplaced)) b.emplaced = [];
+  b.emplaced.push({ kind: spec.kind, name: spec.name });
+  return {
+    ok: true,
+    note: `${spec.name} emplaced on ${b.id} — it fights with the garrison, fed from the depot.`,
+  };
+}
+
+/**
+ * DISMANTLE AN EMPLACED TURRET (owner's walk, Oct 31 2026: a built
+ * turret must be shown, and the commander must be able to "dismantle
+ * it and rebuild it in a different spot as we gain ground"). The
+ * workbench mirror of EMPLACE: the bunker's holder orders one bolted
+ * turret taken down; the kit leaves the bunker's emplaced list (and
+ * so the satellite read, the feed plan and the judge's table) at
+ * once. WHAT IT RETURNS rides the turret-pack model: the machine
+ * comes down whole as a PACK of its kind into the commander's
+ * inventory — the API handler credits it, this verb only clears the
+ * mount — and nothing else is refunded. design/turrets.md names no
+ * recovery rule; the pack return is the standing default, flagged to
+ * the owner as a proposal. A captured gun is the taker's to dismantle
+ * like any of his own (kit passes with the bunker, slice 1 law).
+ */
+export function dismantleEmplacedTurret(
+  bh: Beachhead,
+  bunkerId: string,
+  actor: ControllerRef,
+  index: number,
+): BeachheadOrderResult & { kind?: string } {
+  const b = findBunker(bh, bunkerId);
+  if (!b) return { ok: false, error: "No such bunker on this beachhead." };
+  if (!holdsForWork(b, actor)) return { ok: false, error: "Only the bunker's holder can dismantle its defenses." };
+  const kit = b.emplaced ?? [];
+  if (!Number.isInteger(index) || index < 0 || index >= kit.length) {
+    return { ok: false, error: "That turret is no longer standing on this bunker." };
+  }
+  // TURRET DEATH (Nov 3 2026): a WRECK comes down as nothing — there
+  // is no pack in a ruin, and this verb's caller credits a pack.
+  // Dismantle refuses it, pointed at CLEAR WRECK.
+  if (kitWrecked(kit[index])) {
+    return {
+      ok: false,
+      error: `The ${kit[index].name} is a wreck — there's no pack in a ruin. Clear the wreck to free the mount.`,
+    };
+  }
+  const [removed] = kit.splice(index, 1);
+  return {
+    ok: true,
+    kind: removed.kind,
+    note: `${removed.name} dismantled on ${b.id} — taken down whole; the pack is back in inventory, ready to deploy on other ground.`,
+  };
+}
+
+/**
+ * CLEAR WRECK — the turret card's third verb (owner, Nov 3 2026 —
+ * "guns have to die", and a ruin must not hold its mount forever):
+ * the holder hauls one WRECKED gun's ruin off its mount. The ruin is
+ * GONE and returns NOTHING — no pack, no salvage (dismantling a
+ * STANDING gun is the verb that brings its pack back; a wreck is a
+ * wreck) — and the mount stands free to build on again. Only the
+ * holder's hand (an enemy's ruin stands on their ground, not yours
+ * to clear), and only a gun that is actually wrecked: a standing gun
+ * refuses here, pointed at dismantle.
+ */
+export function clearEmplacedWreck(
+  bh: Beachhead,
+  bunkerId: string,
+  actor: ControllerRef,
+  index: number,
+): BeachheadOrderResult {
+  const b = findBunker(bh, bunkerId);
+  if (!b) return { ok: false, error: "No such bunker on this beachhead." };
+  if (!holdsForWork(b, actor)) {
+    return { ok: false, error: "Only the bunker's holder can clear its wrecks — that ruin stands on their ground, not yours." };
+  }
+  const kit = b.emplaced ?? [];
+  if (!Number.isInteger(index) || index < 0 || index >= kit.length) {
+    return { ok: false, error: "That turret is no longer standing on this bunker." };
+  }
+  const target = kit[index];
+  if (!kitWrecked(target)) {
+    return {
+      ok: false,
+      error: `The ${target.name} still stands — dismantle it if you want the mount (a standing gun comes down whole, as a pack).`,
+    };
+  }
+  kit.splice(index, 1);
+  return {
+    ok: true,
+    note: `${target.name} wreck cleared on ${b.id} — the ruin is hauled away and the mount stands empty. Nothing came back from it.`,
+  };
+}
+
+/**
+ * STAMP A WRECK — the ground fight's durable word (owner, Nov 3
+ * 2026): a turret killed in a live ground fight is reported by the
+ * view; this stamps its kit record wrecked (hp01 = 0) on the
+ * beachhead it stood on. The fight itself is the judge — this verb
+ * only makes the death PERSIST. Partial damage from a ground
+ * episode heals between entries (troop damage in fights works the
+ * same way); only the wreck is durable. Idempotent: stamping a
+ * wreck again is a no-op success.
+ */
+export function stampKitWreck(
+  bh: Beachhead,
+  bunkerId: string,
+  index: number,
+): BeachheadOrderResult {
+  const b = findBunker(bh, bunkerId);
+  if (!b) return { ok: false, error: "No such bunker on this beachhead." };
+  const kit = b.emplaced ?? [];
+  if (!Number.isInteger(index) || index < 0 || index >= kit.length) {
+    return { ok: false, error: "That turret is no longer standing on this bunker." };
+  }
+  kit[index].hp01 = 0;
+  return { ok: true, note: `${kit[index].name} wrecked on ${b.id} — its ruin stands on the mount.` };
+}
+
+/**
+ * STOCK — move home supplies into a held bunker's depot (turret
+ * slice 1: the depot's front door until beachhead-build slice 3's
+ * food columns land). Moves at most what was asked, what the depot
+ * has room for, and what the stores actually hold; a move of nothing
+ * is a refusal with the reason in one line, never a silent success.
+ */
+export function stockDepot(
+  bh: Beachhead,
+  bunkerId: string,
+  actor: ControllerRef,
+  amount: number,
+  stores: TurretStores,
+  now: number,
+): BeachheadOrderResult {
+  void now;
+  const b = findBunker(bh, bunkerId);
+  if (!b) return { ok: false, error: "No such bunker on this beachhead." };
+  if (!holdsForWork(b, actor)) return { ok: false, error: "Only the bunker's holder can stock its depot." };
+  const want = Math.max(0, Math.trunc(amount));
+  if (want <= 0) return { ok: false, error: "Name how many supplies to move into the depot." };
+  const cap = depotCap(b);
+  const room = cap - bunkerDepot(b);
+  if (room < 1) return { ok: false, error: `That depot is full — ${cap} supplies on hand.` };
+  if (stores.supplies < 1) return { ok: false, error: "No supplies in home stores to move." };
+  const moved = Math.min(want, Math.floor(room), Math.floor(stores.supplies));
+  if (moved <= 0) return { ok: false, error: "No supplies in home stores to move." };
+  stores.supplies -= moved;
+  b.depot = bunkerDepot(b) + moved;
+  return {
+    ok: true,
+    note: `${moved} supplies stocked into ${b.id}'s depot — ${Math.floor(bunkerDepot(b))} / ${cap} on hand.`,
+  };
+}
+
+/**
+ * FEED SUPPLIES — BY HAND, FROM THE PACK (owner, Nov 26 2026 —
+ * the owner's named verb). STOCK above is the workbench door:
+ * home stores → depot, ordered from a chair. This is the other
+ * door of the one resupply system: the commander walks up to the
+ * bunker on foot and feeds its depot FROM HIS BACKPACK — the
+ * ground turrets on this ground eat from this same depot (the
+ * ground feed book), so feeding the depot IS feeding the turret.
+ * The source is any pack-shaped ledger ({ supplies }) — the
+ * field pack of record (game/ground/field-pack.ts) or the ground
+ * session's hero-pack both fit. NEED / HAVE / SHORT is stated at
+ * the door: NEED the amount asked (capped by the depot's room),
+ * HAVE what the pack carries, SHORT the difference when the pack
+ * can't cover it. A feed of nothing refuses with the reason.
+ */
+export function feedDepotFromPack(
+  bh: Beachhead,
+  bunkerId: string,
+  actor: ControllerRef,
+  amount: number,
+  pack: { supplies: number },
+  now: number,
+): BeachheadOrderResult {
+  void now;
+  const b = findBunker(bh, bunkerId);
+  if (!b) return { ok: false, error: "No such bunker on this beachhead." };
+  if (!holdsForWork(b, actor)) return { ok: false, error: "Only the bunker's holder can feed its depot." };
+  const want = Math.max(0, Math.trunc(amount));
+  if (want <= 0) return { ok: false, error: "Name how many supplies to feed into the depot." };
+  const cap = depotCap(b);
+  const room = cap - bunkerDepot(b);
+  if (room < 1) return { ok: false, error: `That depot is full — ${cap} supplies on hand.` };
+  const need = Math.min(want, Math.floor(room));
+  const have = Math.max(0, Math.floor(pack.supplies));
+  if (have < 1) {
+    return { ok: false, error: `FEED SUPPLIES — your pack is empty. NEED ${need} · HAVE 0 · SHORT ${need}. Load the pack first.` };
+  }
+  const moved = Math.min(need, have);
+  pack.supplies = have - moved;
+  b.depot = bunkerDepot(b) + moved;
+  const short = need - moved;
+  return {
+    ok: true,
+    note:
+      short > 0
+        ? `Fed ${moved} supplies from your pack into ${b.id}'s depot — the pack ran dry (SHORT ${short}). ${Math.floor(bunkerDepot(b))} / ${cap} on hand.`
+        : `Fed ${moved} supplies from your pack into ${b.id}'s depot — ${Math.floor(bunkerDepot(b))} / ${cap} on hand.`,
+  };
+}
+
 // ============================================================================
-// §5 ADVANCE — conversion ticking on the engine's lazy clock. Conversions
-// complete whether or not anyone is watching (multitask doctrine). Returns
-// event notes for the caller's log/mail. Idempotent: progress is booked
-// against lastAdvanceAt, so double-ticks never double-count.
+// §1F SUPPLY LINES (beachhead-build slice 3 — owner, Nov 26 2026).
+//
+// Until today the line behind held ground "simply held" — an
+// implicit refill with no object a player could see, place, or
+// lose. The owner's ruling makes it a thing in the world:
+//
+//   • A LINE is a placed record: a feeder bunker hauls feed from
+//     its depot along the line into a fed bunker's depot, at
+//     supplyLineFlowPerHour, inside the advance — the join the
+//     slice-1/2 depot law was waiting for. Both ends must be the
+//     layer's to work (holdsForWork), and the line spans at most
+//     the struck 100 m reach (below — the line is a ground
+//     haul, not a teleport).
+//   • THE COMPLETION LAW: when a turret is built, the game
+//     prompts RIGHT THERE to set its line (pick the feeding
+//     bunker) — the prompt is a view concern; the verb it calls
+//     is placeSupplyLine below, and supplyLineCandidates is the
+//     picker's read. Lines are managed later from EITHER end:
+//     the same verbs serve the feeder's sheet and the fed
+//     bunker's sheet.
+//   • A CUT LINE STARVES: an enemy cuts the line (cutSupplyLine —
+//     never your own side; taking your own line down is
+//     removeSupplyLine), the haul stops, and when the fed
+//     bunker's depot runs dry with every line into it cut, it
+//     STARVES (bunkerStarving) — its guns stand silent under the
+//     Supply Law until the line is repaired (repairSupplyLine,
+//     by the holder of both ends) or feed arrives another way.
+//   • The line works only while its layer still holds both
+//     ends: ground that changes hands stops the haul (the new
+//     holder lays his own lines) — the record itself stands
+//     until removed, so a re-taken line can flow again.
+//   • THE REACH IS 100 m (owner STRUCK, Nov 26 2026): a line
+//     is laid only between bunkers ≤ supplyLineReachM apart in
+//     true meters (bunkerDistanceM) — placeSupplyLine refuses
+//     beyond it in plain words and supplyLineCandidates offers
+//     only bunkers inside it. Spacing is the owner's reason:
+//     bunched guns die together to siege. The reach is the
+//     line's physical limit ONLY — it fences no turret
+//     placement and no other supply door (hand-feeding from
+//     the pack has no range law here at all).
+//   • CAPTURE CUTS THE LINE (owner, Nov 26 2026): if an
+//     opponent TAKES a bunker that stands IN BETWEEN on a
+//     line's path — its footprint astride the feeder→fed
+//     segment (bunkerOnLinePath) — the capture itself cuts
+//     the line (captureCutsSupplyLines, cutCause "capture"),
+//     at the moment control passes: an assault win, a retake,
+//     or a column walking into the ground. Taking an ENDPOINT
+//     is not this law — the holds-both-ends rule already stops
+//     that haul, and the record stands for a re-take.
+//   • THE DESERTION COUNTDOWN (owner, Nov 26 2026): while the
+//     starving verdict stands, the fed bunker's troops are on
+//     the clock (advanceBeachhead's sweep, starvationClock for
+//     the sheet): a grace, then men desert at a pencil rate,
+//     collected cumulatively per episode. Deserters are GONE —
+//     no roster ever gets them back (permanence cuts both
+//     ways). A line standing again, feed in the depot, or the
+//     guns falling silent ends the verdict and the clock; the
+//     losses stand. The clock prices being cut off — it does
+//     not dictate how anyone defends (owner's principle).
+//
+// CALIBRATION: supplyLineFlowPerHour is a crew pencil (12/hr —
+// twice the rear refill, because a laid line is a deliberate
+// haul, not the rear's drift). The owner's red pen is pending.
+// The desertion rates (desertionGraceHours / desertionPerHour)
+// are crew pencils the same way; the 100 m reach is STRUCK.
+// ============================================================================
+
+/** One placed supply line: feeder depot → fed depot. */
+export interface SupplyLine {
+  id: string; // `sl-<beachheadId>-<n>`
+  /** The bunker whose depot hauls feed along the line. */
+  fromBunkerId: string;
+  /** The bunker whose depot — and so whose turrets — the line feeds. */
+  toBunkerId: string;
+  /** Who laid the line (the holder of both ends at laying time). */
+  placedBy: ControllerRef;
+  placedAt: number;
+  /** Epoch ms the line was cut. Absent = the line stands. */
+  cutAt?: number;
+  /** Who cut it — the war act's paper trail. */
+  cutBy?: ControllerRef;
+  /** How it was cut: "severed" by the cut verb (an enemy's
+   *  deliberate act on the line itself), or "capture" — the
+   *  ground in between was TAKEN and the line died with it
+   *  (owner, Nov 26 2026). Absent on lines cut before this
+   *  field existed — reads as the plain cut. */
+  cutCause?: "severed" | "capture";
+}
+
+/** Get-or-create the beachhead's line list (tolerant, the
+ *  house pattern: pre-slice saves carry none). */
+export function supplyLinesOf(bh: Beachhead): SupplyLine[] {
+  if (!Array.isArray(bh.supplyLines)) bh.supplyLines = [];
+  return bh.supplyLines;
+}
+
+export function supplyLineById(bh: Beachhead, lineId: string): SupplyLine | undefined {
+  return (bh.supplyLines ?? []).find((l) => l.id === lineId);
+}
+
+/** Lines INTO a bunker (it is the fed end). */
+export function supplyLinesInto(bh: Beachhead, bunkerId: string): SupplyLine[] {
+  return (bh.supplyLines ?? []).filter((l) => l.toBunkerId === bunkerId);
+}
+
+/** Lines OUT OF a bunker (it is the feeder end). */
+export function supplyLinesOutOf(bh: Beachhead, bunkerId: string): SupplyLine[] {
+  return (bh.supplyLines ?? []).filter((l) => l.fromBunkerId === bunkerId);
+}
+
+/** The picker's read for the Completion-Law prompt (and the
+ *  manage-from-either-end sheets): bunkers the actor holds for
+ *  work within the line's reach of the fed bunker — the struck
+ *  100 m in true meters (supplyLineReachM via bunkerDistanceM),
+ *  nearest first, each with its depot on hand and its distance
+ *  in METERS. The fed bunker itself never appears — its own
+ *  depot already feeds its guns. */
+export function supplyLineCandidates(
+  bh: Beachhead,
+  actor: ControllerRef,
+  fedBunkerId: string,
+): { bunker: Bunker; dist: number; depot: number }[] {
+  const fed = findBunker(bh, fedBunkerId);
+  if (!fed) return [];
+  const out: { bunker: Bunker; dist: number; depot: number }[] = [];
+  for (const b of bh.bunkers) {
+    if (b.id === fed.id) continue;
+    if (!holdsForWork(b, actor)) continue;
+    const dist = bunkerDistanceM(bh, b, fed);
+    if (dist > BEACHHEAD_CONFIG.supplyLineReachM) continue;
+    out.push({ bunker: b, dist, depot: bunkerDepot(b) });
+  }
+  return out.sort((a, b) => a.dist - b.dist);
+}
+
+/**
+ * PLACE A SUPPLY LINE — lay a haul line from a feeder bunker
+ * you hold to a fed bunker you hold, within line range. One
+ * standing line per (feeder, fed) pair: a cut line must be
+ * repaired or removed before a fresh one is laid the same way.
+ */
+export function placeSupplyLine(
+  bh: Beachhead,
+  actor: ControllerRef,
+  fromBunkerId: string,
+  toBunkerId: string,
+  now: number,
+): BeachheadOrderResult & { lineId?: string } {
+  const from = findBunker(bh, fromBunkerId);
+  const to = findBunker(bh, toBunkerId);
+  if (!from || !to) return { ok: false, error: "No such bunker on this beachhead." };
+  if (from.id === to.id) {
+    return { ok: false, error: "A bunker feeds its own turrets from its own depot — a line needs two ends." };
+  }
+  if (!holdsForWork(from, actor) || !holdsForWork(to, actor)) {
+    return { ok: false, error: "You can only lay a supply line between bunkers you hold." };
+  }
+  const distM = bunkerDistanceM(bh, from, to);
+  if (distM > BEACHHEAD_CONFIG.supplyLineReachM) {
+    const have = Math.round(distM);
+    const reach = BEACHHEAD_CONFIG.supplyLineReachM;
+    return {
+      ok: false,
+      error: `Too far for a supply line — a line reaches ${reach} m. NEED ≤ ${reach} m · HAVE ${have} m · SHORT ${have - reach} m of reach (${from.id} → ${to.id}). Lay it from nearer ground.`,
+    };
+  }
+  const lines = supplyLinesOf(bh);
+  const standing = lines.find((l) => l.fromBunkerId === from.id && l.toBunkerId === to.id && !l.cutAt);
+  if (standing) return { ok: false, error: `A supply line already runs ${from.id} → ${to.id}.`, lineId: standing.id };
+  bh.lineSeq = (typeof bh.lineSeq === "number" ? bh.lineSeq : lines.length) + 1;
+  const line: SupplyLine = {
+    id: `sl-${bh.id}-${bh.lineSeq}`,
+    fromBunkerId: from.id,
+    toBunkerId: to.id,
+    placedBy: actor,
+    placedAt: now,
+  };
+  lines.push(line);
+  return { ok: true, lineId: line.id, note: `Supply line laid ${from.id} → ${to.id} — feed hauls along it while both ends hold.` };
+}
+
+/**
+ * CUT A SUPPLY LINE — the enemy's act. Never your own side:
+ * the actor must not hold the fed bunker for work and must not
+ * be the line's layer (taking your own line down is REMOVE).
+ * The haul stops at once; the starvation clock is the fed
+ * bunker's depot running dry from here (bunkerStarving).
+ */
+export function cutSupplyLine(
+  bh: Beachhead,
+  actor: ControllerRef,
+  lineId: string,
+  now: number,
+): BeachheadOrderResult {
+  const line = supplyLineById(bh, lineId);
+  if (!line) return { ok: false, error: "No such supply line on this beachhead." };
+  if (line.cutAt) return { ok: false, error: "That line is already cut." };
+  if (sameController(line.placedBy, actor)) {
+    return { ok: false, error: "That's your own line — remove it if you want it gone; cutting is the enemy's work." };
+  }
+  const fed = findBunker(bh, line.toBunkerId);
+  if (fed && holdsForWork(fed, actor)) {
+    return { ok: false, error: "You hold the ground that line feeds — cutting it is not an enemy act from your hand." };
+  }
+  line.cutAt = now;
+  line.cutBy = actor;
+  line.cutCause = "severed";
+  return { ok: true, note: `Supply line ${line.fromBunkerId} → ${line.toBunkerId} is CUT — the haul stops; the depot at ${line.toBunkerId} eats what it holds and no more.` };
+}
+
+/**
+ * REPAIR A SUPPLY LINE — re-lay a cut line. The repair crew
+ * works its own ground: the actor must hold BOTH ends for work.
+ */
+export function repairSupplyLine(
+  bh: Beachhead,
+  actor: ControllerRef,
+  lineId: string,
+  now: number,
+): BeachheadOrderResult {
+  void now;
+  const line = supplyLineById(bh, lineId);
+  if (!line) return { ok: false, error: "No such supply line on this beachhead." };
+  if (!line.cutAt) return { ok: false, error: "That line stands — nothing to repair." };
+  const from = findBunker(bh, line.fromBunkerId);
+  const to = findBunker(bh, line.toBunkerId);
+  if (!from || !to || !holdsForWork(from, actor) || !holdsForWork(to, actor)) {
+    return { ok: false, error: "You can only repair a line whose ground you hold at both ends." };
+  }
+  delete line.cutAt;
+  delete line.cutBy;
+  delete line.cutCause;
+  return { ok: true, note: `Supply line ${line.fromBunkerId} → ${line.toBunkerId} repaired — feed hauls along it again.` };
+}
+
+/**
+ * REMOVE A SUPPLY LINE — the owner's own take-down (either end's
+ * sheet offers it; the actor must hold both ends for work, or be
+ * the line's layer). Distinct from CUT: no war, no starvation
+ * blame — the line simply stops being a thing in the world.
+ */
+export function removeSupplyLine(
+  bh: Beachhead,
+  actor: ControllerRef,
+  lineId: string,
+): BeachheadOrderResult {
+  const lines = supplyLinesOf(bh);
+  const i = lines.findIndex((l) => l.id === lineId);
+  if (i < 0) return { ok: false, error: "No such supply line on this beachhead." };
+  const line = lines[i];
+  const from = findBunker(bh, line.fromBunkerId);
+  const to = findBunker(bh, line.toBunkerId);
+  const holdsBoth = !!from && !!to && holdsForWork(from, actor) && holdsForWork(to, actor);
+  if (!holdsBoth && !sameController(line.placedBy, actor)) {
+    return { ok: false, error: "Only the line's own side can take it down." };
+  }
+  lines.splice(i, 1);
+  return { ok: true, note: `Supply line ${line.fromBunkerId} → ${line.toBunkerId} taken down.` };
+}
+
+/**
+ * DOES THIS BUNKER STAND IN BETWEEN ON THE LINE'S PATH? — the
+ * capture-cut geometry (owner, Nov 26 2026). True when the
+ * bunker's own footprint lies astride the feeder→fed segment:
+ * its center projects strictly between the two ends (an
+ * endpoint is not "in between" — that ground is the
+ * holds-both-ends law's) and its off-line distance is within
+ * its own half-width (bunkerWidthMBySize — the ground the
+ * position physically stands on). Judged in true meters, the
+ * same grid bunkerDistanceM reads.
+ */
+export function bunkerOnLinePath(bh: Beachhead, line: SupplyLine, b: Bunker): boolean {
+  const from = findBunker(bh, line.fromBunkerId);
+  const to = findBunker(bh, line.toBunkerId);
+  if (!from || !to) return false;
+  if (b.id === from.id || b.id === to.id) return false;
+  const spanX = Math.max(1, bh.sectors.length) * 1609.34;
+  const dx = (to.x - from.x) * spanX;
+  const dy = (to.y - from.y) * 1609.34;
+  const len2 = dx * dx + dy * dy;
+  if (len2 <= 0) return false;
+  const px = (b.x - from.x) * spanX;
+  const py = (b.y - from.y) * 1609.34;
+  const t = (px * dx + py * dy) / len2;
+  if (t <= 0 || t >= 1) return false;
+  const off = Math.hypot(px - t * dx, py - t * dy);
+  const corridor = BEACHHEAD_CONFIG.bunkerWidthMBySize[bunkerSize(b)] / 2;
+  return off <= corridor;
+}
+
+/**
+ * CAPTURE CUTS THE LINE (owner, Nov 26 2026) — the automatic
+ * cut event on a take: an opponent has just TAKEN `captured`;
+ * every STANDING line laid by anyone but the capturer whose
+ * path runs across the captured ground is cut where it
+ * stands (cutCause "capture", cutBy the taker). Called at the
+ * moment control passes — an assault win, a retake, a column
+ * walking into the ground — never for the layer's own takes.
+ * Returns the lines it cut, for the caller's note.
+ */
+export function captureCutsSupplyLines(
+  bh: Beachhead,
+  captured: Bunker,
+  capturer: ControllerRef,
+  now: number,
+): SupplyLine[] {
+  const cut: SupplyLine[] = [];
+  for (const line of bh.supplyLines ?? []) {
+    if (line.cutAt) continue;
+    if (sameController(line.placedBy, capturer)) continue;
+    if (!bunkerOnLinePath(bh, line, captured)) continue;
+    line.cutAt = now;
+    line.cutBy = capturer;
+    line.cutCause = "capture";
+    cut.push(line);
+  }
+  return cut;
+}
+
+/** Close a bunker's starvation episode (the verdict ended, or
+ *  the ground changed hands and a fresh force stands there).
+ *  The deserters already collected stay lost — only the clock
+ *  is cleared. */
+function resetStarvationClock(b: Bunker): void {
+  delete b.starvingSince;
+  delete b.desertedThisEpisode;
+}
+
+/**
+ * STARVING — the cut line's consequence, read plainly: the
+ * bunker fields at least one standing gun, its depot is dry,
+ * it HAS lines in, and every one of them is cut. No line at all
+ * is the older poverty (an unfed bunker), not starvation — a
+ * line was laid for this ground and the enemy severed it.
+ */
+export function bunkerStarving(bh: Beachhead, b: Bunker): boolean {
+  if (bunkerDepot(b) > 0) return false;
+  const guns = (b.emplaced ?? []).some((k) => !kitWrecked(k));
+  if (!guns) return false;
+  const into = supplyLinesInto(bh, b.id);
+  if (into.length === 0) return false;
+  return into.every((l) => typeof l.cutAt === "number");
+}
+
+/** The DESERTION COUNTDOWN as the bunker sheet reads it (owner,
+ *  Nov 26 2026): the starving verdict, how long the ground has
+ *  been cut off, what the clock has already cost, and when the
+ *  next man walks. The toll itself is collected by the advance
+ *  (advanceBeachhead's sweep) — this read never mutates. When
+ *  the verdict stands but no advance has opened the episode
+ *  yet, sinceMs is null and the full grace still stands: the
+ *  clock opens at the next tick. Rates are the config pencils
+ *  (desertionGraceHours / desertionPerHour). */
+export interface StarvationClock {
+  starving: boolean;
+  /** Episode start (epoch ms); null when not starving, or when
+   *  the verdict stands but the episode has not opened yet. */
+  sinceMs: number | null;
+  /** Hours the ground has been cut off at `now`. */
+  hoursCutOff: number;
+  /** Grace still standing before the first desertion (ms). */
+  graceLeftMs: number;
+  /** Troops already lost to desertion in this episode. */
+  deserted: number;
+  /** Ms until the next troop deserts at the pencil rate; null
+   *  when not starving, unopened, or nobody stands to lose. */
+  nextDesertionInMs: number | null;
+  /** Troops standing at the bunker right now. */
+  standing: number;
+}
+
+export function starvationClock(bh: Beachhead, b: Bunker, now: number): StarvationClock {
+  const standing = forceCount(b.garrison);
+  const graceMs = BEACHHEAD_CONFIG.desertionGraceHours * 3_600_000;
+  if (!bunkerStarving(bh, b)) {
+    return { starving: false, sinceMs: null, hoursCutOff: 0, graceLeftMs: 0, deserted: 0, nextDesertionInMs: null, standing };
+  }
+  const deserted = b.desertedThisEpisode ?? 0;
+  if (typeof b.starvingSince !== "number") {
+    return { starving: true, sinceMs: null, hoursCutOff: 0, graceLeftMs: graceMs, deserted, nextDesertionInMs: null, standing };
+  }
+  const elapsedMs = Math.max(0, now - b.starvingSince);
+  const nextAtMs = graceMs + ((deserted + 1) / BEACHHEAD_CONFIG.desertionPerHour) * 3_600_000;
+  return {
+    starving: true,
+    sinceMs: b.starvingSince,
+    hoursCutOff: elapsedMs / 3_600_000,
+    graceLeftMs: Math.max(0, graceMs - elapsedMs),
+    deserted,
+    nextDesertionInMs: standing > 0 ? Math.max(0, nextAtMs - elapsedMs) : null,
+    standing,
+  };
+}
+
+// ============================================================================
+// §1G MOVABLE BUNKERS + BUILD ANYWHERE (owner, Nov 26 2026).
+//
+// THE BASE DESIGN IS THE PLAYER'S (owner): in his own section a
+// bunker is not a fixture — he picks it up and sets it down
+// where he wants, and he BUILDS new ones where he wants. No
+// fixed plots. The doors:
+//
+//   • MOVE (moveBunker): your own bunker, picked up and set
+//     down — the SAME bunker relocated: depot, mounts (and the
+//     guns on them), and garrison ride with it; nothing is
+//     minted, nothing is lost. Sector and depth re-derive from
+//     the new ground (they are readings of where it stands);
+//     its size — what it IS — does not change.
+//   • BUILD ANYWHERE (placeBunker): a new bunker at the spot
+//     the player picks in a section where he holds ground,
+//     counted against the section placement allowance
+//     (sectionBunkerAllowance — STRUCK at 10+, §config). It
+//     stands as his claim (controller, no bodies); garrisoning
+//     it is the standing door, offered at the build moment by
+//     the sheet (the Completion Law).
+//   • LINES RE-DERIVE (§1F): a move re-measures every line
+//     touching the bunker. Lines that still reach (the struck
+//     100 m) stand untouched. A move that would stretch a line
+//     past the reach SAYS SO BEFORE IT LANDS (moveBunkerQuote —
+//     the lines named, with their new lengths), and the move
+//     only lands past that warning on the player's explicit
+//     confirm, taking those lines down — never a silent cut.
+//     The sheet's completion prompt then offers the fix: a
+//     fresh line from a bunker in reach (supplyLineCandidates).
+//   • STRATEGY CHECK (the owner's standing principle — laws
+//     must not inhibit strategies): the move/build doors carry
+//     NO cooldown, NO cost, and NO placement fence beyond the
+//     physical: the bunker is yours, the spot is on the field,
+//     no two positions stand on the same ground (footprints
+//     cannot overlap), a mid-conversion position is being
+//     fought over and cannot be carried off, and a line cannot
+//     stretch past 100 m. A build COST is an open number —
+//     none was struck and none existed; the door is free until
+//     the owner prices it (flagged in the checkpoint, not
+//     penciled here).
+// ============================================================================
+
+/** True meters between two field points (the bunkerDistanceM
+ *  grid, for raw coordinates). */
+function groundDistanceM(bh: Beachhead, ax: number, ay: number, bx: number, by: number): number {
+  const spanX = Math.max(1, bh.sectors.length) * 1609.34;
+  return Math.hypot((ax - bx) * spanX, (ay - by) * 1609.34);
+}
+
+/** The sector a field x falls in (sectors are x-bands). */
+function sectorForX(bh: Beachhead, x: number): BeachheadSector | undefined {
+  if (bh.sectors.length === 0) return undefined;
+  const idx = Math.min(bh.sectors.length - 1, Math.max(0, Math.floor(x * bh.sectors.length)));
+  return bh.sectors.find((s) => s.index === idx) ?? bh.sectors[idx];
+}
+
+/** The depth band a field y stands in — the layout generator's
+ *  own thresholds (rowFrac < 0.3 shore, > 0.85 rear) read on y. */
+function depthForY(y: number): BeachheadDepth {
+  return y < 0.3 ? "shore" : y > 0.85 ? "rear" : "mid";
+}
+
+/** Whose ground a bunker is, for the move/build doors: the
+ *  actor's garrison, the actor's conversion, or the actor's
+ *  bare claim. (holdsForWork is narrower — it wants bodies or
+ *  a crew; a claim the player just built is still his to move.) */
+function holdsGround(b: Bunker, actor: ControllerRef): boolean {
+  if (b.garrison) return sameController(b.garrison.owner, actor);
+  if (b.conversion) return sameController(b.conversion.by, actor);
+  return !!b.controller && sameController(b.controller, actor);
+}
+
+/** The physical overlap check: the bunker whose footprint the
+ *  spot would share, if any. Two positions cannot stand on the
+ *  same ground — footprints (bunkerWidthMBySize) may not meet. */
+function footprintBlocker(
+  bh: Beachhead,
+  selfId: string | null,
+  x: number,
+  y: number,
+  size: BunkerSize,
+): Bunker | undefined {
+  const half = BEACHHEAD_CONFIG.bunkerWidthMBySize[size] / 2;
+  for (const other of bh.bunkers) {
+    if (selfId && other.id === selfId) continue;
+    const need = half + BEACHHEAD_CONFIG.bunkerWidthMBySize[bunkerSize(other)] / 2;
+    if (groundDistanceM(bh, x, y, other.x, other.y) < need) return other;
+  }
+  return undefined;
+}
+
+function offField(x: number, y: number): boolean {
+  return !(x >= 0 && x <= 1 && y >= 0 && y <= 1);
+}
+
+/** How many of the actor's PLACED bunkers stand in a sector —
+ *  the allowance's count (placeBunker). Generated bunkers he
+ *  holds don't consume it: he didn't place them. */
+export function sectionPlacements(bh: Beachhead, actor: ControllerRef, sectorId: string): number {
+  return bh.bunkers.filter(
+    (b) =>
+      b.sectorId === sectorId &&
+      b.placedBy &&
+      sameController(b.placedBy, actor) &&
+      b.controller &&
+      sameController(b.controller, actor),
+  ).length;
+}
+
+/** What a build would do, read before it lands — the judge
+ *  placeBunker itself obeys (one judge, two callers: the verb
+ *  and the sheet's preview). */
+export interface PlaceBunkerQuote {
+  ok: boolean;
+  error?: string;
+  /** The sector the spot falls in, when it falls in one. */
+  sector?: BeachheadSector;
+  /** The size that would stand there (the named size, or the
+   *  ground's derivation). */
+  size?: BunkerSize;
+  /** The actor's standing placements in that sector, and the
+   *  allowance they count against. */
+  placed?: number;
+  allowance?: number;
+}
+
+export function placeBunkerQuote(
+  bh: Beachhead,
+  actor: ControllerRef,
+  x: number,
+  y: number,
+  size?: BunkerSize,
+): PlaceBunkerQuote {
+  if (offField(x, y)) {
+    return { ok: false, error: "Off the field — a bunker stands on the beachhead's own ground." };
+  }
+  const sector = sectorForX(bh, x);
+  if (!sector) return { ok: false, error: "No sections stand on this ground — bunkers are placed on a war front." };
+  const hisGround = bh.bunkers.some((b) => b.sectorId === sector.id && holdsGround(b, actor));
+  if (!hisGround) {
+    return { ok: false, error: `Not your section — you hold no ground in ${sector.label}. Build where your ground is.`, sector };
+  }
+  const placed = sectionPlacements(bh, actor, sector.id);
+  const allowance = BEACHHEAD_CONFIG.sectionBunkerAllowance;
+  if (placed >= allowance) {
+    return {
+      ok: false,
+      error: `${sector.label} placement allowance is full — NEED a free slot · HAVE ${placed} placed · the section allowance is ${allowance}. Take one down or build in another section.`,
+      sector,
+      placed,
+      allowance,
+    };
+  }
+  const depth = depthForY(y);
+  // The id the build would take (the sequence is only committed
+  // by the verb — a quote peeks so the derived size matches).
+  let n = typeof bh.bunkerSeq === "number" ? bh.bunkerSeq : bh.bunkers.length;
+  let id = "";
+  do {
+    n += 1;
+    id = `bk-${bh.id}-${n}`;
+  } while (findBunker(bh, id));
+  const finalSize = size ?? deriveBunkerSize(id, depth);
+  const blocker = footprintBlocker(bh, null, x, y, finalSize);
+  if (blocker) {
+    return { ok: false, error: `That ground is taken — ${blocker.id} stands there. Pick open ground.`, sector, placed, allowance };
+  }
+  return { ok: true, sector, size: finalSize, placed, allowance };
+}
+
+/**
+ * BUILD A BUNKER — anywhere in a section where the actor holds
+ * ground (owner, Nov 26 2026: BUILD ANYWHERE — no fixed plots),
+ * up to the section placement allowance (STRUCK: at least 10).
+ * The new bunker stands as the actor's claim with an empty
+ * depot and bare mounts; garrisoning it is the standing door.
+ * Physical refusals only: off the field, a footprint already
+ * standing there, a section that isn't his, a full allowance.
+ */
+export function placeBunker(
+  bh: Beachhead,
+  actor: ControllerRef,
+  x: number,
+  y: number,
+  size?: BunkerSize,
+): BeachheadOrderResult & { bunkerId?: string } {
+  const quote = placeBunkerQuote(bh, actor, x, y, size);
+  if (!quote.ok || !quote.sector || !quote.size) {
+    return { ok: false, error: quote.error ?? "That ground takes no bunker." };
+  }
+  const sector = quote.sector;
+  const depth = depthForY(y);
+  let n = typeof bh.bunkerSeq === "number" ? bh.bunkerSeq : bh.bunkers.length;
+  let id = "";
+  do {
+    n += 1;
+    id = `bk-${bh.id}-${n}`;
+  } while (findBunker(bh, id));
+  const finalSize = quote.size;
+  bh.bunkerSeq = n;
+  const b: Bunker = {
+    id,
+    sectorId: sector.id,
+    x,
+    y,
+    depth,
+    size: finalSize,
+    depot: 0,
+    controller: actor,
+    garrison: null,
+    conversion: null,
+    placedBy: actor,
+  };
+  bh.bunkers.push(b);
+  sector.bunkerIds.push(id);
+  return {
+    ok: true,
+    bunkerId: id,
+    note: `${id} built in ${sector.label} — your ground, where you set it. It stands as a claim: garrison it to hold it, because a claim without bodies is an open door.`,
+  };
+}
+
+/** What a move would do, read before it lands (the warning the
+ *  owner ordered: say it BEFORE, name the lines). */
+export interface MoveBunkerQuote {
+  ok: boolean;
+  error?: string;
+  /** Lines the move would take down — they would no longer
+   *  reach from the new position. Standing and cut alike: a
+   *  line past the reach hauls nothing even once repaired. */
+  breaks: SupplyLine[];
+  /** Each breaking line's new length in meters, by line id. */
+  breakMeters: Record<string, number>;
+}
+
+export function moveBunkerQuote(
+  bh: Beachhead,
+  bunkerId: string,
+  actor: ControllerRef,
+  toX: number,
+  toY: number,
+): MoveBunkerQuote {
+  const fail = (error: string): MoveBunkerQuote => ({ ok: false, error, breaks: [], breakMeters: {} });
+  const b = findBunker(bh, bunkerId);
+  if (!b) return fail("No such bunker on this beachhead.");
+  if (!holdsGround(b, actor)) return fail("That bunker isn't yours to move — a commander moves his own ground.");
+  if (b.conversion) return fail("That position is mid-conversion — the fight decides where it stands. Move it once it's held.");
+  if (offField(toX, toY)) return fail("Off the field — a bunker stands on the beachhead's own ground.");
+  const blocker = footprintBlocker(bh, b.id, toX, toY, bunkerSize(b));
+  if (blocker) return fail(`That ground is taken — ${blocker.id} stands there. Pick open ground.`);
+  const breaks: SupplyLine[] = [];
+  const breakMeters: Record<string, number> = {};
+  for (const line of bh.supplyLines ?? []) {
+    const otherId = line.fromBunkerId === b.id ? line.toBunkerId : line.toBunkerId === b.id ? line.fromBunkerId : null;
+    if (!otherId) continue;
+    const other = findBunker(bh, otherId);
+    if (!other) continue;
+    const m = groundDistanceM(bh, toX, toY, other.x, other.y);
+    if (m > BEACHHEAD_CONFIG.supplyLineReachM) {
+      breaks.push(line);
+      breakMeters[line.id] = m;
+    }
+  }
+  return { ok: true, breaks, breakMeters };
+}
+
+/**
+ * MOVE A BUNKER — pick it up, set it down (owner, Nov 26 2026).
+ * The same bunker relocated: depot, mounts, garrison, and its
+ * placed-by stamp ride with it. Lines re-derive from the new
+ * position: lines that still reach stand; a move that would
+ * break a line's reach REFUSES until the player confirms
+ * (opts.takeDownLines) — the warning names every line and its
+ * new length, and the confirmed move takes those lines down
+ * in the open. Never a silent cut.
+ */
+export function moveBunker(
+  bh: Beachhead,
+  bunkerId: string,
+  actor: ControllerRef,
+  toX: number,
+  toY: number,
+  opts?: { takeDownLines?: boolean },
+): BeachheadOrderResult & { tookDown?: SupplyLine[] } {
+  const quote = moveBunkerQuote(bh, bunkerId, actor, toX, toY);
+  if (!quote.ok) return { ok: false, error: quote.error };
+  if (quote.breaks.length > 0 && !opts?.takeDownLines) {
+    const names = quote.breaks
+      .map((l) => `${l.fromBunkerId} → ${l.toBunkerId} (${Math.round(quote.breakMeters[l.id])} m)`)
+      .join(", ");
+    return {
+      ok: false,
+      error: `Moving ${bunkerId} there breaks the ${BEACHHEAD_CONFIG.supplyLineReachM} m reach on: ${names}. Those lines come down if the move lands — confirm the move to take them down, or set the bunker down nearer.`,
+    };
+  }
+  const b = findBunker(bh, bunkerId)!;
+  b.x = toX;
+  b.y = toY;
+  const sector = sectorForX(bh, toX);
+  if (sector && sector.id !== b.sectorId) {
+    const old = bh.sectors.find((s) => s.id === b.sectorId);
+    if (old) old.bunkerIds = old.bunkerIds.filter((id) => id !== b.id);
+    sector.bunkerIds.push(b.id);
+    b.sectorId = sector.id;
+  }
+  b.depth = depthForY(toY);
+  let tookDown: SupplyLine[] = [];
+  if (quote.breaks.length > 0) {
+    const down = new Set(quote.breaks.map((l) => l.id));
+    tookDown = quote.breaks;
+    bh.supplyLines = supplyLinesOf(bh).filter((l) => !down.has(l.id));
+  }
+  return {
+    ok: true,
+    tookDown,
+    note:
+      `${b.id} stands where you set it — same depot (${Math.floor(bunkerDepot(b))} on hand), same mounts, same garrison.` +
+      (tookDown.length > 0
+        ? ` Took down ${tookDown.map((l) => `${l.fromBunkerId} → ${l.toBunkerId}`).join(", ")} — out of reach from here. Lay a fresh line from a bunker within ${BEACHHEAD_CONFIG.supplyLineReachM} m to feed this ground again.`
+        : ""),
+  };
+}
+
+// ============================================================================
+// §1E COMMANDED BOMBARDMENT — CROSS-BUNKER FIRE (owner, Nov 3 2026).
+//
+// THE RULING, in the owner's own reasoning: a Trebuchet's reach is
+// real across the whole beachhead — "if I got a Trebuchet I'm going
+// to have a Longeye post, and with that, everybody within 3 miles of
+// me that is an enemy" is a target. Section boundaries are a reading
+// grid, not a wall: a commanded shell crosses them on the roster's
+// true range (bunkerDistanceM vs TURRETS[kind].rangeM) and nothing
+// else. Two specifics ruled by example:
+//   • FIRST SHOT IS FAIR — visible + in range = you may shoot first.
+//     No prior exchange, no warning shot, no one's permission.
+//   • A TURRET STILL BEING BUILT IS A VALID TARGET — hitting it
+//     mid-build "steals the placement from them — too bad." A
+//     building target destroyed is a LOST PLACEMENT: no pack back
+//     (the dismantle-returns-pack law covers voluntary dismantle
+//     only; destroyFieldedTurret's standing law is the same).
+//
+// THE VERB mirrors the goggle's commanded-shot law (ground-optics.ts)
+// at the judge's scale — designation rules unchanged:
+//   • The firing piece is a LIVE arcing siege gun — Trebuchet,
+//     Thunder Turret, Thresher — standing on a bunker the actor
+//     holds for work, emplaced kit or a live fielded pack. The
+//     Thunder and the Thresher ride this same path on their own
+//     range + designated damage (the judge's range table governs);
+//     direct guns and fields are not bombardment pieces and are
+//     refused by name; the Longeye Post never fires — it paints.
+//   • THE SUPPLY LAW: the gun must stand FED in its bunker's ONE
+//     combined feed plan, and the shot debits its feedPerFight from
+//     the FIRING bunker's depot before it flies (the siege toll's
+//     own debit pattern). A depot that cannot pay refuses the order
+//     outright — NO FEED, no shell, no ordnance, no damage.
+//   • THE TARGET is any turret standing on an enemy-held bunker —
+//     emplaced kit, a live fielded pack, or a pack still on its
+//     build clock. Own guns are refused. Damage is the owner's
+//     DESIGNATED shell number priced through the LOCKED siege
+//     falloff under the spotter rule (painted: on the position,
+//     2 m, full effect; blind: the target bunker's threshold).
+//   • HP is the shared truth (hull 1.00, hp01): a turret at 0 is
+//     DESTROYED — emplaced kit leaves the bunker's list; a fielded
+//     record is removed from the fielded list the caller passed
+//     (the caller writes its pack state back; nothing here credits
+//     a pack, ever).
+//   • THE DEFENDER SEES IT: every fired shot is on the ordnance
+//     record before it lands (the satellite read is public — shells
+//     in flight), and the result carries a defender note for the
+//     loss-report channel beside the attacker's note.
+//
+// NAMED SEAMS (recorded, not invented): per-gun cycle state at this
+// layer — the goggle enforces cycleS in its own layer; here the
+// depot is the limiter, one order = one shell. An Aegis answering a
+// LONE commanded shell — resolveAegis prices assault strikes; a
+// single-shell interception is the owner's pencil, not struck here.
+// Emplaced-kit construction targets — emplacement is instant in this
+// build; the day the build-times clock merges, DefenseEntry takes
+// its building flag from the kit the same way it takes the pack's.
+// ============================================================================
+
+/** A turret's hull, as a fraction (absent = whole). */
+export function turretHp01(kit: { hp01?: number }): number {
+  return typeof kit.hp01 === "number" && isFinite(kit.hp01) ? Math.max(0, Math.min(1, kit.hp01)) : 1;
+}
+
+export interface DefenseEntry {
+  kind: TurretKind;
+  name: string;
+  source: "emplaced" | "fielded";
+  /** emplaced: index into b.emplaced · fielded: index into the fielded list. */
+  ref: number;
+  /** The pack record's own id (fielded only) — receipts name it. */
+  fieldedId?: string;
+  /** A pack still on its build clock: it stands on the list (it can
+   *  be killed) but cannot fire and eats nothing. */
+  building: boolean;
+  hp01: number;
+}
+
+/** A bunker's whole defense list, in the ONE order every reader
+ *  uses: emplaced kit in emplacement order, then the bunker's
+ *  fielded pack turrets in deployment order — live AND still
+ *  building. The combined feed plan pays in this same order (live
+ *  entries only), so an index means the same turret to the sheet,
+ *  the plan and this verb. */
+export function defenseListAt(
+  b: Bunker,
+  fielded: readonly FieldedTurretRecord[] | undefined,
+  now: number,
+): DefenseEntry[] {
+  const out: DefenseEntry[] = [];
+  (b.emplaced ?? []).forEach((kit, i) => {
+    if (!isTurretKind(kit.kind)) return;
+    out.push({ kind: kit.kind, name: kit.name, source: "emplaced", ref: i, building: false, hp01: turretHp01(kit) });
+  });
+  (fielded ?? []).forEach((t, i) => {
+    if (t.spotId !== b.id || !isTurretKind(t.kind)) return;
+    const live = t.status === "live" && t.readyAt <= now;
+    out.push({
+      kind: t.kind,
+      name: TURRETS[t.kind].name,
+      source: "fielded",
+      ref: i,
+      fieldedId: t.id,
+      building: !live,
+      hp01: turretHp01(t),
+    });
+  });
+  return out;
+}
+
+/** Fed flags aligned with defenseListAt: the ONE feed plan's
+ *  allocation replayed over the same list — the depot pays in list
+ *  order, live entries only (a building gun eats nothing, the pack
+ *  law). Same order, same appetite numbers as
+ *  turretFeedPlanCombined — the two can never disagree. */
+function defenseFeedFlags(
+  b: Bunker,
+  fielded: readonly FieldedTurretRecord[] | undefined,
+  now: number,
+): boolean[] {
+  let remaining = bunkerDepot(b);
+  return defenseListAt(b, fielded, now).map((e) => {
+    if (e.building) return false;
+    const feed = TURRETS[e.kind].feedPerFight;
+    const fed = feed <= remaining;
+    if (fed) remaining -= feed;
+    return fed;
+  });
+}
+
+/** The bombardment pieces: the arcing siege guns — the only pieces a
+ *  commander designates across ground (the goggle's rail law: the
+ *  designator commands the weapons that shoot PAST sight). */
+export function isBombardmentKind(kind: TurretKind): boolean {
+  const spec = TURRETS[kind];
+  return !!spec && spec.weapon && spec.sight === "arcing";
+}
+
+/** A commanded shell's damage at the falloff's center, by piece —
+ *  the owner's DESIGNATED numbers (Nov 2 2026), the same constants
+ *  the ground judge strikes with: the Trebuchet's shell 0.75 · the
+ *  Thunder Turret's shell 1.00 · the Thresher's salvo as its four
+ *  rockets × 0.15. 0 for any piece carrying no designation. */
+export function commandedShellDamage(kind: TurretKind): number {
+  switch (kind) {
+    case "trebuchet":
+      return TREBUCHET_SHELL_DAMAGE;
+    case "thunder-turret":
+      return THUNDER_TURRET_SHELL_DAMAGE;
+    case "rocket-turret":
+      return THRESHER_DAMAGE_PER_ROCKET * THRESHER_ROCKETS_PER_SALVO;
+    default:
+      return 0;
+  }
+}
+
+/** MINIMUM RANGE — THE DEAD ZONE (owner, Nov 12 2026: "at some
+ *  point it can't hit you, it's shooting over your head"). A lobbed
+ *  gun cannot drop its round on a target standing in close under
+ *  it: the arc that carries a shell three sections cannot come
+ *  down inside its own first stretch. The dead zone is a property
+ *  of the GUN's trajectory, so it binds turret fire against EVERY
+ *  target class alike — troops, heroes, turrets, vehicles. Inside
+ *  its dead zone a gun does not fire at that target (it may still
+ *  fire at targets outside it — the picker and the judge both read
+ *  this one table, so they can never disagree).
+ *
+ *  The owner's numbers, by kind:
+ *    · TREBUCHET 800 m — the longest lob has the longest blind ring.
+ *    · THUNDER TURRET 400 m — a shorter arc, a smaller ring.
+ *    · THRESHER 150 m — the rockets need room to arm and seek.
+ *  Every other kind reads 0 — no dead zone: the DIRECT guns
+ *  (Chaingun, Plasma Lance, Flak, Longeye Post) fly flat and are
+ *  point-blank fine, the field pieces fire no shot to gate, and
+ *  the roster's only arcing kinds are the three named above. The
+ *  God's Eye is orbital, not a lobbed gun — it carries no entry. */
+export const TURRET_MIN_RANGE_M: Partial<Record<TurretKind, number>> = {
+  trebuchet: 800,
+  "thunder-turret": 400,
+  "rocket-turret": 150,
+};
+
+/** A kind's dead-zone radius in meters (0 = it bears at any range). */
+export function turretMinRangeM(kind: TurretKind): number {
+  return TURRET_MIN_RANGE_M[kind] ?? 0;
+}
+
+/** Who holds a bunker for the target check: its garrison's owner,
+ *  else the conversion's taker, else its standing controller. */
+function bunkerHolder(b: Bunker): ControllerRef | null {
+  return b.garrison?.owner ?? b.conversion?.by ?? b.controller ?? null;
+}
+
+export interface BombardResult extends BeachheadOrderResult {
+  /** The defender's line for the same shell — the caller logs it
+   *  beside the attacker's note. The loss is reported, never silent. */
+  defenderNote?: string;
+  fired?: {
+    kind: TurretKind;
+    fromBunkerId: string;
+    targetBunkerId: string;
+    targetName: string;
+    targetBuilding: boolean;
+    distanceM: number;
+    damage: number;
+    targetHp01: number;
+    destroyed: boolean;
+    painted: boolean;
+  };
+}
+
+/**
+ * BOMBARD — one commanded shot from one standing siege gun onto one
+ * turret on another bunker (§1E). Validates holder, piece, build
+ * state, feed, holder-of-target and true range — every refusal one
+ * plain line, nothing mutated. On the shot: the feed is debited,
+ * the shell is recorded in flight, the damage lands through the
+ * spotter rule, and a destroyed target leaves its list at once.
+ * `fielded` is the caller's pack record — MUTATED on a fielded
+ * target (hp01 written; a destroyed record removed); the caller
+ * writes its pack state back, exactly as the dismantle handler
+ * credits its pack there.
+ */
+export function bombardBunker(
+  bh: Beachhead,
+  fromBunkerId: string,
+  actor: ControllerRef,
+  gunIndex: number,
+  targetBunkerId: string,
+  targetIndex: number,
+  fielded: FieldedTurretRecord[] | undefined,
+  now: number,
+): BombardResult {
+  const from = findBunker(bh, fromBunkerId);
+  if (!from) return { ok: false, error: "No such bunker on this beachhead." };
+  if (!holdsForWork(from, actor)) return { ok: false, error: "Only the bunker's holder can order its guns." };
+  const guns = defenseListAt(from, fielded, now);
+  const gun = Number.isInteger(gunIndex) ? guns[gunIndex] : undefined;
+  if (!gun) return { ok: false, error: "That gun is no longer standing on this bunker." };
+  const spec = TURRETS[gun.kind];
+  if (!isBombardmentKind(gun.kind)) {
+    return {
+      ok: false,
+      error: `The ${spec.name} is not a bombardment piece — the designator commands the siege guns (Trebuchet, Thunder Turret, Thresher).`,
+    };
+  }
+  if (gun.building) return { ok: false, error: `The ${spec.name} is still building — a gun under construction cannot fire.` };
+  // THE SUPPLY LAW: fed in its own bunker's plan, or the order is
+  // refused before anything moves — no debit, no shell, no damage.
+  const flags = defenseFeedFlags(from, fielded, now);
+  if (!flags[gunIndex]) {
+    return {
+      ok: false,
+      error: `NO FEED — ${from.id}'s depot holds ${Math.floor(bunkerDepot(from))}; the ${spec.name}'s shot costs ${spec.feedPerFight} feed and the plan cannot pay it. The gun stands silent.`,
+    };
+  }
+  const target = findBunker(bh, targetBunkerId);
+  if (!target) return { ok: false, error: "No such bunker on this beachhead." };
+  if (target.id === from.id) return { ok: false, error: "A gun does not shell its own bunker." };
+  const holder = bunkerHolder(target);
+  if (holder && sameController(holder, actor)) {
+    return { ok: false, error: "Those are your own guns on that bunker." };
+  }
+  const targets = defenseListAt(target, fielded, now);
+  const victim = Number.isInteger(targetIndex) ? targets[targetIndex] : undefined;
+  if (!victim) return { ok: false, error: "That turret is no longer standing on the target bunker." };
+  const distM = Math.round(bunkerDistanceM(bh, from, target));
+  if (distM > spec.rangeM) {
+    return {
+      ok: false,
+      error: `Out of range — the ${spec.name} reaches ${spec.rangeM} m; ${target.id} stands ${distM} m off.`,
+    };
+  }
+
+  // FIRE. The feed is paid first (the toll's own pattern), the shell
+  // is on the public record before it lands, and the damage runs the
+  // spotter rule through the locked falloff — painted reads off this
+  // same pre-shot allocation (a fed Longeye on the firing bunker) or
+  // the garrison's own longeye troops, siegePainted's exact rule.
+  from.depot = Math.max(0, bunkerDepot(from) - spec.feedPerFight);
+  recordOrdnance(bh, gun.kind, from, target, now);
+  const painted =
+    forceCounts(from.garrison).longeye > 0 || guns.some((g, i) => g.kind === "longeye-post" && flags[i]);
+  const damage = commandedShellDamage(gun.kind) * siegeFalloff(thunderImpactMeters(target, painted));
+  const hpAfter = Math.max(0, victim.hp01 - damage);
+  const destroyed = hpAfter <= 0;
+  if (victim.source === "emplaced") {
+    const kit = (target.emplaced ?? [])[victim.ref];
+    if (kit) {
+      if (destroyed) target.emplaced!.splice(victim.ref, 1);
+      else kit.hp01 = hpAfter;
+    }
+  } else if (fielded) {
+    const rec = fielded[victim.ref];
+    if (rec) {
+      if (destroyed) fielded.splice(victim.ref, 1);
+      else rec.hp01 = hpAfter;
+    }
+  }
+  const hullTxt = `${Math.round(hpAfter * 100)}%`;
+  const outcome = destroyed
+    ? victim.building
+      ? `the half-built ${victim.name} was destroyed on its frame — the placement is lost, no pack returns`
+      : `${victim.name} was DESTROYED`
+    : victim.building
+      ? `the half-built ${victim.name} took the hit on its frame — hull ${hullTxt}`
+      : `${victim.name} was hit — hull ${hullTxt}`;
+  return {
+    ok: true,
+    note: `${spec.name} on ${from.id} shelled ${target.id} at ${distM} m — ${outcome}.`,
+    defenderNote: `Incoming fire on ${target.id}: a ${spec.name} shell from ${from.id} — ${outcome}.`,
+    fired: {
+      kind: gun.kind,
+      fromBunkerId: from.id,
+      targetBunkerId: target.id,
+      targetName: victim.name,
+      targetBuilding: victim.building,
+      distanceM: distM,
+      damage,
+      targetHp01: hpAfter,
+      destroyed,
+      painted,
+    },
+  };
+}
+
+// ============================================================================
+// §5 ADVANCE — column arrivals, then conversion ticking, on the engine's
+// lazy clock. Conversions complete whether or not anyone is watching
+// (multitask doctrine). Returns event notes for the caller's log/mail.
+// Idempotent: progress is booked against lastAdvanceAt, so double-ticks
+// never double-count.
 // ============================================================================
 
 export interface BeachheadEvent {
   bunkerId: string;
-  kind: "solid";
+  kind: "solid" | "column-arrived" | "column-tolled" | "column-turned-back" | "breakthrough" | "raze-ended" | "desertion" | "line-severed";
   note: string;
+  /** Slice 2: bodies that turned back from an arrival (a full turn-back,
+   *  or the over-capacity excess of a partial entry). The event RIDES
+   *  them out of the pure module: the engine wrapper (advanceBeachheads)
+   *  hands them back to the home roster when they belong to the state's
+   *  own colony; foreign-owned returns are logged only (documented
+   *  seam — their home roster lives in another state's save). */
+  returnedForce?: CommittedForce;
 }
 
-export function advanceBeachhead(bh: Beachhead, now: number): BeachheadEvent[] {
+/**
+ * Slice 2: resolve ONE column's arrival at its destination, in the
+ * ruled order (design/beachhead-build.md, Slice 2):
+ *   a. THE SIEGE TOLL — if any OTHER bunker within siegeRange of the
+ *      destination is enemy-held (a garrison present, owner ≠ the
+ *      column's owner) and fields siege — thunder troops (count > 0)
+ *      or a FED Thunder Turret (turret slice 2, turrets.md §5: the
+ *      Thunder in the line IS the toll; turrets add no second toll) —
+ *      the column takes siegeEntryTollFrac casualties on the approach
+ *      (tollForce — one toll, however many guns bear). A fed Thunder
+ *      Turret that bears pays its feed from its bunker's depot, once,
+ *      however many guns shared the toll. A column wiped out on the
+ *      approach never arrives: its bodies are lost, nothing returns.
+ *   b. THE INTENT LADDER — deterministic, no fighting on arrival:
+ *      (i) the owner's own force already lives at the destination in a
+ *      seat (own garrison / own conversion crew / own defenderForce)
+ *      → the survivors merge into that seat; (ii) else a conversion is
+ *      running, the owner is its defender, and no defenderForce exists
+ *      → the column becomes the defenderForce (the clock pauses);
+ *      (iii) else the bunker is truly empty (no garrison, no
+ *      conversion) → the column occupies it (garrison + controller);
+ *      (iv) else the column TURNS BACK — its survivors ride the event
+ *      home as returnedForce.
+ *   c. CAPACITY AT ARRIVAL (slice-1 law): only the target seat's
+ *      headroom (capacity − the seat's current total) enters
+ *      (splitForceAt); the excess turns back on the arrival event. If
+ *      nothing can enter at all, the arrival is a turn-back instead.
+ */
+/** Does this bunker field siege that can bear on a passing column?
+ *  Thunder TROOPS in its garrison (beachhead-build slice 2), or a
+ *  FED Thunder Turret on its mounts (turret slice 2 — an unfed
+ *  Thunder is silent under the Supply Law and tolls nothing). With
+ *  the pack record in hand (Nov 1 2026), a fed FIELDED Thunder Turret
+ *  bears exactly as an emplaced one does — the same plan, the same
+ *  law. */
+function bunkerFieldsSiege(b: Bunker, fielded?: readonly FieldedTurretRecord[], now: number = 0): boolean {
+  if (forceCounts(b.garrison).thunder > 0) return true;
+  const plan = fielded ? turretFeedPlanCombined(b, fielded, now) : turretFeedPlan(b);
+  return plan.some((e) => e.spec.kind === "thunder-turret" && e.fed);
+}
+
+function resolveColumnArrival(
+  bh: Beachhead,
+  col: BeachheadColumn,
+  now: number,
+  events: BeachheadEvent[],
+  fielded?: readonly FieldedTurretRecord[],
+): void {
+  const dest = findBunker(bh, col.toBunkerId);
+  let force: CommittedForce = {
+    owner: col.owner,
+    parts: col.parts.map((p) => ({ ...p })),
+    committedAt: col.departAt,
+  };
+  if (!dest) {
+    events.push({
+      bunkerId: col.toBunkerId,
+      kind: "column-turned-back",
+      note: `${col.owner.colonyName}'s column turned back — its destination is gone from the field; the survivors return home.`,
+      returnedForce: force,
+    });
+    return;
+  }
+
+  // (a) THE SIEGE TOLL.
+  const gun = bh.bunkers.find(
+    (other) =>
+      other.id !== dest.id &&
+      other.garrison &&
+      !sameController(other.garrison.owner, col.owner) &&
+      bunkerFieldsSiege(other, fielded, now) &&
+      Math.hypot(other.x - dest.x, other.y - dest.y) <= BEACHHEAD_CONFIG.siegeRange,
+  );
+  if (gun) {
+    // A fed Thunder Turret on the gun bunker bore on this toll — it
+    // pays its feed once (THE SUPPLY LAW), whether or not thunder
+    // troops shared the bearing. Emplaced or pack-fielded, the plan
+    // is one plan and the debit is the same (Nov 1 2026).
+    const gunPlan = fielded ? turretFeedPlanCombined(gun, fielded, now) : turretFeedPlan(gun);
+    const turretBore = gunPlan.some((e) => e.spec.kind === "thunder-turret" && e.fed);
+    if (turretBore) {
+      gun.depot = Math.max(0, bunkerDepot(gun) - TURRETS["thunder-turret"].feedPerFight);
+    }
+    // ORDNANCE IN FLIGHT (owner, Nov 2 2026): the toll is a real
+    // shell on a real arc — record it as it is dealt, from the gun's
+    // bunker to the column's destination, so the tactical map can
+    // show it in the air while it flies.
+    recordOrdnance(bh, turretBore ? "thunder-turret" : "thunder", gun, dest, now);
+    const before = forceCount(force);
+    force = tollForce(force, BEACHHEAD_CONFIG.siegeEntryTollFrac);
+    const lost = before - forceCount(force);
+    if (forceCount(force) === 0) {
+      events.push({
+        bunkerId: dest.id,
+        kind: "column-tolled",
+        note: `${col.owner.colonyName}'s column to ${dest.id} came under siege fire from ${gun.id} on the approach — ${lost} lost; the column was wiped out on the approach.`,
+      });
+      return;
+    }
+    events.push({
+      bunkerId: dest.id,
+      kind: "column-tolled",
+      note: `${col.owner.colonyName}'s column to ${dest.id} came under siege fire from ${gun.id} on the approach — ${lost} lost.`,
+    });
+  }
+
+  const cap = bunkerCapacity(dest);
+  const turnBack = () => {
+    events.push({
+      bunkerId: dest.id,
+      kind: "column-turned-back",
+      note: `${col.owner.colonyName}'s column turned back from ${dest.id} — the ground changed on the march; the survivors return home.`,
+      returnedForce: force,
+    });
+  };
+  /** Enter what fits of `force` into a seat; the excess rides the event home. */
+  const enterSeat = (headroom: number, apply: (kept: CommittedForce) => void, arrivedNote: string) => {
+    const { kept, overflow } = splitForceAt(force, Math.max(0, headroom));
+    if (forceCount(kept) === 0) {
+      turnBack();
+      return;
+    }
+    kept.committedAt = now;
+    apply(kept);
+    const excess = forceCount(overflow);
+    events.push({
+      bunkerId: dest.id,
+      kind: "column-arrived",
+      note:
+        arrivedNote +
+        (excess > 0 ? ` ${excess} over the bunker's ${cap} capacity turned back home.` : ""),
+      returnedForce: excess > 0 ? overflow : undefined,
+    });
+  };
+
+  // (b)(i) A seat of the owner's own already lives at the destination.
+  if (dest.garrison && sameController(dest.garrison.owner, col.owner)) {
+    const seat = dest.garrison;
+    enterSeat(cap - forceCount(seat), (kept) => mergeInto(seat, kept),
+      `${col.owner.colonyName}'s column reached ${dest.id} — the garrison is reinforced.`);
+    return;
+  }
+  if (dest.conversion && sameController(dest.conversion.crew.owner, col.owner)) {
+    const seat = dest.conversion.crew;
+    enterSeat(cap - forceCount(seat), (kept) => mergeInto(seat, kept),
+      `${col.owner.colonyName}'s column reached ${dest.id} — the conversion crew is reinforced.`);
+    return;
+  }
+  if (dest.conversion?.defenderForce && sameController(dest.conversion.defenderForce.owner, col.owner)) {
+    const seat = dest.conversion.defenderForce;
+    enterSeat(cap - forceCount(seat), (kept) => mergeInto(seat, kept),
+      `${col.owner.colonyName}'s column reached ${dest.id} — the defenders inside are restocked.`);
+    return;
+  }
+  // (b)(ii) The defender re-enters a running conversion with no
+  // defenderForce inside — the column becomes it (the clock pauses).
+  if (dest.conversion && sameController(dest.conversion.defender, col.owner) && !dest.conversion.defenderForce) {
+    const conv = dest.conversion;
+    enterSeat(cap, (kept) => { conv.defenderForce = kept; },
+      `${col.owner.colonyName}'s column reached ${dest.id} — defenders re-entered; the conversion clock is paused while they hold inside.`);
+    return;
+  }
+  // (b)(iii) Truly empty — occupy: presence = control.
+  if (!dest.garrison && !dest.conversion) {
+    let severedCount = 0;
+    enterSeat(cap, (kept) => {
+      dest.garrison = kept;
+      dest.controller = col.owner;
+      // CAPTURE CUTS THE LINE (§1F): walking into ground that
+      // stands in between on an enemy line's path is a take —
+      // the line dies with the change of hands. The occupying
+      // force starts with a clean desertion clock.
+      severedCount = captureCutsSupplyLines(bh, dest, col.owner, now).length;
+      resetStarvationClock(dest);
+    }, `${col.owner.colonyName}'s column reached ${dest.id} — the position is held.`);
+    if (severedCount > 0) {
+      events.push({
+        bunkerId: dest.id,
+        kind: "line-severed",
+        note: `${col.owner.colonyName}'s hold on ${dest.id} severs ${severedCount} supply line${severedCount === 1 ? "" : "s"} that ran across the ground.`,
+      });
+    }
+    return;
+  }
+  // (b)(iv) The ground no longer admits the column.
+  turnBack();
+}
+
+/** Turret slice 1: a bunker's depot refill multiplier — its own
+ *  Supply Turret (×refillMultOwn) beats a linked neighbour's
+ *  (×refillMultLinked); the multipliers never stack (one feed crew
+ *  works a table, however many stand next door). */
+function depotRefillMult(bh: Beachhead, b: Bunker, holder: ControllerRef): number {
+  const spec = TURRETS["supply-turret"];
+  if ((b.emplaced ?? []).some((k) => k.kind === "supply-turret")) return spec.refillMultOwn;
+  for (const other of bh.bunkers) {
+    if (other.id === b.id) continue;
+    if (!(other.emplaced ?? []).some((k) => k.kind === "supply-turret")) continue;
+    const otherHolder = other.garrison?.owner ?? other.conversion?.by ?? null;
+    if (!otherHolder || !sameController(otherHolder, holder)) continue;
+    if (Math.hypot(other.x - b.x, other.y - b.y) <= BEACHHEAD_CONFIG.supplyLinkRange) return spec.refillMultLinked;
+  }
+  return 1;
+}
+
+export function advanceBeachhead(
+  bh: Beachhead,
+  now: number,
+  fielded?: readonly FieldedTurretRecord[],
+): BeachheadEvent[] {
   const events: BeachheadEvent[] = [];
+  if (!Array.isArray(bh.columns)) bh.columns = [];
+  if (typeof bh.columnSeq !== "number") bh.columnSeq = bh.columns.length;
   const elapsed = Math.max(0, now - bh.lastAdvanceAt);
   bh.lastAdvanceAt = now;
+  // Slice 2: due columns resolve BEFORE conversion progress ticks in
+  // the same call — a re-entry arriving this tick pauses the clock this
+  // tick. Due = arriveAt <= now, marched in departAt order (the sort is
+  // stable, so equal departAt keeps launch/creation order).
+  const due = bh.columns
+    .filter((c) => c.arriveAt <= now)
+    .sort((a, b) => a.departAt - b.departAt);
+  if (due.length > 0) {
+    const dueIds = new Set(due.map((c) => c.id));
+    bh.columns = bh.columns.filter((c) => !dueIds.has(c.id));
+    for (const col of due) resolveColumnArrival(bh, col, now, events, fielded);
+  }
+  // §1F DESERTION (owner, Nov 26 2026): the cut-off bunker's
+  // countdown. The sweep runs HERE — on the state the advance
+  // inherited, BEFORE the refill and haul below settle the new
+  // window — because the verdict judges the window that was
+  // LIVED: a depot the rear refill is about to top up was still
+  // dry while the guns stood silent, and a line cut mid-window
+  // (or severed by a capture resolved above) already stopped
+  // the food. The episode opens on first observation, credited
+  // with the elapsed window — the same uniformity the refill
+  // and the haul keep. Grace first (desertionGraceHours), then
+  // men walk at desertionPerHour, collected CUMULATIVELY
+  // against the episode counter so no tick charges an hour
+  // twice. Deserters are removed from the garrison and are
+  // GONE — never returned to any roster (permanence cuts both
+  // ways). The episode closes when the verdict ends — a line
+  // standing again, feed in the depot, the guns gone or
+  // wrecked — and the losses stand. Rates are crew pencils.
+  if (elapsed > 0) {
+    for (const b of bh.bunkers) {
+      if (!bunkerStarving(bh, b)) {
+        if (b.starvingSince !== undefined || b.desertedThisEpisode !== undefined) resetStarvationClock(b);
+        continue;
+      }
+      if (typeof b.starvingSince !== "number") {
+        b.starvingSince = now - elapsed;
+        b.desertedThisEpisode = 0;
+      }
+      const hoursIn = Math.max(0, (now - b.starvingSince) / 3_600_000);
+      const dueLosses = Math.floor(
+        Math.max(0, hoursIn - BEACHHEAD_CONFIG.desertionGraceHours) * BEACHHEAD_CONFIG.desertionPerHour,
+      );
+      const already = b.desertedThisEpisode ?? 0;
+      if (dueLosses > already) {
+        b.desertedThisEpisode = dueLosses;
+        if (b.garrison) {
+          const before = forceCount(b.garrison);
+          const take = Math.min(dueLosses - already, before);
+          if (take > 0) {
+            const { kept } = splitForceAt(b.garrison, before - take);
+            b.garrison = forceCount(kept) > 0 ? kept : null;
+            events.push({
+              bunkerId: b.id,
+              kind: "desertion",
+              note: `${b.id} on ${bh.name} is cut off — ${take} of its garrison deserted after ${Math.floor(hoursIn)} h without supply. ${forceCount(kept)} still stand${forceCount(kept) === 1 ? "s" : ""}.`,
+            });
+          }
+        }
+      }
+    }
+  }
+  // Turret slice 1: DEPOT REFILL (§1C). Held ground is fed from behind
+  // the line — the depot refills at depotRefillPerHour up to its cap
+  // while bodies or a conversion crew work the bunker (an empty claim
+  // has nobody to haul feed). A Supply Turret on the bunker triples
+  // its own refill; one on a same-holder neighbour across the supply
+  // link doubles it (turrets.md §2.7: it refills its own and linked
+  // neighbours' depots faster). The rear refill is never
+  // interrupted; the PLACED lines of §1F are the join that can be
+  // cut — their haul runs just below, and their starvation clock
+  // is the fed depot running dry (bunkerStarving).
+  if (elapsed > 0) {
+    const hours = elapsed / 3_600_000;
+    for (const b of bh.bunkers) {
+      const holder = b.garrison?.owner ?? b.conversion?.by ?? null;
+      if (!holder || (!b.garrison && !b.conversion)) continue;
+      const gain = BEACHHEAD_CONFIG.depotRefillPerHour * depotRefillMult(bh, b, holder) * hours;
+      if (gain > 0) b.depot = Math.min(depotCap(b), bunkerDepot(b) + gain);
+    }
+    // SUPPLY LINES (§1F, slice 3): feed hauls along every STANDING
+    // line whose layer still holds both ends — feeder depot pays,
+    // fed depot receives up to its cap. A cut line hauls nothing;
+    // that silence is the starvation clock's engine.
+    for (const line of bh.supplyLines ?? []) {
+      if (line.cutAt) continue;
+      const from = findBunker(bh, line.fromBunkerId);
+      const to = findBunker(bh, line.toBunkerId);
+      if (!from || !to) continue;
+      if (!holdsForWork(from, line.placedBy) || !holdsForWork(to, line.placedBy)) continue;
+      const want = BEACHHEAD_CONFIG.supplyLineFlowPerHour * hours;
+      const moved = Math.min(want, bunkerDepot(from), depotCap(to) - bunkerDepot(to));
+      if (moved > 0) {
+        from.depot = bunkerDepot(from) - moved;
+        to.depot = bunkerDepot(to) + moved;
+      }
+    }
+  }
   if (elapsed === 0) return events;
   for (const b of bh.bunkers) {
     const conv = b.conversion;
@@ -743,6 +4639,9 @@ export function advanceBeachhead(bh: Beachhead, now: number): BeachheadEvent[] {
       b.garrison = conv.crew;
       b.controller = conv.by;
       b.conversion = null;
+      // Gone solid — cleared and restocked under a new hold: any
+      // desertion episode from the old hold closes here (§1F).
+      resetStarvationClock(b);
       events.push({
         bunkerId: b.id,
         kind: "solid",
@@ -766,6 +4665,202 @@ export interface BeachheadSummary {
   contested: number;
   /** Per-sector held/empty counts — the weak-spot read. */
   sectors: { sectorId: string; label: string; held: number; empty: number; converting: number }[];
+}
+
+// ============================================================================
+// §7 THE SATELLITE READ (slice 1 — Oct 22 2026 ruling 1). THE contract:
+// the only bunker surface a view may render for another holder's ground.
+// Satellite truth is presence — position, sector, depth, size + capacity
+// (plainly), view state, the holder's identity, conversion progress, and
+// outside defenses. Another holder's force NUMBERS — headcount, per-type
+// counts, power, or anything derived from them — do not exist in this
+// object at all, mid-assault and mid-conversion alike (defenderForce and
+// crew included). The viewer's OWN force inside reads in full: a
+// commander knows his own garrisons; the blindness is about the other
+// side's. The raw Bunker is never reachable from a read — holder and
+// defenses are copies, and no field points back at the bunker.
+// ============================================================================
+
+/** The viewer's own force inside a bunker, in full. */
+export interface SatelliteOwnForce {
+  counts: Record<TroopType, number>;
+  total: number;
+  power: number;
+}
+
+export interface SatelliteBunkerRead {
+  id: string;
+  sectorId: string;
+  x: number;
+  y: number;
+  depth: BeachheadDepth;
+  size: BunkerSize;
+  capacity: number;
+  viewState: BunkerViewState;
+  /** Presence: who holds the ground (mid-conversion, the taker). A bare
+   *  claim without bodies reads as its controller; an unclaimed bunker
+   *  reads null. */
+  holder: ControllerRef | null;
+  /** §4A conversion progress 0..1 — work seen from orbit is not a count,
+   *  so it reads for every viewer. 0 when no conversion runs. */
+  conversionProgress: number;
+  /** Outside defenses: the bunker's emplaced-kit list (bunkerDefenses). */
+  defenses: EmplacedKit[];
+  /** The viewer's OWN force inside, in full — the garrison for its
+   *  owner; mid-conversion, the crew for the taker and the defenderForce
+   *  for the defender. Null whenever the bodies inside are not the
+   *  viewer's (or there are none) — and then no count, total, or power
+   *  appears anywhere in the read. */
+  ownForce: SatelliteOwnForce | null;
+  /** Turret slice 1: the bunker's depot as its HOLDER reads it —
+   *  units on hand (floored) and the cap. Null for every other
+   *  viewer: the satellite NEVER reads a depot level (beachhead-build
+   *  slice 3's reads law); a besieger learns a depot is empty only by
+   *  walking into silent guns. */
+  ownDepot: { units: number; cap: number } | null;
+}
+
+function ownForceOf(f: CommittedForce | null | undefined): SatelliteOwnForce | null {
+  if (!f) return null;
+  return { counts: forceCounts(f), total: forceCount(f), power: forcePower(f) };
+}
+
+export function satelliteReadBunker(
+  bh: Beachhead,
+  b: Bunker,
+  viewer: ControllerRef,
+  now: number = bh.lastAdvanceAt,
+): SatelliteBunkerRead {
+  let holder: ControllerRef | null;
+  let ownForce: SatelliteOwnForce | null = null;
+  if (b.conversion) {
+    const conv = b.conversion;
+    holder = conv.by;
+    if (sameController(conv.by, viewer)) ownForce = ownForceOf(conv.crew);
+    else if (sameController(conv.defender, viewer)) ownForce = ownForceOf(conv.defenderForce);
+  } else if (b.garrison) {
+    holder = b.garrison.owner;
+    if (sameController(b.garrison.owner, viewer)) ownForce = ownForceOf(b.garrison);
+  } else {
+    holder = b.controller;
+  }
+  return {
+    id: b.id,
+    sectorId: b.sectorId,
+    x: b.x,
+    y: b.y,
+    depth: b.depth,
+    size: bunkerSize(b),
+    capacity: bunkerCapacity(b),
+    viewState: bunkerViewState(b),
+    holder: holder ? { ...holder } : null,
+    conversionProgress: conversionProgress(bh, b, now),
+    defenses: bunkerDefenses(b),
+    ownForce,
+    ownDepot:
+      holder && sameController(holder, viewer)
+        ? { units: Math.floor(bunkerDepot(b)), cap: depotCap(b) }
+        : null,
+  };
+}
+
+/** Slice 2: a marching column as the satellite reads it — movement is
+ *  satellite truth (owner identity, destination, origin, the road's
+ *  endpoints, depart/arrive times), but a column's troop counts are a
+ *  force like any other: `ownForce` reads in full only for the viewer's
+ *  OWN columns (ruling 1's blindness covers forces in transit exactly
+ *  as it covers forces dug in). */
+export interface SatelliteColumnRead {
+  id: string;
+  /** A copy — the read never hands out the column's own owner object. */
+  owner: ControllerRef;
+  toBunkerId: string;
+  fromX: number;
+  fromY: number;
+  /** The destination bunker's position (the road's far end). */
+  toX: number;
+  toY: number;
+  departAt: number;
+  arriveAt: number;
+  /** GT2 Piece 3: march progress 0..1 at the read's `now`, and the
+   *  column's interpolated position — travel made visible. Position is
+   *  movement (satellite truth for every viewer); counts stay behind
+   *  ownForce as always. */
+  progress01: number;
+  posX: number;
+  posY: number;
+  /** The viewer's OWN column force, in full. Null for any other
+   *  holder's column — and then no count exists in the read at all. */
+  ownForce: SatelliteOwnForce | null;
+  /** Turret slice 2 (turrets.md §2.8): the viewer's fed Longeye Post
+   *  has eyes on this approach — set only when the viewer holds a
+   *  bunker whose fed Longeye Post stands within longeyeSightRange
+   *  of the column's destination, and the column is not the viewer's
+   *  own. A warning flag, nothing more: the post reads movement,
+   *  never a count — absent (undefined) whenever no post sees it. */
+  spottedByPost?: boolean;
+}
+
+export interface SatelliteBeachheadRead {
+  bunkers: SatelliteBunkerRead[];
+  columns: SatelliteColumnRead[];
+  /** Ordnance in the air (Nov 2 2026): PUBLIC — a shell in the sky
+   *  is visible to every watcher, so the read carries the live list
+   *  (in flight, plus landed within the track-grace window). */
+  ordnance: OrdnanceEvent[];
+}
+
+export function satelliteReadBeachhead(
+  bh: Beachhead,
+  viewer: ControllerRef,
+  now: number = bh.lastAdvanceAt,
+  fielded?: readonly FieldedTurretRecord[],
+): SatelliteBeachheadRead {
+  const bunkers = bh.bunkers.map((b) => satelliteReadBunker(bh, b, viewer, now));
+  // Turret slice 2: the viewer's Longeye Posts that are awake — a fed
+  // post on ground the viewer holds (garrison or conversion crew).
+  // Nov 1 2026: a fed FIELDED Longeye Post wakes the read on the same
+  // law as an emplaced one when the pack record rides along.
+  const awakePosts = bh.bunkers.filter((b) => {
+    const holder = b.garrison?.owner ?? b.conversion?.by ?? null;
+    const plan = fielded ? turretFeedPlanCombined(b, fielded, now) : turretFeedPlan(b);
+    return (
+      !!holder &&
+      sameController(holder, viewer) &&
+      plan.some((e) => e.spec.kind === "longeye-post" && e.fed)
+    );
+  });
+  const columns: SatelliteColumnRead[] = (bh.columns ?? []).map((col) => {
+    const dest = findBunker(bh, col.toBunkerId);
+    const toX = dest ? dest.x : col.fromX;
+    const toY = dest ? dest.y : col.fromY;
+    const spotted =
+      !sameController(col.owner, viewer) &&
+      awakePosts.some((p) => Math.hypot(p.x - toX, p.y - toY) <= BEACHHEAD_CONFIG.longeyeSightRange);
+    return {
+      id: col.id,
+      owner: { ...col.owner },
+      toBunkerId: col.toBunkerId,
+      fromX: col.fromX,
+      fromY: col.fromY,
+      toX,
+      toY,
+      departAt: col.departAt,
+      arriveAt: col.arriveAt,
+      progress01: columnProgress01(col, now),
+      posX: columnPositionAt(col, { x: toX, y: toY }, now).x,
+      posY: columnPositionAt(col, { x: toX, y: toY }, now).y,
+      ownForce: sameController(col.owner, viewer)
+        ? ownForceOf({ owner: col.owner, parts: col.parts, committedAt: col.departAt })
+        : null,
+      ...(spotted ? { spottedByPost: true } : {}),
+    };
+  });
+  // Ordnance: in flight now, plus landed within the last 12 s (the
+  // fading-track grace the map draws — a fresh contrail is still
+  // information; older than that it is history and drops).
+  const ordnance = (bh.ordnance ?? []).filter((o) => o.landAt > now - 12_000);
+  return { bunkers, columns, ordnance };
 }
 
 export function beachheadSummary(bh: Beachhead, viewer: ControllerRef): BeachheadSummary {

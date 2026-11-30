@@ -153,7 +153,7 @@ export default function AvatarSettings({
           </p>
         </div>
       </div>
-      <div className="grid grid-cols-8 gap-1.5 pt-1" data-testid="settings-avatar-presets">
+      <div className="flex flex-wrap gap-1.5 pt-1" data-testid="settings-avatar-presets">
         {AVATAR_PRESETS.map((p) => (
           <button
             key={p.key}
@@ -163,7 +163,7 @@ export default function AvatarSettings({
             aria-pressed={resolved.kind === "preset" && resolved.key === p.key}
             disabled={saving}
             onClick={() => void call({ kind: "preset", key: p.key })}
-            className={`flex h-9 w-9 items-center justify-center rounded-full text-lg ${
+            className={`flex h-11 w-11 items-center justify-center rounded-full text-lg ${
               resolved.kind === "preset" && resolved.key === p.key ? "ring-2 ring-ember" : "bg-surf-2"
             }`}
           >
@@ -188,7 +188,7 @@ export default function AvatarSettings({
           disabled={saving}
           onClick={() => fileRef.current?.click()}
           data-testid="settings-avatar-upload"
-          className="flex-1 rounded-lg border border-line px-3 py-2 text-xs font-semibold text-text-1 disabled:opacity-60"
+          className="flex min-h-tap flex-1 items-center justify-center rounded-lg border border-line px-3 py-2 text-xs font-semibold text-text-1 disabled:opacity-60"
         >
           {t("settings.avatar.upload", "📷 Upload your own photo")}
         </button>
@@ -198,7 +198,7 @@ export default function AvatarSettings({
             disabled={saving}
             onClick={() => void call({ kind: "clear" })}
             data-testid="settings-avatar-clear"
-            className="rounded-lg border border-line px-3 py-2 text-xs font-medium text-text-2 disabled:opacity-60"
+            className="flex min-h-tap items-center justify-center rounded-lg border border-line px-3 py-2 text-xs font-medium text-text-2 disabled:opacity-60"
           >
             {t("settings.avatar.remove", "Reset to race emblem")}
           </button>

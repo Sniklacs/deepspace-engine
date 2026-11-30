@@ -8,8 +8,9 @@
 // on the wall, like someone wrote them and walked away."
 //
 // Three boards live here as DATA (this file holds no hooks, like tooltips.tsx):
-//   · THE PLAYBOOK — the 24 battle doctrine maxims (Oct 4–5 2026). Each
-//     maxim is a short chalk scrawl on the wall; tapping it magnifies to the
+//   · THE PLAYBOOK — the battle doctrine maxims (24 from Oct 4–5 2026,
+//     plus the owner's tactical-advance maxim, Nov 1 2026). Each maxim is
+//     a short chalk scrawl on the wall; tapping it magnifies to the
 //     fuller doctrine text.
 //   · FIELD MARKS — the Oct 11 2026 doctrine additions (rear entry, breach,
 //     siege falloff, shields, the attrition governor), same shape.
@@ -42,7 +43,7 @@ export interface WallEntry {
   locked?: boolean;
 }
 
-/** THE PLAYBOOK — 24 maxims, Oct 4–5 2026 (memory/2026-10-05.md). */
+/** THE PLAYBOOK — 24 maxims, Oct 4–5 2026 (memory/2026-10-05.md), plus the owner's tactical-advance maxim, Nov 1 2026, appended last as the newest doctrine. */
 export const WALL_MAXIMS: WallEntry[] = [
   { id: "approach", chalk: "Study the ground before you bleed on it.", body: "THE APPROACH — every battle opens with a 30-second approach phase: study the map and terrain, set your vectors. Placements must be legal." },
   { id: "command", chalk: "One hand on the wheel — or your own hand on yours.", body: "COMMAND — the raid leader drives all five players' troops if they hand over full control. Any player can take their own troops back and own their vector — and its consequences." },
@@ -51,9 +52,9 @@ export const WALL_MAXIMS: WallEntry[] = [
   { id: "delayed-entry", chalk: "Some guns arrive when the fight is already old.", body: "DELAYED ENTRY — siege can stage at the very rear on a 5–10 minute entry timer before it even appears on the field." },
   { id: "terrain", chalk: "The field is a weapon. Read it.", body: "TERRAIN — battlefields use local terrain. Fight the ground you're given." },
   { id: "touchdown", chalk: "Movers move. Holders hold.", body: "TOUCHDOWN — when the approach ends, movers move to their assigned positions and holders hold. Ships climb to a holding pattern; a ship stays grounded only as a turret platform." },
-  { id: "clock-45", chalk: "45 seconds to get your shit straight.", body: "THE 45-SECOND CLOCK — 30 seconds of approach plus 15 to unload: FIRST CONTACT at T+45. That window is all you get." },
+  { id: "clock-45", chalk: "45 seconds to get your shit straight.", body: "THE 45-SECOND CLOCK — touchdown at T+30, then 45 seconds to unload and set: FIRST CONTACT at T+75. That window is all you get." },
   { id: "logistics-auto", chalk: "The blanket never sleeps.", body: "LOGISTICS RUNS ON AUTOPILOT — jamming and target painting execute by doctrine, always, even in manual battles. Losing logistics mid-battle is the scariest moment of the fight: everything gets harder when the blanket comes off." },
-  { id: "first-blood-60", chalk: "Weapons live at sixty.", body: "FIRST BLOOD AT T+60 — fifteen seconds after first contact, weapons go live and shit starts flying." },
+  { id: "first-blood-60", chalk: "Weapons live at ninety.", body: "FIRST BLOOD AT T+90 — fifteen seconds after first contact, weapons go live and shit starts flying." },
   { id: "working-timer", chalk: "Everyone fights to the same clock.", body: "THE WORKING TIMER — a shared, visible battle clock keeps all five players in step with the same timeline." },
   { id: "leader-authority", chalk: "Change the plan — not the engaged.", body: "LEADER AUTHORITY MID-BATTLE — the leader can call withdrawals or extra troops ANYTIME, and change vectors — but only for units not yet engaged." },
   { id: "commitment", chalk: "Casualties means commitment.", body: "CASUALTIES MEANS COMMITMENT — engagement is a one-way door. Once a unit is engaged and casualties have started, there is no backing out and no vector change. Commitment is permanent." },
@@ -68,6 +69,7 @@ export const WALL_MAXIMS: WallEntry[] = [
   { id: "film-ritual", chalk: "Watch the film. Together.", body: "REPLAYS ARE A TEAM RITUAL — teammates watch film together and stay honest with each other. \"Did I really lose that shit?\" Alliance film review is a social driver of the game." },
   { id: "auto-vs-manual", chalk: "Pros do infuriating things.", body: "AUTO VS MANUAL — auto is straightforward; against manual it's anybody's fight, though raw strength usually takes the field — except against pros, whose logistics and timing are a visible skill ceiling." },
   { id: "playbook-depth", chalk: "They don't know what you called.", body: "PLAYBOOK DEPTH — when we say playbooks we mean PLAYBOOKS: a deep library of offensive and defensive plays. The opponent does NOT know which play you've called. Hidden plans are the mind game." },
+  { id: "tactical-advance", chalk: "Put a true tactical advance into it — take a bunker right, feel the guts and the glory.", body: "THE TACTICAL ADVANCE — a bunker is taken by craft, not by tapping. Read his arcs on the tactical map before you move, plant your own guns on the ground you take, and keep room behind you to fall back and regroup. Take it right and the taking is earned — guts and glory. Take it cheap and it isn't taken at all." },
 ];
 
 /** FIELD MARKS — doctrine additions, Oct 11 2026. */
@@ -102,6 +104,48 @@ export const WALL_SCRAWLS: WallEntry[] = [
 export const WALL_MAXIM_BY_ID: Record<string, WallEntry> = Object.fromEntries(
   [...WALL_MAXIMS, ...WALL_FIELD_MARKS].map((e) => [e.id, e]),
 );
+
+/**
+ * THE CARVED WALL — the owner's own sayings, knife-carved in stone
+ * (owner, Oct 21 2026; design/war-room-walls.md). Not chalk and not part
+ * of any board: these are cut into the room itself, above the boards —
+ * no rotation, no magnifier, no explanation. VERBATIM as dictated: do
+ * not polish, repunctuate, or clean the dialect. Saying 3 keeps the
+ * space in "bal warts" exactly as dictated (the owner's standing
+ * instruction — the space comes out only if the true phrase ever comes
+ * back to him, and nothing else changes). One further saying was once
+ * proposed by the assistant and never confirmed — it is NOT here and
+ * must never be added without the owner's word.
+ *
+ * `xWord` names the one profane word the carving X-es out: cut through
+ * by two knife strokes, still readable underneath — "so it's still
+ * PG-13 — you can tell what it said." The stored text stays the true
+ * saying; the X is presentation only.
+ */
+export interface CarvedSaying {
+  id: string;
+  /** The saying, exactly as dictated. Render exactly, never paraphrase. */
+  text: string;
+  /** The word X-ed out in the carving. Absent = the saying stays clean. */
+  xWord?: string;
+}
+
+export const WALL_CARVED_SAYINGS: CarvedSaying[] = [
+  {
+    id: "not-my-problem",
+    text: "The fact that you want to be a dumbass is not my problem.",
+    xWord: "dumbass",
+  },
+  {
+    id: "jack-and-jill",
+    text: "If Jack and Jill hadn't hit that swill then it would have never needed the pill.",
+  },
+  {
+    id: "bal-warts",
+    text: "bal warts are for pussies",
+    xWord: "pussies",
+  },
+];
 
 // ---------------------------------------------------------------------------
 // The LIVE layer — pure functions over the player's real state.

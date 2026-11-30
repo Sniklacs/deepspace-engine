@@ -57,6 +57,8 @@ import {
 import { currentSeason } from "../seasons";
 import { planComposition, planWeight, maneuverWeight, surpriseMult, validateBattlePlan, type BattlePlan } from "./maneuvers";
 import { commitRosterWeight, segmentsFor, stampRosterSegment } from "./roster-commit";
+import { binSupplyFor, ensureReinforcementBin, squadsLost } from "./reinforcement-bin";
+import { settleBattleCompensation } from "./compensation";
 import {
   BATTLES_CONFIG,
   type AidCall,
@@ -71,12 +73,15 @@ import {
   type BattleReserves,
   type BattleSide,
   type BattleSideReport,
+  type BinSupplyChoice,
+  type RosterCommitSegment,
   type BattleWindow,
   type BattleWindowView,
   type CommittedForce,
   type FobStage,
   type ManeuverVector,
   type ReinforcePayload,
+  type RelicFoldStamp,
   type ReplayEntryIntel,
   type RosterHome,
   type WarReserve,
@@ -240,6 +245,18 @@ export interface CreateBattleInput {
   stakes?: { attacker: boolean; defender: boolean };
   /** ARENA bout marker — set when this battle is an arena bout. */
   arena?: { challengeId: string; season: string; hostColonyId: string; guestColonyId: string };
+  /** RELIC FOLD (design/relic-forge.md) — the commit-time stamps of both
+   *  sides' carried relics, computed by game/relics.ts (buildRelicFoldPair).
+   *  Optional: most battles carry no relics. When present, the fold applies
+   *  to power/duration/casualties exactly like a situational multiplier —
+   *  computeForcePower itself stays a pure function of the force. */
+  relicFold?: Partial<Record<BattleSide, RelicFoldStamp>>;
+  /** THE REINFORCEMENT BIN (owner Nov 26 2026): per-colony supply
+   *  choices stamped at creation (the toggle on the battle + rally
+   *  doors). A creator stamps only its OWN colony's entry; every
+   *  other colony's side reads its standing bin default live. See
+   *  war/reinforcement-bin.ts. */
+  binSupply?: BinSupplyChoice[];
 }
 
 /** Build the battle entity purely: snapshot forces in, strength+duration+
@@ -264,7 +281,7 @@ export function createBattle(input: CreateBattleInput, now: number): Battle {
   // bloodless=false so their casualties bill through the normal paths.
   const st = input.stakes;
   const mutualStakes = !!input.arena && !!st && !!st.attacker && !!st.defender;
-  return {
+  const battle: Battle = {
     id,
     zoneId: input.zoneId,
     zoneName: input.zoneName || input.zoneId,
@@ -286,8 +303,100 @@ export function createBattle(input: CreateBattleInput, now: number): Battle {
     windows: buildWindows(pa, pd, now, durationMs),
     decisions: [],
     aidCalls: [],
+    binSupply: input.binSupply ? structuredClone(input.binSupply) : undefined,
     internal: { committedAt: now },
   };
+  // RELIC FOLD: stamp both sides and rebuild the figures from the honest
+  // base (duration follows the folded powers — the fold IS committed
+  // strength). The windows were built on the base gap; a fold strong
+  // enough to matter re-opens the edge question, so rebuild them too.
+  if (input.relicFold && (input.relicFold.attacker || input.relicFold.defender)) {
+    if (input.relicFold.attacker) restampRelicFold(battle, "attacker", input.relicFold.attacker);
+    if (input.relicFold.defender) restampRelicFold(battle, "defender", input.relicFold.defender);
+    battle.durationMs = battleDurationMs(battle.forcePower.attacker, battle.forcePower.defender);
+    battle.windows = buildWindows(battle.forcePower.attacker, battle.forcePower.defender, now, battle.durationMs);
+  }
+  // COMPENSATION (owner Nov 26 2026): stamp the fight-start strengths
+  // (folded powers + headcounts) before any mid-battle arrival, fill,
+  // or entry can drift the live figures — the mismatch judge reads
+  // the committed truth from this stamp (war/compensation.ts).
+  battle.internal.startPower = { attacker: battle.forcePower.attacker, defender: battle.forcePower.defender };
+  battle.internal.startTroops = {
+    attacker: Math.max(0, Math.trunc(att.troops) || 0),
+    defender: Math.max(0, Math.trunc(def.troops) || 0),
+  };
+  return battle;
+}
+
+// ===========================================================================
+// RELIC FOLD APPLICATION (design/relic-forge.md §5; stamps by game/relics.ts)
+// ===========================================================================
+//
+// The fold is a situational multiplier in the surprise-mod pattern: the
+// B4 formula stays pure, and this layer multiplies. Conditional parts
+// ("losing") read the power comparison at the moment of application.
+
+type FoldMults = { power: number; foePower: number; self: number; foeCas: number };
+
+/** Product of one stamp's part multipliers. `losing` gates the
+ *  conditional (threshold/event) parts. */
+function relicStampMults(stamp: RelicFoldStamp | undefined, losing: boolean): FoldMults {
+  const out: FoldMults = { power: 1, foePower: 1, self: 1, foeCas: 1 };
+  if (!stamp) return out;
+  for (const p of stamp.parts) {
+    if (p.conditional === "losing" && !losing) continue;
+    out.power *= p.powerMult;
+    out.foePower *= p.foePowerMult;
+    out.self *= p.selfCasMult;
+    out.foeCas *= p.foeCasMult;
+  }
+  return out;
+}
+
+function otherSide(side: BattleSide): BattleSide {
+  return side === "attacker" ? "defender" : "attacker";
+}
+
+/** Rebuild power + casualties from the captured pre-fold base under the
+ *  current stamps. Used at commit (createBattle / restampRelicFold). */
+function applyRelicFoldFigures(battle: Battle): void {
+  const base = battle.internal.relicBase;
+  if (!base) return;
+  const fold = battle.internal.relicFold ?? {};
+  for (const side of ["attacker", "defender"] as BattleSide[]) {
+    const foe = otherSide(side);
+    const losing = base.power[side] < base.power[foe];
+    const own = relicStampMults(fold[side], losing);
+    const foeM = relicStampMults(fold[foe], base.power[foe] < base.power[side]);
+    battle.forcePower[side] = base.power[side] * own.power * foeM.foePower;
+  }
+  for (const side of ["attacker", "defender"] as BattleSide[]) {
+    const foe = otherSide(side);
+    const losing = battle.forcePower[side] < battle.forcePower[foe];
+    const own = relicStampMults(fold[side], losing);
+    const foeM = relicStampMults(fold[foe], battle.forcePower[foe] < battle.forcePower[side]);
+    const fresh = finalCasualties(battle[side], battle[foe], battle.forcePower[side], battle.forcePower[foe]);
+    const risen = fold[side]?.risenShare ?? 0;
+    battle.casualties[side] = Math.max(0, Math.round(fresh * own.self * foeM.foeCas * (1 - risen)));
+  }
+}
+
+/**
+ * Stamp (or replace) one side's relic fold and rebuild the battle's
+ * figures from the pre-fold base captured at the first stamp. The lazy
+ * commit path (game/relics.ts, called from engine.advance) uses this for
+ * battles the war layer created without fold knowledge; a side already
+ * stamped at createBattle time is never re-stamped by the lazy path.
+ */
+export function restampRelicFold(battle: Battle, side: BattleSide, stamp: RelicFoldStamp): void {
+  if (!battle.internal.relicBase) {
+    battle.internal.relicBase = {
+      power: { ...battle.forcePower },
+      casualties: { ...battle.casualties },
+    };
+  }
+  battle.internal.relicFold = { ...(battle.internal.relicFold ?? {}), [side]: stamp };
+  applyRelicFoldFigures(battle);
 }
 
 /** Push a created battle onto the state (caller advances first). */
@@ -340,12 +449,20 @@ export function ensureBattles(state: GameState): void {
     for (const c of b.aidCalls) {
       if (!c || typeof c !== "object") continue;
       if (typeof c.callerName !== "string" || c.callerName.length === 0) {
-        c.callerName = c.callerSide === "attacker" ? b.attacker.colonyName : b.defender.colonyName;
+        c.callerName = c.callerSide === "attacker" ? b.attacker?.colonyName : b.defender?.colonyName;
       }
     }
     // Resolved battles must own their ledger report — exactly once.
+    // SETTLE ISOLATION (Nov 23 2026): a scarred battle record (a side or
+    // its force ledger unreadable) simply gets no rebuilt report — the
+    // report is a ledger convenience, never a payout, and one bad
+    // record must never abort the ensure pass for every other battle.
     if (b.status === "resolved" && !reports.some((r) => r && r.battleId === b.id)) {
-      reports.push(buildReport(b));
+      try {
+        reports.push(buildReport(b));
+      } catch (err) {
+        console.error(`[ensure] battle ${b.id} report could not be rebuilt from its record; skipped:`, (err as Error)?.message || err);
+      }
     }
   }
 }
@@ -374,6 +491,15 @@ export function buildReport(battle: Battle): BattleReport {
     fobStage: f.fobStage,
     power,
     casualties: cas,
+    // REAL PENTAGON DATA (Nov 23 2026, additive): the heroes' levels,
+    // copied by value from the commit-time snapshots — the snapshot
+    // is the lock, so a filed report can never be rewritten by a
+    // later level-up. The other optional fields (squadCasualties,
+    // damageByFamily, defenseStacks) have no source in the battle
+    // record and are deliberately NOT filed — see war-types.ts.
+    ...(f.heroSquad.length
+      ? { heroLevels: f.heroSquad.map((h) => Math.max(0, Math.trunc(h.level) || 0)) }
+      : {}),
   });
   const winnerColonyId = battle.result?.winnerColonyId;
   const winnerColonyName =
@@ -411,9 +537,16 @@ export function advanceBattles(state: GameState, now: number): number {
   if (!Array.isArray(state.battles)) return 0;
   let resolved = 0;
   for (const b of state.battles) {
+    if (!b || typeof b !== "object") continue; // SCAR GUARD (Nov 23 2026): not a battle record
     if (b.status !== "active") continue;
+    // SETTLE ISOLATION (Nov 23 2026): one scarred battle must never
+    // abort the advance or starve the battles beside it. Resolution is
+    // idempotent (reports append once, memorials dedupe on battle id),
+    // so a caught battle simply stays active and retries next tick.
+    try {
     advanceAidArrivals(b, now);
     advanceManeuverEntries(b, now);
+    advanceBinReinforcements(state, b, now);
     // Keep timed surprise modifiers honest on the live view: powers re-derive
     // every tick for plan battles so an expired window drops out even with no
     // other battle event. (Casualties are NOT re-stamped here — the blanket
@@ -423,6 +556,12 @@ export function advanceBattles(state: GameState, now: number): number {
     if (now < battleEndAt(b)) continue;
     resolveScheduled(b);
     appendReportOnce(state, b);
+    // COMPENSATION (owner Nov 26 2026): judge this colony's losses in
+    // the just-resolved battle through the three doors (war /
+    // defense / mismatch) — idempotent via the battle's public
+    // compensation ledger, offline like everything here
+    // (war/compensation.ts).
+    settleBattleCompensation(state, b, now);
     logBattle(state, b);
     // MEMORIALS (owner 2026-09-30): a resolved battle with 1,000+ total
     // casualties earns a permanent plaque — the game's history layer.
@@ -436,6 +575,9 @@ export function advanceBattles(state: GameState, now: number): number {
       if (plaque) (state as any).memorials.push(plaque);
     }
     resolved += 1;
+    } catch (err) {
+      console.error(`[advance] battle ${b.id} failed to resolve; left active for the next tick:`, (err as Error)?.message || err);
+    }
   }
   return resolved;
 }
@@ -632,6 +774,23 @@ function recomputePowers(battle: Battle, now: number): void {
   battle.forcePower.attacker = computeForcePower(battle.attacker);
   battle.forcePower.defender = computeForcePower(battle.defender);
   applySurpriseMods(battle, now);
+  applyRelicFoldPowers(battle);
+}
+
+/** The relic fold's power layer, re-applied on every power recompute from
+ *  the clean base (computeForcePower + surprise): each side's power takes
+ *  its own parts' power multiplier and the enemy parts' foe-power
+ *  multiplier (stuns, displacement). Conditional parts read the post-
+ *  surprise comparison. */
+function applyRelicFoldPowers(battle: Battle): void {
+  const fold = battle.internal.relicFold;
+  if (!fold || (!fold.attacker && !fold.defender)) return;
+  const pa = battle.forcePower.attacker;
+  const pd = battle.forcePower.defender;
+  const att = relicStampMults(fold.attacker, pa < pd);
+  const def = relicStampMults(fold.defender, pd < pa);
+  battle.forcePower.attacker = pa * att.power * def.foePower;
+  battle.forcePower.defender = pd * def.power * att.foePower;
 }
 
 /** Timed flank/rear surprise: while a maneuver's surprise window is open its
@@ -640,6 +799,10 @@ function recomputePowers(battle: Battle, now: number): void {
 function applySurpriseMods(battle: Battle, now: number): void {
   const ps = battle.internal.planState;
   if (!ps) return;
+  // FLANK-DENIAL (relic fold): the opposing side's denial closes the
+  // flank — the surprise multiplier never lands while it rides.
+  const foeSide = ps.side === "attacker" ? "defender" : "attacker";
+  if (battle.internal.relicFold?.[foeSide]?.flankDenial) return;
   let mult = 1;
   for (const e of ps.entries) {
     if (!e.entered || !e.surpriseUntil || now >= e.surpriseUntil) continue;
@@ -660,9 +823,21 @@ function settledTolls(battle: Battle, side: BattleSide): number {
  *  clobber a toll out of the final bill — the resolve path would otherwise
  *  underbill or wrongly release the locks. */
 function recomputeCasualties(battle: Battle): void {
+  const fold = battle.internal.relicFold;
   for (const side of ["attacker", "defender"] as BattleSide[]) {
     const fresh = finalCasualties(battle[side], battle[other(side)], battle.forcePower[side], battle.forcePower[other(side)]);
-    battle.casualties[side] = Math.max(fresh, settledTolls(battle, side));
+    let toll = fresh;
+    if (fold && (fold.attacker || fold.defender)) {
+      // RELIC FOLD: own parts' protection/mending, the enemy parts'
+      // casualty pressure, and Reincarnation's risen share of the dead.
+      const foe = other(side);
+      const losing = battle.forcePower[side] < battle.forcePower[foe];
+      const own = relicStampMults(fold[side], losing);
+      const foeM = relicStampMults(fold[foe], battle.forcePower[foe] < battle.forcePower[side]);
+      const risen = fold[side]?.risenShare ?? 0;
+      toll = Math.max(0, Math.round(fresh * own.self * foeM.foeCas * (1 - risen)));
+    }
+    battle.casualties[side] = Math.max(toll, settledTolls(battle, side));
   }
 }
 
@@ -936,6 +1111,85 @@ export function advanceAidArrivals(battle: Battle, now: number): number {
     landed += 1;
   }
   return landed;
+}
+
+/**
+ * THE REINFORCEMENT BIN (owner Nov 26 2026; war/reinforcement-bin.ts):
+ * when one of THIS colony's squads dies in the battle and the bin
+ * supplies this side (the battle's stamped choice, else the bin's
+ * standing default), the next squad out of the bin fills its place —
+ * automatically, server-judged, offline-safe (called from
+ * advanceBattles before the resolve check, so a late fill can still
+ * flip the outcome — the aid-arrival discipline). The fill TRANSFERS
+ * the squad's staging lock: the weight was committed out of the
+ * garrison when the squad was staged, so nothing commits twice —
+ * the stamped segment simply carries it from here, and the resolve
+ * bills/releases it like any committed detachment. SHIPS SHORT by
+ * construction: fills march one-for-one while the bin has squads,
+ * then stop — never a refusal, never a fabricated body.
+ *
+ * Whose squads: this state's colony's ORIGINAL segments (initial /
+ * maneuver / rally) in stamped order — a squad reads dead when the
+ * side's ticking casualties, read at the colony's pro-rata share of
+ * the side's committed weight, consume its full weight. V1 draws on
+ * the Cradle garrison only: a side fighting out of a forward base
+ * does not draw the bin (named seam in reinforcement-bin.ts).
+ * Returns how many squads marched.
+ */
+export function advanceBinReinforcements(state: GameState, battle: Battle, now: number): number {
+  if (battle.status !== "active") return 0;
+  const myId = state.gameId ?? "";
+  if (!myId) return 0;
+  const bin = ensureReinforcementBin(state);
+  if (bin.squads.length === 0) return 0;
+  let marched = 0;
+  for (const side of ["attacker", "defender"] as BattleSide[]) {
+    const isMine = (s: RosterCommitSegment) =>
+      s.colonyId === myId || (s.colonyId === undefined && battle[side].colonyId === myId);
+    const originals = segmentsFor(battle, side).filter(
+      (s) => s.kind === "initial" || s.kind === "maneuver" || s.kind === "rally",
+    );
+    const myOriginals = originals.filter(isMine);
+    if (myOriginals.length === 0) continue;
+    if (!myOriginals.some((s) => s.home.kind === "home")) continue; // the bin is a Cradle supply (v1)
+    if (!binSupplyFor(battle, side, myId, bin)) continue;
+    const totalOriginal = originals.reduce((n, s) => n + s.weight + s.tollsPaid, 0);
+    const myWeight = myOriginals.reduce((n, s) => n + s.weight + s.tollsPaid, 0);
+    if (totalOriginal <= 0 || myWeight <= 0) continue;
+    const myLosses = liveCasualties(battle, side, now) * (myWeight / totalOriginal);
+    const lost = squadsLost(
+      myOriginals.map((s) => s.weight + s.tollsPaid),
+      myLosses,
+    );
+    let fillsMade = (battle.binFills ?? []).filter((f) => f.side === side && f.colonyId === myId).length;
+    while (lost > fillsMade && bin.squads.length > 0) {
+      const squad = bin.squads.shift()!;
+      stampRosterSegment(battle, side, {
+        id: `rc-bin-${battle.id}-${side}-${squad.id}`,
+        kind: "reinforcement",
+        home: { kind: "home" },
+        weight: squad.weight,
+        tollsPaid: 0,
+        colonyId: myId,
+        committedAt: now,
+      });
+      battle[side].troops += squad.weight;
+      (battle.binFills ??= []).push({
+        side,
+        colonyId: myId,
+        colonyName: state.playerName || "An unnamed colony",
+        squadName: squad.name,
+        troops: squad.weight,
+        at: now,
+      });
+      recomputePowers(battle, now);
+      recomputeCasualties(battle);
+      ensureEdgeWindow(battle, other(side), now);
+      fillsMade += 1;
+      marched += 1;
+    }
+  }
+  return marched;
 }
 
 /**

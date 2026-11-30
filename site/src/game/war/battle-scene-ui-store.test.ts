@@ -32,9 +32,11 @@ import {
   registerTurrets,
   registerRoster,
   registerSquads,
+  registerForceStrength,
   setSelectedSquad,
   toggleSquadSelection,
   logOrder,
+  isWakeOrder,
   orderReceipt,
   squadChipLabel,
   selectionBannerText,
@@ -49,12 +51,17 @@ import {
   crewFromHeroes,
   setSquadFireMode,
   squadFireModeOf,
+  squadStanceOf,
+  setSquadHoldPosition,
+  setSquadWeaponsHold,
+  stampSquadHoldOnArrival,
   setSquadCover,
   squadCoverOf,
   registerEnemyUnitIntel,
   setFocusTarget,
   toggleFocusTarget,
 } from "./battle-scene-ui-store";
+import { FIRE_MODES, type SquadFireMode } from "./squad-command";
 
 beforeEach(() => {
   resetSceneUIStore();
@@ -185,12 +192,12 @@ describe("field force roster", () => {
 });
 
 describe("map zoom and recenter", () => {
-  test("defaults to 1 and clamps to [0.6, 4]", () => {
+  test("defaults to 1 and clamps to [0.25, 4] (floor widened for the telescope, owner 2026-11-10)", () => {
     expect(sceneUISnapshot().zoomLevel).toBe(1);
     setZoomLevel(10);
     expect(sceneUISnapshot().zoomLevel).toBe(4);
     setZoomLevel(0.1);
-    expect(sceneUISnapshot().zoomLevel).toBe(0.6);
+    expect(sceneUISnapshot().zoomLevel).toBe(0.25);
     setZoomLevel(2);
     expect(sceneUISnapshot().zoomLevel).toBe(2);
   });
@@ -539,6 +546,23 @@ describe("reserve chip copy + order receipts (QA 2026-10-06)", () => {
     ).toEqual({ text: "Longeyes — enemy on the move: Flank L", tone: "note" });
   });
 
+  test("the guided wake: field reports never wake it; every real order door does (Nov 10 2026)", () => {
+    // A field report lands in the log as an ACCEPTED comms entry (postComms)
+    // — it is the battle talking, and it must never start the battle.
+    expect(isWakeOrder({ verdict: "accepted", kind: "comms" })).toBe(false);
+    // The doors the commander actually orders through:
+    expect(isWakeOrder({ verdict: "accepted", kind: "move" })).toBe(true);
+    expect(isWakeOrder({ verdict: "accepted", kind: undefined })).toBe(true); // older writers = moves
+    expect(isWakeOrder({ verdict: "accepted", kind: "hotdrop" })).toBe(true);
+    expect(isWakeOrder({ verdict: "accepted", kind: "jumpdrop" })).toBe(true);
+    // The Nov 10 break: weapons-free + charge opened the owner's drill and
+    // nobody fired — both now file as "order".
+    expect(isWakeOrder({ verdict: "accepted", kind: "order" })).toBe(true);
+    // A refused order starts nothing.
+    expect(isWakeOrder({ verdict: "rejected", kind: "order" })).toBe(false);
+    expect(isWakeOrder({ verdict: "rejected", kind: "move" })).toBe(false);
+  });
+
   test("logOrder normalizes kind on write; hotdrop survives the store round-trip", () => {
     logOrder({ squadName: "Squad 1 — Main", dest: "MAIN", verdict: "accepted" });
     expect(sceneUISnapshot().orderLog[0].kind).toBe("move");
@@ -620,5 +644,113 @@ describe("command-ship cockpit — crew + adjutant (owner 2026-10-12)", () => {
     expect(sceneUISnapshot().cameraMode).toBe("command");
     setCameraMode("tactical");
     expect(sceneUISnapshot().cameraMode).toBe("tactical");
+  });
+
+  test("force strength: publishes per-side headcount, defender gated to null until revealed, reset clears it", () => {
+    registerForceStrength({ attacker: { alive: 24, total: 30 }, defender: null });
+    expect(sceneUISnapshot().forceStrength.attacker).toEqual({ alive: 24, total: 30 });
+    expect(sceneUISnapshot().forceStrength.defender).toBeNull();
+    registerForceStrength({ attacker: { alive: 23, total: 30 }, defender: { alive: 18, total: 27 } });
+    expect(sceneUISnapshot().forceStrength.defender).toEqual({ alive: 18, total: 27 });
+    resetSceneUI();
+    expect(sceneUISnapshot().forceStrength).toEqual({ attacker: { alive: 0, total: 0 }, defender: null });
+  });
+});
+
+describe("stance setters merge, never rebuild (owner ruling 2026-11-01)", () => {
+  // The quick pick's setFire, line for line (SquadQuickPick.tsx): the fire
+  // mode write plus the legacy weaponsHold sync. This is the exact call
+  // sequence that resurrected a released Hold in the wreck drives — every
+  // test below drives the stance through it.
+  const quickPickSetFire = (id: string, mode: SquadFireMode) => {
+    setSquadFireMode(id, mode);
+    const silent = mode === "stop" || mode === "hold" || mode === "cease";
+    setSquadWeaponsHold(id, silent);
+  };
+  const stanceOf = (id: string, hasThunders = true) =>
+    squadStanceOf(sceneUISnapshot(), id, hasThunders);
+  const recordOf = (id: string) => sceneUISnapshot().squadStance[id];
+
+  test("releasing a thunder squad's default Hold writes the release", () => {
+    // No record yet: the stance reads held purely by the thunder default.
+    expect(recordOf("A3")).toBeUndefined();
+    expect(stanceOf("A3").holdPosition).toBe(true);
+    setSquadHoldPosition("A3", false);
+    // The old guard compared (record ?? false) and dropped this write.
+    expect(recordOf("A3")).toEqual({ holdPosition: false });
+    expect(stanceOf("A3").holdPosition).toBe(false);
+  });
+
+  test("release Hold, then every fire mode: the stance stays released", () => {
+    setSquadHoldPosition("A3", true);
+    setSquadHoldPosition("A3", false);
+    for (const m of FIRE_MODES) {
+      quickPickSetFire("A3", m.id);
+      expect(stanceOf("A3").holdPosition).toBe(false);
+      expect(recordOf("A3")?.holdPosition).toBe(false);
+    }
+  });
+
+  test("release lands even when the record carries only weaponsHold", () => {
+    setSquadWeaponsHold("A3", true);
+    expect(recordOf("A3")).toEqual({ weaponsHold: true });
+    expect(stanceOf("A3").holdPosition).toBe(true); // thunder default
+    setSquadHoldPosition("A3", false);
+    expect(stanceOf("A3").holdPosition).toBe(false);
+    expect(stanceOf("A3").weaponsHold).toBe(true); // the other field untouched
+  });
+
+  test("set Hold, then change fire modes: Hold stays set", () => {
+    setSquadHoldPosition("A3", true);
+    for (const m of FIRE_MODES) {
+      quickPickSetFire("A3", m.id);
+      expect(stanceOf("A3").holdPosition).toBe(true);
+      expect(recordOf("A3")?.holdPosition).toBe(true);
+    }
+  });
+
+  test("fire mode itself applies, under a released Hold and under a set Hold", () => {
+    for (const hold of [false, true]) {
+      setSquadHoldPosition("A3", hold);
+      quickPickSetFire("A3", "bombard");
+      expect(squadFireModeOf("A3")).toBe("bombard");
+      expect(stanceOf("A3").weaponsHold).toBe(false);
+      expect(stanceOf("A3").holdPosition).toBe(hold);
+      quickPickSetFire("A3", "hold");
+      expect(squadFireModeOf("A3")).toBe("hold");
+      expect(stanceOf("A3").weaponsHold).toBe(true);
+      expect(stanceOf("A3").holdPosition).toBe(hold);
+    }
+  });
+
+  test("the arrival stamp fills only a stance the commander never commanded", () => {
+    stampSquadHoldOnArrival("A3");
+    expect(recordOf("A3")).toEqual({ holdPosition: true });
+    expect(stanceOf("A3").holdPosition).toBe(true);
+  });
+
+  test("the arrival stamp never overrides a commanded stance", () => {
+    // The wreck-drive sequence: dig in on arrival, commander releases,
+    // repositions, arrives again — the second arrival must not re-dig.
+    stampSquadHoldOnArrival("A3");
+    setSquadHoldPosition("A3", false);
+    stampSquadHoldOnArrival("A3");
+    expect(stanceOf("A3").holdPosition).toBe(false);
+    expect(recordOf("A3")?.holdPosition).toBe(false);
+    // And a commanded set is equally safe from the stamp.
+    setSquadHoldPosition("A3", true);
+    stampSquadHoldOnArrival("A3");
+    expect(stanceOf("A3").holdPosition).toBe(true);
+  });
+
+  test("each stance setter patches only its own field", () => {
+    setSquadWeaponsHold("A3", true);
+    setSquadHoldPosition("A3", true);
+    setSquadHoldPosition("A3", false);
+    expect(stanceOf("A3").weaponsHold).toBe(true);
+    setSquadWeaponsHold("A3", false);
+    expect(stanceOf("A3").holdPosition).toBe(false);
+    setSquadHoldPosition("A3", true);
+    expect(stanceOf("A3").weaponsHold).toBe(false);
   });
 });

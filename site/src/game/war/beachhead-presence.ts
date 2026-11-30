@@ -40,6 +40,76 @@ export function bunkerGlyphSize(zoomRatio: number): number {
   return Math.min(BUNKER_GLYPH_CAP_PX, Math.max(BUNKER_GLYPH_FLOOR_PX, BUNKER_GLYPH_FLOOR_PX * Math.sqrt(zr)));
 }
 
+// ---------------------------------------------------------------------------
+// TURRET RING SLOTS (owner's live grade, Nov 1 2026: "the turret
+// placements at the bunkers are all stacking on top of each other —
+// can't tell what's what when you're clicking on it"). The old arc
+// stepped π/max(3, n+1) across a pad-sized ellipse: at fit zoom the
+// pad is ~24px wide and a gun's sprite 30px, so centres landed
+// ~5–12px apart under 30px faces — one blob, and hit discs of r≥24
+// over those centres made the tap pick effectively random.
+//
+// The spread: FIXED slots, filled in ring order (emplaced first,
+// then fielded — the same order the feed plan and the judge read).
+// A gun keeps its slot when another is added or dismantled beside
+// it; only the dismantled gun's own slot empties. Ring 1 seats 7
+// around the pad's arc (bottom-centre first, then alternating
+// flanks); ring 2 seats 8 more, interleaved, one gun-spacing out
+// (further rings repeat the pitch). Radii are SOLVED from the
+// sprite size: adjacent centres are never closer than a full
+// sprite width plus a gap (the ellipse's vertical squash is priced
+// into the 5% margin), so faces never cover each other at any
+// zoom. Each slot's hit radius is clamped to half its distance to
+// the nearest neighbouring slot, so tap discs can touch but never
+// overlap — and the tap handler's nearest-centre rule then always
+// lands on the gun the finger meant. Positions depend only on the
+// slot index (and sprite size / pad size), never on the count —
+// that is what makes the layout stable under adds and removals.
+// ---------------------------------------------------------------------------
+export const TURRET_RING1_DEG = [0, 32, -32, 64, -64, 96, -96];
+export const TURRET_RING2_DEG = [16, -16, 48, -48, 80, -80, 112, -112];
+
+export function turretRingSlots(
+  n: number,
+  tw: number,
+  padW: number,
+  padH: number,
+): { dx: number; dy: number; hitR: number }[] {
+  const aspect = padW > 0 ? padH / padW : 0.81;
+  const need = 2 * tw + 4; // minimum centre spacing: sprite + a gap
+  // The radius is solved against the WORST adjacent pair, not the
+  // textbook chord: the ellipse's vertical squash compresses the
+  // flank pairs (the 64°↔96° neighbours) to ~0.45 of the radius, so
+  // r1 = need / 0.44 buys the full spacing back with margin. The
+  // pin test measures every pair, at every zoom, so this constant
+  // can never quietly go thin again.
+  const r1 = Math.max(padW * 0.6, need / 0.44);
+  const ringPitch = need * 1.05 + 1;
+  const raw: { dx: number; dy: number }[] = [];
+  for (let i = 0; i < n; i++) {
+    let deg: number;
+    let r: number;
+    if (i < TURRET_RING1_DEG.length) {
+      deg = TURRET_RING1_DEG[i];
+      r = r1;
+    } else {
+      const j = i - TURRET_RING1_DEG.length;
+      deg = TURRET_RING2_DEG[j % TURRET_RING2_DEG.length];
+      r = r1 + ringPitch * (1 + Math.floor(j / TURRET_RING2_DEG.length));
+    }
+    const a = Math.PI / 2 + (deg * Math.PI) / 180;
+    raw.push({ dx: Math.cos(a) * r, dy: Math.sin(a) * r * aspect });
+  }
+  return raw.map((p, i) => {
+    let nearest = Infinity;
+    raw.forEach((q, j) => {
+      if (j !== i) nearest = Math.min(nearest, Math.hypot(p.dx - q.dx, p.dy - q.dy));
+    });
+    const hitR = Math.max(10, Math.min(tw + 6, (nearest - 2) / 2));
+    return { ...p, hitR };
+  });
+}
+
 /**
  * Standard height (px) for a held bunker.
  * `sectorLeader` = the side's strongest bunker in its sector (Band 1

@@ -13,6 +13,7 @@
 
 import type { Battle, BattleSide, ManeuverVector } from "./war-types";
 import type { TroopType } from "./troops";
+import type { TurretKind } from "./beachheads";
 
 /** Renderable unit kinds on the tactical map. */
 export type SceneUnitKind = TroopType | "dropship" | "turret";
@@ -80,6 +81,19 @@ export interface SceneUnit {
   leader?: boolean;
   /** The leader's display name (only meaningful with `leader`). */
   name?: string;
+  /** The standing squad's custom name (owner Oct 22 2026 — squads.ts),
+   *  stamped at scene construction from the player's squad book.
+   *  buildSquads reads it: a named squad is addressed by its name
+   *  everywhere (roster, receipts, voice). Absent = default label. */
+  squadName?: string;
+  /** XP ladder level (troop-ranks.ts) when the unit's record carries
+   *  one. The ladder's accrual is not built yet — absent resolves to
+   *  the first rung wherever ranks are read. */
+  rank?: number;
+  /** DREAM SQUAD member (dream-squad.ts): stamped at scene
+   *  construction when every member of this unit's squad is Elite+.
+   *  The scene sim's stat points read this flag. */
+  dream?: boolean;
   /** Sim-time the hot drop started (descent began). */
   dropAtS?: number;
   /** Sim-time when a stamped move order steps off (command delay) — the
@@ -102,8 +116,47 @@ export interface SceneUnit {
   shield01?: number;
   /** Max shield01 — derives from covering Warden count. */
   shieldMax?: number;
+  /**
+   * SHIELD OF AEGIS — the WARMONGER BONUS (owner Oct 22 2026): the
+   * top rung's OWN shield pool, in normalized-hp units, derived at
+   * battle entry from the health the unit enters with (troop-xp.ts
+   * aegisEntryPool) — TWICE that health, stacked on top of it,
+   * burning before hp01. Never regenerates in battle; re-derived at
+   * the next entry. Absent/0 for every rank below Warmonger.
+   */
+  aegis01?: number;
+  /**
+   * THE LIVING WALL's SOAK (owner Oct 22 2026 — war/capstones.ts):
+   * a Warmonger Bulwark's damage-absorb pool, in normalized-hp units,
+   * derived at battle entry from the health he walks in with
+   * (bulwarkSoakAtEntry). Burns ONLY for fire intercepted on behalf
+   * of the troops he covers; never regenerates in battle. Absent/0
+   * for every other kind and rank.
+   */
+  soak01?: number;
+  /**
+   * The health this unit ENTERED the battle with (war/wounds.ts: a
+   * wounded troop enters at 0.5). Stamped at scene init — it is the
+   * cap the Warmonger Warden's field regen heals up to, never past.
+   */
+  entryHp01?: number;
   /** Living friendly Wardens projecting over this unit (4Hz refresh). */
   wardenCover?: number;
+  /**
+   * FIELD STATE (owner, Nov 3 2026 — war/field-effects.ts): this unit
+   * stands inside a HOSTILE EMP field right now — its Warden shield
+   * does not re-form and its energy-cycling weapons deal slowed power.
+   * Stamped per frame by the scene, in the same moments the EMP's
+   * continuous voice sounds (the noise and the effect are one event).
+   */
+  empField?: boolean;
+  /**
+   * FIELD STATE: this unit stands inside a HOSTILE Graviton field —
+   * its shield pool is torn and its armor divisors are compressed
+   * toward nothing while the field holds it. The field kills nothing;
+   * it makes the unit killable.
+   */
+  gravField?: boolean;
   /** Sim-time when this thunder may lob its next shell (siege cooldown). */
   nextSiegeAt?: number;
   /**
@@ -112,6 +165,29 @@ export interface SceneUnit {
    * the blast zone, then resumes. Per-unit; the HUD flips the whole battery.
    */
   siegeHold?: boolean;
+  /**
+   * CHARGE THE LINE (owner 2026-10-22): this unit is mid-charge — full
+   * close on the enemy line. While set, the sim exempts the unit from the
+   * movement line-clamp and the proximity engaged-flip; at contact the
+   * charge resolves by the weight equation (game/war/charge.ts). Cleared
+   * on arrival past the line, on a held charge, or by any fresh order.
+   */
+  charging?: boolean;
+  /**
+   * ADVANCE WITHIN WEAPONS RANGE AND OPEN FIRE (owner 2026-10-22): the
+   * unit stops at weapons range of the nearest enemy (charge.ts
+   * WEAPONS_RANGE — the sim's engagement radius) and lets the firing
+   * loop engage, instead of walking onto its stamped destination.
+   * Cleared in range, on arrival, or by any fresh order.
+   */
+  stopAtRange?: boolean;
+  /**
+   * CASUALTY BONUS exposure (owner 2026-10-22): sim-time until which
+   * this unit — stopped in the kill range by a HELD charge — takes +50%
+   * damage from the opponent (charge.ts CASUALTY_BONUS_*). A fresh order
+   * ends it early: the bonus lasts only while the squad remains exposed.
+   */
+  casualtyBonusUntilS?: number;
 }
 
 export interface SceneTurret {
@@ -122,6 +198,29 @@ export interface SceneTurret {
   /** Current aim angle (radians) — the gunner view / auto-target drives this. */
   aim: number;
   hp01: number;
+  /** TURRET SKIN (owner 2026-10-31 — the approved paintings are the
+   *  standard): WHICH turret this gun is, so the renderer draws that
+   *  kind's approved face instead of a generic turret. Optional for
+   *  older/ad-hoc scenes; the renderer resolves a missing kind through
+   *  sceneTurretKind — deterministic, side-appropriate — so no turret
+   *  on the field ever renders faceless. */
+  kind?: TurretKind;
+}
+
+/** The field kinds a scene turret wears when the scene was built
+ *  without a live emplacement list (demo / practice / adapted battles):
+ *  emplaced battle guns by doctrine slot — never radar towers, supply
+ *  posts or targeting arrays (those are structures, not field guns). */
+export const SCENE_TURRET_DEFENDER_KINDS: TurretKind[] = ["chaingun", "rocket-turret", "thunder-turret"];
+export const SCENE_TURRET_ATTACKER_KINDS: TurretKind[] = ["plasma-lance", "flak-turret", "chaingun"];
+
+/** A scene turret's kind — the stamped kind when the builder knew it,
+ *  else a deterministic fallback from side + id (stable across renders
+ *  and replays: the same scene always shows the same faces). */
+export function sceneTurretKind(t: SceneTurret): TurretKind {
+  if (t.kind) return t.kind;
+  const table = t.side === "defender" ? SCENE_TURRET_DEFENDER_KINDS : SCENE_TURRET_ATTACKER_KINDS;
+  return table[Math.abs(hashStr(t.id)) % table.length];
 }
 
 export interface SceneBattle {
@@ -150,6 +249,12 @@ export interface SceneBattle {
    * auto-saves and the result feeds the arena ladder rankings.
    */
   pvp?: { opponentId: string; opponentName: string; duelId: string };
+  /** The guided first battle (the door's drill): the scene clock carries
+   *  NO teeth here — no escalation waves, no clock fail, no scripted
+   *  attrition, no hustle comms (owner ruling 2026-11-05: never rush the
+   *  player; the drill takes as long as it takes). Set only by
+   *  buildTrainingScene; every other scene keeps the full clock. */
+  guided?: boolean;
 }
 
 export type ScenePhase = "approach" | "touchdown" | "contact" | "weapons-free" | "resolved";
@@ -598,6 +703,9 @@ export function buildDemoScene(nowMs: number): SceneBattle {
   const rnd = mulberry32(seed ^ 0x9e37);
   const turrets: SceneTurret[] = [];
   // Defender guns hold the north half; the attacker's gun supports from the south.
+  // Kinds ride by doctrine slot (turret skins, Oct 31 2026) — assigned by
+  // index, consuming no extra rnd() draws, so every position stays
+  // byte-identical to the pre-skin scene.
   for (let i = 0; i < 4; i++) {
     const defender = i < 3;
     turrets.push({
@@ -607,6 +715,7 @@ export function buildDemoScene(nowMs: number): SceneBattle {
       y: defender ? 0.5 + (rnd() - 0.5) * 0.08 : 1.0 + (rnd() - 0.5) * 0.08,
       aim: defender ? Math.PI / 2 : -Math.PI / 2, // south at the attacker / north at the defense
       hp01: 1,
+      kind: defender ? SCENE_TURRET_DEFENDER_KINDS[i] : "plasma-lance",
     });
   }
   return {
@@ -638,9 +747,9 @@ export function sceneFromBattle(battle: Battle): SceneBattle {
   };
   const units = buildUnits(seed);
   const turrets: SceneTurret[] = [
-    { id: "t0", side: "defender", x: 0.55, y: 0.45, aim: Math.PI / 2, hp01: 1 },
-    { id: "t1", side: "defender", x: 0.95, y: 0.55, aim: Math.PI / 2, hp01: 1 },
-    { id: "t2", side: "attacker", x: 0.75, y: 1.05, aim: -Math.PI / 2, hp01: 1 },
+    { id: "t0", side: "defender", x: 0.55, y: 0.45, aim: Math.PI / 2, hp01: 1, kind: SCENE_TURRET_DEFENDER_KINDS[0] },
+    { id: "t1", side: "defender", x: 0.95, y: 0.55, aim: Math.PI / 2, hp01: 1, kind: SCENE_TURRET_DEFENDER_KINDS[1] },
+    { id: "t2", side: "attacker", x: 0.75, y: 1.05, aim: -Math.PI / 2, hp01: 1, kind: SCENE_TURRET_ATTACKER_KINDS[seed % SCENE_TURRET_ATTACKER_KINDS.length] },
   ];
   return {
     id: battle.id,

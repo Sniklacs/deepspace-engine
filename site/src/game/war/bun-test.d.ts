@@ -16,10 +16,21 @@ declare module "bun:test" {
     toEqual(expected: unknown): void;
     toHaveLength(expected: number): void;
     toBeInstanceOf(expected: unknown): void;
+    /** Membership/substring: arrays, sets, maps and strings (bun runtime). */
+    toContain(expected: unknown): void;
+    /** The function throws (optionally matching a message or pattern). */
+    toThrow(expected?: string | RegExp): void;
+    /** The promise resolves; the resolved value's matchers ride along. */
+    resolves: Matchers;
+    /** The promise rejects; the rejection's matchers ride along. */
+    rejects: Matchers;
     not: Matchers;
   }
   export function expect(actual: unknown): Matchers;
   export function describe(name: string, fn: () => void): void;
   export function test(name: string, fn: () => void): void;
   export function beforeEach(fn: () => void | Promise<void>): void;
+  export function afterEach(fn: () => void | Promise<void>): void;
+  export function beforeAll(fn: () => void | Promise<void>): void;
+  export function afterAll(fn: () => void | Promise<void>): void;
 }

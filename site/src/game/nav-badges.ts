@@ -10,6 +10,9 @@ import { engineHelpers } from "./client-utils";
 import { raceFamilies, ARMORY_FAMILY_TECH } from "./armory";
 import { allianceOf, memberRole } from "./war/alliances";
 import type { Tab } from "./nav-slots";
+import { isActComplete, type TutProgress } from "./tutorial/framework";
+import { BATTLE_ACT } from "./tutorial/acts";
+import { waitingRewardCount } from "./rewards";
 
 export interface NavBadge {
   /** a real count (teams away, fights live) — never a decoration */
@@ -83,6 +86,19 @@ export function atWar(state: GameState, tab: Tab): boolean {
   return state.prologue?.stage === "height" || liveFights(state) > 0 || tab === "battles";
 }
 
+/**
+ * THE DOOR (door spec D4): should the Battles slot render at all? It is
+ * the war slot — shown while the war is on (the badge above) — and, for a
+ * player who has not finished the guided battle act yet, it is also the
+ * door to the "🎓 New to command?" offer on the Battles tab itself: the
+ * flagship offer must be visible to the people it is for. Once the act is
+ * complete the slot returns to the plain war rule. Pure, like every
+ * predicate in this file — the caller hands in the tutorial progress.
+ */
+export function battlesSlotVisible(badges: Record<string, NavBadge>, progress: TutProgress): boolean {
+  return !!badges.battles || !isActComplete(progress, BATTLE_ACT);
+}
+
 export function navBadges(state: GameState, tab: Tab): Record<string, NavBadge> {
   const out: Record<string, NavBadge> = {};
   if (devotionReady(state)) out.colony = { lit: true, label: "Cradle — Devotion awaits" };
@@ -96,5 +112,12 @@ export function navBadges(state: GameState, tab: Tab): Record<string, NavBadge> 
   if (apps > 0) out.alliance = { count: apps, label: `Alliance — ${apps} application${apps === 1 ? "" : "s"} awaiting review` };
   const live = liveFights(state);
   if (atWar(state, tab)) out.battles = { live: live > 0, count: live, label: live > 0 ? `Battles — ${live} fights live` : "Battles — the front" };
+  // REWARD PRESENCE (owner, Nov 14 2026): rewards waiting at the
+  // Trading Post light its door with the waiting count — the visual
+  // half of the announcement (the ding is the other half; each
+  // channel complete alone). The claim action lives at the Post and
+  // nowhere else, so the badge is an action flag like every other.
+  const waiting = waitingRewardCount(state);
+  if (waiting > 0) out.market = { lit: true, count: waiting, label: `Trading Post — ${waiting} reward${waiting === 1 ? "" : "s"} waiting to claim` };
   return out;
 }

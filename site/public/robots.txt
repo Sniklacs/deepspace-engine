@@ -3,4 +3,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://the-unbound-portal.vercel.app/sitemap.xml
+Sitemap: https://theunboundgame.com/sitemap.xml

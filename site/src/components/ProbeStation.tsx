@@ -13,6 +13,7 @@ import { SCOUT_PROBE_COST_SUPPLIES, SCOUT_TECH_ID } from "../game/worldmap";
 import { fmtEtaMs, planetDefById } from "../game/system-view";
 import { WORLD_CONFIG_PUBLIC } from "../game/world-config";
 import { useT } from "./i18n/I18n";
+import { BuildingTierCard } from "./BuildingTierCard";
 import { sound } from "../game/sound";
 import { Bdi } from "./ui/Bdi";
 
@@ -21,11 +22,16 @@ export default function ProbeStation({
   now,
   onBuildProbe,
   onCollectProbe,
+  onBuildTier,
+  onGoCradle,
 }: {
   state: GameState;
   now: number;
   onBuildProbe?: () => void;
   onCollectProbe?: (probeId: string) => void;
+  /** BUILDING TIERS: raise the Station's tier. */
+  onBuildTier?: (id: import("../game/building-tiers").ColonyBuildingId) => void;
+  onGoCradle?: () => void;
 }) {
   const t = useT();
   const [hint, setHint] = useState<string | null>(null);
@@ -164,6 +170,14 @@ export default function ProbeStation({
           "To launch: pinch out — or tap − — until the globe backs out into the solar system, then tap a planet and send its probe from there.",
         )}
       </p>
+
+      {/* BUILDING TIERS (§13): the Station's own house card — ready
+          berths, sight, and at T5 the paired launch. */}
+      {onBuildTier && (
+        <div className="mt-3">
+          <BuildingTierCard state={state} now={now} buildingId="probes" onRaise={() => onBuildTier("probes")} onGoCradle={onGoCradle} />
+        </div>
+      )}
     </div>
   );
 }

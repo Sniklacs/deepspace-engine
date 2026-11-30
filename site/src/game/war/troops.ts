@@ -36,6 +36,37 @@ export function weaponKindFor(kind: string): WeaponKind {
   return KINETIC_TYPES.has(kind) ? "kinetic" : "energy";
 }
 
+/**
+ * TROOP WEAPON RANGES in meters (owner 2026-11-02 — the CONSISTENT RANGE
+ * doctrine): "I just like the real numbers because that's what keeps
+ * everything consistent — everybody knows what kind of fight they're in
+ * if all the playgrounds are the same consistent range." ONE table, real
+ * numbers, EVERY scene — the battle scene, the ground, the beachhead all
+ * read THIS table; no per-scene compression, no second copy. The old flat
+ * 45 m troop band is dead. Struck by the owner: the Longeye's .50 cal
+ * reaches out and touches at a thousand; the chaingun kinds kill at a
+ * hundred; the Thunder siege troop at five hundred; the Warden's energy
+ * at two hundred (energy bleeds over distance faster than lead).
+ *
+ * Scope: TROOP kinds only. The hero's own gun (45 m, ground-fight's
+ * heroShoot) is NOT in this table — the hero arsenal is a separate
+ * board. Turret ranges live in beachheads.ts TURRETS, untouched.
+ */
+export const TROOP_RANGE_M: Record<TroopType, number> = {
+  longeye: 1000, // .50 cal — touches at a thousand and still has a shot
+  thunder: 500, // siege troop — light-artillery reach
+  warden: 200, // energy — bleeds over distance faster than lead
+  bulwark: 100, // chaingun kind — a hundred is still kill range
+  reaver: 100, // chaingun kind — a hundred is still kill range
+};
+
+/** The one accessor every sim reads. Non-troop kinds (dropship, turret
+ *  bodies, legacy strings) keep the old squad-table default of 100 —
+ *  they are not this table's subjects. */
+export function troopRangeM(kind: string): number {
+  return isTroopType(kind) ? TROOP_RANGE_M[kind] : 100;
+}
+
 /** Troop tiers T1–T4 (owner 2026-10-05): TYPES differ by role/weight; TIERS are
  *  the power progression. T1 always musterable; T2+ gated by muster research
  *  (muster_1/2/3 unlock T2/T3/T4). */
@@ -95,6 +126,64 @@ export function supplyWeight(type: TroopType): number {
 export function isTroopType(t: string): t is TroopType {
   return (TROOP_TYPES as readonly string[]).includes(t);
 }
+
+/** Normalize a raw troop-kind value to a TroopType (FORMATION-LOAD FIX,
+ * Nov 24 2026). Long-lived saves can carry kinds as older builds wrote
+ * them — capitalized, padded — and every count derivation used to trust
+ * the string verbatim, so a scarred kind counted toward NO kind and the
+ * loading pickers offered only the kinds whose records were clean
+ * (Hans, live on production Nov 23 2026: "I can only load Reavers").
+ * Returns null when the value names no kind the game knows. */
+export function normalizeTroopType(raw: unknown): TroopType | null {
+  if (typeof raw !== "string") return null;
+  const t = raw.trim().toLowerCase();
+  return isTroopType(t) ? (t as TroopType) : null;
+}
+
+/** The kind a cohort-shaped record stands for, however an older build
+ * wrote it: `type` first, then a legacy `kind` field, case-folded.
+ * Null when the record is not an object or names no known kind. Every
+ * roster derivation reads kinds through here — one source, no forks. */
+export function cohortType(c: unknown): TroopType | null {
+  if (!c || typeof c !== "object") return null;
+  const rec = c as { type?: unknown; kind?: unknown };
+  return normalizeTroopType(rec.type) ?? normalizeTroopType(rec.kind);
+}
+
+/** A cohort-shaped record's headcount as a number: numeric strings an
+ * older build wrote read as the number they name; anything else (and
+ * any non-record) reads 0. */
+export function cohortCount(c: unknown): number {
+  if (!c || typeof c !== "object") return 0;
+  const n = Number((c as { count?: unknown }).count);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+/** KIND REPAIR (FORMATION-LOAD FIX, Nov 24 2026): rewrite each record's
+ * kind to its canonical TroopType when one is recoverable (legacy
+ * `kind` field, capitalization, padding) and coerce a numeric-string
+ * count back to a number. Records naming no known kind are left as
+ * they stand — the derivations skip them safely rather than throwing
+ * or silently folding real troops into a kind they are not. Runs on
+ * every ensure pass (via backfillTiers), so a scarred save heals on
+ * its next read. Idempotent. */
+export function repairCohortKinds(list: readonly unknown[] | undefined): void {
+  for (const c of list ?? []) {
+    if (!c || typeof c !== "object") continue;
+    const rec = c as { type?: unknown; kind?: unknown; count?: unknown };
+    const kind = cohortType(rec);
+    if (kind) {
+      if (rec.type !== kind) rec.type = kind;
+      // The legacy `kind` field has done its work once the type stands
+      // canonical — drop it so the record carries one kind, not two.
+      if ("kind" in rec) delete rec.kind;
+    }
+    if (typeof rec.count === "string") {
+      const n = Number(rec.count);
+      if (Number.isFinite(n)) rec.count = n;
+    }
+  }
+}
 export function isTroopTier(n: number | undefined): n is TroopTier {
   return n === 1 || n === 2 || n === 3 || n === 4;
 }
@@ -133,6 +222,23 @@ export interface TroopCohort {
   count: number;
   veterans: number; // reserved for v2; always 0 in v1
   musteredAt: number; // epoch ms — newest-first death/desertion order
+  /** TROOP XP (design/troop-experience.md): experience earned by EACH
+   *  member of this cohort — uniform across the cohort, because a
+   *  cohort musters together, fights together, and ages together.
+   *  Every member's ladder level derives from this one number
+   *  (troop-xp.ts rankLevelForXp). Casualties shrink `count` only —
+   *  they NEVER touch xp, so a survivor's earned standing can't be
+   *  reset by his squadmates dying; a fresh cohort starts at 0, so a
+   *  recruit can never inherit Elite. Absent (legacy saves) = 0. */
+  xp?: number;
+  /** THE WOUNDED (owner Oct 22 2026 — war/wounds.ts): how many of this
+   *  cohort's members came home from a battle WOUNDED. Wounded are
+   *  SURVIVORS, not losses — `count` already includes them. A wounded
+   *  member enters his next battle at WOUNDED_ENTRY_HEALTH01 until the
+   *  Samitra Sanctuary heals him (or he fights hurt — the commander's
+   *  choice, never forced). Absent (legacy saves) = 0.
+   *  Invariant: 0 <= wounded <= count. */
+  wounded?: number;
 }
 
 export interface TroopRoster {
@@ -150,12 +256,12 @@ export function emptyRoster(): TroopRoster {
 
 /** Total headcount. */
 export function rosterCount(r: TroopRoster): number {
-  return r.cohorts.reduce((n, c) => n + c.count, 0);
+  return r.cohorts.reduce((n, c) => n + (c && typeof c === "object" ? c.count || 0 : 0), 0);
 }
 
 /** Total supply weight — the number the battle engine consumes. */
 export function rosterWeight(r: TroopRoster): number {
-  return r.cohorts.reduce((n, c) => n + c.count * supplyWeight(c.type), 0);
+  return r.cohorts.reduce((n, c) => n + (c && typeof c === "object" ? (c.count || 0) * supplyWeight(c.type) : 0), 0);
 }
 
 /** Supply-weight not committed to any battle — what can still be fielded. */
@@ -165,7 +271,14 @@ export function availableWeight(r: TroopRoster): number {
 
 export function rosterByType(r: TroopRoster): Record<TroopType, number> {
   const out = { bulwark: 0, reaver: 0, longeye: 0, thunder: 0, warden: 0 };
-  for (const c of r.cohorts) out[c.type] += c.count;
+  // Kinds and counts read through cohortType/cohortCount (FORMATION-LOAD
+  // FIX, Nov 24 2026): a scarred record — null entry, legacy kind field,
+  // string count — can no longer throw here or vanish its kind from
+  // every loading surface at once.
+  for (const c of r?.cohorts ?? []) {
+    const kind = cohortType(c);
+    if (kind) out[kind] += cohortCount(c);
+  }
   return out;
 }
 
@@ -178,9 +291,13 @@ export function rosterByTier(r: TroopRoster): Record<TroopType, Record<TroopTier
     thunder: { 1: 0, 2: 0, 3: 0, 4: 0 },
     warden: { 1: 0, 2: 0, 3: 0, 4: 0 },
   };
-  for (const c of r.cohorts) {
+  for (const c of r?.cohorts ?? []) {
+    // cohortType first (FORMATION-LOAD FIX, Nov 24 2026): an unknown or
+    // scarred kind used to throw on out[c.type] and kill the read.
+    const kind = cohortType(c);
+    if (!kind) continue;
     const tier: TroopTier = isTroopTier(c.tier) ? c.tier : 1;
-    out[c.type][tier] += c.count;
+    out[kind][tier] += cohortCount(c);
   }
   return out;
 }
@@ -191,7 +308,7 @@ export function rosterPower(r: TroopRoster): number {
   return r.cohorts.reduce(
     // (touched by audio-fix crew 2026-10-05: ?? 1 satisfies the typecheck
     // guard — matches backfillTiers' T1 default for pre-tier cohorts)
-    (p, c) => p + c.count * supplyWeight(c.type) * tierPowerMult(c.tier ?? 1),
+    (p, c) => p + (c && typeof c === "object" ? (c.count || 0) * supplyWeight(c.type) * tierPowerMult(c.tier ?? 1) : 0),
     0,
   );
 }
@@ -199,10 +316,33 @@ export function rosterPower(r: TroopRoster): number {
 /** Backfill migration: cohorts (or muster orders) saved before tiers existed
  *  read as T1. Idempotent — run on every ensure pass. */
 export function backfillTiers(r: TroopRoster, orders?: MusterOrder[]): void {
-  for (const c of r.cohorts) {
+  // SCAR STRIKE (FORMATION-LOAD FIX, Nov 24 2026): a non-record entry
+  // in the cohort list — the proven production scar, a null where an
+  // older build's write went wrong — carries no troops and no
+  // information, and every unguarded downstream walk (comms, medpacks,
+  // room summaries) throws on it. Strike non-records here, at the
+  // owning ensure, the scar-sweep discipline of the timer fix.
+  if (r && Array.isArray(r.cohorts)) {
+    r.cohorts = r.cohorts.filter((c) => !!c && typeof c === "object");
+  }
+  if (Array.isArray(orders)) {
+    const kept = orders.filter((o) => !!o && typeof o === "object");
+    if (kept.length !== orders.length) orders.splice(0, orders.length, ...kept);
+  }
+  // KIND REPAIR (FORMATION-LOAD FIX, Nov 24 2026): heal scarred kind
+  // strings and string counts on the same ensure pass that backfills
+  // tiers, so the stored records themselves converge on the canonical
+  // shape and every downstream walk sees clean kinds.
+  repairCohortKinds(r?.cohorts);
+  repairCohortKinds(orders);
+  // SCAR GUARDS (Nov 23 2026): a non-record cohort/order carries no tier
+  // to backfill — skip it rather than throwing inside ensureTroops.
+  for (const c of r.cohorts ?? []) {
+    if (!c || typeof c !== "object") continue;
     if (!isTroopTier((c as { tier?: number }).tier)) (c as { tier: TroopTier }).tier = 1;
   }
   for (const o of orders ?? []) {
+    if (!o || typeof o !== "object") continue;
     if (!isTroopTier((o as { tier?: number }).tier)) (o as { tier: TroopTier }).tier = 1;
   }
 }
@@ -216,6 +356,8 @@ export function addCohort(
   now: number,
   veterans = 0,
   tier: TroopTier = 1,
+  xp = 0,
+  wounded = 0,
 ): TroopCohort {
   const cohort: TroopCohort = {
     id: `c-${type}-${r.seq++}`,
@@ -224,7 +366,10 @@ export function addCohort(
     count: Math.max(0, Math.trunc(count)),
     veterans: Math.max(0, Math.trunc(veterans)),
     musteredAt: now,
+    xp: Math.max(0, Math.floor(xp) || 0),
   };
+  const w = Math.max(0, Math.min(Math.trunc(wounded) || 0, cohort.count));
+  if (w > 0) cohort.wounded = w;
   if (cohort.count > 0) r.cohorts.push(cohort);
   return cohort;
 }
@@ -245,13 +390,17 @@ export function removeWeightNewestFirst(
     if (left <= 0) break;
     const w = supplyWeight(c.type);
     const take = Math.min(c.count, Math.ceil(left / w));
+    const before = c.count;
     c.count -= take;
     const vetLoss = Math.min(c.veterans, take);
     c.veterans -= vetLoss;
+    // The wounded leave in proportion — a deserter band carries its
+    // hurt with it (war/wounds.ts invariant: wounded <= count).
+    if (c.wounded) c.wounded = Math.max(0, c.wounded - Math.round((c.wounded * take) / Math.max(1, before)));
     removed[c.type] += take;
     left -= take * w;
   }
-  r.cohorts = r.cohorts.filter((c) => c.count > 0);
+  r.cohorts = r.cohorts.filter((c) => !!c && typeof c === "object" && c.count > 0);
   return removed;
 }
 
@@ -274,14 +423,16 @@ export function removeTroopsNewestFirst(
   for (const c of ordered) {
     if (left <= 0) break;
     const take = Math.min(c.count, left);
+    const before = c.count;
     c.count -= take;
     // Veterans are the last to go within a cohort (v2-ready ordering).
     const vetLoss = Math.min(c.veterans, take);
     c.veterans -= vetLoss;
+    if (c.wounded) c.wounded = Math.max(0, c.wounded - Math.round((c.wounded * take) / Math.max(1, before)));
     removed[c.type] += take;
     left -= take;
   }
-  r.cohorts = r.cohorts.filter((c) => c.count > 0);
+  r.cohorts = r.cohorts.filter((c) => !!c && typeof c === "object" && c.count > 0);
   return removed;
 }
 
@@ -352,7 +503,7 @@ export function applyCommittedCasualties(
     weightLeft -= take * w;
     killed += take * w;
   }
-  r.cohorts = r.cohorts.filter((c) => c.count > 0);
+  r.cohorts = r.cohorts.filter((c) => !!c && typeof c === "object" && c.count > 0);
   r.committedWeight = Math.max(0, r.committedWeight - weightToKill);
   return { losses, weightKilled: killed };
 }
@@ -386,7 +537,7 @@ export function resolveBattleCasualties(
     losses[c.type] += take;
     weightLeft -= take * w;
   }
-  r.cohorts = r.cohorts.filter((c) => c.count > 0);
+  r.cohorts = r.cohorts.filter((c) => !!c && typeof c === "object" && c.count > 0);
   r.committedWeight = Math.max(0, r.committedWeight - committedWeight);
   return losses;
 }
@@ -426,6 +577,15 @@ export interface MusterEnqueue {
  * function only decides). Rules: positive count, fits the garrison cap
  * (existing + queued + new), one active order per type (parallel queues per
  * type, not stacked).
+ *
+ * BUILDING TIERS (design/building-tiers.md §6): the Barracks' own
+ * house numbers arrive as `opts` from the caller (the home muster
+ * passes barracksTierFx; forward bases and sub colonies pass nothing
+ * and keep today's exact behavior — the FOB is a knife, not a home,
+ * and a sub colony is not the Barracks):
+ *   • lines — parallel orders per troop type (T1: 1, as today)
+ *   • maxOrders — orders held across the house (T1: unbounded, as today)
+ *   • timeMult — the house's muster pace (T1: 1, as today)
  */
 export function enqueueMuster(
   roster: TroopRoster,
@@ -437,6 +597,7 @@ export function enqueueMuster(
   garrisonCap: number,
   tier: TroopTier = 1,
   techsResearched: string[] = [],
+  opts: { lines?: number; maxOrders?: number; timeMult?: number } = {},
 ): MusterEnqueue {
   const n = Math.trunc(count);
   if (!isTroopType(type)) return { ok: false, error: "Unknown troop type." };
@@ -446,11 +607,20 @@ export function enqueueMuster(
     return { ok: false, error: `Tier ${tier} troops need the "${tech}" research — open the Lab.` };
   }
   if (!(n > 0)) return { ok: false, error: "Muster at least one troop." };
-  if (queue.some((o) => o.type === type))
-    return { ok: false, error: `${label(type)} muster already running — one queue per type.` };
+  const lines = Math.max(1, Math.trunc(opts.lines ?? 1));
+  if (queue.filter((o) => o.type === type).length >= lines)
+    return {
+      ok: false,
+      error: lines <= 1
+        ? `${label(type)} muster already running — one queue per type.`
+        : `${label(type)} muster lines are all running (${lines} at once) — wait for one to finish.`,
+    };
+  if (opts.maxOrders !== undefined && queue.length >= opts.maxOrders)
+    return { ok: false, error: `The Barracks holds ${opts.maxOrders} muster orders — its order book is full.` };
   const queuedCount = queue.reduce((s, o) => s + o.count, 0);
   if (rosterCount(roster) + queuedCount + n > garrisonCap)
     return { ok: false, error: `Garrison cap ${garrisonCap} — no room for ${n} more.` };
+  const duration = Math.max(1, Math.round(musterDurationMs(n, tier) * (opts.timeMult ?? 1)));
   return {
     ok: true,
     order: {
@@ -459,7 +629,7 @@ export function enqueueMuster(
       tier,
       count: n,
       startedAt: now,
-      completesAt: now + musterDurationMs(n, tier),
+      completesAt: now + duration,
     },
   };
 }
@@ -624,8 +794,8 @@ export function advanceTroopHome(
   const prevUpkeepAt = home.lastUpkeepAt;
 
   // 1. Muster completions.
-  const done = home.musterQueue.filter((o) => o.completesAt <= now);
-  home.musterQueue = home.musterQueue.filter((o) => o.completesAt > now);
+  const done = home.musterQueue.filter((o) => !!o && typeof o === "object" && o.completesAt <= now);
+  home.musterQueue = home.musterQueue.filter((o) => !!o && typeof o === "object" && o.completesAt > now);
   for (const o of done) {
     const tier: TroopTier = isTroopTier(o.tier) ? o.tier : 1;
     addCohort(home.roster, o.type, o.count, o.completesAt, 0, tier);
@@ -728,11 +898,11 @@ export interface MercenaryBand {
 }
 
 export function bandCount(b: MercenaryBand): number {
-  return b.cohorts.reduce((n, c) => n + c.count, 0);
+  return b.cohorts.reduce((n, c) => n + (c && typeof c === "object" ? c.count || 0 : 0), 0);
 }
 
 export function bandWeight(b: MercenaryBand): number {
-  return b.cohorts.reduce((n, c) => n + c.count * supplyWeight(c.type), 0);
+  return b.cohorts.reduce((n, c) => n + (c && typeof c === "object" ? (c.count || 0) * supplyWeight(c.type) : 0), 0);
 }
 
 /** A desertion event becomes a band — composition mirrors the deserters. */

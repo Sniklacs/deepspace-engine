@@ -10,17 +10,19 @@
 //
 // PRESENTATION ONLY: every figure comes from `state`, every refusal from the
 // server. The component never invents a timer.
+import { useState } from "react";
 import type { GameState } from "../game/types";
 import { engineHelpers } from "../game/client-utils";
 import { fmtDuration } from "../game/i18n/format";
 import { helpRemaining, allianceOf } from "../game/war/alliances";
 import { raceFamilies } from "../game/armory";
-import { EARNED_TIME_TOKEN_SIZES } from "../game/time-tokens";
+import { EARNED_TIME_TOKEN_SIZES, previewTimeTokenCut } from "../game/time-tokens";
 import type { EarnedTimeTokenSizeId } from "../game/time-tokens";
 import { isSatelliteTech } from "../game/satellites";
 import { useT } from "./i18n/I18n";
 import { Panel } from "./ui/Panel";
 import CradleBanner from "./CradleBanner";
+import { equippedCosmeticArt } from "../game/cosmetic-art";
 
 export type SpeedupKind = "research" | "armory_build" | "domain_deploy";
 
@@ -83,6 +85,7 @@ export default function CradleOverview({
           art file yet. The scrim keeps the header readable on the art. */}
       <CradleBanner
         raceId={state.race}
+        artOverride={equippedCosmeticArt(state.entitlements, "cradleFacade")}
         title={t("overview.title")}
         sub={
           <>
@@ -134,6 +137,8 @@ export default function CradleOverview({
                 tokenMs={j.timeTokenMs ?? 0}
                 speedup={satLocked ? undefined : { kind: "research", id: j.id, heldSizes }}
                 onSpeedup={onSpeedup}
+                heldCounts={timeTokens}
+                tokensLocked={state.timeTokensLocked === true}
               />
             );
           })}
@@ -173,6 +178,8 @@ export default function CradleOverview({
                 tokenMs={b.timeTokenMs ?? 0}
                 speedup={{ kind: "armory_build", id: familyId, heldSizes }}
                 onSpeedup={onSpeedup}
+                heldCounts={timeTokens}
+                tokensLocked={state.timeTokensLocked === true}
               />
             );
           })}
@@ -190,6 +197,8 @@ export default function CradleOverview({
             tokenMs={deploy.timeTokenMs ?? 0}
             speedup={{ kind: "domain_deploy", id: deploy.domain, heldSizes }}
             onSpeedup={onSpeedup}
+            heldCounts={timeTokens}
+            tokensLocked={state.timeTokensLocked === true}
           />
         </Section>
       )}
@@ -247,6 +256,8 @@ function TimerRow({
   tokenMs,
   speedup,
   onSpeedup,
+  heldCounts,
+  tokensLocked,
 }: {
   t: ReturnType<typeof useT>;
   now: number;
@@ -257,7 +268,20 @@ function TimerRow({
   tokenMs: number;
   speedup?: { kind: SpeedupKind; id: string; heldSizes: readonly EarnedTimeTokenSizeId[] };
   onSpeedup?: (kind: SpeedupKind, id: string, sizeId: EarnedTimeTokenSizeId) => void;
+  /** public holdings (sizeId -> count) — the confirmation's ledger reads them */
+  heldCounts?: Record<string, number>;
+  /** THE TOKEN LOCK (owner Oct 24 2026): while set, the chips stay visible
+   *  and tappable (the Button Is Always There) but open no confirmation —
+   *  the tap answers with the one-line locked notice instead. The server
+   *  refuses the spend regardless; this is the surface honesty. */
+  tokensLocked?: boolean;
 }) {
+  // SPEED-UP SPEND WARNING (owner Oct 24 2026): a chip tap no longer spends.
+  // It opens this confirmation, whose ledger states the spend BEFORE anything
+  // is consumed — how many tokens of which kind, on what job, the time it
+  // buys, and what remains after. Confirm spends; cancel spends nothing.
+  const [confirmSize, setConfirmSize] = useState<EarnedTimeTokenSizeId | null>(null);
+  const [lockedNotice, setLockedNotice] = useState(false);
   // EFFECTIVE finish: tokens already applied pull it forward; doneAt/base
   // records never move, so the floor math stays honest (time-tokens.ts).
   const finish = startedAt + baseMs - tokenMs;
@@ -283,15 +307,137 @@ function TimerRow({
           {speedup.heldSizes.map((s) => (
             <button
               key={s}
-              onClick={() => onSpeedup(speedup.kind, speedup.id, s)}
+              onClick={() => {
+                // THE TOKEN LOCK (owner Oct 24 2026): lock check FIRST, then
+                // the Ruling-1 confirmation, then the spend. A locked tap
+                // never reaches the confirmation — it gets the one line.
+                if (tokensLocked) setLockedNotice(true);
+                else setConfirmSize(s);
+              }}
               className="rounded-md bg-cyan-400/10 border border-cyan-400/30 px-2 py-0.5 text-[11px] text-cyan-200 hover:bg-cyan-400/20"
               title={t("overview.speedupTitle", { size: s })}
             >
-              ⏩ <Bdi dir="ltr">{s}</Bdi>
+              {tokensLocked ? "🔒 " : "⏩ "}<Bdi dir="ltr">{s}</Bdi>
             </button>
           ))}
         </div>
       )}
+      {tokensLocked && lockedNotice && (
+        <p
+          className="mt-1.5 cursor-pointer text-[11px] text-amber-200/90"
+          data-testid="speedup-locked-notice"
+          onClick={() => setLockedNotice(false)}
+        >
+          {t("time.lockedNotice", "🔒 Speed-ups are locked — unlock them in your Stash.")}
+        </p>
+      )}
+      {confirmSize && speedup && onSpeedup && (
+        <SpeedupConfirm
+          t={t}
+          label={label}
+          size={confirmSize}
+          held={heldCounts?.[confirmSize] ?? 0}
+          cutMs={previewTimeTokenCut(baseMs, tokenMs, left, confirmSize)}
+          newLeftMs={Math.max(0, left - previewTimeTokenCut(baseMs, tokenMs, left, confirmSize))}
+          onCancel={() => setConfirmSize(null)}
+          onConfirm={() => {
+            onSpeedup(speedup.kind, speedup.id, confirmSize);
+            setConfirmSize(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * The speed-up confirmation (owner Oct 24 2026) — the LEDGER RULE surface for
+ * time-token spends: the cost (1 token of this size), what it buys (the cut,
+ * previewed with the server's own floor clamp), the timer's remainder after,
+ * and the holdings remainder after — all stated BEFORE the confirming tap.
+ * Like the RiskModal it stays until a choice or the ✕ closes it; there is no
+ * backdrop dismiss, so a spend is never confirmed by accident.
+ */
+function SpeedupConfirm({
+  t,
+  label,
+  size,
+  held,
+  cutMs,
+  newLeftMs,
+  onCancel,
+  onConfirm,
+}: {
+  t: ReturnType<typeof useT>;
+  label: string;
+  size: EarnedTimeTokenSizeId;
+  held: number;
+  cutMs: number;
+  newLeftMs: number;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const buysNothing = cutMs <= 0;
+  return (
+    <div className="fixed inset-0 z-[90] modal-wrap bg-black/75" data-testid="speedup-confirm">
+      <div className="my-auto w-full max-w-md rounded-2xl border border-cyan-400/40 bg-[#0b0e16] p-6 shadow-2xl">
+        <div className="flex items-center justify-between">
+          <h3 className="text-lg font-bold text-cyan-200">{t("overview.speedupConfirm.title", "Spend a speed-up?")}</h3>
+          <button
+            onClick={onCancel}
+            aria-label={t("play.common.cancel", "Cancel")}
+            className="flex min-h-11 min-w-11 items-center justify-center rounded border border-white/15 px-2.5 py-2 text-sm text-gray-400 hover:bg-white/10"
+          >
+            ✕
+          </button>
+        </div>
+        <p className="mt-3 text-sm text-gray-200">
+          {t("overview.speedupConfirm.body", { size, job: label })}
+        </p>
+        <dl className="mt-4 space-y-1.5 rounded-lg border border-white/10 bg-white/5 p-3 text-sm">
+          <div className="flex items-baseline justify-between gap-3">
+            <dt className="text-gray-400">{t("overview.speedupConfirm.costLabel", "Cost")}</dt>
+            <dd className="text-gray-100">
+              <Bdi dir="ltr">1 × {size}</Bdi>
+            </dd>
+          </div>
+          <div className="flex items-baseline justify-between gap-3">
+            <dt className="text-gray-400">{t("overview.speedupConfirm.cutLabel", "Time it buys")}</dt>
+            <dd className="text-gray-100">
+              {buysNothing
+                ? t("overview.speedupConfirm.atFloor", "Nothing — this timer is already at its fastest")
+                : fmtDuration(t, cutMs)}
+            </dd>
+          </div>
+          {!buysNothing && (
+            <div className="flex items-baseline justify-between gap-3">
+              <dt className="text-gray-400">{t("overview.speedupConfirm.leftLabel", "Time left after")}</dt>
+              <dd className="text-gray-100">{fmtDuration(t, newLeftMs)}</dd>
+            </div>
+          )}
+          <div className="flex items-baseline justify-between gap-3">
+            <dt className="text-gray-400">{t("overview.speedupConfirm.heldLabel", "Tokens after")}</dt>
+            <dd className="text-gray-100">
+              {t("overview.speedupConfirm.heldLine", { held: String(held), after: String(Math.max(0, held - 1)), size })}
+            </dd>
+          </div>
+        </dl>
+        <div className="mt-5 flex items-center gap-2">
+          <button
+            onClick={onConfirm}
+            disabled={buysNothing}
+            className="min-h-11 flex-1 rounded-lg bg-cyan-400 px-4 py-2.5 text-sm font-semibold text-black hover:brightness-110 disabled:opacity-40"
+          >
+            {t("overview.speedupConfirm.spend", { size })}
+          </button>
+          <button
+            onClick={onCancel}
+            className="min-h-11 rounded-lg border border-white/15 px-4 py-2.5 text-sm text-gray-300 hover:bg-white/10"
+          >
+            {t("play.common.cancel", "Cancel")}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

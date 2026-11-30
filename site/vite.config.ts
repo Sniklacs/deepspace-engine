@@ -25,6 +25,312 @@ import tsConfigPaths from "vite-tsconfig-paths";
 const XSOLLA_WEBHOOK_PATH = "/api/dse-xsolla-webhook";
 const XSOLLA_WEBHOOK_MODULE = "/src/game/payments/webhook-route.ts";
 
+/**
+ * THE EARLY ACCESS BETA SIGNUP, ON THE DEV SERVER (owner 2026-10-25).
+ * Same reasoning as the webhook above: serve.ts owns this route in the
+ * published build, so the dev host gets the same handler or the landing
+ * panel's one POST can never be tested before it matters. The path literal
+ * is repeated because the config cannot import app modules at load time;
+ * `beta-signup.test.ts` pins it to BETA_SIGNUP_PATH in beta-signup-route.ts.
+ */
+const BETA_SIGNUP_PATH = "/api/beta-signup";
+const BETA_SIGNUP_MODULE = "/src/game/beta-signup-route.ts";
+
+/**
+ * THE BETA UNSUBSCRIBE DOOR, ON THE DEV SERVER (Nov 29 2026). Same
+ * reasoning as the signup above: serve.ts owns this route in the
+ * published build, so the dev host gets the same handler or a mailed
+ * unsubscribe link can never be tested before it matters. The path
+ * literal is repeated for the same reason; `beta-mail.test.ts` pins it
+ * to BETA_UNSUBSCRIBE_PATH in beta-unsubscribe-route.ts.
+ */
+const BETA_UNSUBSCRIBE_PATH = "/api/beta-unsubscribe";
+const BETA_UNSUBSCRIBE_MODULE = "/src/game/beta-unsubscribe-route.ts";
+
+/**
+ * THE TRAFFIC COUNTER + OWNER READOUT, ON THE DEV SERVER (owner
+ * 2026-10-26). Same reasoning as the signup above: serve.ts owns these
+ * routes in the published build, so the dev host gets the same handlers.
+ * The path literals are repeated because the config cannot import app
+ * modules at load time; `hit-route.test.ts` / `owner-route.test.ts` pin
+ * them to HIT_PATH / OWNER_PATH in their route modules.
+ */
+const HIT_PATH = "/api/hit";
+const HIT_MODULE = "/src/game/hit-route.ts";
+const OWNER_PATH = "/owner";
+const OWNER_MODULE = "/src/game/owner-route.ts";
+
+/**
+ * ACCOUNT RECOVERY, ON THE DEV SERVER (Nov 6 2026). Same reasoning as
+ * the readout above: serve.ts owns these routes in the published build,
+ * so the dev host gets the same handlers. The path literals are
+ * repeated because the config cannot import app modules at load time;
+ * the recovery test suites pin them to RESET_PASSWORD_PATH /
+ * OWNER_RECOVERY_PATH in their route modules.
+ */
+const RESET_PASSWORD_PATH = "/reset-password";
+const RESET_PASSWORD_MODULE = "/src/game/reset-route.ts";
+const OWNER_RECOVERY_PATH = "/owner-recover";
+const OWNER_RECOVERY_MODULE = "/src/game/owner-recovery-route.ts";
+
+function resetPasswordDevRoute(): Plugin {
+  return {
+    name: "deepspace-reset-password",
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        const url = new URL(req.url ?? "/", "http://localhost");
+        if (url.pathname !== RESET_PASSWORD_PATH) return next();
+        if (req.method !== "GET" && req.method !== "POST") {
+          res.statusCode = 405;
+          res.setHeader("content-type", "application/json; charset=utf-8");
+          res.end(JSON.stringify({ ok: false, error: "method_not_allowed" }));
+          return;
+        }
+        try {
+          let rawBody = "";
+          if (req.method === "POST") {
+            const chunks: Buffer[] = [];
+            for await (const chunk of req) chunks.push(chunk as Buffer);
+            rawBody = Buffer.concat(chunks).toString("utf8");
+          }
+          const mod = (await server.ssrLoadModule(RESET_PASSWORD_MODULE)) as {
+            handleResetPasswordRequest: (input: {
+              method: string;
+              token?: string | null;
+              rawBody?: string;
+            }) => Promise<{ status: number; html: string | null }>;
+            resetPasswordResponse: (result: { status: number; html: string | null }) => Response;
+          };
+          const result = await mod.handleResetPasswordRequest({
+            method: req.method ?? "GET",
+            token: url.searchParams.get("token"),
+            rawBody,
+          });
+          const webRes = mod.resetPasswordResponse(result);
+          res.statusCode = webRes.status;
+          webRes.headers.forEach((value, key) => res.setHeader(key, value));
+          res.end(await webRes.text());
+        } catch (err) {
+          console.error("[dev reset-password]", err);
+          res.statusCode = 500;
+          res.setHeader("content-type", "application/json; charset=utf-8");
+          res.end(JSON.stringify({ ok: false, error: "dev_route_failure" }));
+        }
+      });
+    },
+  };
+}
+
+function ownerRecoveryDevRoute(): Plugin {
+  return {
+    name: "deepspace-owner-recovery",
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        const url = new URL(req.url ?? "/", "http://localhost");
+        if (url.pathname !== OWNER_RECOVERY_PATH) return next();
+        if (req.method !== "POST") {
+          res.statusCode = 405;
+          res.setHeader("content-type", "application/json; charset=utf-8");
+          res.end(JSON.stringify({ ok: false, error: "method_not_allowed" }));
+          return;
+        }
+        try {
+          const chunks: Buffer[] = [];
+          for await (const chunk of req) chunks.push(chunk as Buffer);
+          const rawBody = Buffer.concat(chunks).toString("utf8");
+          const mod = (await server.ssrLoadModule(OWNER_RECOVERY_MODULE)) as {
+            handleOwnerRecoveryRequest: (input: {
+              key: string | null;
+              rawBody: string;
+            }) => Promise<{ status: number; body: Record<string, unknown> | null }>;
+            ownerRecoveryResponse: (result: {
+              status: number;
+              body: Record<string, unknown> | null;
+            }) => Response;
+          };
+          const result = await mod.handleOwnerRecoveryRequest({
+            key: url.searchParams.get("key"),
+            rawBody,
+          });
+          const webRes = mod.ownerRecoveryResponse(result);
+          res.statusCode = webRes.status;
+          webRes.headers.forEach((value, key) => res.setHeader(key, value));
+          res.end(await webRes.text());
+        } catch (err) {
+          console.error("[dev owner-recover]", err);
+          res.statusCode = 500;
+          res.setHeader("content-type", "application/json; charset=utf-8");
+          res.end(JSON.stringify({ ok: false, error: "dev_route_failure" }));
+        }
+      });
+    },
+  };
+}
+
+function hitDevRoute(): Plugin {
+  return {
+    name: "deepspace-hit",
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        const url = new URL(req.url ?? "/", "http://localhost");
+        if (url.pathname !== HIT_PATH) return next();
+        if (req.method !== "POST") {
+          res.statusCode = 405;
+          res.setHeader("content-type", "application/json; charset=utf-8");
+          res.end(JSON.stringify({ ok: false, error: "method_not_allowed" }));
+          return;
+        }
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(chunk as Buffer);
+        const rawBody = Buffer.concat(chunks).toString("utf8");
+        try {
+          const mod = (await server.ssrLoadModule(HIT_MODULE)) as {
+            handleHitRequest: (input: { rawBody: string }) => Promise<{
+              status: number;
+              body: Record<string, unknown> | null;
+            }>;
+            hitResponse: (result: { status: number; body: Record<string, unknown> | null }) => Response;
+          };
+          const result = await mod.handleHitRequest({ rawBody });
+          const webRes = mod.hitResponse(result);
+          res.statusCode = webRes.status;
+          webRes.headers.forEach((value, key) => res.setHeader(key, value));
+          res.end(await webRes.text());
+        } catch (err) {
+          console.error("[dev hit]", err);
+          res.statusCode = 500;
+          res.setHeader("content-type", "application/json; charset=utf-8");
+          res.end(JSON.stringify({ ok: false, error: "dev_route_failure" }));
+        }
+      });
+    },
+  };
+}
+
+function ownerDevRoute(): Plugin {
+  return {
+    name: "deepspace-owner",
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        const url = new URL(req.url ?? "/", "http://localhost");
+        if (url.pathname !== OWNER_PATH) return next();
+        if (req.method !== "GET") {
+          res.statusCode = 405;
+          res.setHeader("content-type", "application/json; charset=utf-8");
+          res.end(JSON.stringify({ ok: false, error: "method_not_allowed" }));
+          return;
+        }
+        try {
+          const mod = (await server.ssrLoadModule(OWNER_MODULE)) as {
+            handleOwnerRequest: (input: { key: string | null }) => Promise<{
+              status: number;
+              html: string | null;
+            }>;
+            ownerResponse: (result: { status: number; html: string | null }) => Response;
+          };
+          const result = await mod.handleOwnerRequest({ key: url.searchParams.get("key") });
+          const webRes = mod.ownerResponse(result);
+          res.statusCode = webRes.status;
+          webRes.headers.forEach((value, key) => res.setHeader(key, value));
+          res.end(await webRes.text());
+        } catch (err) {
+          console.error("[dev owner]", err);
+          res.statusCode = 500;
+          res.setHeader("content-type", "application/json; charset=utf-8");
+          res.end(JSON.stringify({ ok: false, error: "dev_route_failure" }));
+        }
+      });
+    },
+  };
+}
+
+function betaSignupDevRoute(): Plugin {
+  return {
+    name: "deepspace-beta-signup",
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        const url = new URL(req.url ?? "/", "http://localhost");
+        if (url.pathname !== BETA_SIGNUP_PATH) return next();
+        try {
+          const mod = (await server.ssrLoadModule(BETA_SIGNUP_MODULE)) as {
+            handleBetaSignupRequest: (input: { rawBody: string }) => Promise<{
+              status: number;
+              body: Record<string, unknown> | null;
+            }>;
+            betaSignupResponse: (result: { status: number; body: Record<string, unknown> | null }) => Response;
+            betaSignupCorsHeaders: (origin: string | null | undefined) => Record<string, string>;
+          };
+          // The portal hub posts cross-origin (Nov 12 2026) — same
+          // allowlisted CORS set as the production hosts.
+          const cors = mod.betaSignupCorsHeaders(req.headers.origin);
+          for (const [key, value] of Object.entries(cors)) res.setHeader(key, value);
+          if (req.method === "OPTIONS") {
+            res.statusCode = 204;
+            res.end();
+            return;
+          }
+          if (req.method !== "POST") {
+            res.statusCode = 405;
+            res.setHeader("content-type", "application/json; charset=utf-8");
+            res.end(JSON.stringify({ ok: false, error: "method_not_allowed" }));
+            return;
+          }
+          const chunks: Buffer[] = [];
+          for await (const chunk of req) chunks.push(chunk as Buffer);
+          const rawBody = Buffer.concat(chunks).toString("utf8");
+          const result = await mod.handleBetaSignupRequest({ rawBody });
+          const webRes = mod.betaSignupResponse(result);
+          res.statusCode = webRes.status;
+          webRes.headers.forEach((value, key) => res.setHeader(key, value));
+          res.end(await webRes.text());
+        } catch (err) {
+          console.error("[dev beta-signup]", err);
+          res.statusCode = 500;
+          res.setHeader("content-type", "application/json; charset=utf-8");
+          res.end(JSON.stringify({ ok: false, error: "dev_route_failure" }));
+        }
+      });
+    },
+  };
+}
+
+function betaUnsubscribeDevRoute(): Plugin {
+  return {
+    name: "deepspace-beta-unsubscribe",
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        const url = new URL(req.url ?? "/", "http://localhost");
+        if (url.pathname !== BETA_UNSUBSCRIBE_PATH) return next();
+        try {
+          const mod = (await server.ssrLoadModule(BETA_UNSUBSCRIBE_MODULE)) as {
+            handleBetaUnsubscribeRequest: (input: { search: string }) => Promise<{
+              status: number;
+              html: string;
+            }>;
+            betaUnsubscribeResponse: (result: { status: number; html: string }) => Response;
+          };
+          if (req.method !== "GET") {
+            res.statusCode = 405;
+            res.setHeader("content-type", "application/json; charset=utf-8");
+            res.end(JSON.stringify({ ok: false, error: "method_not_allowed" }));
+            return;
+          }
+          const result = await mod.handleBetaUnsubscribeRequest({ search: url.search });
+          const webRes = mod.betaUnsubscribeResponse(result);
+          res.statusCode = webRes.status;
+          webRes.headers.forEach((value, key) => res.setHeader(key, value));
+          res.end(await webRes.text());
+        } catch (err) {
+          console.error("[dev beta-unsubscribe]", err);
+          res.statusCode = 500;
+          res.setHeader("content-type", "application/json; charset=utf-8");
+          res.end(JSON.stringify({ ok: false, error: "dev_route_failure" }));
+        }
+      });
+    },
+  };
+}
+
 function xsollaWebhookDevRoute(): Plugin {
   return {
     name: "deepspace-xsolla-webhook",
@@ -124,5 +430,11 @@ export default defineConfig({
     tanstackStart(),
     viteReact(),
     xsollaWebhookDevRoute(),
+    betaSignupDevRoute(),
+    betaUnsubscribeDevRoute(),
+    hitDevRoute(),
+    ownerDevRoute(),
+    resetPasswordDevRoute(),
+    ownerRecoveryDevRoute(),
   ],
 });

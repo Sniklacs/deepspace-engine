@@ -1,0 +1,111 @@
+{
+  "head": "7492497",
+  "results": [
+    {
+      "name": "login",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "enter-ground",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ship-stands",
+      "ok": true,
+      "detail": "ship at -15,131"
+    },
+    {
+      "name": "board-ship",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "scan-opens",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "wreck-contact-stands",
+      "ok": true,
+      "detail": "scan-contact-wreck-wreck-salv-seed-0"
+    },
+    {
+      "name": "manifest-reads",
+      "ok": true,
+      "detail": "Tier 2 plating — REMNANT — protects at halfMining module — wholeDouble Chaingun Turret — REMNANT — half rate of fire, full damageembers — wh"
+    },
+    {
+      "name": "gate-no-module",
+      "ok": true,
+      "detail": "No salvage module fitted — she can't work a wreck. Fit one in her loadout (the tool seat)."
+    },
+    {
+      "name": "gate-go-door",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "go-lands-tool-seat",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "tool-seat-stands",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "module-fitted",
+      "ok": true,
+      "detail": "the locker piece sits in the seat"
+    },
+    {
+      "name": "wreck-worked",
+      "ok": true,
+      "detail": "Took 4 — she's worked out."
+    },
+    {
+      "name": "takeoff",
+      "ok": true,
+      "detail": "already airborne over the field"
+    },
+    {
+      "name": "field-prompt-stands",
+      "ok": true,
+      "detail": "⚒ Work the fallen gear — Fallen gear — the Kestrel's escort"
+    },
+    {
+      "name": "field-worked",
+      "ok": true,
+      "detail": "Gathered 2 — the field is clean."
+    },
+    {
+      "name": "land-her",
+      "ok": false,
+      "detail": ""
+    },
+    {
+      "name": "desk-reached",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "unload-door-stands",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "hold-unloaded",
+      "ok": true,
+      "detail": "Salvage hold0 / 1000 aboard"
+    },
+    {
+      "name": "locker-grew",
+      "ok": true,
+      "detail": "Gear locker4 pieces at home"
+    }
+  ],
+  "exceptions": []
+}

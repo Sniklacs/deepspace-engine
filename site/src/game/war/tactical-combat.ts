@@ -97,6 +97,7 @@ import type { TroopType, TroopTier } from "./troops";
 import { supplyWeight, tierPowerMult } from "./troops";
 import type { Specialty } from "../types";
 import { leaderVectorMult, leaderHoldReduction } from "../leader-roles";
+import { turretFeedPerShot, turretShotMagnitude } from "../supply-runs";
 
 // ============================================================================
 // §0 CONFIG — every tunable in one block.
@@ -248,6 +249,43 @@ export interface TacticalSideState {
 
 export type TacticalBattleStatus = "active" | "attacker_won" | "defender_won" | "stalemate";
 
+/** One gun of a defender's turret battery (sub-colony assault,
+ *  Nov 4 2026): a real fielded turret standing at the target place,
+ *  priced per shot from the Supply Law's own table. */
+export interface TurretBatteryGun {
+  id: string;
+  kind: string;
+  /** Shot magnitude on the one judge scale (damage, or the priced
+   *  effect for the prep guns — turretShotMagnitude). */
+  magnitude: number;
+  /** Feed drawn per shot (turretFeedPerShot). */
+  cost: number;
+  shotsFired: number;
+  /** Shots the feed stock refused: the gun stood silent. */
+  shotsSilenced: number;
+  /** Fractional casualties banked toward the next whole man —
+   *  small guns kill over rounds, never in a single tick. */
+  damageCarry: number;
+}
+
+/** THE BATTERY — a defended place's turrets in a judged raid fight,
+ *  fed from a finite stock (a sub colony's kitty, read into the
+ *  grounding card by the defender's own side). Guns fire in
+ *  deployment order, one shot per round each, while the stock
+ *  pays; a stock that dries mid-fight silences the guns from that
+ *  shot on — and the round it happened is on the record. */
+export interface TurretBatteryState {
+  /** The feed stock the fight opened with (the card's number). */
+  feedStart: number;
+  feedLeft: number;
+  /** Total feed drawn by the fight — the exact amount the verdict
+   *  debits from the defender's real pool. */
+  totalDrawn: number;
+  guns: TurretBatteryGun[];
+  /** The round the feed first failed a gun, if it ever did. */
+  driedAtRound?: number;
+}
+
 export interface TacticalRoundLog {
   round: number;
   attackerOrders: OrdersMap;
@@ -269,6 +307,10 @@ export interface TacticalBattle {
   shipFirepower: number; // total fleet firepower (for landed bonus scaling)
   /** Commanding leader's specialty — drives per-vector power every round. */
   leaderSpecialty?: Specialty;
+  /** The defender's turret battery, when the target is a defended
+   *  place with standing guns (sub-colony assault). Absent = the
+   *  garrison fights alone, exactly as before. */
+  turretBattery?: TurretBatteryState;
   orbitalStrikesLeft: number;
   log: TacticalRoundLog[];
   /** Cumulative casualties, by side then type. */
@@ -298,6 +340,14 @@ export interface StartBattleInput {
   /** Commanding leader's specialty (owner 2026-10-04) — their battle role
    *  modifies vector power and casualty rates every round. */
   leaderSpecialty?: Specialty;
+  /** The target place's LIVE guns (sub-colony assault): each becomes
+   *  a battery gun priced from the Supply Law tables. Kinds with no
+   *  priced magnitude (supply/array/radar) never fire and are left
+   *  out of the battery entirely. */
+  defenderTurrets?: { id: string; kind: string }[];
+  /** The feed stock the battery draws from (the defender card's
+   *  kitty balance for a sub colony). */
+  defenderFeedStock?: number;
 }
 
 // ============================================================================
@@ -397,6 +447,30 @@ function deployDefender(total: number, composition?: Partial<Record<TroopType, n
   return { vectors };
 }
 
+/** Assemble the battery from a battle input: the place's live guns
+ *  with a real priced magnitude, in deployment order, drawing on
+ *  the input's feed stock. Undefined when the target fields no
+ *  firing guns — the battle then runs exactly as it always has. */
+function buildTurretBattery(input: StartBattleInput): TurretBatteryState | undefined {
+  const guns: TurretBatteryGun[] = [];
+  for (const t of input.defenderTurrets ?? []) {
+    const magnitude = turretShotMagnitude(t.kind);
+    if (!(magnitude > 0)) continue; // supply / array / radar — serve, never fire
+    guns.push({
+      id: t.id,
+      kind: t.kind,
+      magnitude,
+      cost: turretFeedPerShot(t.kind),
+      shotsFired: 0,
+      shotsSilenced: 0,
+      damageCarry: 0,
+    });
+  }
+  if (guns.length === 0) return undefined;
+  const stock = Math.max(0, Math.floor(input.defenderFeedStock ?? 0));
+  return { feedStart: stock, feedLeft: stock, totalDrawn: 0, guns };
+}
+
 export function startTacticalBattle(input: StartBattleInput): TacticalBattle {
   const attackerVectors = {} as Record<ManeuverVector, TacticalVectorState>;
   for (const v of TACTICAL_VECTORS) {
@@ -416,6 +490,7 @@ export function startTacticalBattle(input: StartBattleInput): TacticalBattle {
     shipsHoldOrbit: input.shipsHoldOrbit,
     shipFirepower: input.shipFirepower,
     leaderSpecialty: input.leaderSpecialty,
+    turretBattery: buildTurretBattery(input),
     orbitalStrikesLeft: input.shipsHoldOrbit ? TACTICAL_CONFIG.orbitalStrikeCharges : 0,
     log: [],
     totalAttackerLosses: {},
@@ -956,6 +1031,69 @@ export function resolveRound(
     const akTotal = (Object.values(ak) as number[]).reduce((n, c) => n + c, 0);
     if (akTotal > 0) {
       events.push(`↩️ Defender ${v} envelops attacker ${target} — ${akTotal} casualties.`);
+    }
+  }
+
+  // --- The battery (sub-colony assault, Nov 4 2026): the defended
+  // place's own guns fire on the assault line — one shot per gun per
+  // round, in deployment order, each shot paid from the place's
+  // feed stock at the Supply Law's own price. A gun the stock
+  // cannot pay stands silent; the first dry round is named in
+  // plain words. With no target on the line the guns hold fire —
+  // silence for NO TARGET is not NO FEED and burns nothing. ---
+  const battery = battle.turretBattery;
+  if (battery) {
+    const targets = TACTICAL_VECTORS.filter(
+      (v) =>
+        v !== "RESERVE" &&
+        !battle.attacker.vectors[v].routed &&
+        vectorHeadcount(battle.attacker.vectors[v]) > 0,
+    );
+    if (targets.length > 0) {
+      let fired = 0;
+      let anyUnfed = false;
+      let volley = 0;
+      for (const gun of battery.guns) {
+        if (battery.feedLeft < gun.cost) {
+          gun.shotsSilenced += 1;
+          anyUnfed = true;
+          continue;
+        }
+        battery.feedLeft -= gun.cost;
+        battery.totalDrawn += gun.cost;
+        gun.shotsFired += 1;
+        fired += 1;
+        gun.damageCarry += gun.magnitude * TACTICAL_CONFIG.lethality;
+        const whole = Math.floor(gun.damageCarry);
+        if (whole > 0) {
+          gun.damageCarry -= whole;
+          volley += whole;
+        }
+      }
+      if (volley > 0) {
+        const totalHeads = targets.reduce((n, v) => n + vectorHeadcount(battle.attacker.vectors[v]), 0);
+        let dealt = 0;
+        targets.forEach((v, i) => {
+          const vec = battle.attacker.vectors[v];
+          const share =
+            i === targets.length - 1
+              ? volley - dealt
+              : Math.round((volley * vectorHeadcount(vec)) / Math.max(1, totalHeads));
+          if (share <= 0) return;
+          const k = dealCasualties(vec, share, battle.id, round, `turret-${v}`);
+          const kTotal = (Object.values(k) as number[]).reduce((n, c) => n + (c ?? 0), 0);
+          dealt += kTotal;
+          addLosses(aCas, k);
+          if (kTotal > 0) moraleHit(vec, kTotal);
+        });
+        if (dealt > 0) events.push(`🔫 The place's turrets fire — ${dealt} attacker casualties.`);
+      } else if (fired > 0) {
+        events.push(`🔫 The place's turrets fire — no hits this round.`);
+      }
+      if (anyUnfed && battery.driedAtRound == null) {
+        battery.driedAtRound = round;
+        events.push(`🔕 NO FEED — the kitty ran dry and the guns fell silent.`);
+      }
     }
   }
 

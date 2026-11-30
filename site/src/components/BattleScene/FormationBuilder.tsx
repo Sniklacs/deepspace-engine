@@ -72,12 +72,18 @@ export function FormationBuilder({
   seed,
   onTest,
   onSave,
+  practiceMaxGrade,
+  gradeUnlockTier,
 }: {
   roster: TroopRoster;
   leaderLevel: number;
   seed: BuilderSeed;
   onTest: (formation: SavedFormation, grade: ChorusGrade) => void;
   onSave: (draft: { id?: string; name: string; playId: string; loads: SlotLoads; slotMeta?: SavedFormation["slotMeta"]; locked: boolean }) => void;
+  /** BUILDING TIERS (§12): the Arena tier's practice-grade cap —
+   *  same gate as the War Room's dial. Absent → every grade open. */
+  practiceMaxGrade?: number;
+  gradeUnlockTier?: (grade: number) => number | null;
 }) {
   const [playId, setPlayId] = useState(seed.playId);
   const [loads, setLoads] = useState<SlotLoads>(seed.loads ?? {});
@@ -89,6 +95,8 @@ export function FormationBuilder({
   const [editingId] = useState(seed.editingId);
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
   const [grade, setGrade] = useState<ChorusGrade>(DEFAULT_CHORUS_GRADE);
+  const [lockedNote, setLockedNote] = useState<string | null>(null);
+  const effGrade = Math.min(grade, practiceMaxGrade ?? 5) as ChorusGrade;
   const [autofillInfo, setAutofillInfo] = useState<AutoloadResult | null>(null);
 
   const owned = useMemo(() => rosterByTier(roster), [roster]);
@@ -339,7 +347,8 @@ export function FormationBuilder({
                   type="number"
                   min={0}
                   max={3600}
-                  value={selectedSlot.entry.atS}
+                  value={selectedSlot.entry.atS === 0 ? "" : selectedSlot.entry.atS}
+                  placeholder="0"
                   onChange={(e) => {
                     const atS = Math.max(0, Math.min(3600, Math.trunc(Number(e.target.value) || 0)));
                     setEntry(selectedSlot.id, { kind: selectedSlot.entry.kind, atS } as SlotEntry);
@@ -364,7 +373,15 @@ export function FormationBuilder({
           <div className="mt-2 space-y-2">
             {TROOP_TYPES.map((type) => {
               const ownedTotal = TROOP_TIERS.reduce((n, tr) => n + owned[type][tr], 0);
-              if (ownedTotal === 0) return null;
+              // EVERY kind stands in the steppers (FORMATION-LOAD FIX,
+              // Nov 24 2026): a kind with none owned reads "none
+              // standing" instead of vanishing from the builder.
+              if (ownedTotal === 0) return (
+                <div key={type} className="opacity-50">
+                  <div className="mb-1 text-[11px] font-bold text-zinc-300">{TYPE_NAME[type]}</div>
+                  <p className="text-[10px] text-zinc-500">None standing — muster {TYPE_NAME[type]} at the Barracks first.</p>
+                </div>
+              );
               return (
                 <div key={type}>
                   <div className="mb-1 text-[11px] font-bold text-zinc-300">{TYPE_NAME[type]}</div>
@@ -429,7 +446,7 @@ export function FormationBuilder({
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          onClick={() => onTest(draft(), grade)}
+          onClick={() => onTest(draft(), effGrade)}
           disabled={!canSave}
           data-testid="builder-test"
           className="rounded-lg border border-cyan-400/50 bg-cyan-500/10 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-cyan-200 disabled:opacity-40"
@@ -449,20 +466,32 @@ export function FormationBuilder({
         </button>
         <div className="ml-auto flex items-center gap-1.5" role="radiogroup" aria-label="Chorus defense grade">
           <span className="text-[10px] uppercase tracking-wider text-zinc-500">vs</span>
-          {GRADES.map((g) => (
-            <button
-              key={g}
-              type="button"
-              role="radio"
-              aria-checked={g === grade}
-              onClick={() => setGrade(g)}
-              className={`rounded-md border px-2 py-1.5 text-[11px] font-bold ${g === grade ? "border-amber-400/70 bg-amber-500/15 text-white" : "border-zinc-800 bg-zinc-900/60 text-zinc-500"}`}
-            >
-              G{g}
-            </button>
-          ))}
+          {GRADES.map((g) => {
+            const locked = g > (practiceMaxGrade ?? 5);
+            return (
+              <button
+                key={g}
+                type="button"
+                role="radio"
+                aria-checked={g === effGrade}
+                onClick={() => {
+                  if (locked) {
+                    const tier = gradeUnlockTier?.(g);
+                    setLockedNote(tier ? `Grade ${g} practice opens at Arena Tier ${tier} — raise the Arena.` : `Grade ${g} practice isn't open at your Arena's tier yet.`);
+                    return;
+                  }
+                  setLockedNote(null);
+                  setGrade(g);
+                }}
+                className={`rounded-md border px-2 py-1.5 text-[11px] font-bold ${g === effGrade ? "border-amber-400/70 bg-amber-500/15 text-white" : "border-zinc-800 bg-zinc-900/60 text-zinc-500"}`}
+              >
+                G{g}{locked ? " 🔒" : ""}
+              </button>
+            );
+          })}
         </div>
       </div>
+      {lockedNote && <p className="text-[11px] font-semibold text-amber-200" data-testid="builder-grade-locked-note">{lockedNote}</p>}
       {!canSave && total === 0 && (
         <p className="text-[11px] text-zinc-500">Load troops into the slots to test or save.</p>
       )}

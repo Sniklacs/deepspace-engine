@@ -23,6 +23,8 @@
 // judgeMoveOrder on tap and either moves the squad or shows the refusal.
 
 import { supplyWeight } from "./troops";
+import { isWarmongerRank } from "./troop-ranks";
+import { levelOf } from "./troop-xp";
 import { BATTLES_CONFIG, type ManeuverVector } from "./war-types";
 import {
   VECTOR_LANES,
@@ -127,6 +129,21 @@ export function hasLongeyeCover(units: SceneUnit[], vector: ManeuverVector): boo
   return squadEyeCount(units, `A${VECTOR_PLAYER[vector]}`) > 0;
 }
 
+/**
+ * THE ALL-SEEING EYE (owner Oct 22 2026 — the Longeye's Warmonger
+ * capstone, war/capstones.ts): at the ladder's top rung a Longeye's
+ * sector limit DIES. While one of the player's Warmonger Longeyes
+ * lives, enemy movements ANYWHERE on the field are reported — the
+ * report loop in the scene consults this beside hasLongeyeCover:
+ * sector coverage reports its own vector; the All-Seeing Eye
+ * reports every vector. Below Warmonger, nothing changes.
+ */
+export function hasAllSeeingEye(units: SceneUnit[]): boolean {
+  return units.some(
+    (u) => u.side === "attacker" && u.kind === "longeye" && u.state !== "dead" && isWarmongerRank(levelOf(u.rank)),
+  );
+}
+
 /** Group living units into their command squads. */
 export function buildSquads(units: SceneUnit[]): Squad[] {
   const byId = new Map<string, SceneUnit[]>();
@@ -141,10 +158,16 @@ export function buildSquads(units: SceneUnit[]): Squad[] {
     const side = members[0].side;
     const vector = squadId === "D" ? ("AI" as const) : members[0].vector;
     const playerIdx = squadId === "D" ? -1 : VECTOR_PLAYER[members[0].vector];
+    // A standing squad's custom name (stamped on its units at scene
+    // construction from the player's squad book) outranks the default
+    // label — this name is what the roster shows and what the voice
+    // parser resolves, so a renamed squad answers by its own name.
     const name =
       squadId === "D"
         ? "Chorus AI"
-        : `Squad ${playerIdx + 1} — ${VEC_SHORT[members[0].vector]}`;
+        : members[0].squadName?.trim()
+          ? members[0].squadName.trim()
+          : `Squad ${playerIdx + 1} — ${VEC_SHORT[members[0].vector]}`;
     squads.push({
       id: squadId,
       side,
@@ -400,6 +423,7 @@ export function judgeMoveOrder(
   units: SceneUnit[],
   dest: { x: number; y: number },
   allUnits?: SceneUnit[],
+  opts?: { guidedDrill?: boolean },
 ): OrderVerdict {
   const live = units.filter((u) => u.state !== "dead");
   if (live.length === 0) {
@@ -418,7 +442,19 @@ export function judgeMoveOrder(
   // executes — relief-gating applies only to full withdrawal OFF the
   // field, not to falling back within it. Only a fresh advance by a
   // committed squad is refused, and the refusal names the open door.
-  if (live.some(isCommitted)) {
+  //
+  // GUIDED-DRILL EXEMPTION (owner ruling 2026-11-12, option B — the
+  // tempo fix): in the guided first battle the commitment refusal does
+  // NOT apply. The drill stands point-blank, so "weapons free" draws
+  // first blood in ~2s and the player's natural next order — charge —
+  // was refused in his FIRST battle, reading as the game ignoring him.
+  // The exemption keys ONLY off opts.guidedDrill, which the caller sets
+  // from scene.guided — a flag set in exactly one place in the codebase
+  // (buildTrainingScene, game/tutorial/training-scene.ts) on the scene
+  // object itself, never on an order payload: no real battle can carry
+  // it. Every other rule below (siege lanes, rear entry, deep strike)
+  // still judges a guided order exactly as any other.
+  if (!opts?.guidedDrill && live.some(isCommitted)) {
     const cy = live.reduce((s, u) => s + u.y, 0) / live.length;
     const fallingBack = dest.y >= cy - 0.01;
     if (!fallingBack) {

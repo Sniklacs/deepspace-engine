@@ -85,8 +85,52 @@ export interface HeroUnit {
   /** Rolling day-window for the +40 XP/day cap (key = UTC date). */
   day: string;
   dayXp: number;
+  /** ESCORT SEASONING (owner 2026-10-22, game/escort.ts): a SEPARATE,
+   *  locked-in track — the hero's seasoning as an Escort, fed by the
+   *  hero's own experience growth (deeds: battle, exploration, …). Once
+   *  earned it NEVER decreases; gear, modifiers and reappointment never
+   *  move it. Drives the Escort unlock steps (the helm bonus percentage
+   *  climbs with it). Optional + lazily backfilled: absent = 0. */
+  escortXp?: number;
+  /** Per-activity seasoning lines (owner 2026-10-22): where this hero's
+   *  experience has been earned, line by line. Focused work in one line
+   *  grows it fast (full rate + the repeat bonus); spreading across
+   *  lines splits the accrual — breadth is paid for with speed. */
+  escortLines?: { battle?: number; exploration?: number };
+  /** KILL RANKS (heroes-design-brief §4.1 — RULED, owner Oct 27 2026;
+   *  game/kill-ranks.ts): how many ranks this hero has earned by downing
+   *  enemy PLAYER heroes on the beachhead. Each rank is a permanent
+   *  +2.5% bonus to this hero's attributes — soul-growth: no season turn
+   *  takes it, losing a battle or losing gear never removes it, and there
+   *  is NO cap (deferred by ruling, judged from live play). Optional +
+   *  lazily read: absent = 0. Written ONLY by kill-ranks.ts's
+   *  recordHeroDowned — nothing else may move it. */
+  killRanks?: number;
+  /** The killer–victim pairs this hero has already been PAID for
+   *  (§4.1 RULED item 4 — pair-once): keys are
+   *  kill-ranks.ts's killRankPairKey (`<victimColonyId>:<victimHeroId>`).
+   *  A pair pays exactly once, ever; the record persists permanently,
+   *  like the ranks themselves. Optional + lazily read: absent = none. */
+  killRankPairs?: string[];
+  /** HUNTER LEDGER (owner Nov 5 2026; game/vehicles/hunter-status.ts):
+   *  this hero's Warmonger kills counted BY METHOD — by ship, on foot,
+   *  any other way — "no matter how you do it." The public detail
+   *  under the Hunter status (Transparency pillar: contribution is
+   *  measured in every way, shape and form). Optional + lazily read:
+   *  absent = no Warmonger kills. Written ONLY by hunter-status.ts's
+   *  recordWarmongerDown — nothing else may move it. */
+  warmongerKills?: { total: number; byShip: number; onFoot: number; other: number };
   /** §6 per-hero weekly energy (spent tracked per war cycle). */
   energyWeek: HeroEnergyWeek;
+  /** FIELD HEALTH (owner Oct 27 2026 — the medpack ruling): the hero's
+   *  standing health as a normalized pool, the house convention (the
+   *  ground fight's heroHp01): 1 = whole, ABSENT = whole. A medpack
+   *  raises it while the hero stands wounded (game/medpacks.ts).
+   *  0 = DOWN — the Fall state: extraction/recovery owns him
+   *  (design/fallen-hero-recovery.md) and medpacks REFUSE him; no pack
+   *  resurrects. Written by the wound/fall layer as it lands; nothing
+   *  else may zero it. */
+  hp01?: number;
 }
 
 /** The L3 specialization table (O4 — decided values). */

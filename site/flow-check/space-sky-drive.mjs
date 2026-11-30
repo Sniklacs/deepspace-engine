@@ -1,0 +1,557 @@
+// space-orbit-drive.mjs — SPACE CHAPTER Phase 1 drive (Nov 8 2026).
+//
+// Own loopback: bind 127.0.0.81 · FLOW_PORT 4801 · CDP 9781.
+// Proves the orbit slice on the real journey: found → settle → seed a
+// ready scout into the personal shipyard (save seed, the oracle
+// crew's honest pattern) → home ground → take the ship up → HOLD
+// CLIMB through the surface ceiling to ORBIT (400 m) → the orbit
+// stand stands (exit law) → frames at altitude steps (sky thinning)
+// and in orbit (ship against stars, world below) → descend via the
+// orbit stand's own button → telegraphed landing → parked.
+import { spawn, execFileSync } from "node:child_process";
+import { mkdir, rm, writeFile, readFile } from "node:fs/promises";
+import { launchChrome, CDP, attachPage, evaluate, screenshot, emulate, tap, sleep } from "./lib.mjs";
+
+const SITE_DIR = new URL("..", import.meta.url).pathname;
+const OUT = "/home/hatch/workspace/goals/deepspace-engine-game-code/files/space-orbit-2026-11-08";
+const PORT = 4803;
+const LOCAL_BASE = `http://127.0.0.1:${PORT}`;
+const WORLD_HOST = "the-unbound-draconians.vercel.app";
+const BASE = `https://${WORLD_HOST}`;
+const WORLD_ENV = { WORLD_ID: "draconians-world", WORLD_NAME: "The Ashen Wastes", RACE_LOCK: "draconians", WORLD_TAGLINE: "The Draconian test world — raid target practice. Only Draconian colonies may be founded here.", DEBUG_WORLD: "true" };
+const PROFILE = "/home/hatch/workspace/.flow-profile-space-sky";
+const W = 412, H = 915, DSF = 2.625;
+const EXPECT_BUILD = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: SITE_DIR }).toString().trim();
+
+const results = [];
+const exceptions = [];
+function record(id, name, status, note = "") {
+  results.push({ id, name, status, note });
+  console.log(`${status.padEnd(6)} ${id.padEnd(7)} ${name}${note ? " — " + note : ""}`);
+}
+let page;
+async function step(id, name, fn) {
+  try {
+    const r = await fn();
+    record(id, name, r?.status || "PASS", r?.note || "");
+    return r?.value;
+  } catch (err) {
+    record(id, name, "FAIL", String(err.message || err).slice(0, 260));
+    try { await screenshot(page, `${OUT}/fail-${id.replace(/\./g, "_")}.png`); } catch {}
+    return undefined;
+  }
+}
+const pass = (note, value) => ({ status: "PASS", note, value });
+const fail = (note) => ({ status: "FAIL", note });
+const bodyText = () => evaluate(page, `document.body.innerText`);
+const findBtn = (re, exact = false) => evaluate(page, `(() => {
+  const re = ${exact ? JSON.stringify(String(re)) : re}; const exact = ${exact ? "true" : "false"};
+  const b = [...document.querySelectorAll('button, [role="button"], a')].find(x =>
+    x.offsetParent && (exact ? x.textContent.trim() === re : re.test(x.textContent) || re.test(x.getAttribute('aria-label') || '')));
+  if (!b) return null;
+  b.scrollIntoView({ block: 'nearest', inline: 'center' });
+  const r = b.getBoundingClientRect();
+  return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height, text: b.textContent.trim().slice(0, 60), disabled: !!b.disabled };
+})()`);
+const setInput = (selector, value) => evaluate(page, `(() => {
+  const inp = ${selector};
+  if (!inp) return false;
+  const p = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(inp), 'value');
+  p.set.call(inp, ${JSON.stringify(value)});
+  inp.dispatchEvent(new Event('input', { bubbles: true }));
+  inp.dispatchEvent(new Event('change', { bubbles: true }));
+  return true;
+})()`);
+const tapTestId = async (id) => {
+  const el = await evaluate(page, `(() => { const e = document.querySelector('[data-testid="${id}"]'); if (!e) return null; e.scrollIntoView({block:'center'}); const r = e.getBoundingClientRect(); return { x: r.x + r.width/2, y: r.y + r.height/2, disabled: !!e.disabled }; })()`).catch(() => null);
+  if (!el) return null;
+  await tap(page, el.x, el.y).catch(() => {});
+  return el;
+};
+const testIdPresent = async (id) => !!(await evaluate(page, `!!document.querySelector('[data-testid="${id}"]')`).catch(() => false));
+const waitTestId = async (id, ms = 90000) => {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) { if (await testIdPresent(id)) return true; await sleep(2000); }
+  return false;
+};
+async function waitReady(ms = 150000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    const t = await bodyText().catch(() => "");
+    if (t.length > 120 && /Create an account|Found a Colony|Choose Your Legend|FOUNDING|Cradle|Colony|World/i.test(t)) return true;
+    await sleep(1500);
+  }
+  return false;
+}
+const inGame = async () => !!(await findBtn("World", true).catch(() => null));
+const altRead = () => evaluate(page, `(() => { const e = document.querySelector('[data-testid="veh-altitude"]'); return e ? e.textContent : null; })()`).catch(() => null);
+
+// ---------- boot ----------
+await rm(PROFILE, { recursive: true, force: true });
+await mkdir(`${PROFILE}/Default`, { recursive: true });
+await writeFile(`${PROFILE}/Default/Preferences`, JSON.stringify({
+  password_manager: { enabled: false },
+  profile: { password_manager_leak_detection: false },
+  credentials_enable_service: false,
+  autofill: { enabled: false },
+}));
+await mkdir(OUT, { recursive: true });
+if (process.env.FLOW_SKIP_BUILD !== "1") {
+  console.log("[orbit] building the current tree…");
+  execFileSync("bun", ["x", "vite", "build"], { cwd: SITE_DIR, stdio: "inherit", env: { ...process.env, ...WORLD_ENV } });
+}
+const serverProc = spawn("bun", ["flow-check/serve-dist.mjs", String(PORT)],
+  { cwd: SITE_DIR, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...WORLD_ENV } });
+serverProc.stderr.on("data", (d) => process.stderr.write(d));
+let up = false;
+for (let i = 0; i < 60 && !up; i++) {
+  try { const r = await fetch(`${LOCAL_BASE}/play`); up = r.status < 500; } catch { await sleep(1000); }
+}
+if (!up) { console.error("[orbit] dist server never came up"); serverProc.kill("SIGKILL"); process.exit(2); }
+const tlsProc = spawn("node", ["flow-check/tls-front.mjs"],
+  { cwd: SITE_DIR, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, FLOW_WORLD_HOST: WORLD_HOST, FLOW_PORT: String(PORT), FLOW_BIND_IP: "127.0.0.83" } });
+tlsProc.stderr.on("data", (d) => process.stderr.write(d));
+await sleep(3000);
+let shellHealth = null;
+try { shellHealth = await (await fetch(`${LOCAL_BASE}/api/health`)).json(); } catch {}
+console.log(`[orbit] /api/health: ${JSON.stringify(shellHealth).slice(0, 160)} (expected serverBuild=${EXPECT_BUILD})`);
+
+const { proc, wsUrl } = await launchChrome(PROFILE, { worldHost: WORLD_HOST });
+process.on("exit", () => { try { proc.kill("SIGKILL"); } catch {} try { serverProc.kill("SIGKILL"); } catch {} try { tlsProc.kill("SIGKILL"); } catch {} });
+const browser = await CDP.connect(wsUrl);
+page = await attachPage(browser, "about:blank");
+await page.send("Network.enable").catch(() => {});
+await emulate(page, { width: W, height: H, dpr: DSF });
+browser.on((msg) => {
+  if (msg.sessionId !== page.sessionId) return;
+  if (msg.method === "Runtime.exceptionThrown") {
+    const d = msg.params.exceptionDetails;
+    exceptions.push((d.exception?.description || d.text || "exception").slice(0, 200));
+  }
+  if (msg.method === "Page.javascriptDialogOpening") {
+    exceptions.push(`NATIVE DIALOG (${msg.params.type}): ${(msg.params.message || "").slice(0, 120)}`);
+    page.send("Page.handleJavaScriptDialog", { accept: true }).catch(() => {});
+  }
+});
+
+const ACCOUNT = "Orbit" + String(Date.now()).slice(-6);
+
+// ---------- 0 — stamp assert ----------
+await step("0.0", "stamp: /api/health serverBuild == tree HEAD", async () => {
+  if (!shellHealth) return fail("health unreachable");
+  return shellHealth.serverBuild === EXPECT_BUILD
+    ? pass(`serverBuild=${shellHealth.serverBuild}`)
+    : fail(`serverBuild=${shellHealth.serverBuild} != HEAD ${EXPECT_BUILD}`);
+});
+
+// ---------- Journey 0 — found (house pattern) ----------
+await page.send("Page.navigate", { url: `${BASE}/play` });
+const firstReady = await waitReady(180000);
+await step("0.1", "land, sign up, found, in game", async () => {
+  if (!firstReady) return fail("page never rendered a known surface within 180s");
+  let t = await bodyText();
+  if (/Create an account/i.test(t)) {
+    const cont = await findBtn(/continue/i);
+    if (cont) { await tap(page, cont.x, cont.y); await sleep(1500); }
+    let stuck = false;
+    for (let attempt = 0; attempt < 6 && !stuck; attempt++) {
+      await setInput(`[...document.querySelectorAll('input')].find(i => i.type === 'text' || !i.type)`, ACCOUNT);
+      await setInput(`[...document.querySelectorAll('input')].find(i => i.type === 'password')`, "Fl0w!CrewPass");
+      await sleep(1200);
+      stuck = await evaluate(page, `(() => { const name = [...document.querySelectorAll('input')].find(i => i.type === 'text' || !i.type); const pw = [...document.querySelectorAll('input')].find(i => i.type === 'password'); return !!name && name.value === ${JSON.stringify(ACCOUNT)} && !!pw && pw.value.length >= 4; })()`).catch(() => false);
+    }
+    if (!stuck) return fail("sign-up inputs never stuck");
+    const b = await findBtn(/Create Account/i);
+    if (!b) return fail("no Create Account button after filling the form");
+    await tap(page, b.x, b.y);
+    await sleep(5000);
+  }
+  t = await bodyText();
+  if (/Choose your language/i.test(t)) {
+    const en = await findBtn(/English/i);
+    if (en) { await tap(page, en.x, en.y); await sleep(600); }
+    const cont = await findBtn(/Continue/i);
+    if (cont) { await tap(page, cont.x, cont.y); await sleep(3000); }
+  }
+  const planetPts = () => evaluate(page, `(() => { const c = document.querySelector('canvas'); if (!c || !c.__planets) return null; const r = c.getBoundingClientRect(); const dpr = c.width / r.width; return [...c.__planets.entries()].map(([id, p]) => ({ id, x: r.x + p.x / dpr, y: r.y + p.y / dpr })); })()`);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let pts = await planetPts();
+    if (pts && pts.length) {
+      const geo = await evaluate(page, `(() => { const c = document.querySelector('canvas'); const r = c.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
+      const { drag } = await import("./lib.mjs");
+      await drag(page, geo.x + geo.w * 0.5, geo.y + geo.h * 0.5, geo.x + geo.w * 0.28, geo.y + geo.h * 0.53);
+      await sleep(1500);
+      pts = await planetPts();
+      const pick = pts.find((p) => /dracon/i.test(p.id)) || pts[0];
+      await tap(page, pick.x, pick.y);
+      await sleep(2800);
+      const claim = await findBtn(/Claim|Found|Colonize|Settle|Enter/i);
+      if (claim) { await tap(page, claim.x, claim.y); await sleep(3000); }
+    }
+    t = await bodyText();
+    if (/FOUNDING A COLONY|Choose Your Legend/i.test(t)) {
+      for (let i = 0; i < 5; i++) { const got = await findBtn("Got it", true).catch(() => null); if (!got) break; await tap(page, got.x, got.y); await sleep(900); }
+      const race = await findBtn(/draconian/i);
+      if (race) { await tap(page, race.x, race.y); await sleep(1000); }
+      await setInput(`[...document.querySelectorAll('input')].find(i => i.type === 'text')`, "Orbit Cradle");
+      await sleep(500);
+      const b = await findBtn("Found The Cradle", true) || await findBtn(/Found The Cradle|Begin/i);
+      if (b) { await tap(page, b.x, b.y); await sleep(6000); }
+    }
+    if (await inGame()) break;
+    await sleep(4000);
+  }
+  if (!(await inGame())) return fail("never reached the in-game surface");
+  return pass(`account ${ACCOUNT} founded; serverBuild=${shellHealth?.serverBuild ?? "?"}`);
+});
+
+// ---------- Journey 0.5 — settle ----------
+const leaveStandingBattle = async () => {
+  let sceneGone = false;
+  for (let i = 0; i < 10 && !sceneGone; i++) {
+    const leave = await findBtn("Leave lessons", true).catch(() => null);
+    if (leave) { await tap(page, leave.x, leave.y); await sleep(800); }
+    const closeBtn = await evaluate(page, `(() => { const e = document.querySelector('[data-testid="battle-scene-close"]'); if (!e) return null; e.scrollIntoView({block:'center'}); const r = e.getBoundingClientRect(); return { x: r.x + r.width/2, y: r.y + r.height/2 }; })()`).catch(() => null);
+    if (!closeBtn) { sceneGone = true; break; }
+    await tap(page, closeBtn.x, closeBtn.y);
+    await sleep(1200);
+    const still = await testIdPresent("battle-scene-close").catch(() => false);
+    if (!still) sceneGone = true;
+  }
+  return sceneGone;
+};
+const enterColonyTab = async () => {
+  await evaluate(page, `(() => { const b = document.getElementById('nav-tab-troops'); if (b) b.click(); })()`).catch(() => {});
+  await sleep(1500);
+  await evaluate(page, `(() => { const b = document.getElementById('nav-tab-colony'); if (b) b.click(); })()`).catch(() => {});
+  await sleep(1200);
+};
+await step("0.5", "settle: leave guided battle, walk founding walkthrough", async () => {
+  const gotIt = await findBtn("Got it", true).catch(() => null);
+  if (gotIt) { await tap(page, gotIt.x, gotIt.y); await sleep(600); }
+  if (!(await leaveStandingBattle())) return fail("the guided battle would not leave by its own close");
+  await enterColonyTab();
+  await page.send("Page.reload", {});
+  await sleep(8000);
+  if (!(await leaveStandingBattle())) return fail("the re-stood battle would not leave after reload");
+  await enterColonyTab();
+  let walkSeen = false;
+  for (let i = 0; i < 16; i++) {
+    const card = await testIdPresent("walkthrough-card").catch(() => false);
+    if (!card) { if (walkSeen) break; await sleep(1500); continue; }
+    walkSeen = true;
+    const next = await evaluate(page, `(() => { const e = document.querySelector('[data-testid="walk-next"]'); if (!e) return null; e.scrollIntoView({block:'center'}); const r = e.getBoundingClientRect(); return { x: r.x + r.width/2, y: r.y + r.height/2 }; })()`).catch(() => null);
+    if (next) { await tap(page, next.x, next.y); await sleep(800); } else await sleep(1000);
+  }
+  for (let i = 0; i < 10; i++) {
+    const appt = await testIdPresent("adjutant-appointment").catch(() => false);
+    if (!appt) { await sleep(1200); continue; }
+    const taken = !!(await tapTestId("adjutant-appoint").catch(() => null));
+    if (taken) { await sleep(2500); break; }
+  }
+  return pass("colony settled");
+});
+
+// ---------- seed a ready scout into the personal shipyard ----------
+// Save discovery is not assumed: find this account's save by scanning
+// the store for its account name (saves may not be name-keyed).
+const { readdir } = await import("node:fs/promises");
+async function findSavePath() {
+  // Saves are account-named files (data/saves/<account>.json); the
+  // in-game playerName is the COLONY name, not the account — match on
+  // the filename and on the account-shaped top-level fields only.
+  const dir = `${SITE_DIR}data/saves`;
+  const byName = `${dir}/${ACCOUNT.toLowerCase()}.json`;
+  try { await readFile(byName, "utf-8"); return byName; } catch {}
+  // The colony save may not exist on disk YET: founding persists
+  // lazily (the first saveAccountSaves lands on a later verb), and
+  // run 5 proved the account record can exist while the save file
+  // does not. Poll briefly for the file before judging.
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try { await readFile(byName, "utf-8"); return byName; } catch {}
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+  const files = await readdir(dir).catch(() => []);
+  for (const f of files) {
+    if (!f.endsWith(".json")) continue;
+    try {
+      const raw = JSON.parse(await readFile(`${dir}/${f}`, "utf-8"));
+      const names = [raw.accountName, raw.username, raw.name];
+      if (names.some((n) => typeof n === "string" && n.toLowerCase() === ACCOUNT.toLowerCase())) return `${dir}/${f}`;
+    } catch {}
+  }
+  return null;
+}
+await step("0.7", "seed: a ready manufactured scout in the personal shipyard", async () => {
+  const savePath = await findSavePath();
+  if (!savePath) return fail(`no save file found for ${ACCOUNT} under data/saves`);
+  const raw = JSON.parse(await readFile(savePath, "utf-8"));
+  const st = raw.games[raw.activeGameId];
+  if (!st) return fail("no active game in the save");
+  st.worldMap = st.worldMap ?? {};
+  st.worldMap.shipyard = st.worldMap.shipyard ?? { queue: [], ships: [], seq: 1 };
+  st.worldMap.shipyard.ships = [{
+    id: "orbit-drive-scout",
+    class: "scout",
+    raceId: st.race ?? "draconians",
+    name: "Ashen Eye",
+    status: "ready",
+  }];
+  // PARK HER AT THE DOOR (runs 7–13 post-mortem): the default door
+  // park stands ~16 m off — OUTSIDE the 12 m boarding gate — and the
+  // synthetic approach walk never lands in this harness. A returning
+  // player's ship stands where she was left (vehicleMachines): seed
+  // that record at the door park itself (spawn (−9, +6) off the door
+  // threshold (0, 122.6)), so she boards like a ship that was flown
+  // home and parked at the door. The gate-vs-park seam is field-logged.
+  st.vehicleMachines = {
+    buggy: null,
+    ship: { groundId: "bh-home", x: 0, z: 122.6, heading: 0, mode: "parked", hull01: 1, pilotHeroId: null, airMinutes: 0 },
+  };
+  await writeFile(savePath, JSON.stringify(raw));
+  await page.send("Page.reload", {});
+  await sleep(9000);
+  if (!(await inGame())) return fail("not in game after seed reload");
+  return pass("scout seeded + reloaded (parked at the door by her record)");
+});
+
+// ---------- enter the home ground ----------
+const openHomeGround = async () => {
+  if (await testIdPresent("home-ground-page")) return { ok: true, method: "already-open" };
+  const door = await evaluate(page, `(() => { const e = document.querySelector('[data-testid="cradle-home-ground-door"], [data-testid="cradle-home-ground-door-fallback"]'); if (!e) return null; e.scrollIntoView({block:'center'}); const r = e.getBoundingClientRect(); return { x: r.x + r.width/2, y: r.y + r.height/2 }; })()`).catch(() => null);
+  if (!door) return { ok: false, method: "no-door" };
+  await tap(page, door.x, door.y).catch(() => {});
+  if (await waitTestId("home-ground-page", 25000)) return { ok: true, method: "tap" };
+  await evaluate(page, `document.querySelector('[data-testid="cradle-home-ground-door"], [data-testid="cradle-home-ground-door-fallback"]')?.click()`).catch(() => {});
+  if (await waitTestId("home-ground-page", 60000)) return { ok: true, method: "dom-click" };
+  return { ok: false, method: "neither" };
+};
+await step("0.8", "enter the home ground; the ship stands on it", async () => {
+  const nav = await tapTestId("nav-colony").catch(() => null);
+  if (nav) await sleep(3000);
+  // Dismiss the first-visit teaching card if it stands (it COVERS the
+  // door on the Cradle — its "Not now" is the honest dismissal).
+  for (let i = 0; i < 4; i++) {
+    const nn = await findBtn("Not now", true).catch(() => null);
+    if (!nn) break;
+    await tap(page, nn.x, nn.y).catch(() => {});
+    await sleep(1200);
+  }
+  for (let i = 0; i < 8 && !(await testIdPresent("cradle-home-ground-door")) && !(await testIdPresent("cradle-home-ground-door-fallback")) && !(await testIdPresent("home-ground-page")); i++) {
+    await evaluate(page, `(() => { const b = [...document.querySelectorAll('button, [role="button"], a')].find(x => x.offsetParent && /Cradle/i.test(x.textContent || '')); if (b) b.click(); })()`).catch(() => {});
+    await sleep(2500);
+    const nav2 = await evaluate(page, `(() => { const b = document.getElementById('nav-tab-colony'); if (b) { b.click(); return true; } return false; })()`).catch(() => false);
+    if (nav2) await sleep(2500);
+  }
+  await screenshot(page, `${OUT}/skyfix-00b-before-ground.png`);
+  let opened = await openHomeGround();
+  if (!opened.ok) {
+    // PROBE RETRY (run 6 lesson): the frame SHOWED the door standing
+    // ("Step onto the home ground") while the testid hunt read
+    // "neither" — the Cradle's scene can remount under the hunt
+    // (actOne/scene swap), stranding the tap on a dead node. One
+    // text-aimed retry at the VISIBLE door before judging.
+    const byText = await evaluate(page, `(() => { const e = [...document.querySelectorAll('button')].find(b => b.offsetParent && /Step onto the home ground/.test(b.textContent || '')); if (!e) return null; e.scrollIntoView({block:'center'}); const r = e.getBoundingClientRect(); return { x: r.x + r.width/2, y: r.y + r.height/2 }; })()`).catch(() => null);
+    if (byText) {
+      await tap(page, byText.x, byText.y).catch(() => {});
+      if (await waitTestId("home-ground-page", 30000)) opened = { ok: true, method: "text-retry" };
+    }
+  }
+  if (!opened.ok) return fail(`home ground never opened (${opened.method})`);
+  await sleep(6000);
+  await screenshot(page, `${OUT}/skyfix-00-home-ground.png`);
+  const take = await testIdPresent("veh-take-ship");
+  return take ? pass(`ground open (${opened.method}); Take-up stands`) : fail("no veh-take-ship on the ground — seeded ship not read");
+});
+
+// ---------- 1 — take her up ----------
+await step("1.1", "board + take off", async () => {
+  // APPROACH FIRST (run 7 frame-proven): the seeded hull stands ~16 m
+  // off and vehTakeShip honestly refuses past 12 m ("walk to her") —
+  // the drive must WALK to the ship like a player: hold the stick
+  // toward her until the panel's own distance read closes, then tap.
+  // The approach walks with the KEYBOARD (runs 8–9 post-mortem):
+  // two touch-stick attempts never moved the body — the stick's
+  // engagement under synthetic CDP touch is unproven in this
+  // harness, while the house drives walk by keys (doom-buggy-drive's
+  // keyDown pattern, the desktop map: W forward). Four directions
+  // are tried in turn; the one that CLOSES the panel distance is
+  // kept — the probe reads the ground's own number, never assumes.
+  const keyEvt = (type, code, key, vk) => page.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: vk }).catch(() => {});
+  const walkKey = async (code, key, vk, ms) => { await keyEvt("keyDown", code, key, vk); await sleep(ms); await keyEvt("keyUp", code, key, vk); };
+  const DIRS = [
+    ["KeyW", "w", 87], ["KeyS", "s", 83], ["KeyA", "a", 65], ["KeyD", "d", 68],
+  ];
+  let walkDir = null;
+  const distNow = () => evaluate(page, `(() => { const e = [...document.querySelectorAll('[data-testid="veh-take-ship"]')].find(x => x.offsetParent); const m = e ? (e.textContent || '').match(/(\d+)\s*m/) : null; return m ? Number(m[1]) : 0; })()`).catch(() => 0);
+  const holdStick = async (ms) => {
+    if (!walkDir) {
+      for (const [code, key, vk] of DIRS) {
+        const before = await distNow();
+        await walkKey(code, key, vk, 1100);
+        await sleep(300);
+        const after = await distNow();
+        if (after > 0 && after < before) { walkDir = [code, key, vk]; break; }
+      }
+      if (!walkDir) return;
+    }
+    await walkKey(walkDir[0], walkDir[1], walkDir[2], ms);
+  };
+  for (let i = 0; i < 10; i++) {
+    const d = await distNow();
+    if (!d || d <= 12) break;
+    await holdStick(1800);
+    await sleep(400);
+  }
+  // CONFIRM THE WALK LANDED (run 12's veh-note): the panel's distance
+  // can read stale-zero (the regex misses the wrapped two-line label)
+  // while vehHud still reads 16 m — the GROUND's refusal note is the
+  // truth. If a take attempt refuses on distance, walk more and
+  // retry here, before the judged tap below.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const pt0 = await evaluate(page, `(() => { const el = [...document.querySelectorAll('[data-testid="veh-take-ship"]')].find(x => x.offsetParent); if (!el) return null; const r = el.getBoundingClientRect(); for (const fx of [0.3, 0.5, 0.15]) for (const fy of [0.5, 0.3]) { const x = r.x + r.width * fx, y = r.y + r.height * fy; const top = document.elementFromPoint(x, y); if (top === el || el.contains(top)) return { x, y }; } return null; })()`).catch(() => null);
+    if (pt0) await tap(page, pt0.x, pt0.y).catch(() => {});
+    await sleep(1200);
+    const note0 = await evaluate(page, `(() => { const e = document.querySelector('[data-testid="veh-note"]'); return e ? e.textContent : null; })()`).catch(() => null);
+    if (!note0 || !/away — walk to her/.test(note0)) break;
+    await holdStick(2200);
+    await sleep(400);
+  }
+  // TAP THE UNCOVERED POINT (tapSmart's lesson): the take button's
+  // center sits under the rail's Radar button at this size — tap
+  // the point elementFromPoint proves is the button itself.
+  const tapPt = await evaluate(page, `(() => { const el = [...document.querySelectorAll('[data-testid="veh-take-ship"]')].find(x => x.offsetParent); if (!el) return null; el.scrollIntoView({block:'center'}); const r = el.getBoundingClientRect(); for (const fx of [0.5, 0.3, 0.7, 0.15, 0.85]) for (const fy of [0.5, 0.3, 0.7]) { const x = r.x + r.width * fx, y = r.y + r.height * fy; const top = document.elementFromPoint(x, y); if (top === el || el.contains(top)) return { x, y }; } return null; })()`).catch(() => null);
+  if (tapPt) await tap(page, tapPt.x, tapPt.y).catch(() => {});
+  else {
+    const el = await tapTestId("veh-take-ship");
+    if (!el) return fail("Take-up button not tappable");
+  }
+  await sleep(2500);
+  const alt = await altRead();
+  if (alt) return pass(`seated + airborne; panel reads: ${alt}`);
+  // DIAGNOSTIC (runs 7–11): read the ground's own state before
+  // judging — the take's refusal note, whether the altitude line
+  // exists at all, and a frame at THIS moment (not 0.8's).
+  const note = await evaluate(page, `(() => { const e = document.querySelector('[data-testid="veh-note"]'); return e ? e.textContent : null; })()`).catch(() => null);
+  const distNow2 = await distNow().catch(() => -1);
+  await screenshot(page, `${OUT}/skyfix-01-after-take.png`);
+  return fail(`no altitude read after takeoff — veh-note: ${JSON.stringify(note)} · panel distance now: ${distNow2}`);
+});
+
+// ---------- 2 — hold climb to orbit ----------
+const holdClimb = async (ms) => {
+  // CLIMB BY KEY (run 15 post-mortem): the touch hold on veh-climb
+  // crawled, while the sim reads KeyR/KeyF directly
+  // (GroundView's climbKeys). Hold R like a desktop player.
+  const el = await evaluate(page, `(() => { const e = document.querySelector('[data-testid="veh-climb"]'); return !!e; })()`).catch(() => false);
+  if (!el) return false;
+  await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "r", code: "KeyR", windowsVirtualKeyCode: 82 }).catch(() => {});
+  await sleep(ms);
+  await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "r", code: "KeyR", windowsVirtualKeyCode: 82 }).catch(() => {});
+  return true;
+};
+await step("2.1", "hold climb: through the ceiling (120) into the band", async () => {
+  if (!(await holdClimb(40000))) return fail("climb button not found");
+  const alt = await altRead();
+  const m = alt ? Number((alt.match(/(\d+)\s*m/) || [])[1]) : NaN;
+  await screenshot(page, `${OUT}/skyfix-band-low.png`);
+  return m > 120 ? pass(`altitude read: ${alt}`) : fail(`did not pass the ceiling: ${alt}`);
+});
+
+await step("2.15", "hold climb: the thinning band (~150 m)", async () => {
+  let m = NaN;
+  for (let i = 0; i < 10; i++) {
+    if (!(await holdClimb(12000))) return fail("climb button not found");
+    const alt = await altRead();
+    m = alt ? Number((alt.match(/(\d+)\s*m/) || [])[1]) : NaN;
+    if (m >= 140) break;
+  }
+  await screenshot(page, `${OUT}/skyfix-band-150m.png`);
+  return m >= 130 ? pass(`altitude read: ${m} m`) : fail(`band frame taken low: ${m}`);
+});
+await step("2.2", "hold climb: ORBIT (≥400 m) — the orbit stand stands", async () => {
+  if (!(await holdClimb(110000))) return fail("climb button not found");
+  const alt = await altRead();
+  const stand = await testIdPresent("veh-orbit-stand");
+  await screenshot(page, `${OUT}/skyfix-orbit-400.png`);
+  return stand ? pass(`orbit stand stands; panel reads: ${alt}`) : fail(`no orbit stand; panel reads: ${alt}`);
+});
+
+await step("2.3", "orbit frame: SEE THE SHIP — exterior is AUTOMATIC at the orbit stand; the player's toggle still rules", async () => {
+  // No tap: arriving in orbit must already read exterior. The Camera
+  // button names the mode it switches TO — in third person it reads
+  // "First person".
+  await evaluate(page, "window.scrollTo(0,0)").catch(() => {});
+  await sleep(600);
+  const autoExt = await findBtn(/First person/);
+  await screenshot(page, `${OUT}/skyfix-orbit-ship-hud.png`);
+  const { drag } = await import("./lib.mjs");
+  await drag(page, W * 0.5, H * 0.45, W * 0.5, H * 0.72, 14);
+  await sleep(1200);
+  await screenshot(page, `${OUT}/skyfix-orbit-ship-look.png`);
+  // The player's way back: one press returns the cockpit (the button
+  // now offers "Third person"), and a second press restores the
+  // exterior for the ride down.
+  let backOk = false;
+  let forthOk = false;
+  if (autoExt) {
+    await tap(page, autoExt.x, autoExt.y);
+    await sleep(1200);
+    backOk = !!(await findBtn(/Third person/));
+    const camBtn2 = await findBtn(/Third person/);
+    if (camBtn2) {
+      await tap(page, camBtn2.x, camBtn2.y);
+      await sleep(1200);
+      forthOk = !!(await findBtn(/First person/));
+    }
+  }
+  const stand = await testIdPresent("veh-orbit-stand");
+  if (!stand) return fail("orbit stand dropped during the camera round-trip");
+  // THE PORTRAIT: the hot switch (KeyH) drops the ground chrome —
+  // the orbit stand stands outside it by its own law — leaving the
+  // hull alone against the planet and the stars. Restore after.
+  let portrait = false;
+  const keyH = async () => {
+    await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "h", code: "KeyH", windowsVirtualKeyCode: 72 }).catch(() => {});
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "h", code: "KeyH", windowsVirtualKeyCode: 72 }).catch(() => {});
+  };
+  if (stand) {
+    await keyH();
+    await sleep(1200);
+    portrait = await testIdPresent("veh-orbit-stand");
+    await screenshot(page, `${OUT}/skyfix-orbit-ship.png`);
+    await keyH();
+    await sleep(800);
+  }
+  return autoExt && backOk && forthOk && portrait
+    ? pass("exterior automatic on arrival; Camera toggle round-trips first↔third; portrait banked under the hot switch (orbit stand still standing)")
+    : fail(`autoExt=${!!autoExt} backToFirst=${backOk} backToThird=${forthOk} portrait=${portrait}`);
+});
+
+// ---------- 3 — descend by the orbit stand (exit law) ----------
+await step("3.1", "descend via the orbit stand's own button → telegraphed landing → parked", async () => {
+  const el = await tapTestId("veh-orbit-descend");
+  if (!el) return fail("orbit descend button not tappable");
+  // The sink from 400 m at the landing rate runs ~60 s; poll.
+  const t0 = Date.now();
+  let parked = false;
+  while (Date.now() - t0 < 150000) {
+    await sleep(4000);
+    const t = await bodyText().catch(() => "");
+    const alt = await altRead().catch(() => null);
+    if (alt && /Altitude 0 m/.test(alt)) { parked = true; break; }
+    if (/Step out/i.test(t) && !(await testIdPresent("veh-orbit-stand"))) { parked = true; break; }
+  }
+  await screenshot(page, `${OUT}/skyfix-04-landed.png`);
+  const alt = await altRead();
+  return parked ? pass(`she's down; panel reads: ${alt}`) : fail(`never parked within 150 s; panel reads: ${alt}`);
+});
+
+console.log(`\n[orbit] exceptions: ${exceptions.length}${exceptions.length ? " — " + exceptions.slice(0, 3).join(" | ") : ""}`);
+const fails = results.filter((r) => r.status !== "PASS").length;
+console.log(`[orbit] ${results.length - fails}/${results.length} legs PASS`);
+await writeFile(`${OUT}/skyfix-verdicts.json`, JSON.stringify({ build: EXPECT_BUILD, results, exceptions }, null, 2));
+try { proc.kill("SIGKILL"); } catch {}
+try { serverProc.kill("SIGKILL"); } catch {}
+try { tlsProc.kill("SIGKILL"); } catch {}
+process.exit(fails ? 1 : 0);

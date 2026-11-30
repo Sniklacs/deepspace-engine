@@ -109,7 +109,7 @@ async function colonyOf(store: MemStore, accountId: string, colonyId: string): P
 async function foundAlliance(store: MemStore): Promise<string> {
   const aid = await transactColony(
     "col-a",
-    (st) => must(createAlliance(st, { id: "col-a", name: "Alpha" }, 3, { name: "War Band" }, NOW)).id,
+    (st) => must(createAlliance(st, { id: "col-a", name: "Alpha" }, { name: "War Band" }, NOW)).id,
     { store },
   );
   return aid;

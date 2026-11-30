@@ -41,7 +41,12 @@ export function SceneHeader({
   }, [clock]);
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
+    // Display only — never eat a tap. At phone widths this header wraps
+    // past its bar and the caption can lie over the scene's own top
+    // controls (proven Nov 20 2026: the home ground's Settings door sat
+    // dead under this caption, 15/15 probe points). Everything Is
+    // Clickable: a label that swallows a press is a defect.
+    <div className="pointer-events-none flex flex-wrap items-center justify-between gap-2">
       <div className="min-w-0">
         <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-zinc-100">
           <span className="truncate">{name}</span>

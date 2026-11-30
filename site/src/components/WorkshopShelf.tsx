@@ -83,10 +83,19 @@ export default function WorkshopShelf({ state, onCraft }: {
         <h3 className="text-[15px] font-semibold text-text-1">{t("cradle.workshop")}</h3>
         <span className="text-[11px] text-text-3">{t("cradle.workshopSub")}</span>
       </div>
-      {/* THE KIT LIST (owner 2026-10-01: scrolls inside the box) — the header
-          stays put; the tiers scroll within a phone-fitting bound so the whole
-          inventory is reachable without the page growing nine rows tall. */}
-      <div className="max-h-[55vh] space-y-2 overflow-y-auto overscroll-contain pe-1">
+      {/* THE KIT LIST — the tiers stand in the PAGE's own flow: the
+          Exploration page is one scroll, top to bottom, and the bench is a
+          section on that road. This list used to live in a 55vh nested
+          scroller walled off by overscroll-contain (owner 2026-10-01:
+          "scrolls inside the box") — on a phone the box filled the screen
+          (464px of window over 1,814px of kits), every thumb-drag scrolled
+          the box or died at its edge, and the page never moved again: the
+          owner sat stuck on workshop stuff, unable to scroll back up to
+          the sites or tap one (owner 2026-10-24 11:30, convicted by drive:
+          scrollY frozen across drags starting on the bench, both edges).
+          A section on the road, never a trap — the page grows the rows
+          tall and the one page-scroll carries the player through them. */}
+      <div className="space-y-2">
         {KIT_TIERS.map((tier, ti) => (
           <section key={ti} className="space-y-2">
             <h4 className="eyebrow">{tier.note}</h4>
@@ -240,7 +249,7 @@ function KitRow({ state, kind, recipe, onCraft }: {
       ? `Missing the recipe — need your own material plus ${4 - recipe.filter((rid) => rid !== state.race).length} more race materials.`
       : kit.description;
   return (
-    <div className="rounded-xl border border-line bg-surf-3/40 p-3">
+    <div id={`workshop-row-${kind}`} className="scroll-mt-28 rounded-xl border border-line bg-surf-3/40 p-3">
       <div className="flex items-center justify-between gap-2">
         <span className="flex min-w-0 items-center gap-2">
           <Icon name={KIT_ICON[kind]} size={16} className="shrink-0 text-ember-soft" aria-hidden="true" />

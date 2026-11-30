@@ -19,6 +19,7 @@
 // Full deep-link restore (world tab + entry flow + overlay from a bare URL)
 // needs play.tsx tab/URL wiring, which is outside this slice's scope.
 
+import { useRef } from "react";
 import { useT } from "./i18n/I18n";
 import type { GameState } from "../game/types";
 import {
@@ -26,6 +27,8 @@ import {
   isCradleModuleId,
   type CradleModuleId,
 } from "../game/world/cradle-entry";
+import { useSheetMobility } from "./use-sheet-mobility";
+import type { PanelRect } from "../game/windows/sheet-mobility";
 
 /** Display labels for the overlay modules (the buildings of the Cradle). */
 export const CRADLE_MODULE_LABEL: Record<CradleModuleId, string> = {
@@ -97,17 +100,39 @@ export function ModuleOverlay({
   const supplies = state.resources?.supplies ?? 0;
   const embers = state.resources?.embers ?? 0;
   const energy = state.energy ?? 0;
+  // MOVABLE + SHRINKABLE (owner 2026-10-24): drag by the pill/header,
+  // park to a title bar with the − button; remembered per module.
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const mobility = useSheetMobility(`module-overlay-${module}`, { grabH: 96, onFlingClose: onClose });
+  const getRect = (): PanelRect | null => {
+    const r = rootRef.current?.getBoundingClientRect();
+    return r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
+  };
+  const drag = mobility.dragProps(getRect);
+  const minimized = mobility.minimized;
 
   return (
     <div
+      ref={rootRef}
       role="dialog"
       aria-label={cradleModuleLabel(module)}
+      data-testid="module-overlay"
+      data-minimized={minimized || undefined}
       className="absolute inset-x-0 bottom-0 z-30 max-h-[78%] overflow-y-auto rounded-t-2xl border-t border-sky-300/40 bg-[#0a0d18]/95 backdrop-blur-md"
-      style={{ boxShadow: "0 -12px 48px rgba(56,189,248,0.25)" }}
+      style={{ boxShadow: "0 -12px 48px rgba(56,189,248,0.25)", transform: `translate(${mobility.dx}px, ${mobility.dy}px)` }}
     >
-      <div className="flex justify-center pt-2">
+      <div className="flex cursor-grab touch-none justify-center pt-2 active:cursor-grabbing" {...drag}>
         <div className="h-1 w-10 rounded-full bg-white/25" />
       </div>
+      <button
+        type="button"
+        onClick={() => mobility.setMinimized(!minimized)}
+        aria-label={minimized ? t("sheet.restore") : t("sheet.minimize")}
+        data-testid={minimized ? "module-restore" : "module-minimize"}
+        className="absolute right-16 top-3 flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-white/5 text-base text-white"
+      >
+        {minimized ? "▢" : "−"}
+      </button>
       <button
         type="button"
         onClick={onClose}
@@ -117,25 +142,33 @@ export function ModuleOverlay({
         ✕
       </button>
 
-      <div className="px-4 pb-6 pt-1">
-        <p className="text-[10px] font-bold uppercase tracking-widest text-sky-300">
-          {t("moduleoverlay.kicker", "Module overlay")}
-        </p>
-        <h3 className="mt-0.5 text-[17px] font-bold leading-tight text-white">
-          {cradleModuleLabel(module)}
-        </h3>
-        <p className="mt-1 text-[11px] leading-relaxed text-gray-500">
-          {t(
-            "moduleoverlay.preview",
-            "PREVIEW — the full module re-homes here in a later slice. The world stays live behind this panel; the back button (or ✕) closes it.",
-          )}
-        </p>
-        <div className="mt-3 grid grid-cols-3 gap-1.5">
-          <OverlayStat k={t("moduleoverlay.supplies", "Supplies")} v={supplies.toLocaleString()} />
-          <OverlayStat k={t("moduleoverlay.embers", "Embers")} v={embers.toLocaleString()} />
-          <OverlayStat k={t("moduleoverlay.energy", "Energy")} v={`${energy}`} />
+      {minimized ? (
+        <div className="cursor-grab touch-none px-4 pb-4 pt-1 active:cursor-grabbing" {...drag}>
+          <p className="truncate text-[15px] font-bold text-white">{cradleModuleLabel(module)}</p>
         </div>
-      </div>
+      ) : (
+        <div className="px-4 pb-6 pt-1">
+          <div className="cursor-grab touch-none active:cursor-grabbing" {...drag}>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-sky-300">
+              {t("moduleoverlay.kicker", "Module overlay")}
+            </p>
+            <h3 className="mt-0.5 text-[17px] font-bold leading-tight text-white">
+              {cradleModuleLabel(module)}
+            </h3>
+          </div>
+          <p className="mt-1 text-[11px] leading-relaxed text-gray-500">
+            {t(
+              "moduleoverlay.preview",
+              "PREVIEW — the full module re-homes here in a later slice. The world stays live behind this panel; the back button (or ✕) closes it.",
+            )}
+          </p>
+          <div className="mt-3 grid grid-cols-3 gap-1.5">
+            <OverlayStat k={t("moduleoverlay.supplies", "Supplies")} v={supplies.toLocaleString()} />
+            <OverlayStat k={t("moduleoverlay.embers", "Embers")} v={embers.toLocaleString()} />
+            <OverlayStat k={t("moduleoverlay.energy", "Energy")} v={`${energy}`} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

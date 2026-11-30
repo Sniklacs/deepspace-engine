@@ -182,3 +182,44 @@
   }`. Fee sink on sale. Expiry job returns unsold items.
 - All four are validated server actions — the same authority rule as jumps,
   musters, and Xsolla webhooks: the server is the truth.
+
+---
+
+## Addendum — Oct 21 2026: the LIVE player market + the bounty hunter (owner seeds)
+
+**Status: SEED — direction ruled, specs not yet.** Ruled by Hans
+Oct 21 2026 (~10:06 EDT): "we've got to get a live market somehow."
+
+### The live player market
+
+A **player-driven** market where forged **relics** (and trade goods
+generally) are listed for money / supplies / barter at
+**demand-driven prices** — the market sets the tag, not a shopkeeper.
+Forgers who only want to forge can live by it: forge a relic, list it,
+take the trade you like.
+
+It closes the gear-stakes loop (`design/hero-gear.md`): a relic **lost**
+in battle passes to the winner — and can surface on the market, where
+its former owner may **buy it back**: "but could be a hefty price."
+Loss hurts, recovery costs, and the market is the road between them.
+Relic supply is scarce by the companion ruling — relics only come from
+going to another race's planet (`design/beachhead.md`, Oct 21
+additions) — which is what makes the demand, and the hefty price, real.
+
+> **Tension flagged, not resolved:** Part II §6 of this spec (Oct 1
+> 2026) listed **"NOT artifacts"** among what trades, with auctions as
+> v2 and per-server markets in Scrip. The Oct 21 seed trades **relics**
+> — a distinct class from artifacts (`design/hero-gear.md`, Oct 19:
+> two classes, two scarcities, supply counts undecided) — so the seed
+> does not by itself settle whether artifacts ever trade, what currency
+> prices relics, or whether the live market is per-server or wider.
+> All open; the seed is a direction, not a spec.
+
+### The bounty hunter — Status: SEED
+
+The market/stakes chain "leads into what you might just call a
+**bounty hunter**" (owner, Oct 21 2026). An emergent player profession:
+prices posted on heads or gear, and hunters who make their living going
+and collecting — hunting the holder of a lost relic (or the man a price
+sits on) instead of paying his market price. Specs (how a bounty is
+posted, what collection requires, what the hunter is paid in) are open.

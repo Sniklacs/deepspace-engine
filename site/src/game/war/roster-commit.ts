@@ -54,6 +54,7 @@ import {
   type TroopRoster,
   type TroopType,
 } from "./troops";
+import { applyWoundsPlan, planWoundsForRoster } from "./wounds";
 import {
   maneuverWeight,
   planComposition,
@@ -70,6 +71,37 @@ import type {
   RosterHome,
 } from "./war-types";
 import type { GameState } from "../types";
+import { accrueBattleXpToRoster, battleXpPerSurvivor } from "./troop-xp";
+import { barracksClimbMultiplier } from "./barracks-hero";
+
+/**
+ * TROOP XP at resolve (design/troop-experience.md): the survivors of
+ * a committed force earn ladder XP. Accrual runs BEFORE the segment's
+ * casualties are billed (or its lock released), over the roster in its
+ * pre-casualty state, with the same (weight, fraction) the billing is
+ * about to use — accrueBattleXpToRoster mirrors the billing walk, so
+ * the members it pays are exactly the members left alive. The climb
+ * multiplier is the Barracks hero's (barracks-hero.ts): while a hero
+ * holds the Barracks, his army seasons faster. Foreign segments never
+ * accrue here — the sender's own engine pays their survivors when the
+ * casualty fx lands (alliances.ts applyBillForeignCasualties).
+ */
+function accrueSegmentXp(
+  state: GameState,
+  battle: Battle,
+  side: BattleSide,
+  roster: TroopRoster,
+  segWeight: number,
+  fraction: number,
+  arena: boolean,
+): void {
+  const per = battleXpPerSurvivor(battle.result?.outcome ?? "standoff", side, {
+    climb: barracksClimbMultiplier(state),
+    arena,
+  });
+  if (per <= 0 || segWeight <= 0) return;
+  accrueBattleXpToRoster(roster, segWeight, fraction, per);
+}
 // Type-only: the fx shapes live in alliances.ts, which imports THIS module —
 // a value import would be a module cycle. The queue itself is just an array
 // push (mirrors queueAllianceFx's shape).
@@ -429,7 +461,12 @@ function releaseArenaLocks(state: GameState, battle: Battle): void {
         });
       } else {
         const r = rosterForCommit(state, s.home);
-        if (r) releaseWeight(r, s.weight);
+        if (r) {
+          // Bloodless drill still teaches: every troop walks home, so
+          // the whole span survives and earns at the arena rate.
+          accrueSegmentXp(state, battle, side, r, s.weight, 0, true);
+          releaseWeight(r, s.weight);
+        }
       }
       s.weight = 0;
     }
@@ -443,7 +480,11 @@ export function resolveRosterCasualties(state: GameState, season?: string): numb
   if (!Array.isArray(state.battles)) return 0;
   let applied = 0;
   for (const b of state.battles) {
+    // SCAR GUARDS (Nov 23 2026): a non-record battle — or one whose
+    // internal block cannot be read — carries no roster commit to pay.
+    if (!b || typeof b !== "object") continue;
     if (b.status === "active") continue;
+    if (!b.internal || typeof b.internal !== "object") continue;
     if (b.internal.rosterResolved) continue;
     // ARENA bloodless (arena-market.md §0.1 + owner 2026-10-01): casualties
     // were computed for the report, but nobody dies — every segment's lock
@@ -489,7 +530,12 @@ export function resolveRosterCasualties(state: GameState, season?: string): numb
             continue;
           }
           const r = rosterForCommit(state, s.home);
-          if (r) releaseWeight(r, s.weight);
+          if (r) {
+            // A bloodless victory for this side's bodies: the whole
+            // span survives and earns before the lock releases.
+            accrueSegmentXp(state, b, side, r, s.weight, 0, false);
+            releaseWeight(r, s.weight);
+          }
           s.weight = 0;
         }
         continue;
@@ -519,7 +565,15 @@ export function resolveRosterCasualties(state: GameState, season?: string): numb
         }
         const r = rosterForCommit(state, s.home);
         if (!r) continue; // home vanished mid-battle (razed beachhead) — nothing to bill
+        // Survivors earn BEFORE the billing shrinks the cohorts —
+        // accrual mirrors the billing walk over this exact state.
+        accrueSegmentXp(state, b, side, r, s.weight, fraction, false);
+        // THE WOUNDED (war/wounds.ts): planned on the same pre-billing
+        // roster, applied after it — a share of the survivors come
+        // home wounded. The billing itself is never touched.
+        const woundPlan = planWoundsForRoster(r, s.weight, fraction);
         mergeLosses(losses, resolveBattleCasualties(r, s.weight, fraction));
+        applyWoundsPlan(r, woundPlan);
         s.weight = 0; // resolveBattleCasualties releases the commitment
       }
       recordSegmentLosses(state, b, seasonId, losses);

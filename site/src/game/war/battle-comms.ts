@@ -15,6 +15,7 @@
  * This module is pure (queue ops + event specs) so the rules are unit
  * tested; the React component owns the tap interaction and the sound.
  */
+import { ADJUTANT_COMMS_SOURCE } from "../adjutant";
 
 // ---------------------------------------------------------------------------
 // Bubble + queue
@@ -80,7 +81,8 @@ export type CommsEventKind =
   | "clock-end"
   | "phase"
   | "reserve"
-  | "siege";
+  | "siege"
+  | "adjutant";
 
 export interface CommsSpec {
   source: string;
@@ -92,7 +94,7 @@ export interface CommsSpec {
  * Build the bubble spec for a field event. `detail` carries the variable
  * part (sector label, flank side, phase name, …).
  */
-export function commsFor(kind: CommsEventKind, detail: string): CommsSpec {
+export function commsFor(kind: CommsEventKind, detail: string, speakerName?: string): CommsSpec {
   switch (kind) {
     case "movement":
       return {
@@ -152,6 +154,18 @@ export function commsFor(kind: CommsEventKind, detail: string): CommsSpec {
       return { source: "RESERVE", message: detail, critical: false };
     case "siege":
       return { source: "SIEGE", message: detail, critical: false };
+    case "adjutant":
+      // THE ADJUTANT (owner, Nov 1 2026): in the guided first battle the
+      // drill is run by a person — the commander's adjutant, on the
+      // channel. His bubbles carry his name; the component draws his
+      // face beside it (CommsBubbles). PER-RACE (Nov 12 2026): the name
+      // is the PLAYER's adjutant — the caller passes it; without one the
+      // original Vaskar tag stands.
+      return {
+        source: speakerName ? `${speakerName.toUpperCase()} — ADJUTANT` : ADJUTANT_COMMS_SOURCE,
+        message: detail,
+        critical: false,
+      };
   }
 }
 
@@ -170,6 +184,7 @@ export const COMMS_EVENT_KINDS: readonly CommsEventKind[] = [
   "phase",
   "reserve",
   "siege",
+  "adjutant",
 ];
 
 // ---------------------------------------------------------------------------

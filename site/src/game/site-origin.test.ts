@@ -8,7 +8,15 @@
 // runs a debug-flagged world id; keying noindex on anything but the test
 // world's identity would noindex the real game).
 import { describe, expect, test } from "bun:test";
-import { PORTAL_ORIGIN, resolveIsTestSurface, resolveSiteOrigin } from "./site-origin";
+import {
+  PORTAL_ORIGIN,
+  PORTAL_WORLD_ID,
+  PRODUCTION_ORIGIN,
+  isPortalWorldId,
+  resolveIsTestSurface,
+  resolveSiteOrigin,
+  worldOrigin,
+} from "./site-origin";
 
 describe("resolveSiteOrigin", () => {
   test("draconians build resolves to the test world's own origin", () => {
@@ -18,14 +26,14 @@ describe("resolveSiteOrigin", () => {
   });
 
   test("watchers build resolves to the production Watchers origin", () => {
-    expect(resolveSiteOrigin({ WORLD_ID: "watchers-beta" })).toBe("https://the-unbound-chi.vercel.app");
+    expect(resolveSiteOrigin({ WORLD_ID: "watchers-beta" })).toBe("https://theunboundgame.com");
   });
 
   test("every race world resolves to its own origin", () => {
-    expect(resolveSiteOrigin({ WORLD_ID: "grays-world" })).toBe("https://the-unbound-grays.vercel.app");
-    expect(resolveSiteOrigin({ WORLD_ID: "nephilim-world" })).toBe("https://the-unbound-nephilim.vercel.app");
-    expect(resolveSiteOrigin({ WORLD_ID: "anunnaki-world" })).toBe("https://the-unbound-anunnaki.vercel.app");
-    expect(resolveSiteOrigin({ WORLD_ID: "ashtar-world" })).toBe("https://the-unbound-ashtar.vercel.app");
+    expect(resolveSiteOrigin({ WORLD_ID: "grays-world" })).toBe("https://grays.theunboundgame.com");
+    expect(resolveSiteOrigin({ WORLD_ID: "nephilim-world" })).toBe("https://nephilim.theunboundgame.com");
+    expect(resolveSiteOrigin({ WORLD_ID: "anunnaki-world" })).toBe("https://annunaki.theunboundgame.com");
+    expect(resolveSiteOrigin({ WORLD_ID: "ashtar-world" })).toBe("https://ashtar.theunboundgame.com");
   });
 
   test("an explicit SITE_ORIGIN wins over the world map", () => {
@@ -57,6 +65,34 @@ describe("resolveIsTestSurface", () => {
 
   test("an explicit test origin also marks the test surface", () => {
     expect(resolveIsTestSurface({ SITE_ORIGIN: "https://the-unbound-draconians.vercel.app" })).toBe(true);
-    expect(resolveIsTestSurface({ SITE_ORIGIN: "https://the-unbound-chi.vercel.app" })).toBe(false);
+    expect(resolveIsTestSurface({ SITE_ORIGIN: "https://theunboundgame.com" })).toBe(false);
+  });
+});
+
+describe("portal hub identity (Nov 12 2026 rebuild)", () => {
+  test("the portal world id is the named constant, not a world", () => {
+    expect(PORTAL_WORLD_ID).toBe("portal");
+    expect(isPortalWorldId("portal")).toBe(true);
+    expect(isPortalWorldId("watchers-beta")).toBe(false);
+    expect(isPortalWorldId("draconians-world")).toBe(false);
+    expect(isPortalWorldId(undefined)).toBe(false);
+  });
+
+  test("a portal build resolves its origin to the portal origin", () => {
+    expect(resolveSiteOrigin({ WORLD_ID: PORTAL_WORLD_ID })).toBe(PORTAL_ORIGIN);
+  });
+
+  test("the portal is NOT a test surface (it stays indexable)", () => {
+    expect(resolveIsTestSurface({ WORLD_ID: PORTAL_WORLD_ID })).toBe(false);
+  });
+
+  test("worldOrigin names each world's own origin, the portal has none", () => {
+    expect(worldOrigin("watchers-beta")).toBe("https://theunboundgame.com");
+    expect(worldOrigin("draconians-world")).toBe("https://the-unbound-draconians.vercel.app");
+    expect(worldOrigin(PORTAL_WORLD_ID)).toBeUndefined();
+  });
+
+  test("production origin is the Watchers world's own origin", () => {
+    expect(PRODUCTION_ORIGIN).toBe("https://theunboundgame.com");
   });
 });

@@ -1,15 +1,19 @@
 // BottomNav — the fixed 64px slot bar (game-ui-shell-spec §1.3).
 //
-// Twelve slots (Cradle · Exploration · Lab · Armory · Barracks · Loadout ·
-// Formations · Arena · Alliance · Circuit · World) plus the conditional WAR
-// slot (Battles). On narrow screens the strip scrolls horizontally so every
-// tab keeps a readable 68px minimum instead of being crushed; the active tab
-// scrolls itself into view. The active slot is encoded four ways — hue,
-// a top rule, label weight and icon stroke — plus `aria-current="page"`; a
-// badge is a real count or an "an action awaits" dot with its own aria-label,
-// never colour alone.
+// The fixed slots (Cradle · Exploration · Lab · Armory · Barracks · Loadout ·
+// Formations · Arena · Alliance · Circuit · World …). BATTLES IS NOT A
+// SLOT ANY MORE (owner 2026-11-11/12): it left the nav row for the
+// floating Battles button (AppShell) and its Battles window — the war
+// slot's Tab id lives on in nav-slots because the Battles PAGE still
+// exists (it is the battle-entry host the window's Join walks to), but
+// no nav surface renders it. On narrow screens the strip scrolls
+// horizontally so every tab keeps a readable 68px minimum instead of
+// being crushed; the active tab scrolls itself into view. The active
+// slot is encoded four ways — hue, a top rule, label weight and icon
+// stroke — plus `aria-current="page"`; a badge is a real count or an
+// "an action awaits" dot with its own aria-label, never colour alone.
 import { useEffect, useRef } from "react";
-import { NAV, visibleNavIds } from "../../game/nav-slots";
+import { NAV } from "../../game/nav-slots";
 import type { Tab } from "../../game/nav-slots";
 import type { NavBadge } from "../../game/nav-badges";
 import { Icon } from "../icons";
@@ -27,7 +31,7 @@ export default function BottomNav({
   badges: Record<string, NavBadge>;
 }) {
   const t = useT();
-  const ids = visibleNavIds(!!badges.battles);
+  const ids = NAV.filter((n) => !n.war).map((n) => n.id);
   const activeTabRef = useRef<HTMLLIElement | null>(null);
   useEffect(() => {
     activeTabRef.current?.scrollIntoView({ inline: "center", block: "nearest" });
@@ -47,11 +51,10 @@ export default function BottomNav({
             <li key={n.id} ref={active ? activeTabRef : undefined} className="flex-1">
               <button
                 type="button"
-                id={n.id === "circuit" ? "nav-tab-circuit" : n.id === "beachhead" ? "nav-tab-beachhead" : undefined}
+                id={n.id === "circuit" ? "nav-tab-circuit" : n.id === "beachhead" ? "nav-tab-beachhead" : n.id === "camp" ? "nav-tab-camp" : undefined}
                 data-tab={n.id}
                 data-testid={`nav-${n.id}`}
                 data-ready={b.lit || undefined}
-                data-tutorial-target={n.id === "battles" ? "nav-battles" : undefined}
                 aria-current={active ? "page" : undefined}
                 aria-label={b.label}
                 onClick={() => onSwitch(n.id)}
@@ -72,7 +75,7 @@ export default function BottomNav({
                 {b.live ? (
                   <span aria-hidden="true" className="report-blink absolute end-1/4 top-2 h-2 w-2 rounded-full bg-ember" />
                 ) : null}
-                {ready && n.id !== "battles" ? (
+                {ready ? (
                   <ReadyDot label={b.label ?? t("nav.ready", { label: t(`nav.${n.id}`, n.label) })} size="sm" className="absolute end-1/4 top-2" />
                 ) : null}
               </button>

@@ -4,7 +4,11 @@
  * WHAT THIS IS. `/home/team/shared/loot-valuation-2026-09-27.md` priced one full
  * pass of the 29-rung ladder in the game's own numbers and concluded that the
  * un-costed shortfall is ≈1.44 income-days, so the ladder's 329 days survives as
- * "≈330–335 days, verified to ±2 %". That document's constants were written *in
+ * "≈330–335 days, verified to ±2 %". (That conclusion priced the demand at the
+ * then-current R = 6; since the owner's 2026-10-16 re-ratification, R = 1, the
+ * ladder is 54.8 income-days and the worst case ≈60 days — inside one 12-week
+ * season. The shortfall figure itself is R-independent: it never included the
+ * demand.) That document's constants were written *in
  * the document*, and the shipped measurement (`retime-tests/retime-verify.ts` §8)
  * carried its own copies of them. This module is the same rule as code; §8 and §10
  * of the retime suite read IT, and it is the only place a price is written down.
@@ -133,10 +137,11 @@ export function V6_plasmaValue(rate: number): number {
 // ======================================================================
 // V7 · INSIGHT  (the cheapest engine path: 2 Embers → 33 insight on Watchers)
 // ======================================================================
-/** [E] an Ember study burns `STUDY_EMBER_COST` Embers and grants
+/** [E] an Ember study burns the Lab tier's ember throughput
+ *  (`engine.studyEmberCost` — 2 at a Tier 1 Lab) and grants
  *  `studyInsightGranted(state, "ember")` — both read from the engine. */
 export function V7_insightValue(state: GameState, rate: number): number {
-  return (engine.STUDY_EMBER_COST * rate) / engine.studyInsightGranted(state, "ember");
+  return (engine.studyEmberCost(state) * rate) / engine.studyInsightGranted(state, "ember");
 }
 
 // ======================================================================
@@ -239,7 +244,7 @@ export const VALUATION_ITEMS: readonly ValuationItem[] = [
   { id: "V4", item: "gear unit prices", status: "engine", source: "engine.CRAFT" },
   { id: "V5", item: "gear needs per run", status: "engine", source: "engine.requiredGear/gasNeed/batteryNeed/skmechNeed" },
   { id: "V6", item: "plasma (25 Embers → 1)", status: "engine", source: "armory.ARMORY_CONFIG.plasmaRefineEmbers" },
-  { id: "V7", item: "insight (2 Embers → study insight)", status: "engine", source: "engine.STUDY_EMBER_COST × rate ÷ engine.studyInsightGranted" },
+  { id: "V7", item: "insight (Lab-tier Embers → study insight)", status: "engine", source: "engine.studyEmberCost × rate ÷ engine.studyInsightGranted" },
   { id: "V8", item: "Chipset — ANCHOR, a floor", status: "proposal", source: "engine.studyInsightGranted(chipset) priced by V7" },
   { id: "V9", item: "Codex — carried at 0", status: "proposal", source: "no engine price exists anywhere in src/" },
   { id: "V10", item: "race material — carried at 4 📦", status: "proposal", source: "the alloy's 20 📦 bundle ÷ the 5 materials it eats" },

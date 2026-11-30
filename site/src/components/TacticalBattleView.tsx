@@ -259,7 +259,7 @@ export function TacticalBattleView({
                       type="number"
                       min={1}
                       placeholder={t("raid.reinforceCount", "Troops")}
-                      value={orders[v]?.count ?? ""}
+                      value={orders[v]?.count ? orders[v].count : ""}
                       onChange={(e) =>
                         setOrder(v, { ...(orders[v] ?? { order: current }), count: Math.max(0, parseInt(e.target.value) || 0) })
                       }

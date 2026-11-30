@@ -118,6 +118,22 @@ export const TURRETS: TurretDef[] = [
     armamentLine: "Systems: war-drum command array (no guns)",
     mods: { damage: 0, shield: 20, armor: 10 },
   },
+  {
+    // THE TENDER'S BENCH (ships-program wave 1, Nov 22 2026): like the
+    // herald, her signature mount is a SYSTEM, not a gun — the repair and
+    // recovery benches she works the fleet with. Her light guns are her
+    // hull gun (SHIP_FIREPOWER tender line); the mount adds no damage.
+    // ART OWED: /art/turrets/mend-array.webp does not exist yet (art debt,
+    // SHIPS-PROGRAM-CHECKPOINT.md). Mods PENCIL.
+    id: "mend-array",
+    name: "Mend Array",
+    shipClass: "tender",
+    kind: "system",
+    art: "/art/turrets/mend-array.webp",
+    flavor: "Repair rigs, recovery winches and a stocked surgery — the benches that keep a fleet flying.",
+    armamentLine: "Systems: mend array — repair & recovery benches (light guns only)",
+    mods: { damage: 0, shield: 30, armor: 20 },
+  },
 ];
 
 /** The signature mount for a ship class. Every class has exactly one. */

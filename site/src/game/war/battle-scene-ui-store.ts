@@ -8,6 +8,7 @@
 // Follows the window-store pattern: plain subscribe/getSnapshot, no provider.
 
 import type { ManeuverVector } from "./war-types";
+import type { EscortHelmView } from "../escort";
 import type { SceneUnitKind } from "./battle-scene-model";
 import type { SquadFireMode, EnemySquadIntel, EnemyUnitIntel } from "./squad-command";
 export type { EnemyUnitIntel } from "./squad-command";
@@ -23,7 +24,7 @@ export type DayNightMode = "auto" | "day" | "night";
 /**
  * Battle scene camera: the overhead tactical map, down in the dirt, or the
  * command-ship POV (owner 2026-10-12): first-person from the hovering
- * command ship, ~50ft up, looking forward over the field. The cockpit
+ * command ship, 140ft up, looking forward over the field. The cockpit
  * redesign makes "command" the battle's home view; "tactical" is the
  * holomap the commander flips to, "ground" is down with the troops.
  */
@@ -90,6 +91,12 @@ export interface SquadSummary {
   onCallReserve?: boolean;
   /** living thunders in this squad — it has siege controls (aim, hold-fire) */
   hasThunders?: boolean;
+  /** The squad's longest living weapon reach, meters — read from the
+   *  one living range table (troops.ts TROOP_RANGE_M, Consistent
+   *  Range doctrine, owner 2026-11-02) at registration, where the
+   *  real unit kinds are in hand. The hold-position label reads this;
+   *  it never computes a range of its own. */
+  rangeM?: number;
 }
 
 /** What one log entry IS (QA 2026-10-06: a hot-drop must not read like a
@@ -98,8 +105,42 @@ export interface SquadSummary {
  *    "hotdrop" — an on-call reserve was COMMITTED: it fell on the tap.
  *    "jumpdrop" — a combat drop behind enemy lines (jump-ship only, Warden
  *                 escort required) — the only legal rear entry.
- *    "comms"   — a field report (the ORDERS log's other half: the report feed). */
-export type OrderKind = "move" | "hotdrop" | "jumpdrop" | "comms";
+ *    "comms"   — a field report (the ORDERS log's other half: the report feed).
+ *    "order"   — a genuine player ORDER that is not a move or a drop: a
+ *                charge, a cover assignment, a fire-discipline order
+ *                (weapons free / hold fire / advance-and-fire). It must
+ *                never be filed as "comms" — field reports also land in
+ *                this log as accepted "comms" entries, and the guided
+ *                wake (below) tells the two apart by kind alone.
+ *    "demo"    — the TUTORIAL INSTRUCTOR's demonstration move (owner,
+ *                Nov 11 2026: inside the tutorial Vaskar shows first,
+ *                then the player does it). Filed honestly as its own
+ *                kind — never disguised as "comms", never counted as
+ *                the player's order: the guided wake excludes it and
+ *                the tutorial observer ignores it, so the drill still
+ *                wakes only on the PLAYER's first accepted order and a
+ *                demonstration can never satisfy a lesson step. */
+export type OrderKind = "move" | "hotdrop" | "jumpdrop" | "comms" | "order" | "demo";
+
+/**
+ * THE GUIDED WAKE predicate (owner 2026-11-05; the Nov 10 2026 fix): in a
+ * guided scene, combat wakes on the commander's first ACCEPTED order.
+ * Field reports (postComms) are written into this same log as ACCEPTED
+ * "comms" entries — they are the battle talking, not the commander
+ * ordering, so they never wake it. Everything else accepted is a real
+ * order door: a judged move, a drop, or an "order"-kind receipt (charge,
+ * cover, fire discipline). The Nov 10 break: the charge door logged its
+ * accepted charge as "comms" and the fire-discipline doors logged
+ * nothing at all, so a commander who opened with weapons-free + charge
+ * — exactly the drill's own scripted first orders — never woke the
+ * battle and nobody on either side ever fired.
+ */
+export function isWakeOrder(entry: Pick<OrderLogEntry, "verdict" | "kind">): boolean {
+  // "demo" is excluded beside "comms": the instructor's demonstration
+  // move is not the commander's order, and the drill's first shot must
+  // still belong to the player (tutorial-rebuild, Nov 11 2026).
+  return entry.verdict === "accepted" && entry.kind !== "comms" && entry.kind !== "demo";
+}
 
 /** One judged order for the ORDERS log — the command log seed. */
 export interface OrderLogEntry {
@@ -129,6 +170,11 @@ export function orderReceipt(entry: OrderLogEntry): { text: string; tone: "ok" |
   }
   if (entry.kind === "comms") {
     return { text: entry.reason ? `${entry.squadName} — ${entry.reason}` : entry.squadName, tone: "note" };
+  }
+  if (entry.kind === "demo") {
+    return entry.verdict === "accepted"
+      ? { text: `👆 Demonstration — ${entry.squadName} → ${entry.dest}`, tone: "note" }
+      : { text: `👆 Demonstration — ${entry.squadName} — ${entry.reason ?? "refused"}`, tone: "note" };
   }
   const ok = entry.verdict === "accepted";
   return {
@@ -212,6 +258,18 @@ export interface SceneUIState {
   /** battle-clock seconds — the scene loop writes this ~4x/sec */
   tS: number;
   kills: { attacker: number; defender: number };
+  /**
+   * WIDE PICTURE strength read (owner 2026-10-24, battle crew): living /
+   * committed troop headcount per side, published by the scene loop so
+   * the HUD can show both sides' strength at ANY zoom — unit dots and
+   * labels stop reading long before the whole field fits the screen.
+   * `defender` stays null until the scout reveals the enemy (the same
+   * gate as the roster/intel): the aggregate never leaks the field.
+   */
+  forceStrength: {
+    attacker: { alive: number; total: number };
+    defender: { alive: number; total: number } | null;
+  };
   /** attacker turrets, for the gunner-cam picker in the control window */
   turrets: { id: string; idx: number }[];
   /** force roster for the FIELD FORCE panel — what's on the field by type */
@@ -224,6 +282,23 @@ export interface SceneUIState {
   orderLog: OrderLogEntry[];
   /** player zoom level (× mode zoom); 1 = the full-field default framing */
   zoomLevel: number;
+  /**
+   * EXPANDED RADAR (Window Law): the radar is a window on the scene and
+   * its expanded state lives HERE, not in HUD-local state, so every
+   * command door drives the same window — the ⤢ button, the move-armed
+   * auto-open, and the voice helm ("expand radar" / "minimize radar").
+   */
+  radarBig: boolean;
+  /**
+   * COMMS ON THE SIDE RAIL (owner 2026-10-24): the battle voice console
+   * parks as a tab down the side edge; this is its stash state. Stashed
+   * = only the 📻 tab shows and the field is clean; open = the console
+   * slides in from the side as a floating, draggable, minimizable
+   * window. The state lives HERE (not in the console) so the rail tab,
+   * the console's own minimize button, and any future helm phrase all
+   * drive the same panel.
+   */
+  commsStashed: boolean;
   /** recenter token — bump to reset pan + zoom */
   mapNonce: number;
   /**
@@ -253,6 +328,9 @@ export interface SceneUIState {
   squadFireMode: Record<string, SquadFireMode>;
   /** Cover assignments: squad id → the squad id it is covering. */
   squadCover: Record<string, string | null>;
+  /** FOLLOW THE ENEMY (owner 2026-11-11): squadId → pursuit standing.
+   *  The scene's follow block reads it every tick, like squadCover. */
+  squadFollow: Record<string, boolean>;
   /** Target links: squad id → enemy intel ids it is pressuring/targeting. */
   squadTargets: Record<string, string[]>;
   /** Enemy composition per squad, revealed by the scout flyby. */
@@ -301,6 +379,36 @@ export interface SceneUIState {
    * Null (or an id not in the crew) = the first hero stands as adjutant.
    */
   adjutantId: string | null;
+  /**
+   * The helm ESCORT (owner 2026-10-22): the hero assigned to the helm
+   * field (game/escort.ts — field assignment IS the Escort), registered
+   * by BattleScene from the colony state. While AUTO drives, this hero
+   * holds the helm: their folded bends ride in the sim, the mode pill
+   * names them, and the voice handover answers to their name. Rides
+   * along with the crew (the player's, not the scene's) — resetSceneUI
+   * does not clear it. Null = nobody holds the post.
+   */
+  escort: EscortHelmView | null;
+  // --- battle voice command (owner 2026-10-22) ----------------------------
+  /** Visible voice receipts, newest first — the Click-Law safety rail of
+   *  the voice lane: every parsed order (and every "not heard") lands here
+   *  in the player's language so a misheard order never moves troops
+   *  silently. Spoken responses are phase 2 and do not live here. */
+  voiceReceipts: VoiceReceipt[];
+  /** The nearest canonical orders for the latest unheard line (Nov 10
+   *  2026) — the console renders them as tappable chips under the
+   *  not-heard receipt; a tap re-enters the canonical line through the
+   *  same dispatch. Cleared by the next heard order or new attempt. */
+  voiceSuggestions: string[];
+}
+
+/** One visible voice-command receipt line in the battle view. */
+export interface VoiceReceipt {
+  id: number;
+  /** receipt text, already rendered in the player's language */
+  text: string;
+  /** false = the "not heard" state — visually distinct, no order was given */
+  heard: boolean;
 }
 
 const INITIAL: SceneUIState = {
@@ -317,12 +425,15 @@ const INITIAL: SceneUIState = {
   turretModes: {},
   tS: 0,
   kills: { attacker: 0, defender: 0 },
+  forceStrength: { attacker: { alive: 0, total: 0 }, defender: null },
   turrets: [],
   roster: [],
   squads: [],
   selectedSquadId: null,
   orderLog: [],
   zoomLevel: 1,
+  radarBig: false,
+  commsStashed: true,
   mapNonce: 0,
   siegeAim: null,
   siegeAimArmed: false,
@@ -330,6 +441,7 @@ const INITIAL: SceneUIState = {
   siegeHoldAll: false,
   squadFireMode: {},
   squadCover: {},
+  squadFollow: {},
   squadTargets: {},
   enemyIntel: [],
   enemyUnitIntel: [],
@@ -343,6 +455,9 @@ const INITIAL: SceneUIState = {
   cockpitOn: true,
   crew: [],
   adjutantId: loadAdjutantId(),
+  escort: null,
+  voiceReceipts: [],
+  voiceSuggestions: [],
 };
 
 let state: SceneUIState = INITIAL;
@@ -411,6 +526,21 @@ export function setCameraMode(mode: CameraMode): void {
   set({ cameraMode: mode });
 }
 
+/** Expand / minimize the radar window (Window Law) — one state for the
+ *  HUD button, the move-arm auto-open, and the voice helm alike. */
+export function setRadarBig(on: boolean): void {
+  if (state.radarBig === on) return;
+  set({ radarBig: on });
+}
+
+/** Stash / slide-open the battle comms console on the side rail
+ *  (owner 2026-10-24 — the rail tab and the console's minimize button
+ *  are the two faces of this one state). */
+export function setCommsStashed(stashed: boolean): void {
+  if (state.commsStashed === stashed) return;
+  set({ commsStashed: stashed });
+}
+
 /** Battle-sim speed: slow / normal / fast. The sim clock, unit movement,
  *  tracers, and casualty ticks all scale with it (owner 2026-10-05). */
 export function setBattleSpeed(speed: BattleSpeed): void {
@@ -418,10 +548,17 @@ export function setBattleSpeed(speed: BattleSpeed): void {
   set({ battleSpeed: speed });
 }
 
-/** Player zoom level (pinch / wheel / +/- buttons), multiplied by the
- *  camera-mode zoom. Clamped [0.6, 4] — ground mode clamps tighter. */
+/** Player zoom level (pinch / wheel), multiplied by the camera-mode
+ *  zoom. Clamped [0.25, 4] — ground mode clamps its top end tighter.
+ *  The floor dropped 0.6 → 0.25 for the TELESCOPE (owner 2026-11-10):
+ *  one shared travel serves every battle camera — tactical frames the
+ *  whole beachhead at 0.25×fit, and the command ship's telescope spans
+ *  the 1,000 ft-equivalent wide to the 50 ft-equivalent close-in
+ *  across it as pure magnification (owner 2026-11-12: the ship hovers
+ *  at the Ground Standard and never rides an altitude;
+ *  pov-projection's povVfovForZoom owns that span). */
 export function setZoomLevel(z: number): void {
-  const clamped = Math.max(0.6, Math.min(4, z));
+  const clamped = Math.max(0.25, Math.min(4, z));
   if (state.zoomLevel === clamped) return;
   set({ zoomLevel: clamped });
 }
@@ -501,6 +638,24 @@ export function bumpKill(side: "attacker" | "defender"): void {
   set({ kills: { ...state.kills, [side]: state.kills[side] + 1 } });
 }
 
+/** Wide Picture strength read — written by the scene loop ~4x/sec,
+ *  only when a number actually moved. */
+export function registerForceStrength(fs: {
+  attacker: { alive: number; total: number };
+  defender: { alive: number; total: number } | null;
+}): void {
+  const cur = state.forceStrength;
+  const sameDef = (cur.defender === null && fs.defender === null) ||
+    (cur.defender !== null && fs.defender !== null &&
+      cur.defender.alive === fs.defender.alive && cur.defender.total === fs.defender.total);
+  if (
+    cur.attacker.alive === fs.attacker.alive &&
+    cur.attacker.total === fs.attacker.total &&
+    sameDef
+  ) return;
+  set({ forceStrength: fs });
+}
+
 export function registerTurrets(turrets: { id: string; idx: number }[]): void {
   set({ turrets });
 }
@@ -544,6 +699,28 @@ export function logOrder(entry: Omit<OrderLogEntry, "id">): void {
   });
 }
 
+let voiceReceiptSeq = 0;
+const MAX_VOICE_RECEIPTS = 3;
+
+/** Push a visible voice receipt (newest first, capped) — see VoiceReceipt.
+ *  A HEARD receipt clears any standing suggestion chips: the commander
+ *  got an order through, the "did you mean" offers are spent. */
+export function pushVoiceReceipt(text: string, heard: boolean): void {
+  voiceReceiptSeq += 1;
+  set({
+    voiceReceipts: [{ id: voiceReceiptSeq, text, heard }, ...state.voiceReceipts].slice(
+      0,
+      MAX_VOICE_RECEIPTS,
+    ),
+    ...(heard ? { voiceSuggestions: [] } : {}),
+  });
+}
+
+/** Set the nearest-order chips for the latest unheard line (Nov 10 2026). */
+export function setVoiceSuggestions(lines: string[]): void {
+  set({ voiceSuggestions: lines.slice(0, 3) });
+}
+
 /** Fresh scene identity: drop per-scene UI (clock, kills, gunner, turrets,
  *  roster, squads, selection, orders). The player's preferences (camera,
  *  speed, labels, layers, command) survive. */
@@ -551,6 +728,7 @@ export function resetSceneUI(): void {
   set({
     tS: 0,
     kills: { attacker: 0, defender: 0 },
+    forceStrength: { attacker: { alive: 0, total: 0 }, defender: null },
     gunnerId: null,
     gunTarget: null,
     turretModes: {},
@@ -559,6 +737,9 @@ export function resetSceneUI(): void {
     squads: [],
     selectedSquadId: null,
     orderLog: [],
+    voiceReceipts: [],
+    voiceSuggestions: [],
+    radarBig: false,
     siegeAim: null,
     siegeAimArmed: false,
     squadStance: {},
@@ -588,11 +769,35 @@ export function setSquadWeaponsHold(id: string, hold: boolean): void {
   set({ squadStance: { ...state.squadStance, [id]: { ...cur, weaponsHold: hold } } });
 }
 
+
 /** Toggle a squad's hold-position. */
 export function setSquadHoldPosition(id: string, hold: boolean): void {
   const cur = state.squadStance[id] ?? {};
-  if ((cur.holdPosition ?? false) === hold) return;
+  // The no-op guard compares the field this setter OWNS — never a defaulted
+  // read. The effective stance defaults a thunder squad to held
+  // (squadStanceOf), so the old `(cur.holdPosition ?? false) === hold` guard
+  // silently DROPPED a commander's release whenever the record carried no
+  // explicit holdPosition yet: the tap landed, nothing was written, and the
+  // squad went on reading as Holding (owner ruling 2026-11-01: stance
+  // setters merge field-owned writes, never rebuild from defaults).
+  if (cur.holdPosition === hold) return;
   set({ squadStance: { ...state.squadStance, [id]: { ...cur, holdPosition: hold } } });
+}
+
+/**
+ * The arrival dig-in (owner 2026-10-11: thunders limber down once the whole
+ * squad has arrived) — a DEFAULT, and a default only ever fills a stance
+ * the commander has never commanded. Once the record carries an explicit
+ * holdPosition — set OR released — arrival must not speak over the
+ * commander: the scene loop calling the plain setter here is what silently
+ * resurrected a released Hold after a reposition, and the battery then
+ * refused its next move order for a reason nobody stated (field log
+ * 2026-11-01, wreck drive; owner ruling 2026-11-01).
+ */
+export function stampSquadHoldOnArrival(id: string): void {
+  const cur = state.squadStance[id] ?? {};
+  if (cur.holdPosition !== undefined) return;
+  set({ squadStance: { ...state.squadStance, [id]: { ...cur, holdPosition: true } } });
 }
 
 /** Siege master hold-fire — the panic button. */
@@ -634,6 +839,19 @@ export function squadCoverOf(id: string): string | null {
 export function setSquadCover(id: string, coveredId: string | null): void {
   if ((state.squadCover[id] ?? null) === coveredId) return;
   set({ squadCover: { ...state.squadCover, [id]: coveredId } });
+}
+
+/** Whether a squad stands under a follow-the-enemy pursuit order. */
+export function squadFollowOf(id: string): boolean {
+  return state.squadFollow[id] === true;
+}
+
+/** Set (or clear) a squad's follow-the-enemy pursuit. Any fresh judged
+ *  order to the squad clears it at the dispatch seam — the commander's
+ *  newest word outranks the standing pursuit. */
+export function setSquadFollow(id: string, on: boolean): void {
+  if ((state.squadFollow[id] === true) === on) return;
+  set({ squadFollow: { ...state.squadFollow, [id]: on } });
 }
 
 /** Enemy intel ids this squad is pressuring/targeting. */
@@ -798,6 +1016,30 @@ export function registerCrew(crew: CrewMember[]): void {
     return;
   }
   set({ crew });
+}
+
+/**
+ * Register the helm Escort for this battle (owner 2026-10-22). Called
+ * by BattleScene from the colony state, like registerCrew — the post
+ * is the player's standing assignment, not scene state, so it
+ * survives scene resets. Also brings the cockpit's adjutant station
+ * into line: the Escort stands at the commander's side (the in-battle
+ * picker can still restation someone for the battle's display, but
+ * the helm — bonus, pill, voice — follows the assignment).
+ */
+export function registerEscort(escort: EscortHelmView | null): void {
+  const cur = state.escort;
+  const same =
+    (cur === null && escort === null) ||
+    (cur !== null &&
+      escort !== null &&
+      cur.id === escort.id &&
+      cur.name === escort.name &&
+      cur.scale === escort.scale &&
+      JSON.stringify(cur.bends) === JSON.stringify(escort.bends));
+  if (same) return;
+  set({ escort });
+  if (escort && state.adjutantId !== escort.id) setAdjutantId(escort.id);
 }
 
 /** Appoint the adjutant — any hero aboard. Persisted across battles. */

@@ -1,0 +1,40 @@
+{
+  "head": "ffe07a1",
+  "results": [
+    {
+      "name": "built dist/client/sw.js carries the push + notificationclick listeners",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the game shell stands on /play with the seeded session",
+      "ok": true,
+      "detail": "settings door arrival"
+    },
+    {
+      "name": "a Settings door stands on the shell",
+      "ok": true,
+      "detail": "Settings"
+    },
+    {
+      "name": "Settings shows the Notifications section",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the push off-switch row stands (settings-push-action)",
+      "ok": true,
+      "detail": "Turn off phone call-outs on this device"
+    },
+    {
+      "name": "tap OFF → the row flips to Turn on (opt-out written)",
+      "ok": true,
+      "detail": "Turn on phone call-outs"
+    },
+    {
+      "name": "real pushManager.subscribe in headless rig",
+      "ok": false,
+      "detail": "RIG LIMIT — browser view: {\"state\":\"none\"}; store rows for pushvet: 0; Notification.permission reads granted in-page, and a RAW pushManager.subscribe probe wedged the renderer (CDP evaluate timeout) — the sandbox egress cannot reach Chrome's push service, so the browser's own registration step never answers here. The app's ON tap hangs at that same step. The subscribe seam is unit-proven with a fake PushManager (notifications.test.ts); real registration/delivery is the phone's closing proof."
+    }
+  ]
+}

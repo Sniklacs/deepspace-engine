@@ -1,0 +1,733 @@
+{
+  "timeline": [
+    {
+      "t": 0,
+      "gate": "t0-navigate-landing",
+      "detail": "GET https://the-unbound-draconians.vercel.app/",
+      "taps": 0,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 1.4,
+      "gate": "gate0-language",
+      "detail": "full-screen language card over the landing; 68 words on screen",
+      "taps": 0,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 3,
+      "gate": "gate0-language-continued",
+      "detail": "",
+      "taps": 2,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 4.8,
+      "gate": "landing-collage-interactive",
+      "detail": "16 words on the collage",
+      "taps": 2,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 7.4,
+      "gate": "tap-enter-attempt-1",
+      "detail": "",
+      "taps": 3,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 7.5,
+      "gate": "tap-enter-verified",
+      "detail": "intro sequence is running",
+      "taps": 3,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 8,
+      "gate": "intro-skipped",
+      "detail": "Skip intro tapped at first offer",
+      "taps": 4,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 9.3,
+      "gate": "landing-starmap-interactive",
+      "detail": "7 planets mapped",
+      "taps": 4,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 24.4,
+      "gate": "landing-planet-tapped",
+      "detail": "planet \"draconians-world\" (attempt 1)",
+      "taps": 5,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 44.3,
+      "gate": "landing-planet-tapped",
+      "detail": "planet \"draconians-world\" (attempt 2)",
+      "taps": 6,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 47.7,
+      "gate": "landing-world-entered",
+      "detail": "sheet action \"Claim Colony Here\"",
+      "taps": 7,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 51.7,
+      "gate": "play-first-surface",
+      "detail": "surface=guided-battle-door (guided-first-battle)",
+      "taps": 7,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 53.2,
+      "gate": "doorA-battle-before-account",
+      "detail": "guided battle (guided-first-battle) mounted with no account — the door",
+      "taps": 7,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 53.2,
+      "gate": "roadA-guided-mounted",
+      "detail": "the door leg: claim → battle, no signup yet",
+      "taps": 7,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 54.5,
+      "gate": "roadA-card",
+      "detail": "\"⠿ LESSONS − ✕ Vaskar ADJUTANT · YOUR GUIDE ACT — YOUR FIRST BATTLE · LESSON 1/8 Meet your five squads Your army doesn't arrive as a blob. It comes in five squads — five buses — each with a job. Knowing the jobs is the whole of command; the rest is timing. MAIN is your fist — the heavy line\" — buttons: − | ✕ | Got it → | Skip lesson | Leave lessons",
+      "taps": 7,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 56.6,
+      "gate": "roadA-card",
+      "detail": "\"⠿ LESSONS − ✕ Vaskar ADJUTANT · YOUR GUIDE ACT — YOUR FIRST BATTLE · LESSON 1/8 Meet your five squads Your army doesn't arrive as a blob. It comes in five squads — five buses — each with a job. Knowing the jobs is the whole of command; the rest is timing. Every squad answers to your tap. S\" — buttons: − | ✕ | Skip lesson | Leave lessons",
+      "taps": 8,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 72.2,
+      "gate": "roadA-stale-diagnostic",
+      "detail": "{\"diag\":{\"cardText\":\"⠿\\nLESSONS\\n−\\n✕\\n\\nVa kar\\n\\nADJUTANT · YOUR GUIDE\\n\\nACT — YOUR FIRST BATTLE · LESSON 1/8\\n\\nMeet your five  quad \\n\\nYour army doe n't arrive a  a blob. It come  in five  quad  — five bu e  — each with a job. Knowing the job  i  the whole of command; the re t i  timing.\\n\\nEvery  quad an wer  to your tap. Select one and it  panel open  —  trength,  tance, order .\\n\\nYour move: Tap any one of your  quad  — a chi\",\"centreCover\":\"SECTION.rounded-xl border border-amber-200/40 bg testid=tutorial-card\",\"gotItCentre\":\"no-gotit\",\"chips\":[],\"squadRows\":0},\"ui\":{\"sel\":null,\"orders\":1,\"speed\":\"realtime\"},\"wins\":{\"seq\":1,\"windows\":[{\"id\":\"battle-squads::battle-squads\",\"kind\":\"battle-squads\",\"key\":\"battle-squads\",\"titleKey\":\"windows.battleSquadsTitle\",\"titleFallback\":\"Squads\",\"props\":{\"battleId\":\"guided-first-battle\"},\"minimized\":false,\"z\":1,\"size\":null,\"pos\":null,\"opacity\":nu",
+      "taps": 8,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 73.6,
+      "gate": "roadA-select-row",
+      "detail": "tapped squad row hud-squad-A0 \"👁Squad 1 — Main14/14\", attempt 1",
+      "taps": 9,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 76.5,
+      "gate": "roadA-card",
+      "detail": "\"⠿ LESSONS − ✕ Vaskar ADJUTANT · YOUR GUIDE ACT — YOUR FIRST BATTLE · LESSON 2/8 Tap and move Orders in a live battle are not menus. You touch the squad, you touch the ground, it moves. If you learn one gesture in this game, learn this one. Tap a squad to select it. Then tap the ground wher\" — buttons: − | ✕ | Got it → | Skip lesson | Leave lessons",
+      "taps": 9,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 78.6,
+      "gate": "roadA-card",
+      "detail": "\"⠿ LESSONS − ✕ Vaskar ADJUTANT · YOUR GUIDE ACT — YOUR FIRST BATTLE · LESSON 2/8 Tap and move Orders in a live battle are not menus. You touch the squad, you touch the ground, it moves. If you learn one gesture in this game, learn this one. Send your MAIN squad forward — toward the enemy li\" — buttons: − | ✕ | Skip lesson | Leave lessons",
+      "taps": 10,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 79.8,
+      "gate": "roadA-window-minimized",
+      "detail": "squads window covered the move point — minimized it",
+      "taps": 11,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 81.9,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 1)",
+      "taps": 12,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 86.7,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 2)",
+      "taps": 13,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 91.7,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 3)",
+      "taps": 14,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 96.6,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 4)",
+      "taps": 15,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 101.5,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 5)",
+      "taps": 16,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 104,
+      "gate": "FIRST-DRIVE-battle",
+      "detail": "judge accepted the move order (orderLog 2 → 4)",
+      "taps": 16,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 106.7,
+      "gate": "roadA-first-unit-fielded",
+      "detail": "34 attacker unit(s) on the field; pace=realtime",
+      "taps": 16,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 108.5,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 6)",
+      "taps": 17,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 113.8,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 7)",
+      "taps": 18,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 119.2,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 8)",
+      "taps": 19,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 124.3,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 9)",
+      "taps": 20,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 129.1,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 10)",
+      "taps": 21,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 134.3,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 11)",
+      "taps": 22,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 139.3,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 12)",
+      "taps": 23,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 144.4,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 13)",
+      "taps": 24,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 149.5,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 14)",
+      "taps": 25,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 154.7,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 15)",
+      "taps": 26,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 159.7,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 16)",
+      "taps": 27,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 164.9,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 17)",
+      "taps": 28,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 170,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 18)",
+      "taps": 29,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 174.9,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 19)",
+      "taps": 30,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 180,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 20)",
+      "taps": 31,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 184.6,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 21)",
+      "taps": 32,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 187.2,
+      "gate": "FIRST-DRIVE-battle",
+      "detail": "judge accepted the move order (orderLog 4 → 5)",
+      "taps": 32,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 191.6,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 22)",
+      "taps": 33,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 196.7,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 23)",
+      "taps": 34,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 201.8,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 24)",
+      "taps": 35,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 206.9,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 25)",
+      "taps": 36,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 211.9,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 26)",
+      "taps": 37,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 216.9,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 27)",
+      "taps": 38,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 220.5,
+      "gate": "FIRST-FIGHT-battle",
+      "detail": "first hp drop vs baseline: attacker u3 1 → 0.8662212136868415",
+      "taps": 38,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 224.8,
+      "gate": "roadA-move-attempt",
+      "detail": "move tap for squad A0 (attempt 28)",
+      "taps": 39,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 228.3,
+      "gate": "roadA-leg-done",
+      "detail": "leg 173.8s; sfx events seen: 0",
+      "taps": 39,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 229.8,
+      "gate": "doorA-scene-closed",
+      "detail": "the scene's own close — the account door follows",
+      "taps": 40,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 232.6,
+      "gate": "prologue-skipped",
+      "detail": "main-loop transport",
+      "taps": 41,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 235.2,
+      "gate": "meet-advance",
+      "detail": "\"Next →\"",
+      "taps": 42,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 237.1,
+      "gate": "meet-advance",
+      "detail": "\"Walk with me →\"",
+      "taps": 43,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 238.9,
+      "gate": "surface:signup-form",
+      "detail": "84 words",
+      "taps": 43,
+      "drags": 0,
+      "fields": 0
+    },
+    {
+      "t": 240.2,
+      "gate": "auth-submitted",
+      "detail": "\"Create Account & Enter\" for DoorCrew543210",
+      "taps": 44,
+      "drags": 0,
+      "fields": 2
+    },
+    {
+      "t": 245.2,
+      "gate": "surface:founding-race-select",
+      "detail": "428 words",
+      "taps": 44,
+      "drags": 0,
+      "fields": 2
+    },
+    {
+      "t": 245.5,
+      "gate": "founding-screen",
+      "detail": "428 words of lore + choice",
+      "taps": 44,
+      "drags": 0,
+      "fields": 2
+    },
+    {
+      "t": 245.8,
+      "gate": "race-picked",
+      "detail": "\"KaarothWar-Captain of the Ashen HostThe DraconiansThe Warden\"",
+      "taps": 45,
+      "drags": 0,
+      "fields": 2
+    },
+    {
+      "t": 247.2,
+      "gate": "founding-submitted",
+      "detail": "",
+      "taps": 46,
+      "drags": 0,
+      "fields": 3
+    },
+    {
+      "t": 248.7,
+      "gate": "in-game-shell",
+      "detail": "bottom nav mounted",
+      "taps": 46,
+      "drags": 0,
+      "fields": 3
+    },
+    {
+      "t": 259.6,
+      "gate": "wall-debrief-absent",
+      "detail": "no debrief offer on a fresh founder's first entry",
+      "taps": 46,
+      "drags": 0,
+      "fields": 3
+    },
+    {
+      "t": 263.9,
+      "gate": "home-inventory",
+      "detail": "{\"navs\":[\"nav-colony\",\"nav-expeditions\",\"nav-lab\",\"nav-armory\",\"nav-troops\",\"nav-heroes\",\"nav-loadout\",\"nav-formations\",\"nav-arena\",\"nav-market\",\"nav-alliance\",\"nav-battles\",\"nav-beachhead\",\"nav-circuit\",\"nav-world\",\"nav-sanctuary\"],\"btnCount\":42,\"btns\":[\"DoorCrew Cradle — The Draconians ·\",\"8Embers\",\"0Chipsets\",\"10,000Supplies\",\"0Codices\",\"0Plasma\",\"📚Learn\",\"🏆Hall\",\"🔮Oracle\",\"00\",\"Cradle Reports — nothing new\",\"1\",\"Got it\",\"Laboratory\",\"Forge\",\"Great Hall\",\"Formations Grounds\",\"Barracks\",\"Alliance Hall\",\"Exploration Depot\",\"War Market\",\"Shipyard\",\"+\",\"−\",\"⌂\",\"▼ Colony business\",\"Cradle\",\"E",
+      "taps": 46,
+      "drags": 0,
+      "fields": 3
+    },
+    {
+      "t": 275.5,
+      "gate": "pov-arena-watch",
+      "detail": "started=true",
+      "taps": 48,
+      "drags": 0,
+      "fields": 3
+    },
+    {
+      "t": 275.7,
+      "gate": "pov-battle-probe",
+      "detail": "live=true",
+      "taps": 48,
+      "drags": 0,
+      "fields": 3
+    },
+    {
+      "t": 278.2,
+      "gate": "pov-mode-at-mount",
+      "detail": "cameraMode=command",
+      "taps": 48,
+      "drags": 0,
+      "fields": 3
+    },
+    {
+      "t": 286.6,
+      "gate": "fc-dom-surface",
+      "detail": "{\"deck\":false,\"frame\":true,\"label\":\"● COMMAND SHIP\",\"zoomBtns\":0,\"recenterBtns\":0,\"rail\":true}",
+      "taps": 52,
+      "drags": 0,
+      "fields": 3
+    },
+    {
+      "t": 290.7,
+      "gate": "fc-seat-still",
+      "detail": "seat={\"x\":0.7571436601979655,\"y\":1.68,\"h\":0.28,\"heading\":0,\"pitch\":0.3,\"tx\":0.7571436601979655,\"ty\":1.68} after4s={\"x\":0.7571436601979655,\"y\":1.68,\"h\":0.28,\"heading\":0,\"pitch\":0.3,\"tx\":0.7571436601979655,\"ty\":1.68} identical=true",
+      "taps": 52,
+      "drags": 0,
+      "fields": 3
+    },
+    {
+      "t": 292.8,
+      "gate": "fc-drag-start-surface",
+      "detail": "CANVAS/Battle scene tactical map",
+      "taps": 52,
+      "drags": 0,
+      "fields": 3
+    },
+    {
+      "t": 295.5,
+      "gate": "fc-drag-step",
+      "detail": "#1 pov={\"x\":0.7571436601979655,\"y\":0.9039047654305261,\"h\":0.28,\"heading\":0,\"pitch\":0.3,\"tx\":0.7571436601979655,\"ty\":0.9039047654305261}",
+      "taps": 52,
+      "drags": 1,
+      "fields": 3
+    },
+    {
+      "t": 295.6,
+      "gate": "fc-enemy-line",
+      "detail": "drags=1 povY=0.9039047654305261 defenderCentroid={\"x\":0.7698250000000001,\"y\":0.079075} projected={\"visible\":true,\"sx\":206.25014435156254,\"sy\":443.0610563270243,\"depth\":0.870735630097871} inFrame=true",
+      "taps": 52,
+      "drags": 1,
+      "fields": 3
+    },
+    {
+      "t": 300.4,
+      "gate": "fc-lift-hold",
+      "detail": "atLift={\"x\":0.7571436601979655,\"y\":0.9039047654305261,\"h\":0.28,\"heading\":0,\"pitch\":0.3,\"tx\":0.7571436601979655,\"ty\":0.9039047654305261} after3s={\"x\":0.7571436601979655,\"y\":0.9039047654305261,\"h\":0.28,\"heading\":0,\"pitch\":0.3,\"tx\":0.7571436601979655,\"ty\":0.9039047654305261} identical=true",
+      "taps": 52,
+      "drags": 1,
+      "fields": 3
+    },
+    {
+      "t": 366,
+      "gate": "fc-advance-wait",
+      "detail": "attackerCentroidY 1.4143999999999999 -> 1.3744999999999998 after 65s",
+      "taps": 52,
+      "drags": 1,
+      "fields": 3
+    },
+    {
+      "t": 381.2,
+      "gate": "fc-hold-still-15s",
+      "detail": "before={\"x\":0.7571436601979655,\"y\":0.9039047654305261,\"h\":0.28,\"heading\":0,\"pitch\":0.3,\"tx\":0.7571436601979655,\"ty\":0.9039047654305261} after={\"x\":0.7571436601979655,\"y\":0.9039047654305261,\"h\":0.28,\"heading\":0,\"pitch\":0.3,\"tx\":0.7571436601979655,\"ty\":0.9039047654305261} identical=true attackerCentroid {\"x\":0.7361499999999999,\"y\":1.3735499999999998} -> {\"x\":0.724,\"y\":1.12495}",
+      "taps": 52,
+      "drags": 1,
+      "fields": 3
+    },
+    {
+      "t": 384,
+      "gate": "fc-wheel-out",
+      "detail": "zoomLevel=0.6 topUps=1",
+      "taps": 52,
+      "drags": 1,
+      "fields": 3
+    },
+    {
+      "t": 387.5,
+      "gate": "fc-altitude-500",
+      "detail": "pov={\"x\":0.7571436601979655,\"y\":0.9039047654305261,\"h\":1,\"heading\":0,\"pitch\":0.3,\"tx\":0.7571436601979655,\"ty\":0.9039047654305261} hFt=500",
+      "taps": 52,
+      "drags": 1,
+      "fields": 3
+    },
+    {
+      "t": 389.4,
+      "gate": "fc-backup-step",
+      "detail": "#1 pov={\"x\":0.7571436601979655,\"y\":3.2,\"h\":1,\"heading\":0,\"pitch\":0.3,\"tx\":0.7571436601979655,\"ty\":3.2}",
+      "taps": 52,
+      "drags": 2,
+      "fields": 3
+    },
+    {
+      "t": 391.3,
+      "gate": "fc-backup-step",
+      "detail": "#2 pov={\"x\":0.7571436601979655,\"y\":3.2,\"h\":1,\"heading\":0,\"pitch\":0.3,\"tx\":0.7571436601979655,\"ty\":3.2}",
+      "taps": 52,
+      "drags": 3,
+      "fields": 3
+    },
+    {
+      "t": 391.4,
+      "gate": "fc-panoramic",
+      "detail": "backDrags=2 pov={\"x\":0.7571436601979655,\"y\":3.2,\"h\":1,\"heading\":0,\"pitch\":0.3,\"tx\":0.7571436601979655,\"ty\":3.2} attackers={\"n\":40,\"inFrame\":40,\"centroid\":{\"x\":0.7428250000000001,\"y\":1.033},\"centroidIn\":true,\"centroidProj\":{\"visible\":true,\"sx\":190.32463336940486,\"sy\":524.8364098913517,\"depth\":2.3657343785965277}} defenders={\"n\":40,\"inFrame\":40,\"centroid\":{\"x\":0.7440500000000001,\"y\":0.4556499999999999},\"centroidIn\":true,\"centroidProj\":{\"visible\":true,\"sx\":191.53295436823714,\"sy\":460.2157065364776,\"depth\":2.9172979005931965}} countsPill=\"US 40/40·THEM 40/40\"",
+      "taps": 52,
+      "drags": 3,
+      "fields": 3
+    },
+    {
+      "t": 402.9,
+      "gate": "fc-close-in",
+      "detail": "zoomLevel=4 pov={\"x\":0.7571436601979655,\"y\":3.2,\"h\":0.1,\"heading\":0,\"pitch\":0.3,\"tx\":0.7571436601979655,\"ty\":3.2} hFt=50",
+      "taps": 52,
+      "drags": 3,
+      "fields": 3
+    },
+    {
+      "t": 412.8,
+      "gate": "fc-moved-povmap",
+      "detail": "controlsTab=true mapBtn=\"🗺 Map\"",
+      "taps": 59,
+      "drags": 3,
+      "fields": 3
+    },
+    {
+      "t": 415.7,
+      "gate": "fc-moved-map-tap",
+      "detail": "cameraMode=tactical",
+      "taps": 60,
+      "drags": 3,
+      "fields": 3
+    },
+    {
+      "t": 418,
+      "gate": "fc-moved-pov-tap",
+      "detail": "tapped=true cameraMode=command povPosBefore={\"x\":0.7571436601979655,\"y\":3.2,\"h\":0.1,\"heading\":0,\"pitch\":0.3,\"tx\":0.7571436601979655,\"ty\":3.2} povPosAfter={\"x\":0.7571436601979655,\"y\":3.2,\"h\":0.1,\"heading\":0,\"pitch\":0.3,\"tx\":0.7571436601979655,\"ty\":3.2} unmoved=true",
+      "taps": 61,
+      "drags": 3,
+      "fields": 3
+    },
+    {
+      "t": 422,
+      "gate": "fc-moved-adjutant",
+      "detail": "squadsOpened=true crew={\"crew\":0,\"adjutantId\":null} section=null",
+      "taps": 63,
+      "drags": 3,
+      "fields": 3
+    },
+    {
+      "t": 423,
+      "gate": "fc-adjutant-picks",
+      "detail": "adjutantIdBefore=null picks=[]",
+      "taps": 63,
+      "drags": 3,
+      "fields": 3
+    },
+    {
+      "t": 423,
+      "gate": "fc-adjutant-tap",
+      "detail": "no picks rendered — this battle carries no player crew (arena watch demo), so the appointment section is correctly absent",
+      "taps": 63,
+      "drags": 3,
+      "fields": 3
+    },
+    {
+      "t": 425.3,
+      "gate": "pov-drive-done",
+      "detail": "taps=64 exceptions=0",
+      "taps": 64,
+      "drags": 3,
+      "fields": 3
+    }
+  ],
+  "exceptions": []
+}

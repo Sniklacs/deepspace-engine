@@ -622,6 +622,7 @@ export function slotsToPlaced(f: SavedFormation): PlacedUnit[] {
         placed.push({
           type: p.type,
           tier: p.tier,
+          rank: p.rank,
           vector: slot.vector,
           enterAtS,
           onCall: entry.kind === "oncall" ? true : undefined,

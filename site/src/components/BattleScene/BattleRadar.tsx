@@ -94,7 +94,7 @@ export function BattleRadar({
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = Math.min(2.625, window.devicePixelRatio || 1);
     canvas.width = CSS * dpr;
     canvas.height = CSS * dpr;
     syncViewAttrs();
@@ -144,13 +144,22 @@ export function BattleRadar({
         if (x < PAD - 6 || y < PAD - 6 || x > PAD + fw + 6 || y > PAD + fh + 6) continue;
         const c = d.side === "attacker" ? FRIEND : FOE;
         if (d.kind === "turret") {
-          ctx.fillStyle = c;
+          // THE PICTOGRAM LAW (owner, Nov 8 2026): a turret reads
+          // as a GUN on every radar — the canvas twin of the ground
+          // disc's artillery pictogram (base block, breech, barrel
+          // angled up), drawn in the side's color. The diamond it
+          // replaces said nothing.
           ctx.globalAlpha = 0.95;
-          const r = 3.2;
+          ctx.fillStyle = c;
+          ctx.strokeStyle = c;
+          ctx.fillRect(x - 3.6, y + 1.1, 7.2, 1.9); // the base block
+          ctx.fillRect(x - 1.9, y - 0.5, 2.1, 1.9); // the breech
+          ctx.lineWidth = 1.5;
+          ctx.lineCap = "round";
           ctx.beginPath();
-          ctx.moveTo(x, y - r); ctx.lineTo(x + r, y);
-          ctx.lineTo(x, y + r); ctx.lineTo(x - r, y);
-          ctx.closePath(); ctx.fill();
+          ctx.moveTo(x - 0.6, y + 1.2);
+          ctx.lineTo(x + 4.4, y - 3.6); // the barrel, angled up
+          ctx.stroke();
         } else {
           ctx.fillStyle = c;
           ctx.globalAlpha = d.alive ? 0.9 : 0.25;

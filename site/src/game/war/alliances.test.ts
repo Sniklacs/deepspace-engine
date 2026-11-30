@@ -56,9 +56,9 @@ function fakeState(supplies = 1000): GameState {
 }
 
 /** Founder + one member, standard setup. Returns { st, allianceId }. */
-function withAlliance(tier = 3) {
+function withAlliance() {
   const st = fakeState();
-  const r = createAlliance(st, { id: "col-a", name: "Alpha" }, tier, { name: "War Band" }, NOW);
+  const r = createAlliance(st, { id: "col-a", name: "Alpha" }, { name: "War Band" }, NOW);
   expect(r.ok).toBe(true);
   const aid = allianceOf(st, "col-a")!.id;
   return { st, aid };
@@ -84,7 +84,7 @@ function deliverFx(from: GameState, to: GameState): AllianceFx[] {
 function twoAlliedSaves() {
   const sender = fakeState();
   const host = fakeState(1000);
-  const r = createAlliance(sender, { id: "col-a", name: "Alpha" }, 3, { name: "War Band" }, NOW);
+  const r = createAlliance(sender, { id: "col-a", name: "Alpha" }, { name: "War Band" }, NOW);
   expect(r.ok).toBe(true);
   const alliance = r.ok && r.value;
   const aid = (alliance as { id: string }).id;
@@ -107,7 +107,7 @@ describe("ensureAlliances", () => {
 describe("createAlliance", () => {
   test("founder becomes leader, pays 500 supplies", () => {
     const st = fakeState(1000);
-    const r = createAlliance(st, { id: "col-a", name: "Alpha" }, 2, { name: "War Band" }, NOW);
+    const r = createAlliance(st, { id: "col-a", name: "Alpha" }, { name: "War Band" }, NOW);
     expect(r.ok).toBe(true);
     expect(st.resources.supplies).toBe(500);
     const a = allianceOf(st, "col-a")!;
@@ -115,22 +115,33 @@ describe("createAlliance", () => {
     expect(a.name).toBe("War Band");
   });
 
-  test("requires Cradle tier 2+", () => {
-    const st = fakeState(10000);
-    const r = createAlliance(st, { id: "col-a", name: "Alpha" }, 1, { name: "Nope" }, NOW);
-    expect(r.ok).toBe(false);
+  test("a Tier 1 Cradle founds — no tier gate (owner ruling Nov 13 2026)", () => {
+    // createAlliance no longer takes a tier at all: founding is open from
+    // touchdown. A fresh colony with the supplies founds, leads, and pays.
+    const st = fakeState(1000);
+    const r = createAlliance(st, { id: "col-a", name: "Alpha" }, { name: "First Flag" }, NOW);
+    expect(r.ok).toBe(true);
+    expect(st.resources.supplies).toBe(500);
+    const a = allianceOf(st, "col-a")!;
+    expect(a.name).toBe("First Flag");
+    expect(a.members[0].role).toBe("leader");
   });
 
-  test("requires 500 supplies", () => {
+  test("requires 500 supplies — refusal names the shortfall, not a tier", () => {
     const st = fakeState(100);
-    const r = createAlliance(st, { id: "col-a", name: "Alpha" }, 3, { name: "Nope" }, NOW);
+    const r = createAlliance(st, { id: "col-a", name: "Alpha" }, { name: "Nope" }, NOW);
     expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error).toContain("500");
+      expect(r.error).toContain("short 400");
+      expect(r.error).not.toContain("Tier");
+    }
     expect(st.resources.supplies).toBe(100); // untouched on refusal
   });
 
   test("one alliance per colony", () => {
     const { st } = withAlliance();
-    const r = createAlliance(st, { id: "col-a", name: "Alpha" }, 3, { name: "Second" }, NOW);
+    const r = createAlliance(st, { id: "col-a", name: "Alpha" }, { name: "Second" }, NOW);
     expect(r.ok).toBe(false);
   });
 });

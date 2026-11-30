@@ -1,0 +1,249 @@
+{
+  "leg": "gpu-moto-300k",
+  "build": "681bc11",
+  "healthBuild": "681bc11",
+  "loggedIn": true,
+  "enteredGround": true,
+  "gpuState": "on",
+  "capSetResult": true,
+  "bufferAfterCap": {
+    "w": 375,
+    "h": 797,
+    "scale": 0.5208333333333334,
+    "px": 298875
+  },
+  "buffer": {
+    "w": 375,
+    "h": 797,
+    "scale": 0.5208333333333334,
+    "px": 298875
+  },
+  "idlePicDiff": 0,
+  "samples": [
+    {
+      "t": 1000,
+      "phase": "W",
+      "pose": {
+        "x": 0,
+        "z": 121.97,
+        "yaw": 3.14
+      },
+      "body": {
+        "x": 0,
+        "z": 121.97,
+        "vx": 0,
+        "vz": -5.44
+      },
+      "fps": 3,
+      "submitMs": 4.5,
+      "gpuState": "on"
+    },
+    {
+      "t": 2086,
+      "phase": "W",
+      "pose": {
+        "x": 0,
+        "z": 120.67,
+        "yaw": 3.14
+      },
+      "body": {
+        "x": 0,
+        "z": 120.67,
+        "vx": 0,
+        "vz": -6.79
+      },
+      "fps": 3,
+      "submitMs": 1,
+      "gpuState": "on"
+    },
+    {
+      "t": 3397,
+      "phase": "W",
+      "pose": {
+        "x": 0,
+        "z": 119.29,
+        "yaw": 3.14
+      },
+      "body": {
+        "x": 0,
+        "z": 119.29,
+        "vx": 0,
+        "vz": -6.97
+      },
+      "fps": 3,
+      "submitMs": 5.4,
+      "gpuState": "on"
+    },
+    {
+      "t": 4784,
+      "phase": "W",
+      "pose": {
+        "x": 0,
+        "z": 117.93,
+        "yaw": 3.14
+      },
+      "body": {
+        "x": 0,
+        "z": 117.93,
+        "vx": 0,
+        "vz": -6.55
+      },
+      "fps": 3,
+      "submitMs": 4.4,
+      "gpuState": "on"
+    },
+    {
+      "t": 6083,
+      "phase": "W",
+      "pose": {
+        "x": 0,
+        "z": 117.03,
+        "yaw": 3.14
+      },
+      "body": {
+        "x": 0,
+        "z": 117.03,
+        "vx": 0,
+        "vz": -5.63
+      },
+      "fps": 3,
+      "submitMs": 4.5,
+      "gpuState": "on"
+    },
+    {
+      "t": 9711,
+      "phase": "W",
+      "pose": {
+        "x": 0,
+        "z": 114.91,
+        "yaw": 3.14
+      },
+      "body": {
+        "x": 0,
+        "z": 114.91,
+        "vx": 0,
+        "vz": -3.4
+      },
+      "fps": 3,
+      "submitMs": 4.1,
+      "gpuState": "on"
+    },
+    {
+      "t": 11005,
+      "phase": "S",
+      "pose": {
+        "x": 0,
+        "z": 114.44,
+        "yaw": 3.14
+      },
+      "body": {
+        "x": 0,
+        "z": 114.44,
+        "vx": 0,
+        "vz": 2.02
+      },
+      "fps": 3,
+      "submitMs": 4.5,
+      "gpuState": "on"
+    },
+    {
+      "t": 15693,
+      "phase": "S",
+      "pose": {
+        "x": 0,
+        "z": 117.77,
+        "yaw": 3.14
+      },
+      "body": {
+        "x": 0,
+        "z": 117.77,
+        "vx": 0,
+        "vz": 7.11
+      },
+      "fps": 3,
+      "submitMs": 3.6,
+      "gpuState": "on"
+    },
+    {
+      "t": 19266,
+      "phase": "S",
+      "pose": {
+        "x": 0,
+        "z": 120.92,
+        "yaw": 3.14
+      },
+      "body": {
+        "x": 0,
+        "z": 120.92,
+        "vx": 0,
+        "vz": 6.99
+      },
+      "fps": 2,
+      "submitMs": 5.2,
+      "gpuState": "on"
+    },
+    {
+      "t": 20564,
+      "phase": "S",
+      "pose": {
+        "x": 0,
+        "z": 121.97,
+        "yaw": 3.14
+      },
+      "body": {
+        "x": 0,
+        "z": 121.97,
+        "vx": 0,
+        "vz": 6.99
+      },
+      "fps": 3,
+      "submitMs": 3.4,
+      "gpuState": "on"
+    }
+  ],
+  "pathM": 15.06,
+  "displacementM": 0,
+  "meanSpeedMps": 0.753,
+  "pathW": 7.06,
+  "pathS": 7.53,
+  "fpsMedian": 3,
+  "submitMsMedian": 4.5,
+  "raf": {
+    "n": 90,
+    "p50": 383.3,
+    "p95": 516.7,
+    "max": 616.7,
+    "over100msPct": 98.9,
+    "over500ms": 7
+  },
+  "probeErr": "CDP timeout: Runtime.evaluate (page wedged? dialog open? renderer stuck?)",
+  "picDiffs": [
+    {
+      "atMs": 6083,
+      "vsPrev": 0.192,
+      "vsFirst": 0.192
+    },
+    {
+      "atMs": 11005,
+      "vsPrev": 0.044,
+      "vsFirst": 0.193
+    },
+    {
+      "atMs": 15693,
+      "vsPrev": 0.057,
+      "vsFirst": 0.193
+    },
+    {
+      "atMs": 20564,
+      "vsPrev": 0.149,
+      "vsFirst": 0.105
+    },
+    {
+      "atMs": 20000,
+      "vsPrev": 0.029,
+      "vsFirst": 0.106
+    }
+  ],
+  "exceptions": [],
+  "exceptionCount": 0
+}

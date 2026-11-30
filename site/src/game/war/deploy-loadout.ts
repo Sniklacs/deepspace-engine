@@ -28,6 +28,21 @@ import {
 } from "./troops";
 import type { BattleSide, ManeuverVector } from "./war-types";
 import { troopReverb } from "../formations";
+import { placedUnitsFromPlan } from "../formation-entry";
+import { stampDreamSquads } from "./dream-squad";
+import {
+  bookHasComposition,
+  bookSquadNames,
+  clampBookToRoster,
+  squadOf,
+  SQUAD_VECTORS,
+  type SquadBook,
+} from "./squads";
+import { barracksDreamReady } from "./barracks-hero";
+import type { GameState } from "../types";
+import { aegisReverbFactor, cohortRank, drawRanked, rankPoolFor } from "./troop-xp";
+import { WOUNDED_ENTRY_HEALTH01, cohortWounded } from "./wounds";
+import { rankFactor } from "./troop-ranks";
 import {
   clampWorldX,
   clampWorldY,
@@ -40,6 +55,7 @@ import {
   WORLD_CY,
   WORLD_H,
   mulberry32,
+  SCENE_TURRET_DEFENDER_KINDS,
   type SceneBattle,
   type SceneTurret,
   type SceneUnit,
@@ -54,6 +70,14 @@ export interface DeploymentPick {
   type: TroopType;
   tier: TroopTier;
   count: number;
+  /** XP ladder level these troops hold (troop-ranks.ts), when a record
+   *  carries one. Absent resolves to the first rung. Scene builders
+   *  stamp the roster's real cohort ranks (troop-xp.ts); Dream Squad
+   *  detection reads this. */
+  rank?: number;
+  /** How many of this pick's count are WOUNDED (war/wounds.ts) — they
+   *  stage at WOUNDED_ENTRY_HEALTH01, the rest at full health. */
+  wounded?: number;
 }
 
 /** Tier-weighted battle power of a pick list: the number the war layer
@@ -86,6 +110,11 @@ export interface PlacedUnit {
   tier: TroopTier;
   vector: ManeuverVector;
   enterAtS: number;
+  /** XP ladder level (see DeploymentPick.rank). */
+  rank?: number;
+  /** Entry health (war/wounds.ts): wounded troops stage hurt.
+   *  Absent = full health. */
+  hp01?: number;
   /** Refused-flank layout: this unit stages deep, pulled back off the line. */
   deep?: boolean;
   /** On-call reserve: waits for the raid leader's commit when driving
@@ -102,17 +131,21 @@ function assignVectors(picks: DeploymentPick[]): PlacedUnit[] {
     list.push(p);
     byType.set(p.type, list);
   }
-  const expand = (type: TroopType): { tier: TroopTier }[] => {
-    const out: { tier: TroopTier }[] = [];
+  const expand = (type: TroopType): { tier: TroopTier; rank?: number; hp01?: number }[] => {
+    const out: { tier: TroopTier; rank?: number; hp01?: number }[] = [];
     for (const p of byType.get(type) ?? []) {
-      for (let i = 0; i < p.count; i++) out.push({ tier: p.tier });
+      const wounded = Math.max(0, Math.min(Math.trunc(p.wounded ?? 0) || 0, p.count));
+      for (let i = 0; i < p.count; i++) {
+        // Whole members first; the wounded ride at the back of the pick.
+        out.push({ tier: p.tier, rank: p.rank, hp01: i >= p.count - wounded ? WOUNDED_ENTRY_HEALTH01 : 1 });
+      }
     }
     return out;
   };
 
   // Walk each type's units in order.
-  const units: { type: TroopType; tier: TroopTier }[] = [];
-  for (const t of TROOP_TYPES) units.push(...expand(t).map((u) => ({ type: t, tier: u.tier })));
+  const units: { type: TroopType; tier: TroopTier; rank?: number; hp01?: number }[] = [];
+  for (const t of TROOP_TYPES) units.push(...expand(t).map((u) => ({ type: t, tier: u.tier, rank: u.rank, hp01: u.hp01 })));
 
   // Partition: reserve = every 5th bulwark/reaver (20%), rest by doctrine.
   const field: typeof units = [];
@@ -155,6 +188,7 @@ export function stageUnits(
   side: BattleSide,
   seed: number,
   squadFor: (v: ManeuverVector) => string,
+  nameFor?: (v: ManeuverVector) => string | undefined,
 ): SceneUnit[] {
   const rnd = mulberry32(seed);
   const dir = side === "attacker" ? 1 : -1; // +1 south (attacker), −1 north (defender)
@@ -174,12 +208,14 @@ export function stageUnits(
       tier: p.tier,
       vector: p.vector,
       squadId: squadFor(p.vector),
+      squadName: nameFor?.(p.vector),
+      rank: p.rank,
       onCall: p.onCall === true ? true : undefined,
       x: clampWorldX(laneJitter()),
       y: Math.max(0.04, Math.min(WORLD_H - 0.04, backY + (rnd() - 0.5) * 0.06)),
       tx: clampWorldX(laneJitter()),
       ty: clampWorldY(fightY),
-      hp01: 1,
+      hp01: p.hp01 ?? 1,
       state: "staging" as const,
       enterAtS: p.enterAtS,
     };
@@ -382,6 +418,8 @@ function buildTurrets(seed: number): SceneTurret[] {
   const rnd = mulberry32(seed ^ 0x9e37);
   const turrets: SceneTurret[] = [];
   // Defender guns hold the north half; the attacker's gun supports from the south.
+  // Kinds ride by doctrine slot (turret skins, Oct 31 2026) — assigned by
+  // index, consuming no extra rnd() draws, so positions stay identical.
   for (let i = 0; i < 4; i++) {
     const defender = i < 3;
     turrets.push({
@@ -391,6 +429,7 @@ function buildTurrets(seed: number): SceneTurret[] {
       y: defender ? 0.5 + (rnd() - 0.5) * 0.08 : 1.0 + (rnd() - 0.5) * 0.08,
       aim: defender ? Math.PI / 2 : -Math.PI / 2, // south at the attacker / north at the defense
       hp01: 1,
+      kind: defender ? SCENE_TURRET_DEFENDER_KINDS[i] : "plasma-lance",
     });
   }
   return turrets;
@@ -405,6 +444,16 @@ export interface DeployOptions {
   seed?: number;
   /** How hard a fight Hans wants — default G3, the fair fight. */
   grade?: ChorusGrade;
+  /** Standing squads' custom names by battle squad id ("A0".."A4") —
+   *  stamped onto the attacker's units so the roster and the voice
+   *  parser address each squad by its own name (squads.ts). */
+  squadNames?: Record<string, string>;
+  /** GT2 Piece 1: the formation's SAVED PLAN (formations.ts). When
+   *  present, staging follows the plan — roles + entry timers + travel
+   *  (formation-entry.ts placedUnitsFromPlan) — instead of doctrine
+   *  defaults. This is how a player launches WITH the arrangement they
+   *  built in the Open Formation Builder. */
+  plan?: import("../formations").FormationPlan | null;
 }
 
 /** The deterministic layout seed for a pick list (shared by builder + preview). */
@@ -415,11 +464,25 @@ export function deploySeedFor(picks: DeploymentPick[]): number {
 /**
  * Honest reverb of a built force on the game's reverb scale (same scale as
  * troopReverb — the number the war layer prices forces at, tier-weighted).
+ * HALOS FEED REVERB (design/troop-experience.md §2): an item carrying a
+ * rank weighs the canonical rankFactor on top — an Elite member's reverb
+ * runs ×1.2, the top rung's ×1.4. Rankless items (the Chorus garrison)
+ * weigh exactly what they weighed before the ladder.
+ * THE WARMONGER BONUS (owner Oct 22 2026): the top rung's Shield of
+ * Aegis is a shield pool twice the man's own hit points (total soak 3×),
+ * and reverb reads survivability through health — so a Warmonger's
+ * contribution counts his whole soak (aegisReverbFactor ×3, troop-xp.ts).
  */
-export function forceReverb(items: { type: TroopType; tier: TroopTier; count: number }[]): number {
+export function forceReverb(items: { type: TroopType; tier: TroopTier; count: number; rank?: number }[]): number {
   return Math.round(
     items.reduce(
-      (s, i) => s + Math.max(0, Math.trunc(i.count)) * troopReverb(i.type, 1) * tierPowerMult(i.tier),
+      (s, i) =>
+        s +
+        Math.max(0, Math.trunc(i.count)) *
+          troopReverb(i.type, 1) *
+          tierPowerMult(i.tier) *
+          rankFactor(i.rank ?? 0) *
+          aegisReverbFactor(i.rank ?? 0),
       0,
     ),
   );
@@ -464,9 +527,12 @@ export function buildSceneFromPlaced(
   const { placed: enemyPlaced } = buildChorusLineup(playerPower, seed, grade);
 
   const units = [
-    ...stageUnits(playerPlaced, "attacker", seed, (v) => `A${VECTOR_PLAYER[v]}`),
+    ...stageUnits(playerPlaced, "attacker", seed, (v) => `A${VECTOR_PLAYER[v]}`, (v) => opts.squadNames?.[`A${VECTOR_PLAYER[v]}`]),
     ...stageUnits(enemyPlaced, "defender", seed ^ 0x2b, () => "D"),
   ];
+  // DREAM SQUAD (owner Oct 22 2026): an all-Elite squad is stamped at
+  // construction; the scene sim's stat points read the flag.
+  stampDreamSquads(units);
 
   return {
     id: `player-deploy-${opts.nowMs}`,
@@ -497,8 +563,96 @@ export function buildPlayerScene(rawPicks: DeploymentPick[], opts: DeployOptions
 
   const seed = opts.seed ?? deploySeedFor(picks);
   const grade = opts.grade ?? DEFAULT_CHORUS_GRADE;
-  const playerPlaced = assignVectors(picks);
+  const playerPlaced = opts.plan ? placedUnitsFromPlan(opts.plan, picks) : assignVectors(picks);
   return buildSceneFromPlaced(playerPlaced, total, seed, grade, opts);
+}
+
+/** Entry clock for an explicitly assigned squad member — the same
+ *  clocks the doctrine fields: heavies and the main body at T+30, the
+ *  flanks a breath later, siege at its pre-sighted T+300, the reserve
+ *  held to T+240. */
+function squadEntryAtS(vector: ManeuverVector, type: TroopType): number {
+  if (vector === "RESERVE") return 240;
+  if (vector === "REAR") return type === "thunder" ? 300 : 40;
+  if (vector === "FLANK_LEFT") return 34;
+  if (vector === "FLANK_RIGHT") return 38;
+  return 30;
+}
+
+/**
+ * Build a bloodless practice battle from the player's STANDING SQUADS
+ * (squads.ts, owner Oct 22 2026). Squads with an assigned composition
+ * field exactly those troops on their own vector; squads left on
+ * doctrine auto-fill field nothing extra here — the assigned squads ARE
+ * the force (an empty book falls back to the whole roster under
+ * doctrine, so the button always fields the player's real army).
+ * Custom names ride into the scene. Pure — the roster is never touched.
+ */
+export function buildSquadBookScene(
+  book: SquadBook,
+  roster: TroopRoster,
+  opts: DeployOptions,
+  state?: GameState,
+): SceneBattle {
+  const names = bookSquadNames(book);
+  const withNames: DeployOptions = { ...opts, squadNames: { ...names, ...(opts.squadNames ?? {}) } };
+  let scene: SceneBattle;
+  if (!bookHasComposition(book)) {
+    // Doctrine path: picks ride per-cohort, so each cohort's earned
+    // rank stamps straight onto its soldiers (troop-xp.ts).
+    const allPicks: DeploymentPick[] = roster.cohorts
+      .filter((c) => c.count > 0)
+      .map((c) => ({ type: c.type, tier: c.tier, count: c.count, rank: cohortRank(c), wounded: cohortWounded(c) }));
+    scene = buildPlayerScene(allPicks, withNames);
+  } else {
+    const clamped = clampBookToRoster(book, roster);
+    const placed: PlacedUnit[] = [];
+    // Assigned compositions resolve against the roster's REAL ranked
+    // members — best first, jointly across all five buses from one
+    // pool, so the soldiers who deploy are the soldiers the book's
+    // Dream gate judged (squads.ts dreamGateForSquadLive draws the
+    // same way) and no soldier rides two buses.
+    const pool = rankPoolFor(roster);
+    for (const vector of SQUAD_VECTORS) {
+      for (const p of squadOf(clamped, vector).picks) {
+        for (const g of drawRanked(pool, p.type, p.tier, p.count)) {
+          for (let i = 0; i < g.count; i++) {
+            placed.push({ type: g.type, tier: g.tier, rank: g.rank, hp01: g.entryHp01, vector, enterAtS: squadEntryAtS(vector, g.type) });
+          }
+        }
+      }
+    }
+    const total = placed.length;
+    const flatPicks = SQUAD_VECTORS.flatMap((v) => squadOf(clamped, v).picks);
+    const seed = opts.seed ?? deploySeedFor(flatPicks);
+    const grade = opts.grade ?? DEFAULT_CHORUS_GRADE;
+    scene = buildSceneFromPlaced(placed, total, seed, grade, withNames);
+  }
+  // The Barracks-hero half of the Dream gate v2 (owner revision,
+  // Oct 22 2026) applies to standing-squad deploys: ranks alone stamped
+  // the flag in buildSceneFromPlaced; an all-Elite squad fields as a
+  // Dream Squad only while the Barracks hero's training experience
+  // meets the bar — he is the one who puts Dream Squads together.
+  if (state) applyBarracksDreamGate(scene, state);
+  return scene;
+}
+
+/**
+ * Clear the Dream flag on every attacker squad while the Barracks
+ * hero is not Dream-ready (barracks-hero.ts) — no seasoned trainer,
+ * no Dream Squads, on any bus. Rank-only paths (War Room formations,
+ * the demo) never call this — the gate belongs to the standing
+ * squads, whose book the Barracks hero trains. Pure mutation of the
+ * built scene's units.
+ */
+export function applyBarracksDreamGate(
+  scene: SceneBattle,
+  state: GameState,
+): void {
+  if (barracksDreamReady(state)) return;
+  for (const u of scene.units) {
+    if (u.side === "attacker" && u.dream) delete u.dream;
+  }
 }
 
 /** Doctrine hint for the picker: siege without escort walks alone. */

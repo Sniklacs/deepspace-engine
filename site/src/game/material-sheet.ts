@@ -67,3 +67,33 @@ export function closeMaterialSheet(): void {
   current = null;
   emit();
 }
+
+/* ---- territory material breakdown (owner 2026-10-24) -------------------
+ * The stash's Territory materials figure is an AGGREGATE over one material
+ * per race (`resources.mats: Record<RaceId, number>`). The owner asked for
+ * the sub-stack under that row — "what materials we've collected and how
+ * many of them" — so the parts and the total must come from ONE derivation:
+ * the row's folded figure is `territoryMaterialTotal`, its unfolded list is
+ * `territoryMaterialRows`, and the two can never disagree. Every race in
+ * RACES appears exactly once, in canon order; a race whose material was
+ * never collected reads an honest 0. */
+
+import { RACES } from "./races";
+import type { Race, RaceId } from "./types";
+
+export interface TerritoryMaterialRow {
+  race: Race;
+  count: number;
+}
+
+export function territoryMaterialRows(
+  mats: Partial<Record<RaceId, number>> | null | undefined,
+): TerritoryMaterialRow[] {
+  return RACES.map((race) => ({ race, count: Math.max(0, Math.floor(mats?.[race.id] ?? 0)) }));
+}
+
+export function territoryMaterialTotal(
+  mats: Partial<Record<RaceId, number>> | null | undefined,
+): number {
+  return territoryMaterialRows(mats).reduce((sum, row) => sum + row.count, 0);
+}

@@ -12,6 +12,7 @@
 // unread badge in the header and read them in the mailbox view.
 import type { GameState } from "./types";
 import type { Tab } from "./nav-slots";
+import type { MailBattleReport } from "./battle-report-mail";
 
 /** Where a mail message came from. */
 export type MailCategory =
@@ -20,7 +21,8 @@ export type MailCategory =
   | "alliance" // war-band activity: joins, leaves, help, rallies
   | "update" // patch notes — what shipped
   | "supply" // sub colony supply upkeep
-  | "battle"; // battle reports
+  | "battle" // battle reports
+  | "expedition"; // expedition reports (Nov 24 2026 — a finished run's report, attrition included)
 
 /** Who sent it. */
 export type MailFrom = "system" | "alliance" | "player";
@@ -37,10 +39,23 @@ export interface MailMessage {
   /** Epoch ms when sent. */
   sentAt: number;
   read: boolean;
+  /** Saved (owner ruling, Nov 23 2026 — the Bulge Room mail law):
+   *  a saved message NEVER purges when the cap bites. Absent on old
+   *  messages = unsaved. Set via setMailSaved(). */
+  saved?: boolean;
+  /** Structured battle report (category "battle") — the Bulge face's
+   *  data, built from the game's filed records by
+   *  game/battle-report-mail.ts. Absent on plain-text mail. */
+  report?: MailBattleReport;
   /** Deep-link shortcut (owner 2026-10-04): a "Go to" button on the message
    *  that jumps straight to the page the mail is about. Absent on old
    *  messages — no button renders. */
   goTo?: MailGoTo;
+  /** COMPENSATION (owner Nov 26 2026): the claimable package this
+   *  letter carries (war/compensation.ts). The mail face renders the
+   *  claim door while the package stands unclaimed. Absent on every
+   *  other letter — no door renders. */
+  compensationPackageId?: string;
 }
 
 /** Where a mail's "Go to" button takes you. */
@@ -60,11 +75,36 @@ function newId(now: number): string {
 
 /** Lazily ensure the mailbox array exists (migration-safe for old saves). */
 export function ensureMailbox(state: GameState): MailMessage[] {
-  if (!state.mailbox) state.mailbox = [];
+  // A legacy box stored off-array (a map from an older build) is
+  // unreadable as a box: sendMail's unshift threw on it inside
+  // advance (the Daily Rite's day-turn delivery) and killed the read
+  // (timer re-hunt, Nov 23 2026). An unreadable box starts empty.
+  if (!Array.isArray(state.mailbox)) state.mailbox = [];
   return state.mailbox;
 }
 
-/** Append a message. Newest first. Caps at MAILBOX_CAP. */
+/**
+ * Enforce the cap the ruled way (Nov 23 2026): at most MAILBOX_CAP
+ * messages, purging the OLDEST UNSAVED first. Saved messages never
+ * purge — if every message in an over-cap box is saved, the box
+ * stands over the cap rather than break that law (the mail face
+ * shows the honest count, "N of 100").
+ */
+export function purgeMailbox(box: MailMessage[]): void {
+  while (box.length > MAILBOX_CAP) {
+    let idx = -1;
+    for (let i = box.length - 1; i >= 0; i--) {
+      if (!box[i].saved) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx < 0) return; // all saved — saved never purge
+    box.splice(idx, 1);
+  }
+}
+
+/** Append a message. Newest first. Caps at MAILBOX_CAP (saved-exempt). */
 export function sendMail(
   state: GameState,
   msg: {
@@ -76,6 +116,10 @@ export function sendMail(
     sentAt?: number;
     /** Deep-link shortcut rendered as a "Go to" button (owner 2026-10-04). */
     goTo?: MailGoTo;
+    /** Structured battle report for the Bulge face (battle mail). */
+    report?: MailBattleReport;
+    /** Compensation package this letter carries (war/compensation.ts). */
+    compensationPackageId?: string;
   },
 ): MailMessage {
   const box = ensureMailbox(state);
@@ -90,9 +134,11 @@ export function sendMail(
     sentAt: now,
     read: false,
     ...(msg.goTo ? { goTo: { tab: msg.goTo.tab, label: msg.goTo.label } } : {}),
+    ...(msg.report ? { report: msg.report } : {}),
+    ...(msg.compensationPackageId ? { compensationPackageId: msg.compensationPackageId } : {}),
   };
   box.unshift(m);
-  if (box.length > MAILBOX_CAP) box.length = MAILBOX_CAP;
+  purgeMailbox(box);
   return m;
 }
 
@@ -130,6 +176,17 @@ export function markAllRead(state: GameState): void {
 /** Number of unread messages. */
 export function unreadCount(state: GameState): number {
   return ensureMailbox(state).filter((m) => !m.read).length;
+}
+
+/** Mark a message saved / unsaved. A saved message never purges
+ *  (see purgeMailbox). Returns true if found. */
+export function setMailSaved(state: GameState, id: string, saved: boolean): boolean {
+  const box = ensureMailbox(state);
+  const m = box.find((x) => x.id === id);
+  if (!m) return false;
+  if (saved) m.saved = true;
+  else delete m.saved;
+  return true;
 }
 
 /** Delete a message (player cleanup). Returns true if removed. */

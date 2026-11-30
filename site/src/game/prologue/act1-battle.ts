@@ -39,6 +39,7 @@
 import type { GameState } from "../types";
 import { WEAPON_TYPES } from "../armory";
 import { heroLevel } from "../hero-xp";
+import { effectiveHeroAttributes } from "../kill-ranks";
 import { HERO_BY_ID } from "../heroes-data";
 import type { HeroUnit } from "../hero-xp";
 import type { PrologueHeroRecord } from "./prologue-state";
@@ -147,16 +148,20 @@ export function chorusCell(hero: BattleHeroSnapshot, strength?: number): BattleH
  *  `values` into the flat numbers the formula reads. */
 export function snapshotHero(hero: HeroUnit & { fate?: unknown }): BattleHeroSnapshot {
   const def = HERO_BY_ID[hero.id];
+  // KILL RANKS (§4.1): the snapshot carries the hero's EFFECTIVE
+  // attributes — base + the permanent +2.5%-per-rank soul-growth bonus
+  // (kill-ranks.ts). A hero with no ranks flattens exactly as before.
+  const attrs = effectiveHeroAttributes(hero);
   return {
     id: hero.id,
     name: hero.name,
     role: hero.role,
     level: heroLevel(hero),
     attributes: {
-      power: hero.attributes.power,
-      guard: hero.attributes.guard,
-      craft: hero.attributes.craft,
-      presence: hero.attributes.presence,
+      power: attrs.power,
+      guard: attrs.guard,
+      craft: attrs.craft,
+      presence: attrs.presence,
     },
     specialization: hero.specialization,
     skills: (def?.skills ?? []).map((s) => ({
@@ -166,6 +171,7 @@ export function snapshotHero(hero: HeroUnit & { fate?: unknown }): BattleHeroSna
       guardPenalty: s.values?.guardPenalty,
       damageReduction: s.values?.damageReduction,
       scoring: s.values?.scoring,
+      costReduction: s.values?.costReduction,
     })),
   };
 }

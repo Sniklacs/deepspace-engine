@@ -26,6 +26,7 @@ import {
   subColonyTroopCount,
   subColonyUpkeepPerDay,
 } from "./subcolonies";
+import { ensureBuildingTiers } from "./building-tiers";
 import { colonyKey, emptyWorldMap, type KnownColony } from "./worldmap";
 import { WORLD_CONFIG_PUBLIC } from "./world-config";
 import type { GameState } from "./types";
@@ -338,6 +339,10 @@ describe("helpers", () => {
 
   test("mySubColonies + upkeep", () => {
     const s = testState();
+    // BUILDING TIERS (design/building-tiers.md §4): a Tier 1 Cradle
+    // holds ONE sub colony — this colony's Cradle stands at Tier 2,
+    // so both claims below are inside its cap.
+    ensureBuildingTiers(s).tiers.cradle = 2;
     const k1 = addHusk(s, "husk-1");
     const k2 = addHusk(s, "husk-2");
     claimHusk(s, k1, NOW);

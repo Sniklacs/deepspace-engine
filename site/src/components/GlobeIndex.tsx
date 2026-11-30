@@ -34,18 +34,44 @@ export default function GlobeIndex({
   markers,
   onPick,
   onPickCoords,
+  onOpenWarRoom,
+  onOpenTradingPost,
   onClose,
+  query: queryProp,
+  onQueryChange,
 }: {
   markers: GlobeMarker[];
   /** Fly to a marker and open its sheet. */
   onPick: (marker: GlobeMarker) => void;
   /** Fly to raw coordinates (from the search box's coordinate read). */
   onPickCoords: (lat: number, lon: number) => void;
+  /** A DOOR, not a place (owner's locked room, Oct 24 2026): the War
+   *  Room has no lat/lon — it is a room, reached through the Arena
+   *  host. When the search names it, this row stands in the index
+   *  like the coordinates row does: type "war room", get the link
+   *  straight to it (the Search Law). Absent → no row. */
+  onOpenWarRoom?: () => void;
+  /** A DOOR, not a place, like the War Room: the Trading Post is a page,
+   *  not a point on the globe. When the search names it ("trading",
+   *  "market", "sell"…), this row stands in the index and the tap goes
+   *  straight to the Post (the Search Law). Absent → no row. */
+  onOpenTradingPost?: () => void;
   onClose: () => void;
+  /** Controlled search query — the globe's own search bar shares it, so
+   *  typing on the globe filters this panel (and vice versa). */
+  query?: string;
+  onQueryChange?: (q: string) => void;
 }) {
   const t = useT();
-  const [query, setQuery] = useState("");
+  const [innerQuery, setInnerQuery] = useState("");
+  const query = queryProp ?? innerQuery;
+  const setQuery = onQueryChange ?? setInnerQuery;
   const coordHit = useMemo(() => parseCoordsInput(query), [query]);
+  // The War Room row stands when the search names the room ("war",
+  // "war room", "warroom") — deliberately loose: a player hunting the
+  // room should not have to spell it exactly.
+  const warRoomHit = Boolean(onOpenWarRoom) && /war/.test(query.trim().toLowerCase());
+  const postHit = Boolean(onOpenTradingPost) && /trad|market|shop|sell|buy/.test(query.trim().toLowerCase());
   const groups = useMemo(() => {
     const all = globeIndexGroups(markers);
     const q = query.trim().toLowerCase();
@@ -68,7 +94,7 @@ export default function GlobeIndex({
     <div
       role="dialog"
       aria-label={t("worldglobe.index.title", "Everything on the globe")}
-      className="absolute right-2 top-[5.75rem] z-30 flex max-h-[72%] w-80 max-w-[86vw] flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0a0d18]/95 shadow-2xl backdrop-blur-md"
+      className="absolute right-2 top-[7rem] z-30 flex max-h-[72%] w-80 max-w-[86vw] flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0a0d18]/95 shadow-2xl backdrop-blur-md"
       data-testid="globe-index"
     >
       <div className="flex items-center gap-2 border-b border-white/10 px-3 py-2">
@@ -107,9 +133,37 @@ export default function GlobeIndex({
             <span aria-hidden>→</span>
           </button>
         )}
+        {warRoomHit && onOpenWarRoom && (
+          <button
+            type="button"
+            onClick={() => { sound.click(); onOpenWarRoom(); }}
+            className="mt-2 flex min-h-[44px] w-full items-center gap-2 rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-left text-sm font-semibold text-amber-200 hover:bg-amber-400/20"
+            data-testid="globe-index-war-room-row"
+          >
+            <span aria-hidden>🛡️</span>
+            <span className="flex-1">
+              {t("worldglobe.index.warRoomRow", "War Room — formations, the Playbook, the Wall")}
+            </span>
+            <span aria-hidden>→</span>
+          </button>
+        )}
+        {postHit && onOpenTradingPost && (
+          <button
+            type="button"
+            onClick={() => { sound.click(); onOpenTradingPost(); }}
+            className="mt-2 flex min-h-[44px] w-full items-center gap-2 rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-left text-sm font-semibold text-amber-200 hover:bg-amber-400/20"
+            data-testid="globe-index-trading-post-row"
+          >
+            <span aria-hidden>🛒</span>
+            <span className="flex-1">
+              {t("market.title", "The Trading Post")}
+            </span>
+            <span aria-hidden>→</span>
+          </button>
+        )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
-        {total === 0 && (
+        {total === 0 && !warRoomHit && !postHit && (
           <p className="px-2 py-3 text-[13px] text-gray-400">
             {t("worldglobe.index.empty", "Nothing on the globe matches that.")}
           </p>

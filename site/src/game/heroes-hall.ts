@@ -31,6 +31,7 @@ import {
   type HeroDef,
 } from "./heroes-data";
 import { HERO_XP_SOURCES, type HeroUnit } from "./hero-xp";
+import { killRankBonusPct, killRankCount } from "./kill-ranks";
 import {
   DAILY_XP_CAP,
   LEVEL_XP,
@@ -115,6 +116,11 @@ export interface HeroHallEntry {
   earned: boolean;
   tier: DeedTier;
   paths: HeroEarnPaths;
+  /** KILL RANKS (§4.1): ranks this hero has earned downing enemy player
+   *  heroes on the beachhead, and the permanent attribute bonus they
+   *  carry (+2.5% per rank, no cap). 0 for an unwon hero. */
+  killRanks: number;
+  killRankBonusPct: number;
 }
 
 export function buildHeroRoster(
@@ -129,6 +135,8 @@ export function buildHeroRoster(
       earned: unit !== null,
       tier: heroSignatureTier(def),
       paths: heroEarnPaths(def),
+      killRanks: unit ? killRankCount(unit) : 0,
+      killRankBonusPct: unit ? killRankBonusPct(unit) : 0,
     };
   });
   // An earned unit with no catalog def (a future wave landing ahead of its
@@ -155,6 +163,8 @@ export function buildHeroRoster(
       earned: true,
       tier: heroSignatureTier(def),
       paths: heroEarnPaths(def),
+      killRanks: killRankCount(unit),
+      killRankBonusPct: killRankBonusPct(unit),
     });
   }
   return entries;

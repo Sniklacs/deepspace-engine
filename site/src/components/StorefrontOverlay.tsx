@@ -37,6 +37,7 @@ import { SplitValue } from "./i18n/SplitValue";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { createPressGate, receiptHeadline, receiptTotalsLine, spendReceipt } from "../game/click-law";
+import { isCheckoutTimeout, withCheckoutTimeout } from "../game/checkout-timeout";
 import { playAction } from "../game/audio/action-sounds";
 import { sound } from "../game/sound";
 import {
@@ -44,27 +45,57 @@ import {
   HEAD_START_PACKS,
   VOTIVE_PACKS,
   TIME_TOKEN_PACKS,
+  TIME_TOKEN_BUNDLES,
+  timeTokenBundleSeparateUsd,
   PREMIUM_PASS_PRICE_VOTIVES,
   PURCHASABLE_COSMETICS,
   DEED_COSMETICS,
+  COSMETICS,
+  SEASON_COSMETICS,
   SEASON_TIERS,
   tierFromXp,
   type PackGrant,
   type HeadStartPackDef,
   type VotivePackDef,
   type TimeTokenPackDef,
+  type TimeTokenBundleDef,
 } from "../game/monetization";
 import { isSellable } from "../game/payments/xsolla-catalog";
-import { purchasePremiumPassFn, purchaseStoreOfferFn, purchaseWithVotivesFn, xsollaCheckoutFn } from "../game/api";
+import { applyXpPackFn, equipCosmeticFn, purchasePremiumPassFn, purchaseStoreOfferFn, purchaseWithVotivesFn, unequipCosmeticFn, xsollaCheckoutFn } from "../game/api";
+import { COSMETIC_ART } from "../game/cosmetic-art";
 import {
   EXTRACTION_CONTRACT,
+  EXTRACTION_DEAL_HELD_NOTE,
+  EXTRACTION_DEAL_ON_SALE,
   RECOVERY_EXPEDITE,
+  FIELD_KIT_HELD_NOTE,
+  FIELD_KIT_ON_SALE,
+  TURRET_PACKS_HELD_NOTE,
+  TURRET_PACKS_ON_SALE,
   WAR_BUNDLES,
+  XP_PACKS,
+  XP_PACK_BY_ID,
+  HERO_XP_ROAD_TOTAL,
+  HERO_XP_FULL_ROAD_USD,
+  TURRET_PACK_STORE_ITEMS,
+  TURRET_PACK_STORE_BY_ID,
+  MEDPACK_STORE_ITEM,
+  MEDPACK_STRONG_STORE_ITEM,
+  FIELD_KIT,
+  fieldKitSeparateVotives,
   bundleSeparateVotives,
   dailySpecials,
+  featuredSpecial,
+  FEATURED_WEEK_MS,
   type DailySpecialOffer,
+  type FeaturedSpecialOffer,
   type WarBundleDef,
+  type XpPackDef,
+  type TurretPackStoreItem,
 } from "../game/store-offers";
+import { TURRET_BUILD_MINUTES } from "../game/turret-packs";
+import { turretPaintingUrl } from "../game/turret-art";
+import { heroLevel, type HeroUnit } from "../game/hero-xp";
 import { savePurchaseIntent, walletSignature } from "../game/payments/purchase-intent";
 import type { GameState, CosmeticSlot } from "../game/types";
 
@@ -95,6 +126,44 @@ const SLOT_ICON: Record<CosmeticSlot, IconName> = {
   sigilFrame: "star",
   palette: "palette",
 };
+
+/** Per-cosmetic shelf PICTURES (owner 2026-11-13: every cosmetic row
+ *  carries a picture and one plain line). The table itself now lives
+ *  in game/cosmetic-art.ts — the ONE seam every show surface reads
+ *  (skin-show build, Nov 15 2026): the shelf, the public face, the
+ *  Cradle facade, the arena showroom and the ground flags all dress
+ *  from the same pictures. An id with no art yet stands on its slot
+ *  icon rather than a faked picture. */
+
+/** The plain line's second half, per slot: where the piece shows, and
+ *  that it is looks-only. The catalogue keys are
+ *  `store.cosmetic.where.<slot>`; these literals are the English fallback
+ *  in the component's own convention. The blurb (what the piece IS) is
+ *  the first half, rendered from the cosmetic catalogue as before.
+ *  SKIN SHOW (Nov 15 2026): the lines now name the surfaces that
+ *  actually render the piece — the flagpole and whip antenna for
+ *  banners, the public face and arena showroom for garb (the ground
+ *  hero's painted skin cannot wear a coat overlay; that gap is named
+ *  in the build report, never papered over here). */
+const COSMETIC_WHERE: Record<CosmeticSlot, string> = {
+  cradleFacade: "Shows on your Cradle's outside, and on your colony's public face for visitors. Looks only — nothing in play changes.",
+  banner: "Flies on your home-ground flagpole and your buggy's whip antenna, and on your colony's public face. Looks only — nothing in play changes.",
+  vehicleTrim: "Shows on your vehicles in the field. Looks only — nothing in play changes.",
+  shrineMotif: "Shows at your shrine in the Cradle. Looks only — nothing in play changes.",
+  leaderGarb: "Your Leader wears it in the arena showroom, and it dresses your colony's public face. Looks only — nothing in play changes.",
+  sigilFrame: "Shows as the frame around your colony emblem. Looks only — nothing in play changes.",
+  palette: "Shows in the colours of your purchased skins. Looks only — nothing in play changes.",
+};
+
+/** A cosmetic row's face: its picture when the art table has one, the
+ *  slot icon until then. */
+function CosmeticFace({ id, slot }: { id: string; slot: CosmeticSlot }) {
+  const art = COSMETIC_ART[id];
+  if (art) {
+    return <img src={art} alt="" className="h-11 w-11 shrink-0 rounded border border-line object-cover" />;
+  }
+  return <Icon name={SLOT_ICON[slot]} size={20} className="shrink-0 text-text-3" />;
+}
 
 const PACK_GRANT_ICON: Record<string, IconName> = {
   supplies: "crate",
@@ -245,7 +314,8 @@ function PackCard({
           disabled={buying}
           aria-disabled={buying}
           data-testid={buying ? "store-buy-busy" : "store-buy"}
-          className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-md border border-line bg-surf-3 px-3 py-2 text-xs font-semibold text-text-1 disabled:opacity-70"
+          data-primary-action="buy"
+          className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md border border-line bg-surf-3 px-3 py-2 text-xs font-semibold text-text-1 disabled:opacity-70"
         >
           <Icon name="card" size={14} className="shrink-0 text-ember-soft" />
           {buying
@@ -320,7 +390,8 @@ function VotiveCard({
           disabled={buying}
           aria-disabled={buying}
           data-testid={buying ? "store-buy-busy" : "store-buy"}
-          className="shrink-0 rounded-md border border-line bg-surf-3 px-3 py-2 text-xs font-semibold text-text-1 disabled:opacity-70"
+          data-primary-action="buy"
+          className="flex min-h-[44px] shrink-0 items-center rounded-md border border-line bg-surf-3 px-3 text-xs font-semibold text-text-1 disabled:opacity-70"
         >
           {buying ? t("store.buyOpening", "Opening checkout…") : t("store.buy", "Buy")}
         </button>
@@ -343,6 +414,7 @@ function VotiveCard({
 const TOKEN_BLURBS: Record<string, string> = {
   "time-token-30m": "Thirty minutes off a single running timer.",
   "time-token-1h": "One hour off a single running timer.",
+  "time-token-2h": "Two hours off a single running timer.",
   "time-token-8h": "Eight hours off a single running timer — a working day, gone.",
   "time-token-12h": "Twelve hours off a single running timer.",
   "time-token-24h": "A full day off a single running timer.",
@@ -397,12 +469,151 @@ function TokenCard({
           disabled={buying}
           aria-disabled={buying}
           data-testid={buying ? "store-buy-busy" : "store-buy"}
-          className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-md border border-line bg-surf-3 px-3 py-2 text-xs font-semibold text-text-1 disabled:opacity-70"
+          data-primary-action="buy"
+          className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md border border-line bg-surf-3 px-3 py-2 text-xs font-semibold text-text-1 disabled:opacity-70"
         >
           <Icon name="card" size={14} className="shrink-0 text-ember-soft" />
           {buying
             ? t("store.buyOpening", "Opening checkout…")
             : (<>{t("store.buy", "Buy")} ·{" "}<Bdi dir="ltr" className="num">{"$" + formatUsd(pack.priceUsd)}</Bdi></>)}
+        </button>
+      ) : (
+        <button
+          type="button"
+          disabled
+          aria-disabled="true"
+          className="storef-disabled mt-2 flex w-full items-center justify-center gap-1.5 rounded-md border border-line bg-surf-3 px-3 py-2 text-xs font-medium text-text-2"
+        >
+          <Icon name="lock" size={14} className="shrink-0" />
+          {!storeOpen
+            ? t("store.ledgerOpens", "The ledger opens when the world is ready")
+            : !signedIn
+              ? t("store.signInToBuy", "Sign in to purchase")
+              : t("store.notForSale", "Not for sale yet")}
+        </button>
+      )}
+    </article>
+  );
+}
+
+/** A TURRET PACK card (store expansion, owner 2026-10-27) — one per kind,
+ *  bought with held Votives through the store-offers door. The turret's
+ *  name rides the canonical `beachhead.turret.<kind>` key; the blurb is
+ *  one shared line with the kind's name and build clock in it. The card
+ *  names the Defense Systems level that unlocks DEPLOYING the pack —
+ *  the gate itself lives in turret-packs.ts, at deployment, not here. */
+function TurretPackCard({
+  item,
+  held,
+  storeOpen,
+  signedIn,
+  busy,
+  onBuy,
+  saleHeld,
+}: {
+  item: TurretPackStoreItem;
+  held: number;
+  storeOpen: boolean;
+  signedIn: boolean;
+  busy: boolean;
+  onBuy: () => void;
+  /** held from sale (store pass 2026-11-22) — the buy door stays shut */
+  saleHeld?: boolean;
+}) {
+  const t = useT();
+  const lang = useLang();
+  const buyable = storeOpen && signedIn && !saleHeld;
+  const baseName = item.name.replace(/ Pack$/, "");
+  const kindName = t(`beachhead.turret.${item.kind}`, baseName);
+  const minutes = TURRET_BUILD_MINUTES[item.kind] ?? 0;
+  return (
+    <article className="rounded-lg border border-line bg-surf-2 p-3" data-testid={`store-turretpack-${item.kind}`}>
+      <div className="flex items-center gap-2.5">
+        <img src={turretPaintingUrl(item.kind)} alt={kindName} className="h-11 w-11 shrink-0 rounded border border-line object-cover" />
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-semibold text-text-1">
+            {kindName} · {t("store.turretPacks.packWord", "Pack")}
+          </div>
+          <div className="mt-0.5 text-[11px] leading-snug text-text-3">
+            {t("store.turretPacks.blurb", item.blurb, { name: kindName, minutes: formatNumber(lang, minutes) })}
+          </div>
+        </div>
+        <VotivePrice amount={item.priceVotives} />
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-text-3">
+        <span>{t("store.extraction.held", "Held: {n}", { n: formatNumber(lang, held) })}</span>
+        {item.unlockLevel ? (
+          <span>{t("store.turretPacks.unlock", "Deploys at Defense Systems {level}", { level: formatNumber(lang, item.unlockLevel) })}</span>
+        ) : null}
+      </div>
+      <OfferBuyButton
+        buyable={buyable}
+        storeOpen={storeOpen}
+        signedIn={signedIn}
+        busy={busy}
+        price={item.priceVotives}
+        onBuy={onBuy}
+      />
+    </article>
+  );
+}
+
+/** A TIME-TOKEN BUNDLE card (store expansion, owner 2026-10-27) — several
+ *  tokens, one Xsolla purchase, priced below the parts. Same shape and
+ *  gates as TokenCard. The bundle rows were DRAFT until the owner struck
+ *  the prices (2026-11-24) and ordered them live (2026-11-25); if a row
+ *  is ever held again (`enabled: false`) the card falls back to the
+ *  honest "Not for sale yet" button. */
+function TokenBundleCard({
+  bundle,
+  storeOpen,
+  signedIn,
+  onBuy,
+  buying,
+}: {
+  bundle: TimeTokenBundleDef;
+  storeOpen: boolean;
+  signedIn: boolean;
+  onBuy: (skuId: string) => void;
+  buying: boolean;
+}) {
+  const t = useT();
+  const buyable = storeOpen && signedIn && isSellable(bundle.id);
+  const contents = Object.entries(bundle.contents)
+    .map(([sizeId, count]) => `${count ?? 0}× ${TIME_TOKEN_PACKS.find((p) => p.sizeId === sizeId)?.name ?? sizeId}`)
+    .join(" · ");
+  const separate = timeTokenBundleSeparateUsd(bundle);
+  return (
+    <article className="rounded-lg border border-line bg-surf-2 p-3" data-testid={`store-tokenbundle-${bundle.id}`}>
+      <div className="flex items-center gap-2.5">
+        <Icon name="spark" size={24} className="shrink-0 text-ember-soft" />
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-semibold text-text-1">{t(`store.tokenBundle.${bundle.id}.name`, bundle.name)}</div>
+          <div className="mt-0.5 text-[11px] leading-snug text-text-3">
+            {t(`store.tokenBundle.${bundle.id}.contents`, contents)}
+          </div>
+        </div>
+        <span className="chip shrink-0 bg-surf-4 text-xs font-bold text-text-1">
+          <Bdi dir="ltr" className="num">{"$" + formatUsd(bundle.priceUsd)}</Bdi>
+        </span>
+      </div>
+      <div className="mt-2 text-[11px] text-text-3">
+        {t("store.tokenBundle.separate", "Bought separately: {usd}", { usd: "$" + formatUsd(separate) })}
+      </div>
+      {buyable ? (
+        <button
+          type="button"
+          onClick={() => { playAction("buy"); onBuy(bundle.id); }}
+          disabled={buying}
+          aria-disabled={buying}
+          data-testid={buying ? "store-buy-busy" : "store-buy"}
+          data-primary-action="buy"
+          className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md border border-line bg-surf-3 px-3 py-2 text-xs font-semibold text-text-1 disabled:opacity-70"
+        >
+          <Icon name="card" size={14} className="shrink-0 text-ember-soft" />
+          {buying
+            ? t("store.buyOpening", "Opening checkout…")
+            : (<>{t("store.buy", "Buy")} ·{" "}<Bdi dir="ltr" className="num">{"$" + formatUsd(bundle.priceUsd)}</Bdi></>)}
         </button>
       ) : (
         <button
@@ -452,14 +663,14 @@ function PurchaseReturnPanel({ view }: { view: PurchaseReturnView }) {
         <button
           type="button"
           onClick={view.onCheckAgain}
-          className="rounded-md border border-line bg-surf-3 px-3 py-1.5 text-xs font-semibold text-text-1"
+          className="flex min-h-[44px] items-center rounded-md border border-line bg-surf-3 px-3 text-xs font-semibold text-text-1"
         >
           {t("store.return.checkAgain", "Check again")}
         </button>
         <button
           type="button"
           onClick={view.onDismiss}
-          className="rounded-md border border-line bg-surf-3 px-3 py-1.5 text-xs font-medium text-text-2"
+          className="flex min-h-[44px] items-center rounded-md border border-line bg-surf-3 px-3 text-xs font-medium text-text-2"
         >
           {t("store.return.dismiss", "Dismiss")}
         </button>
@@ -618,7 +829,8 @@ function OfferBuyButton({
         disabled={busy}
         aria-disabled={busy}
         data-testid={busy ? "store-buy-busy" : "store-buy"}
-        className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-md border border-line bg-surf-3 px-3 py-2 text-xs font-semibold text-text-1 transition-transform active:scale-[0.98] active:brightness-90 disabled:opacity-70"
+        data-primary-action="buy"
+        className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md border border-line bg-surf-3 px-3 py-2 text-xs font-semibold text-text-1 transition-transform active:scale-[0.98] active:brightness-90 disabled:opacity-70"
       >
         <Icon name="coin" size={14} className={`shrink-0 text-ember-soft ${busy ? "animate-pulse" : ""}`} />
         {busy
@@ -700,6 +912,107 @@ function DailySpecialCard({
   );
 }
 
+/** THE FEATURED SPECIAL card (owner 2026-10-27) — the week's one deep
+ *  cut, at the TOP of the store: the item, its shelf price struck
+ *  through, the featured price, and the week's progress bar with the
+ *  time left before the special moves on. The rotation is the pure
+ *  weekly function in store-offers.ts; the server re-resolves it at
+ *  purchase time, so this card can never sell last week's price. */
+function FeaturedSpecialCard({
+  offer,
+  msLeft,
+  held,
+  storeOpen,
+  signedIn,
+  busy,
+  onBuy,
+}: {
+  offer: FeaturedSpecialOffer;
+  msLeft: number;
+  /** held count for the kinds that hold one (packs, medpacks, contracts) */
+  held?: number;
+  storeOpen: boolean;
+  signedIn: boolean;
+  busy: boolean;
+  onBuy: () => void;
+}) {
+  const t = useT();
+  const lang = useLang();
+  const buyable = storeOpen && signedIn;
+  const isTurret = offer.kind === "turretpack" && !!offer.turretKind;
+  const kindName = isTurret
+    ? t(`beachhead.turret.${offer.turretKind}`, offer.name.replace(/ Pack$/, ""))
+    : null;
+  const displayName = isTurret
+    ? `${kindName} · ${t("store.turretPacks.packWord", "Pack")}`
+    : t(`${offer.noteKeyBase}.name`, offer.name);
+  const minutes = isTurret ? (TURRET_BUILD_MINUTES[offer.turretKind ?? ""] ?? 0) : 0;
+  const blurb = isTurret
+    ? t("store.turretPacks.blurb", offer.blurb, { name: kindName ?? offer.name, minutes: formatNumber(lang, minutes) })
+    : t(`${offer.noteKeyBase}.blurb`, offer.blurb);
+  const pct = Math.min(100, Math.max(0, Math.round((1 - msLeft / FEATURED_WEEK_MS) * 100)));
+  return (
+    <article className="rounded-lg border border-ember bg-surf-2 p-3" data-testid="store-featured-special">
+      <div className="flex items-center gap-2.5">
+        {isTurret ? (
+          <img src={turretPaintingUrl(offer.turretKind ?? "")} alt={displayName} className="h-11 w-11 shrink-0 rounded border border-line object-cover" />
+        ) : (
+          <Icon name="star" size={24} className="shrink-0 text-ember-soft" />
+        )}
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-semibold text-text-1">{displayName}</div>
+          <div className="mt-0.5 text-[11px] leading-snug text-text-3">{blurb}</div>
+        </div>
+        <DiscountChip price={offer.priceVotives} separate={offer.listPriceVotives} />
+        <span className="shrink-0 text-xs text-text-3 line-through">
+          <Bdi dir="ltr" className="num">{formatNumber(lang, offer.listPriceVotives)}</Bdi>
+        </span>
+        <VotivePrice amount={offer.priceVotives} />
+      </div>
+      {offer.grants.length > 0 && (
+        <ul className="mt-2 space-y-1">
+          {offer.grants.map((g, i) => (
+            <OfferGrantLine key={i} g={g} noteKeyBase={offer.noteKeyBase} />
+          ))}
+        </ul>
+      )}
+      {held !== undefined && (
+        <div className="mt-2 text-[11px] text-text-3">
+          {t("store.extraction.held", "Held: {n}", { n: formatNumber(lang, held) })}
+        </div>
+      )}
+      {/* The week's clock — a progress bar, not a hurry: how much of the
+          featured week has run, and when the special moves on. */}
+      <div className="mt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-text-3">
+          <span>
+            {t("store.featured.movesIn", "The special moves on in {time}", { time: formatCountdown(msLeft) })}
+          </span>
+          <span>{t("store.featured.weekOf", "Week of {date}", { date: offer.weekKey })}</span>
+        </div>
+        <div
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={pct}
+          aria-label={t("store.featured.progressLabel", "Featured week progress")}
+          className="mt-1 h-1.5 overflow-hidden rounded bg-surf-4"
+        >
+          <div className="h-full bg-ember" style={{ width: `${pct}%` }} />
+        </div>
+      </div>
+      <OfferBuyButton
+        buyable={buyable}
+        storeOpen={storeOpen}
+        signedIn={signedIn}
+        busy={busy}
+        price={offer.priceVotives}
+        onBuy={onBuy}
+      />
+    </article>
+  );
+}
+
 function WarBundleCard({
   bundle,
   storeOpen,
@@ -768,21 +1081,27 @@ function ServiceItemCard({
   signedIn,
   busy,
   onBuy,
+  saleHeldNote,
 }: {
   itemId: string;
   name: string;
   blurb: string;
   price: number;
-  held: number;
+  /** Held count to show; omit for a bundle whose contents land as goods
+   *  (the Field Surgeon Kit) — there is no kit count to hold. */
+  held?: number;
   icon: IconName;
   storeOpen: boolean;
   signedIn: boolean;
   busy: boolean;
   onBuy: () => void;
+  /** set while the item is held from sale (store pass 2026-11-22): the
+   *  plain reason, shown on the card, and the buy door stays shut */
+  saleHeldNote?: string;
 }) {
   const t = useT();
   const lang = useLang();
-  const buyable = storeOpen && signedIn;
+  const buyable = storeOpen && signedIn && !saleHeldNote;
   return (
     <article className="rounded-lg border border-line bg-surf-2 p-3">
       <div className="flex items-center gap-2.5">
@@ -795,9 +1114,14 @@ function ServiceItemCard({
         </div>
         <VotivePrice amount={price} />
       </div>
-      <div className="mt-2 text-[11px] text-text-3">
-        {t("store.extraction.held", "Held: {n}", { n: formatNumber(lang, held) })}
-      </div>
+      {held !== undefined ? (
+        <div className="mt-2 text-[11px] text-text-3">
+          {t("store.extraction.held", "Held: {n}", { n: formatNumber(lang, held) })}
+        </div>
+      ) : null}
+      {saleHeldNote ? (
+        <p className="mt-2 rounded bg-surf-0 px-2 py-1.5 text-[11px] leading-snug text-ember-soft">{saleHeldNote}</p>
+      ) : null}
       <OfferBuyButton
         buyable={buyable}
         storeOpen={storeOpen}
@@ -806,6 +1130,147 @@ function ServiceItemCard({
         price={price}
         onBuy={onBuy}
       />
+    </article>
+  );
+}
+
+/**
+ * An EXPERIENCE PACK card (owner 2026-10-22) — the breakdown the owner
+ * ordered, on the card: how much experience, what share of the whole road,
+ * which size of the road it is, and what it compares to in earned play.
+ * When the player HOLDS packs, the card grows the apply half: pick one
+ * earned hero, read the Ledger line (gain, levels, held after), then apply
+ * — one pack burns, the experience lands through the server's seam, and
+ * the receipt names the new standing. Heroes are never sold here: with no
+ * earned hero the card says so in one line and offers nothing to buy a
+ * person with.
+ */
+function XpPackCard({
+  pack,
+  held,
+  heroes,
+  selectedHeroId,
+  onSelectHero,
+  storeOpen,
+  signedIn,
+  busy,
+  applying,
+  onBuy,
+  onApply,
+}: {
+  pack: XpPackDef;
+  held: number;
+  heroes: HeroUnit[];
+  selectedHeroId: string | null;
+  onSelectHero: (heroId: string) => void;
+  storeOpen: boolean;
+  signedIn: boolean;
+  busy: boolean;
+  applying: boolean;
+  onBuy: () => void;
+  onApply: () => void;
+}) {
+  const t = useT();
+  const lang = useLang();
+  const buyable = storeOpen && signedIn;
+  const hero = heroes.find((h) => h.id === selectedHeroId) ?? heroes[0] ?? null;
+  const heroXp = hero ? hero.xp : 0;
+  const heroMaxed = hero !== null && heroXp >= HERO_XP_ROAD_TOTAL;
+  const levelFrom = hero ? heroLevel(hero) : 1;
+  const levelTo = hero ? heroLevel({ ...hero, xp: heroXp + pack.xp }) : 1;
+  return (
+    <article className="rounded-lg border border-line bg-surf-2 p-3" data-testid={`store-xppack-${pack.id}`}>
+      <div className="flex items-center gap-2.5">
+        <Icon name="scroll" size={24} className="shrink-0 text-ember-soft" />
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-semibold text-text-1">{t(`store.xppack.${pack.id}.name`, pack.name)}</div>
+          <div className="mt-0.5 text-[11px] leading-snug text-text-3">
+            {t(`store.xppack.${pack.id}.blurb`, pack.blurb)}
+          </div>
+        </div>
+        <VotivePrice amount={pack.priceVotives} />
+      </div>
+      {/* The breakdown: experience, share of the road, the size it is. */}
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-text-2">
+        <span className="num font-semibold text-text-1">
+          {t("store.xp.xpLine", "+{n} experience · for one hero", { n: formatNumber(lang, pack.xp) })}
+        </span>
+        <span className="num">
+          {t("store.xp.shareLine", "{pct}% of the full road", { pct: formatNumber(lang, Math.round(pack.roadShare * 100)) })}
+        </span>
+        <span>{t("store.xp.usdLine", "the ${usd} size", { usd: pack.usdValue })}</span>
+      </div>
+      <div className="mt-2 rounded bg-surf-0 px-2 py-1.5 text-[11px] leading-snug text-ember-soft">
+        {t(`store.xppack.${pack.id}.play`, pack.playEquivalent)}
+      </div>
+      <div className="mt-2 text-[11px] text-text-3">
+        {t("store.extraction.held", "Held: {n}", { n: formatNumber(lang, held) })}
+      </div>
+      <OfferBuyButton
+        buyable={buyable}
+        storeOpen={storeOpen}
+        signedIn={signedIn}
+        busy={busy}
+        price={pack.priceVotives}
+        onBuy={onBuy}
+      />
+      {held > 0 && (
+        <div className="mt-3 border-t border-line pt-3">
+          {heroes.length === 0 ? (
+            <p className="text-[11px] leading-snug text-text-3">
+              {t(
+                "store.xp.noHeroes",
+                "No earned heroes yet — heroes are won by deeds and Oracle vouching, never bought. Earn one, then season them here.",
+              )}
+            </p>
+          ) : (
+            <>
+              <label className="block text-[11px] font-semibold text-text-2" htmlFor={`xppack-hero-${pack.id}`}>
+                {t("store.xp.applyTo", "Apply to a hero")}
+              </label>
+              <select
+                id={`xppack-hero-${pack.id}`}
+                data-testid={`store-xppack-hero-${pack.id}`}
+                value={hero?.id ?? ""}
+                onChange={(e) => onSelectHero(e.target.value)}
+                className="mt-1 min-h-[44px] w-full rounded-md border border-line bg-surf-3 px-2 text-sm text-text-1"
+              >
+                {heroes.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.name} — {t("rviews.levelShort", "Lv {n}", { n: formatNumber(lang, heroLevel(h)) })} · {formatNumber(lang, h.xp)} XP
+                  </option>
+                ))}
+              </select>
+              {hero && heroMaxed ? (
+                <p className="mt-2 text-[11px] leading-snug text-text-3">
+                  {t("store.xp.maxed", "Already at the top of the road — a pack would be wasted on them.")}
+                </p>
+              ) : hero ? (
+                <p className="mt-2 text-[11px] leading-snug text-text-2">
+                  {t("store.xp.ledger", "{hero} gains {xp} experience · Level {from} → {to} · {left} held after", {
+                    hero: hero.name,
+                    xp: formatNumber(lang, pack.xp),
+                    from: formatNumber(lang, levelFrom),
+                    to: formatNumber(lang, levelTo),
+                    left: formatNumber(lang, held - 1),
+                  })}
+                </p>
+              ) : null}
+              <button
+                type="button"
+                data-testid={`store-xppack-apply-${pack.id}`}
+                disabled={applying || !storeOpen || !signedIn}
+                aria-disabled={applying || !storeOpen || !signedIn}
+                onClick={() => { playAction("press"); onApply(); }}
+                className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md border border-line bg-surf-3 px-3 py-2 text-xs font-semibold text-text-1 disabled:opacity-70"
+              >
+                <Icon name="scroll" size={14} className="shrink-0 text-ember-soft" />
+                {applying ? t("store.buying", "Buying…") : t("store.xp.apply", "Apply pack")}
+              </button>
+            </>
+          )}
+        </div>
+      )}
     </article>
   );
 }
@@ -920,13 +1385,17 @@ export function StorefrontOverlay({
       at: Date.now(),
     });
     try {
-      const res = await xsollaCheckoutFn({
+      // THE BOUNDED WAIT (Nov 9 2026): the mint call used to hang the
+      // button on "Opening checkout…" forever when the server or the
+      // upstream stalled. At the bound the wait ends, the timeout copy
+      // below answers honestly, and the finally re-opens the button.
+      const res = await withCheckoutTimeout(xsollaCheckoutFn({
         data: {
           token,
           skuId,
           origin: typeof window === "undefined" ? undefined : window.location.origin,
         },
-      });
+      }));
       if (res.ok && res.url) {
         window.location.assign(res.url);
       } else if (res.signedOut) {
@@ -935,7 +1404,11 @@ export function StorefrontOverlay({
         fail(res.error ?? t("store.buyFailed", "Checkout failed — try again in a moment."));
       }
     } catch (err) {
-      fail(`${t("store.buyFailed", "Checkout failed — try again in a moment.")} (${(err as Error)?.message ?? err})`);
+      if (isCheckoutTimeout(err)) {
+        fail(t("store.buyTooSlow", "Checkout took too long — nothing was charged; try again."));
+      } else {
+        fail(`${t("store.buyFailed", "Checkout failed — try again in a moment.")} (${(err as Error)?.message ?? err})`);
+      }
     } finally {
       setBuyingSku(null);
       buyGateRef.current.release();
@@ -943,14 +1416,15 @@ export function StorefrontOverlay({
   };
 
   // ---- Store offers (owner 2026-10-12): daily specials, war bundles, the
-  // extraction deal. All spend Votives the player already holds through
+  // extraction deal — and the weekly Featured Special (owner 2026-10-27).
+  // All spend Votives the player already holds through
   // purchaseStoreOfferFn; the server resolves prices, contents and the daily
   // rotation — the client only names the offer. The returned server state is
   // handed up via onPurchaseState so every number on screen stays the
   // server's.
   const [buyingOffer, setBuyingOffer] = useState<string | null>(null);
   const [offerNotice, setOfferNotice] = useState<string | null>(null);
-  const buyOffer = async (kind: "special" | "bundle" | "extraction" | "expedite", offerId?: string) => {
+  const buyOffer = async (kind: "special" | "featured" | "bundle" | "extraction" | "expedite" | "xppack" | "turretpack" | "medpack" | "fieldkit", offerId?: string) => {
     const fail = (msg: string) => {
       console.warn(`[storefront] offer purchase failed (${kind}/${offerId ?? "-"}): ${msg}`);
       setBuyError(msg);
@@ -972,20 +1446,36 @@ export function StorefrontOverlay({
     setOfferNotice(null);
     const eventId = `store-${kind}-${offerId ?? "x"}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     try {
-      const res = await purchaseStoreOfferFn({ data: { token, kind, offerId, eventId } });
+      // Same bounded wait as the checkout (the shared client leg): a
+      // stalled ledger call must not spin "Opening checkout…" forever.
+      // The offer copy differs from the checkout's on purpose — a late
+      // Votives spend CAN still land, so it says check the wallet first.
+      const res = await withCheckoutTimeout(purchaseStoreOfferFn({ data: { token, kind, offerId, eventId } }));
       if (res.ok && res.state) {
         onPurchaseState?.(res.state);
         // THE RECEIPT (Click Law receipt vocabulary): the fiction's verb —
         // buy → "Loaded" — naming the thing and the running total after
         // the spend. Not a generic "success".
         const itemLabel =
-          kind === "special"
-            ? (specials.offers.find((o) => o.specialId === offerId)?.name ?? t("store.receiptSpecial", "Daily Special"))
+          kind === "featured"
+            ? (featured.offer.itemId === offerId ? featured.offer.name : t("store.receiptFeatured", "Featured Special"))
+            : kind === "special"
+              ? (specials.offers.find((o) => o.specialId === offerId)?.name ?? t("store.receiptSpecial", "Daily Special"))
             : kind === "bundle"
               ? (WAR_BUNDLES.find((b) => b.id === offerId)?.name ?? t("store.receiptBundle", "War Bundle"))
               : kind === "extraction"
                 ? EXTRACTION_CONTRACT.name
-                : RECOVERY_EXPEDITE.name;
+                : kind === "expedite"
+                  ? RECOVERY_EXPEDITE.name
+                  : kind === "turretpack"
+                    ? (TURRET_PACK_STORE_BY_ID[offerId ?? ""]?.name ?? t("store.receiptTurretPack", "Turret Pack"))
+                    : kind === "medpack"
+                      ? offerId === "medpack-strong"
+                        ? MEDPACK_STRONG_STORE_ITEM.name
+                        : MEDPACK_STORE_ITEM.name
+                      : kind === "fieldkit"
+                        ? FIELD_KIT.name
+                        : (XP_PACK_BY_ID[offerId ?? ""]?.name ?? t("store.receiptXpPack", "Experience Pack"));
         const receipt = spendReceipt({
           verb: "loaded",
           itemLabel,
@@ -1000,9 +1490,75 @@ export function StorefrontOverlay({
         fail(res.error ?? t("store.buyFailed", "Checkout failed — try again in a moment."));
       }
     } catch (err) {
-      fail(`${t("store.buyFailed", "Checkout failed — try again in a moment.")} (${(err as Error)?.message ?? err})`);
+      if (isCheckoutTimeout(err)) {
+        fail(t("store.offerTooSlow", "That took too long — the purchase may still land, so check your wallet before trying again."));
+      } else {
+        fail(`${t("store.buyFailed", "Checkout failed — try again in a moment.")} (${(err as Error)?.message ?? err})`);
+      }
     } finally {
       setBuyingOffer(null);
+      offerGateRef.current.release();
+    }
+  };
+
+  // ---- EXPERIENCE PACK application (owner 2026-10-22): burn one held
+  // pack onto one earned hero through applyXpPackFn. Same Click Law
+  // discipline as every Votives spend here — the shared press gate refuses
+  // repeat presses in flight — and the receipt names the hero, the amount
+  // and the NEW standing (level + packs left), from the server's own
+  // receipt when it rides back.
+  const [applyingPack, setApplyingPack] = useState<string | null>(null);
+  const [xpHeroSel, setXpHeroSel] = useState<Record<string, string>>({});
+  const applyPack = async (packId: string) => {
+    const fail = (msg: string) => {
+      console.warn(`[storefront] xp pack apply failed (${packId}): ${msg}`);
+      setBuyError(msg);
+      sound.error();
+      onError?.(msg);
+    };
+    if (!offerGateRef.current.tryAcquire()) return;
+    if (buyingOffer || applyingPack) { offerGateRef.current.release(); return; }
+    if (!token) {
+      fail(t("store.buySignIn", "Sign in to purchase."));
+      offerGateRef.current.release();
+      return;
+    }
+    const heroes = state.earnedHeroes ?? [];
+    const heroId = heroes.some((h) => h.id === xpHeroSel[packId]) ? xpHeroSel[packId] : heroes[0]?.id;
+    if (!heroId) { offerGateRef.current.release(); return; }
+    setApplyingPack(packId);
+    setBuyError(null);
+    setOfferNotice(null);
+    const eventId = `xppack-apply-${packId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    try {
+      const res = await withCheckoutTimeout(applyXpPackFn({ data: { token, packId, heroId, eventId } }));
+      if (res.ok && res.state) {
+        onPurchaseState?.(res.state);
+        const pack = XP_PACK_BY_ID[packId];
+        const heroAfter = (res.state.earnedHeroes ?? []).find((h) => h.id === heroId);
+        const r = res.xpReceipt;
+        setOfferNotice(
+          t("store.xp.receipt", "Applied — {hero} gained {xp} experience, now Level {level} · {left} left", {
+            hero: r?.heroName ?? heroAfter?.name ?? "",
+            xp: formatNumber(lang, r?.xpGranted ?? pack?.xp ?? 0),
+            level: formatNumber(lang, r?.levelAfter ?? (heroAfter ? heroLevel(heroAfter) : 1)),
+            left: formatNumber(lang, r?.packsLeft ?? res.state.storeOffers?.xpPacks?.[packId] ?? 0),
+          }),
+        );
+        sound.success();
+      } else if (res.signedOut) {
+        fail(t("store.buySignedOut", "Your session expired — sign in again to purchase."));
+      } else {
+        fail(res.error ?? t("store.buyFailed", "Checkout failed — try again in a moment."));
+      }
+    } catch (err) {
+      if (isCheckoutTimeout(err)) {
+        fail(t("store.offerTooSlow", "That took too long — the purchase may still land, so check your wallet before trying again."));
+      } else {
+        fail(`${t("store.buyFailed", "Checkout failed — try again in a moment.")} (${(err as Error)?.message ?? err})`);
+      }
+    } finally {
+      setApplyingPack(null);
       offerGateRef.current.release();
     }
   };
@@ -1033,7 +1589,7 @@ export function StorefrontOverlay({
     setOfferNotice(null);
     const eventId = `store-gilt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     try {
-      const res = await purchasePremiumPassFn({ data: { token, eventId } });
+      const res = await withCheckoutTimeout(purchasePremiumPassFn({ data: { token, eventId } }));
       if (res.ok && res.state) {
         onPurchaseState?.(res.state);
         const receipt = spendReceipt({
@@ -1050,7 +1606,11 @@ export function StorefrontOverlay({
         fail(res.error ?? t("store.buyFailed", "Checkout failed — try again in a moment."));
       }
     } catch (err) {
-      fail(`${t("store.buyFailed", "Checkout failed — try again in a moment.")} (${(err as Error)?.message ?? err})`);
+      if (isCheckoutTimeout(err)) {
+        fail(t("store.offerTooSlow", "That took too long — the purchase may still land, so check your wallet before trying again."));
+      } else {
+        fail(`${t("store.buyFailed", "Checkout failed — try again in a moment.")} (${(err as Error)?.message ?? err})`);
+      }
     } finally {
       setBuyingPremium(false);
       offerGateRef.current.release();
@@ -1079,7 +1639,7 @@ export function StorefrontOverlay({
     setOfferNotice(null);
     const eventId = `store-cosmetic-${itemId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     try {
-      const res = await purchaseWithVotivesFn({ data: { token, itemId, eventId } });
+      const res = await withCheckoutTimeout(purchaseWithVotivesFn({ data: { token, itemId, eventId } }));
       if (res.ok && res.state) {
         onPurchaseState?.(res.state);
         const receipt = spendReceipt({
@@ -1096,12 +1656,118 @@ export function StorefrontOverlay({
         fail(res.error ?? t("store.buyFailed", "Checkout failed — try again in a moment."));
       }
     } catch (err) {
-      fail(`${t("store.buyFailed", "Checkout failed — try again in a moment.")} (${(err as Error)?.message ?? err})`);
+      if (isCheckoutTimeout(err)) {
+        fail(t("store.offerTooSlow", "That took too long — the purchase may still land, so check your wallet before trying again."));
+      } else {
+        fail(`${t("store.buyFailed", "Checkout failed — try again in a moment.")} (${(err as Error)?.message ?? err})`);
+      }
     } finally {
       setBuyingCosmetic(null);
       offerGateRef.current.release();
     }
   };
+
+  // ---- SKIN SHOW equip doors (owner order Nov 13 2026; built Nov 15
+  // 2026): the equip verb shipped with the entitlement service but no
+  // door ever called it — a player could own a banner and never fly
+  // it. Putting a piece on (or taking it off) is a server write like
+  // any other: same press gate, same out-loud refusals, fresh state
+  // handed up through onPurchaseState so every surface re-dresses
+  // from the server's truth.
+  const equips = state.entitlements.equips;
+  const [equippingKey, setEquippingKey] = useState<string | null>(null);
+  const equipGateRef = useRef(createPressGate());
+  const setEquip = async (itemId: string | null, slot: CosmeticSlot, name: string) => {
+    const fail = (msg: string) => {
+      console.warn(`[storefront] equip failed (${itemId ?? slot}): ${msg}`);
+      setBuyError(msg);
+      sound.error();
+      onError?.(msg);
+    };
+    if (!equipGateRef.current.tryAcquire()) return;
+    if (equippingKey) { equipGateRef.current.release(); return; }
+    if (!token) {
+      fail(t("store.buySignIn", "Sign in to purchase."));
+      equipGateRef.current.release();
+      return;
+    }
+    const key = itemId ?? `off:${slot}`;
+    setEquippingKey(key);
+    setBuyError(null);
+    setOfferNotice(null);
+    try {
+      const res = await withCheckoutTimeout(
+        itemId
+          ? equipCosmeticFn({ data: { token, itemId, slot } })
+          : unequipCosmeticFn({ data: { token, slot } }),
+      );
+      if (res.ok && res.state) {
+        onPurchaseState?.(res.state);
+        setOfferNotice(
+          itemId
+            ? t("store.showcase.equippedNotice", "Put on: {name} — the world can see it now.", { name })
+            : t("store.showcase.removedNotice", "Taken off: {name}.", { name }),
+        );
+        sound.success();
+      } else if (res.signedOut) {
+        fail(t("store.buySignedOut", "Your session expired — sign in again to purchase."));
+      } else {
+        fail(res.error ?? t("store.buyFailed", "Checkout failed — try again in a moment."));
+      }
+    } catch (err) {
+      fail(`${t("store.buyFailed", "Checkout failed — try again in a moment.")} (${(err as Error)?.message ?? err})`);
+    } finally {
+      setEquippingKey(null);
+      equipGateRef.current.release();
+    }
+  };
+
+  /** The Put on / Take off control for one OWNED cosmetic — rendered
+   *  on its catalogue row and on its showcase card. A piece already
+   *  on show carries the ON SHOW chip; the button stays present in
+   *  every state (the Button Law), and a press always answers. */
+  const equipControl = (c: { id: string; slot: CosmeticSlot; name: string }) => {
+    if (!signedIn || !token) return null;
+    const isOn = equips[c.slot] === c.id;
+    const busy = equippingKey === c.id || equippingKey === `off:${c.slot}`;
+    const btnCls =
+      "flex min-h-[36px] shrink-0 items-center rounded-md border border-line bg-surf-3 px-2.5 text-[11px] font-semibold text-text-1 transition-transform active:scale-[0.97] active:brightness-90 disabled:opacity-70";
+    if (isOn) {
+      return (
+        <span className="flex shrink-0 items-center gap-1.5">
+          <span className="chip bg-purity font-semibold text-[#11161d]">
+            <Icon name="check" size={12} className="mr-1" />
+            {t("store.showcase.on", "ON SHOW")}
+          </span>
+          <button
+            type="button"
+            onClick={() => { playAction("press"); void setEquip(null, c.slot, c.name); }}
+            disabled={busy}
+            aria-disabled={busy}
+            data-testid={`store-unequip-${c.slot}`}
+            className={btnCls}
+          >
+            {busy ? "…" : t("store.showcase.takeOff", "Take off")}
+          </button>
+        </span>
+      );
+    }
+    return (
+      <button
+        type="button"
+        onClick={() => { playAction("press"); void setEquip(c.id, c.slot, c.name); }}
+        disabled={busy}
+        aria-disabled={busy}
+        data-testid={`store-equip-${c.id}`}
+        className={btnCls}
+      >
+        {busy ? t("store.showcase.puttingOn", "Putting on…") : t("store.showcase.putOn", "Put on")}
+      </button>
+    );
+  };
+
+  /** Every cosmetic the colony owns, both catalogues — the showcase's stock. */
+  const ownedShowcase = [...COSMETICS, ...SEASON_COSMETICS].filter((c) => ownedCosmetics.has(c.id));
 
   // The specials board + its rotation clock. Recomputed from the pure
   // rotation on a 1s tick while the sheet is open; the server re-resolves
@@ -1115,9 +1781,22 @@ export function StorefrontOverlay({
     return () => window.clearInterval(id);
   }, [open ]);
   const specials = dailySpecials(nowMs);
+  const featured = featuredSpecial(nowMs);
+  const featuredHeld =
+    featured.offer.kind === "turretpack"
+      ? (state.turretPacks?.packs?.[featured.offer.turretKind ?? ""] ?? 0)
+      : featured.offer.kind === "medpack"
+        ? Math.max(0, Math.floor(state.medpacks ?? 0))
+        : featured.offer.kind === "extraction"
+          ? (state.storeOffers?.extractionPasses ?? 0)
+          : featured.offer.kind === "expedite"
+            ? (state.storeOffers?.expediteCredits ?? 0)
+            : undefined;
   const claimedToday = new Set(state.storeOffers?.dailyBuys?.[specials.dayKey] ?? []);
   const passesHeld = state.storeOffers?.extractionPasses ?? 0;
   const expeditesHeld = state.storeOffers?.expediteCredits ?? 0;
+  const medpacksHeld = Math.max(0, Math.floor(state.medpacks ?? 0));
+  const medpacksStrongHeld = Math.max(0, Math.floor(state.medpacksStrong ?? 0));
 
   return (
     <Sheet open={open} onClose={onClose} labelledBy="ledger-title" title={t("store.title", "The Cradle Ledger")}>
@@ -1127,7 +1806,7 @@ export function StorefrontOverlay({
         subtitle={t("store.subtitle", "earned Scrip, premium Votives, and everything the world has trusted you with")}
         onClose={onClose}
       />
-      <div className="sheet-body px-4 pb-8 md:px-5">
+      <div className="sheet-body px-4 pb-8 md:px-5" data-testid="storefront-overlay">
         {/* market vault art behind the ledger (owner 2026-10-01: every page
             gets a background picture) */}
         <div className="-mx-4 md:-mx-5">
@@ -1167,7 +1846,7 @@ export function StorefrontOverlay({
               type="button"
               onClick={() => setBuyError(null)}
               aria-label={t("store.dismissError", "Dismiss")}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-red-300 hover:bg-red-900/50"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-red-300 hover:bg-red-900/50"
             >
               <Icon name="x" size={14} />
             </button>
@@ -1187,12 +1866,137 @@ export function StorefrontOverlay({
               type="button"
               onClick={() => setOfferNotice(null)}
               aria-label={t("store.dismissError", "Dismiss")}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text-3 hover:bg-surf-3"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-text-3 hover:bg-surf-3"
             >
               <Icon name="x" size={14} />
             </button>
           </div>
         )}
+
+        {/* ---- Time Tokens — THE VERY TOP OF THE PAGE (owner ruling
+            2026-11-25: the tokens stand first, and anything that
+            involves money stands at the top of the store). Real money,
+            Xsolla Pay Station; tokens on sale since 2026-10-15. Pure
+            time, held in the player's stores and spent on running
+            timers from the Cradle. ---- */}
+        <div className="pt-5">
+          <SectionHeading>{t("store.tokensHeading", "Time Tokens")}</SectionHeading>
+          <p className="mt-1 text-xs text-text-2">
+            {t(
+              "store.tokensSub",
+              "Pure time, held in your stores. Spend a token on any running timer — research, a build, a voyage — and its hours come off the wait.",
+            )}
+          </p>
+          <div className="mt-2 space-y-2">
+            {TIME_TOKEN_PACKS.map((p) => (
+              <TokenCard
+                key={p.id}
+                pack={p}
+                held={state.timeTokens?.[p.sizeId] ?? 0}
+                storeOpen={enabled}
+                signedIn={signedIn}
+                onBuy={buy}
+                buying={buyingSku === p.id}
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* ---- Token Bundles (store expansion, owner 2026-10-27):
+            several tokens, one purchase, below the parts. Prices struck
+            by the owner 2026-11-24 (Field Chronometer Set $2.59 ·
+            Campaign Chronometer Vault $21.60) and the rows flipped live
+            2026-11-25 — the cards sell. ---- */}
+        <div className="pt-5">
+          <SectionHeading>{t("store.tokenBundle.heading", "Token Bundles")}</SectionHeading>
+          <p className="mt-1 text-xs text-text-2">
+            {t(
+              "store.tokenBundle.sub",
+              "Several time tokens in one purchase, priced below the parts bought separately. Every token lands in your stores, spendable on any running timer.",
+            )}
+          </p>
+          <div className="mt-2 space-y-2">
+            {TIME_TOKEN_BUNDLES.map((b) => (
+              <TokenBundleCard
+                key={b.id}
+                bundle={b}
+                storeOpen={enabled}
+                signedIn={signedIn}
+                onBuy={buy}
+                buying={buyingSku === b.id}
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* ---- VOTIVES FOR SALE — in the money zone at the top of the
+            ledger, directly under the token shelves (owner law
+            2026-11-13 put the packs at the top; the owner's ruling
+            2026-11-25 moved the tokens above them — money first, tokens
+            first of all). The packs render above every spend shelf.
+            Prices and amounts are the flat law: $1 = 200, no bonuses. ---- */}
+        <div className="pt-5">
+          <SectionHeading>{t("store.votivesHeading", "Votives")}</SectionHeading>
+          <p className="mt-1 text-xs text-text-2">
+            {t(
+              "store.votivesSub",
+              "Votives are the Cradle's premium currency — appearance and the premium season track. Bought here, they land in your wallet.",
+            )}
+          </p>
+          <div className="mt-2 space-y-2">
+            {VOTIVE_PACKS.map((p) => (
+              <VotiveCard key={p.id} pack={p} storeOpen={enabled} signedIn={signedIn} onBuy={buy} buying={buyingSku === p.id} />
+            ))}
+          </div>
+        </div>
+
+        {/* ---- Head-Start Packs ---- */}
+        <div className="pt-5">
+          <SectionHeading>{t("store.headingsPacks", "Head-Start Packs")}</SectionHeading>
+          <p className="mt-1 text-xs text-text-2">
+            {t(
+              "store.packsSub",
+              "Supplies, fuel, gear and Votives to open a colony. Each pack lists everything it carries.",
+            )}
+          </p>
+          <div className="mt-2 space-y-2">
+            {HEAD_START_PACKS.map((p) => (
+              <PackCard key={p.id} pack={p} storeOpen={enabled} signedIn={signedIn} onBuy={buy} buying={buyingSku === p.id} />
+            ))}
+          </div>
+        </div>
+
+        {/* ---- THE FEATURED SPECIAL (owner 2026-10-27): ONE item knocked
+            down hard, standing first under the Votives shelf (the packs
+            took the top by the owner's 2026-11-13 law). The same item at
+            the same price for every colony on the world, all week; when
+            the week turns, the special moves to a different item. Buying
+            it stockpiles like any purchase here. ---- */}
+        <div className="pt-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <SectionHeading>{t("store.featured.heading", "The Featured Special")}</SectionHeading>
+            <span className="chip shrink-0 bg-ember/15 font-semibold text-ember-soft">
+              {t("store.featured.badge", "FEATURED SPECIAL")}
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-text-2">
+            {t(
+              "store.featured.sub",
+              "One item at a deep cut, all week — the same for every colony on the world. When the week turns, the special moves to a different item.",
+            )}
+          </p>
+          <div className="mt-2">
+            <FeaturedSpecialCard
+              offer={featured.offer}
+              msLeft={featured.msLeft}
+              held={featuredHeld}
+              storeOpen={enabled}
+              signedIn={signedIn && !!token}
+              busy={buyingOffer === featured.offer.itemId}
+              onBuy={() => void buyOffer("featured", featured.offer.itemId)}
+            />
+          </div>
+        </div>
 
         {/* ---- Daily Specials (owner 2026-10-12): three offers, the same for
             every colony on the world, turning at the UTC dawn. The rotation
@@ -1272,6 +2076,7 @@ export function StorefrontOverlay({
               signedIn={signedIn && !!token}
               busy={buyingOffer === "extraction"}
               onBuy={() => void buyOffer("extraction")}
+              saleHeldNote={EXTRACTION_DEAL_ON_SALE ? undefined : t("store.extraction.heldNote", EXTRACTION_DEAL_HELD_NOTE)}
             />
             <ServiceItemCard
               itemId={RECOVERY_EXPEDITE.id}
@@ -1284,65 +2089,136 @@ export function StorefrontOverlay({
               signedIn={signedIn && !!token}
               busy={buyingOffer === "expedite"}
               onBuy={() => void buyOffer("expedite")}
+              saleHeldNote={EXTRACTION_DEAL_ON_SALE ? undefined : t("store.extraction.heldNote", EXTRACTION_DEAL_HELD_NOTE)}
             />
           </div>
         </div>
 
-        {/* ---- Votives (real money, Xsolla Pay Station) ---- */}
+        {/* ---- Experience Packs (owner 2026-10-22): three standing packs
+            of bought seasoning for EARNED heroes, priced on the owner's
+            anchor — the whole road for one hero costs $500 bought straight
+            through; these are its $5 / $10 / $50 sizes. Bought with held
+            Votives like every offer here; applied by hand, here or in the
+            Heroes Hall. ---- */}
         <div className="pt-5">
-          <SectionHeading>{t("store.votivesHeading", "Votives")}</SectionHeading>
+          <SectionHeading>{t("store.xp.heading", "Experience Packs")}</SectionHeading>
           <p className="mt-1 text-xs text-text-2">
             {t(
-              "store.votivesSub",
-              "Votives are the Cradle's premium currency — appearance and the premium season track. Bought here, they land in your wallet.",
+              "store.xp.sub",
+              "Seasoning for heroes you have already earned — heroes themselves are never sold. Buy a pack, hold it, and apply it to one hero when you choose; the experience lands at once and is locked in for good.",
             )}
           </p>
-          <div className="mt-2 space-y-2">
-            {VOTIVE_PACKS.map((p) => (
-              <VotiveCard key={p.id} pack={p} storeOpen={enabled} signedIn={signedIn} onBuy={buy} buying={buyingSku === p.id} />
-            ))}
-          </div>
-        </div>
-
-        {/* ---- Head-Start Packs ---- */}
-        <div className="pt-5">
-          <SectionHeading>{t("store.headingsPacks", "Head-Start Packs")}</SectionHeading>
-          <p className="mt-1 text-xs text-text-2">
-            {t(
-              "store.packsSub",
-              "Supplies, fuel, gear and Votives to open a colony. Each pack lists everything it carries.",
-            )}
+          <p className="mt-1 text-[11px] text-text-3">
+            {t("store.xp.road", "The whole road — a fresh hero to the top of the ladder — is {road} experience: ${usd} bought straight through.", {
+              road: formatNumber(lang, HERO_XP_ROAD_TOTAL),
+              usd: HERO_XP_FULL_ROAD_USD,
+            })}
           </p>
           <div className="mt-2 space-y-2">
-            {HEAD_START_PACKS.map((p) => (
-              <PackCard key={p.id} pack={p} storeOpen={enabled} signedIn={signedIn} onBuy={buy} buying={buyingSku === p.id} />
-            ))}
-          </div>
-        </div>
-
-        {/* ---- Time Tokens (real money, Xsolla Pay Station; owner ruling
-            2026-10-15 — tokens on sale). Pure time, held in the player's
-            stores and spent on running timers from the Cradle. ---- */}
-        <div className="pt-5">
-          <SectionHeading>{t("store.tokensHeading", "Time Tokens")}</SectionHeading>
-          <p className="mt-1 text-xs text-text-2">
-            {t(
-              "store.tokensSub",
-              "Pure time, held in your stores. Spend a token on any running timer — research, a build, a voyage — and its hours come off the wait.",
-            )}
-          </p>
-          <div className="mt-2 space-y-2">
-            {TIME_TOKEN_PACKS.map((p) => (
-              <TokenCard
+            {XP_PACKS.map((p) => (
+              <XpPackCard
                 key={p.id}
                 pack={p}
-                held={state.timeTokens?.[p.sizeId] ?? 0}
+                held={state.storeOffers?.xpPacks?.[p.id] ?? 0}
+                heroes={state.earnedHeroes ?? []}
+                selectedHeroId={xpHeroSel[p.id] ?? null}
+                onSelectHero={(heroId) => setXpHeroSel((s) => ({ ...s, [p.id]: heroId }))}
                 storeOpen={enabled}
-                signedIn={signedIn}
-                onBuy={buy}
-                buying={buyingSku === p.id}
+                signedIn={signedIn && !!token}
+                busy={buyingOffer === p.id}
+                applying={applyingPack === p.id}
+                onBuy={() => void buyOffer("xppack", p.id)}
+                onApply={() => void applyPack(p.id)}
               />
             ))}
+          </div>
+        </div>
+
+        {/* ---- Turret Packs (store expansion, owner 2026-10-27): one
+            standing item per turret kind, sold for Votives. The pack that
+            lands is the Armory's own pack (turret-packs.ts) — carry it to
+            held ground and set it; deployment keeps its unlock gate and
+            its standard clock. ---- */}
+        <div className="pt-5">
+          <SectionHeading>{t("store.turretPacks.heading", "Turret Packs")}</SectionHeading>
+          <p className="mt-1 text-xs text-text-2">
+            {t(
+              "store.turretPacks.sub",
+              "Built turrets, packed for the road — the same packs built at the bench from resources, sold here for Votives. Carry one to any ground, set it, and it raises on its standard clock.",
+            )}
+          </p>
+          {!TURRET_PACKS_ON_SALE ? (
+            <p className="mt-2 rounded bg-surf-0 px-2 py-1.5 text-[11px] leading-snug text-ember-soft">
+              {t("store.turretPacks.heldNote", TURRET_PACKS_HELD_NOTE)}
+            </p>
+          ) : null}
+          <div className="mt-2 space-y-2">
+            {TURRET_PACK_STORE_ITEMS.map((item) => (
+              <TurretPackCard
+                key={item.id}
+                item={item}
+                held={state.turretPacks?.packs?.[item.kind] ?? 0}
+                storeOpen={enabled}
+                signedIn={signedIn && !!token}
+                busy={buyingOffer === item.id}
+                onBuy={() => void buyOffer("turretpack", item.id)}
+                saleHeld={!TURRET_PACKS_ON_SALE}
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* ---- Medpacks & the Field Surgeon Kit (store expansion, owner
+            2026-10-27): the field healing consumable, and the bundle —
+            medpacks + a Supply Turret pack below the parts. ---- */}
+        <div className="pt-5">
+          <SectionHeading>{t("store.medpacks.heading", "Medpacks")}</SectionHeading>
+          <p className="mt-1 text-xs text-text-2">
+            {t(
+              "store.medpacks.sub",
+              "Field care, carried, in two strengths: a medpack makes one of the wounded whole again, and puts health back into one of your own who is wounded and still standing — a quarter for the standard pack, half for the strong, at twice the price. One who has fallen is beyond packs; extraction brings them home. The Workshop crafts them from supplies; the store sells them for Votives.",
+            )}
+          </p>
+          <div className="mt-2 space-y-2">
+            <ServiceItemCard
+              itemId={MEDPACK_STORE_ITEM.id}
+              name={MEDPACK_STORE_ITEM.name}
+              blurb={MEDPACK_STORE_ITEM.blurb}
+              price={MEDPACK_STORE_ITEM.priceVotives}
+              held={medpacksHeld}
+              icon="flask"
+              storeOpen={enabled}
+              signedIn={signedIn && !!token}
+              busy={buyingOffer === "medpack"}
+              onBuy={() => void buyOffer("medpack")}
+            />
+            <ServiceItemCard
+              itemId={MEDPACK_STRONG_STORE_ITEM.id}
+              name={MEDPACK_STRONG_STORE_ITEM.name}
+              blurb={MEDPACK_STRONG_STORE_ITEM.blurb}
+              price={MEDPACK_STRONG_STORE_ITEM.priceVotives}
+              held={medpacksStrongHeld}
+              icon="flask"
+              storeOpen={enabled}
+              signedIn={signedIn && !!token}
+              busy={buyingOffer === "medpack-strong"}
+              onBuy={() => void buyOffer("medpack", "medpack-strong")}
+            />
+            <ServiceItemCard
+              itemId={FIELD_KIT.id}
+              name={FIELD_KIT.name}
+              blurb={FIELD_KIT.blurb}
+              price={FIELD_KIT.priceVotives}
+              icon="crate"
+              storeOpen={enabled}
+              signedIn={signedIn && !!token}
+              busy={buyingOffer === "fieldkit"}
+              onBuy={() => void buyOffer("fieldkit")}
+              saleHeldNote={FIELD_KIT_ON_SALE ? undefined : t("store.fieldKit.heldNote", FIELD_KIT_HELD_NOTE)}
+            />
+            <p className="text-[11px] text-text-3">
+              {t("store.fieldKit.separate", "The kit's parts bought separately: {n} Votives", { n: formatNumber(lang, fieldKitSeparateVotives()) })}
+            </p>
           </div>
         </div>
 
@@ -1370,6 +2246,7 @@ export function StorefrontOverlay({
               disabled={buyingPremium}
               aria-disabled={buyingPremium}
               data-testid={buyingPremium ? "store-buy-busy" : "store-buy"}
+              data-primary-action="buy"
               className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-md bg-purity px-3 py-2.5 text-sm font-bold text-[#11161d] transition-transform active:scale-[0.98] active:brightness-90 disabled:opacity-70"
             >
               <Icon name="coin" size={14} className={`shrink-0 ${buyingPremium ? "animate-pulse" : ""}`} />
@@ -1410,6 +2287,53 @@ export function StorefrontOverlay({
           </p>
         </div>
 
+        {/* ---- SKIN SHOW: the showcase (Nov 15 2026) — what the colony
+            has put ON, and the door to change it. Stands above the
+            shelves: a returning player finds their dress first, the
+            shop second (Findability: the picker stands where the
+            player already looks for their pieces). ---- */}
+        <div className="pt-5" data-testid="store-showcase">
+          <SectionHeading>{t("store.showcase.heading", "Your Showcase — what the world sees")}</SectionHeading>
+          <p className="mt-1 text-xs text-text-2">
+            {t(
+              "store.showcase.sub",
+              "Put a piece on and it shows: your banner flies on the home-ground flagpole and the buggy's whip antenna, your facade dresses the Cradle and your colony's public face, your Leader's garb stands in the arena showroom, your trim rides your vehicles. Looks only — nothing in play ever changes.",
+            )}
+          </p>
+          {ownedShowcase.length === 0 ? (
+            <p className="mt-2 text-xs text-text-3">
+              {t("store.showcase.empty", "Nothing owned yet. Pieces you buy or earn will stand here, ready to put on.")}
+            </p>
+          ) : (
+            <div className="mt-2 grid grid-cols-2 gap-1.5">
+              {ownedShowcase.map((c) => {
+                const art = COSMETIC_ART[c.id];
+                const isOn = equips[c.slot] === c.id;
+                return (
+                  <div
+                    key={c.id}
+                    className={`rounded-md border bg-surf-2 p-2 ${isOn ? "border-purity" : "border-line"}`}
+                    data-testid={`store-showcase-${c.id}`}
+                  >
+                    {art ? (
+                      <img src={art} alt="" className="h-20 w-full rounded object-cover" />
+                    ) : (
+                      <div className="flex h-20 w-full items-center justify-center rounded bg-surf-3">
+                        <Icon name={SLOT_ICON[c.slot]} size={26} className="text-text-3" />
+                      </div>
+                    )}
+                    <div className="mt-1.5 text-xs font-semibold text-text-1">{c.name}</div>
+                    <div className="text-[11px] leading-snug text-text-3">
+                      {t(`store.cosmetic.where.${c.slot}`, COSMETIC_WHERE[c.slot])}
+                    </div>
+                    <div className="mt-1.5">{equipControl(c)}</div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
         {/* ---- Cosmetic catalog (purchasable) ---- */}
         <div className="pt-5">
           <SectionHeading>{t("store.headingsCosmetics", "Cradle Cosmetics")}</SectionHeading>
@@ -1427,18 +2351,23 @@ export function StorefrontOverlay({
                   key={c.id}
                   className="flex items-center gap-2.5 rounded-md border border-line bg-surf-2 px-2.5 py-2"
                 >
-                  <Icon name={SLOT_ICON[c.slot]} size={20} className="shrink-0 text-text-3" />
+                  <CosmeticFace id={c.id} slot={c.slot} />
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-semibold text-text-1">{c.name}</div>
-                    <div className="truncate text-[11px] text-text-3">
-                      {t(`store.cosmetic.${c.id}.blurb`, c.blurb)}
+                    {/* ONE plain line (owner 2026-11-13): what it is, where
+                        it shows, looks-only — never truncated away. */}
+                    <div className="text-[11px] leading-snug text-text-3">
+                      {t(`store.cosmetic.${c.id}.blurb`, c.blurb)}{" "}
+                      {t(`store.cosmetic.where.${c.slot}`, COSMETIC_WHERE[c.slot])}
                     </div>
                   </div>
                   {owned ? (
-                    <span className="chip shrink-0 bg-surf-4 text-text-3">
-                      <Icon name="check" size={12} className="mr-1" />
-                      {t("store.owned", "OWNED")}
-                    </span>
+                    equipControl(c) ?? (
+                      <span className="chip shrink-0 bg-surf-4 text-text-3">
+                        <Icon name="check" size={12} className="mr-1" />
+                        {t("store.owned", "OWNED")}
+                      </span>
+                    )
                   ) : c.priceVotives != null && enabled && signedIn && !!token ? (
                     <button
                       type="button"
@@ -1446,7 +2375,8 @@ export function StorefrontOverlay({
                       disabled={buyingCosmetic === c.id}
                       aria-disabled={buyingCosmetic === c.id}
                       data-testid={buyingCosmetic === c.id ? "store-buy-busy" : "store-buy"}
-                      className="shrink-0 rounded-md border border-line bg-surf-3 px-2.5 py-1.5 text-[11px] font-semibold text-text-1 transition-transform active:scale-[0.97] active:brightness-90 disabled:opacity-70"
+                      data-primary-action="buy"
+                      className="flex min-h-[44px] shrink-0 items-center rounded-md border border-line bg-surf-3 px-3 text-[11px] font-semibold text-text-1 transition-transform active:scale-[0.97] active:brightness-90 disabled:opacity-70"
                     >
                       {buyingCosmetic === c.id
                         ? t("store.buyingShort", "Buying…")
@@ -1484,14 +2414,22 @@ export function StorefrontOverlay({
                   key={c.id}
                   className="flex items-center gap-2.5 rounded-md border border-line bg-surf-2 px-2.5 py-2"
                 >
-                  <Icon name={SLOT_ICON[c.slot]} size={20} className="shrink-0 text-text-3" />
+                  <CosmeticFace id={c.id} slot={c.slot} />
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-semibold text-text-1">{c.name}</div>
-                    <div className="truncate text-[11px] text-text-3">
-                      {t(`store.cosmetic.${c.id}.blurb`, c.blurb)}
+                    <div className="text-[11px] leading-snug text-text-3">
+                      {t(`store.cosmetic.${c.id}.blurb`, c.blurb)}{" "}
+                      {t(`store.cosmetic.where.${c.slot}`, COSMETIC_WHERE[c.slot])}
                     </div>
                   </div>
-                  {owned ? <EarnedBadge /> : <DeedLockedChip />}
+                  {owned ? (
+                    <span className="flex shrink-0 flex-col items-end gap-1">
+                      <EarnedBadge />
+                      {equipControl(c)}
+                    </span>
+                  ) : (
+                    <DeedLockedChip />
+                  )}
                 </div>
               );
             })}

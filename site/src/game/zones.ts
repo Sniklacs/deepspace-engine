@@ -19,7 +19,9 @@ import { keyifySegment } from "./i18n/keyify";
  * **4 h at the rim (rung 0) → 168 h at the deepest (rung 28)**, ratio 1.1428.
  *
  * A serial single pass = 1,316.2 h = **54.8 days of timers** (the floor of the
- * arc); with R = 6 the funding identity is R x Σd / 24 = **329.1 days**.
+ * arc); with R = 1 the funding identity is R x Σd / 24 = **54.8 income-days**
+ * (R was 6 from 2026-09-26 until the owner's 2026-10-16 season-fit
+ * re-ratification, when the same identity read 329.1 days).
  * RUNG_TIMER_MS.length === ZONES.length is asserted by retime-tests.
  */
 export const RUNG_TIMER_MS: readonly number[] = [
@@ -108,8 +110,15 @@ export function runTimerMs(zone: Zone): number {
  * priced by one rung and timed by another. An unknown id reads the rim.
  */
 export function rungOfZone(zoneId: string): number {
+  if (typeof zoneId !== "string") return 0;
   const i = ZONES.findIndex((z) => z.id === zoneId);
-  return i < 0 ? 0 : i;
+  if (i >= 0) return i;
+  // LIVING SITES: a risen site's id is `<slot>~<gen>` (game/living-sites.ts)
+  // — its rung is its SLOT's rung, so its demand, ordnance and energy
+  // price exactly like the ground it replaced.
+  const cut = zoneId.lastIndexOf("~");
+  if (cut > 0) return rungOfZone(zoneId.slice(0, cut));
+  return 0;
 }
 
 /**

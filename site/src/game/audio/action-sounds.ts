@@ -210,10 +210,14 @@ export const SOUND_MAP: Record<ActionSoundId, SoundRecipe> = {
     duck: true,
     layers: [
       // comms chirp — two blips, handset-bright…
-      T(1568, 0.14, 0.05),
-      T(1175, 0.14, 0.05, { delay: 0.06 }),
+      // (SOUND-MAX makeup 2026-11-01: the rack named this cue
+      // under-target — a stamp is a low thud by design, but the thud
+      // was ~86% of it. Chirps up a step, stamp down a step: the stamp
+      // still lands, the chirp now carries it to a phone speaker.)
+      T(1568, 0.14, 0.07),
+      T(1175, 0.14, 0.07, { delay: 0.06 }),
       // …and the stamp that says it was received and entered
-      T(180, 0.18, 0.09, { slideTo: 90, delay: 0.12 }),
+      T(180, 0.18, 0.07, { slideTo: 90, delay: 0.12 }),
       N(0.08, 0.025, { filterFreq: 2600, delay: 0.12 }),
     ],
   },
