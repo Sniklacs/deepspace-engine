@@ -305,6 +305,8 @@ import {
 import {
   CANONICAL_HAIL,
   SQUAD_NAME_MAX,
+  TACTIC_IDS,
+  TACTIC_READ,
   createParty,
   giveOrder,
   hail as partyHail,
@@ -313,6 +315,7 @@ import {
   orderCoverMe,
   renameSquad,
   setSquadPatrolRoute,
+  setSquadTactic,
   squadDisplayName,
   stepParty,
   squadAlive,
@@ -320,9 +323,11 @@ import {
   squadHealth01,
   type GroundOrderName,
   type PartyState,
+  type Tactic,
 } from "../game/ground/ground-party";
 import {
   MAX_GROUND_DOORS,
+  doorWalkSteer,
   nearestCrossableDoor,
   placeDoor,
   strikeDoor,
@@ -403,9 +408,12 @@ import {
   groundFieldEmitters,
   groundListenerPose,
   heroShoot,
+  losBoxesForShooter,
+  losClear,
   memberTargetHeight,
   sightClear,
   stepFight,
+  terrainLosClear,
   tracerVoiceFor,
   type FightState,
   type FightVehicle,
@@ -4259,7 +4267,16 @@ export default function GroundView({
     read();
     const id = window.setInterval(read, 250);
     return () => window.clearInterval(id);
-  }, [camMode, scene]);
+    // THE DEPS MUST NOT NAME `scene` (Nov 30 2026, ground-wall hunt):
+    // the deps array is evaluated during render, but `const scene`
+    // is declared far below (at the scene build) — naming it here
+    // threw a temporal-dead-zone ReferenceError on EVERY GroundView
+    // render, and the StageBoundary caught it as "a record it
+    // couldn't read" on the home ground and every beachhead. The
+    // callback above still reads the render's `scene` closure (safe:
+    // it runs after the render completes). The scene is built from
+    // the beachhead prop, so the record itself is the true dep.
+  }, [camMode, beachhead]);
   // The arrival line — BARE TEXT (owner, Nov 9 2026: transient
   // reports are words, no box): spoken when the route advances.
   const [navNote, setNavNote] = useState<string | null>(null);
@@ -4507,6 +4524,26 @@ export default function GroundView({
     sound.click();
     sendHail(`Squad 1, ${orderText}`);
     sendHail(`Squad 2, ${orderText}`);
+  };
+
+  // THE TACTICS SET (owner, Nov 29 2026): the four standing postures
+  // stand in the command offerings. A tap speaks the tactic hail
+  // through the same radio — to the addressed squad when the panel
+  // is addressed, to both squads otherwise. Clearing back to the
+  // standard posture calls the verb directly, the way COVER ME
+  // calls its order: the panel is a command surface, not a form.
+  const quickTactic = (id: Tactic) => {
+    sound.click();
+    const words = TACTIC_READ[id].name.toLowerCase();
+    if (commsSquad !== null) sendHail(`Squad ${commsSquad}, take ${words}`);
+    else { sendHail(`Squad 1, take ${words}`); sendHail(`Squad 2, take ${words}`); }
+  };
+  const quickTacticClear = () => {
+    sound.click();
+    const party = partyRef.current; if (!party) return;
+    const targets = commsSquad !== null ? [commsSquad] : party.squads.map((sq) => sq.n);
+    for (const n of targets) setSquadTactic(party, n, null);
+    setRadioLog([...party.log]);
   };
 
   // ---------- THE SPOKE WHEEL'S HOST + THE SQUAD DOORS ----------
@@ -6087,6 +6124,29 @@ export default function GroundView({
     setDoorGate(true);
   };
   doorGuideKeyRef.current = showDoorGuide;
+  // ---------- DOOR WALK-TO (Dec 1 2026, Hans's ruling) ----------
+  // "When I click on the door, it should be automatically heading
+  // towards the door." A door tapped from beyond its standing
+  // radius — the step judged too far, the door's radar mark, a
+  // machine's radar mark — arms THE WALK: the frame loop steers
+  // his figure to the door by the same body path his own stick
+  // feeds, and the door's own verb (the step, the board) fires on
+  // arrival inside the radius. The tap's answer is movement; the
+  // old refusal blip and "not at the door" note are retired for
+  // living players. The fallen are never armed and never carried
+  // (the Fall's books stay written — and no death-dodge: the
+  // fight judges every frame of the walk, as it judges any walk
+  // he steered himself).
+  type DoorWalkTarget = { kind: "exit" } | { kind: "board"; vehicle: "buggy" | "ship" };
+  const doorWalkRef = useRef<DoorWalkTarget | null>(null);
+  const doorWalkWatchRef = useRef<{ dist: number; t: number }>({ dist: Infinity, t: 0 });
+  const armDoorWalk = (target: DoorWalkTarget) => {
+    if (fightRef.current?.phase === "fallen") return;
+    if (vehRef.current.mode !== "foot") return;
+    doorWalkRef.current = target;
+    doorWalkWatchRef.current = { dist: Infinity, t: performance.now() };
+    sound.click();
+  };
   const stepThroughDoor = () => {
     const pose = poseRef.current;
     if (!pose) return;
@@ -6101,8 +6161,10 @@ export default function GroundView({
     const verdict = doorTapVerdict(scene, pose.x, pose.z, fightRef.current?.phase === "fallen");
     if (verdict.kind === "silent") return;
     if (verdict.kind === "answer") {
-      sound.error();
-      speakDoorNote(t("ground.door.tooFar", "Not at the door — the door is {dist} m this way", { dist: verdict.distM }));
+      // THE WALK-TO (above): too far is no longer a refusal — the
+      // figure heads for the door and this same step completes
+      // itself on arrival. The guide lights as the walk's beacon.
+      armDoorWalk({ kind: "exit" });
       showDoorGuide();
       return;
     }
@@ -6186,6 +6248,27 @@ export default function GroundView({
         z: m.z,
         weapons: o ? bearingWeapons(o, fight) : [],
       });
+      sound.click();
+      return;
+    }
+    if (mark.kind === "door") {
+      // THE DOOR'S OWN TAP (walk-to, Dec 1 2026): the same door as
+      // tapping the door itself — the designation stands for the
+      // record, and the figure walks to it; the step fires on
+      // arrival. The Fall's books stay written: a fallen hero's
+      // tap designates only (armDoorWalk refuses the fallen).
+      setRadarDesignation({ entityKind: "door", entityId: mark.id, memberId: null, presenceId: null, x: scene.door.x, z: scene.door.z, weapons: [] });
+      armDoorWalk({ kind: "exit" });
+      showDoorGuide();
+      sound.click();
+      return;
+    }
+    if (mark.kind === "buggy" || mark.kind === "ship") {
+      // HIS MACHINE'S TAP (walk-to, Dec 1 2026): GET IN is the
+      // machine's door — the figure walks to her side and boards
+      // on arrival, the mount verb's own radius the judge.
+      setRadarDesignation({ entityKind: mark.kind, entityId: mark.id, memberId: null, presenceId: null, x: 0, z: 0, weapons: [] });
+      armDoorWalk({ kind: "board", vehicle: mark.kind });
       sound.click();
       return;
     }
@@ -6396,6 +6479,12 @@ export default function GroundView({
     const contacts = shipfcContactsOf();
     return gunnerPriority(pos, shipPaintBook, (id) => contacts.find((c) => c.id === id) ?? null, Date.now());
   })();
+  // THE GUNNER'S POST, read off the fit (Nov 30 2026): the panel
+  // reports an empty post plainly and the lock judge refuses it.
+  const shipfcGunnerPosted = ((): boolean => {
+    const f = vehPropsRef.current.fits;
+    return !!(f && (fitOf(f, "ship") as { gunnerId?: string | null }).gunnerId);
+  })();
   const shipfcPaint = (row: RundownRow) => {
     if (!beltToken) { setVehNote(t("logi.hint.noToken", "No standing link to the colony — the paint cannot be laid from here.")); return; }
     void shipPaintFn({ data: { token: beltToken, mode: "paint", target: { id: row.contact.id, x: row.contact.x, z: row.contact.z } } }).then((r) => {
@@ -6424,7 +6513,14 @@ export default function GroundView({
     if (!f || !pos) return;
     const m = f.members.find((mm) => mm.id === row.contact.id && mm.state !== "dead");
     if (!m) { setVehNote(t("shipfc.lockGone", "That target is gone — there's nothing to swing to.")); return; }
-    const order = orderGunLock(shipPaintBook, row.contact.id, pos, { x: m.x, z: m.z }, Date.now());
+    // THE LOCK IS THE GUNNER'S SERVE (owner, Nov 30 2026 — the
+    // hard-lock closed): the judged order reads the fit's Gunner
+    // post — empty post, no lock, in the plain words. The
+    // commander's own crosshair fire (his command-seat gunnery)
+    // is a different door and stays his.
+    const fcFits = vehPropsRef.current.fits;
+    const fcGunner = fcFits ? (fitOf(fcFits, "ship") as { gunnerId?: string | null }).gunnerId ?? null : null;
+    const order = orderGunLock(shipPaintBook, row.contact.id, pos, { x: m.x, z: m.z }, Date.now(), { gunnerId: fcGunner });
     if (!order.ok) { setVehNote(order.error); return; }
     vehLockRef.current = order.lock;
     const o = opticsRef.current;
@@ -7530,6 +7626,47 @@ export default function GroundView({
           latched: v.throttleLatch,
         };
       },
+      // The aim read (ship rework drives, Dec 1 2026): the standing
+      // designation and the frame's vehicle lock — a drive grades
+      // the FIRE leg's insides (did Tab designate? did the lock
+      // judge seed vehLock?) instead of guessing at its silence.
+      aim: () => {
+        const d = radarDesignationRef.current;
+        const l = vehLockRef.current;
+        return {
+          designation: d ? { kind: d.entityKind, memberId: d.memberId } : null,
+          lock: l ? { targetId: l.targetId, heldS: Math.round(l.heldS * 100) / 100 } : null,
+        };
+      },
+      // The sight read (ship rework drives, Dec 1 2026): for the
+      // designated member, the lock judge's sight law taken apart —
+      // boxes vs terrain, the first box on the line, and the verdict
+      // over the shooter's own filtered boxes (losBoxesForShooter) —
+      // so a drive can name what screens the vehicle's gun.
+      sight: () => {
+        const d = radarDesignationRef.current;
+        const f = fightRef.current;
+        if (!d?.memberId || !f) return null;
+        const m = f.members.find((mm) => mm.id === d.memberId);
+        if (!m) return null;
+        const veh = vehRef.current;
+        const vx = veh.mode === "buggy" && veh.buggy ? veh.buggy.x : pose.x;
+        const vz = veh.mode === "buggy" && veh.buggy ? veh.buggy.z : pose.z;
+        const eyeH = veh.mode === "ship" ? (veh.ship?.altitudeM ?? 0) + 1.5 : 1.7;
+        const tgtH = memberTargetHeight(m.kind);
+        let blocker: string | null = null;
+        for (const b of scene.boxes) {
+          if (!losClear(vx, vz, m.x, m.z, [b])) { blocker = b.id; break; }
+        }
+        return {
+          memberId: m.id,
+          dist: Math.round(Math.hypot(m.x - vx, m.z - vz) * 10) / 10,
+          boxesClear: losClear(vx, vz, m.x, m.z, scene.boxes),
+          terrainClear: terrainLosClear(f.heightKey, vx, vz, eyeH, m.x, m.z, tgtH),
+          shooterBoxesClear: losClear(vx, vz, m.x, m.z, losBoxesForShooter(scene.boxes, vx, vz)),
+          blocker,
+        };
+      },
       // The planet stitch's read (planet-stitch drives, Nov 20 2026):
       // where the hero stands on the WORLD — his section, the colony
       // holding it, and whose grounds stand built around him. Null
@@ -8262,10 +8399,79 @@ export default function GroundView({
         paintStick();
       }
 
+      // DOOR WALK-TO (Dec 1 2026): an armed walk steers this
+      // frame. Any hand of his own — the stick claimed, a
+      // movement key down — takes the body back the same frame;
+      // the fallen and the seated are never carried (the walk
+      // stands down where it stands). Arrival fires the door's
+      // own verb inside its own radius; four seconds without
+      // closing half a meter is a wall, and the blocked walk
+      // says so once on the door's note line instead of walking
+      // at a wall forever.
+      let walkSteer: { fwd: number; strafe: number } | null = null;
+      const dw = doorWalkRef.current;
+      if (dw) {
+        const handOn = joy.id !== -1
+          || keys.has("KeyW") || keys.has("KeyA") || keys.has("KeyS") || keys.has("KeyD")
+          || keys.has("ArrowUp") || keys.has("ArrowDown") || keys.has("ArrowLeft") || keys.has("ArrowRight");
+        if (handOn || vehRef.current.mode !== "foot" || fightRef.current?.phase === "fallen") {
+          doorWalkRef.current = null;
+        } else {
+          let tx = 0;
+          let tz = 0;
+          let arrived = false;
+          let gone = false;
+          if (dw.kind === "exit") {
+            tx = scene.door.x;
+            tz = scene.door.z;
+            arrived = atDoor(scene, pose.x, pose.z);
+          } else if (dw.vehicle === "buggy") {
+            const b = vehRef.current.buggy;
+            if (!b) gone = true;
+            else {
+              tx = b.x;
+              tz = b.z;
+              arrived = Math.hypot(pose.x - tx, pose.z - tz) <= 4;
+            }
+          } else {
+            const sh = vehRef.current.ship;
+            if (!sh) gone = true;
+            else {
+              tx = sh.x;
+              tz = sh.z;
+              arrived = Math.hypot(pose.x - tx, pose.z - tz) <= 6;
+            }
+          }
+          if (gone) {
+            doorWalkRef.current = null;
+          } else if (arrived) {
+            doorWalkRef.current = null;
+            if (dw.kind === "exit") stepThroughDoor();
+            else if (dw.vehicle === "buggy") vehSeatHandlersRef.current.mountBuggy();
+            else vehSeatHandlersRef.current.takeShip();
+          } else {
+            const s = doorWalkSteer(pose.x, pose.z, pose.yaw, tx, tz);
+            const watch = doorWalkWatchRef.current;
+            if (s.dist < watch.dist - 0.5) {
+              watch.dist = s.dist;
+              watch.t = ts;
+            }
+            if (ts - watch.t > 4000) {
+              doorWalkRef.current = null;
+              speakDoorNote(t("ground.door.blocked", "The way is blocked — he cannot reach the door from here."));
+            } else {
+              walkSteer = { fwd: s.fwd, strafe: s.strafe };
+            }
+          }
+        }
+      }
       // input → body
       let fwd = 0;
       let strafe = 0;
-      if (joy.id !== -1) {
+      if (walkSteer) {
+        fwd = walkSteer.fwd;
+        strafe = walkSteer.strafe;
+      } else if (joy.id !== -1) {
         fwd = -joy.dy / joy.r;
         strafe = joy.dx / joy.r;
       } else {
@@ -16978,6 +17184,55 @@ export default function GroundView({
               </button>
             ))}
           </div>
+          {/* THE TACTICS SET (owner, Nov 29 2026): the four standing
+              postures stand IN THE COMMAND OFFERINGS, beside the
+              orders — each labeled plainly with its trade (survival
+              vs damage vs ground held), no digging. A held posture
+              shows lit; the standing posture line names what is held
+              and offers the road back to standard. */}
+          <div className="mt-3">
+            <p className="text-[12px] font-bold uppercase tracking-wide text-emerald-100/80">
+              {t("ground.comms.tacticsTitle", "Tactics — standing posture")}
+            </p>
+            <p className="mt-0.5 text-[11px] leading-snug text-emerald-100/60">
+              {t("ground.comms.tacticsHint", "A posture colors how a squad fights — its return fire and its engage — until you change it. It replaces no order.")}
+            </p>
+            <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+              {TACTIC_IDS.map((id) => {
+                const shown = commsSquad !== null
+                  ? (partyRef.current?.squads ?? []).filter((sq) => sq.n === commsSquad)
+                  : (partyRef.current?.squads ?? []);
+                const held = shown.some((sq) => sq.tactic === id);
+                return (
+                  <button key={id} type="button" data-testid={`ground-comms-tactic-${id}`}
+                    aria-pressed={held}
+                    onClick={() => quickTactic(id)}
+                    className={`flex min-h-[48px] flex-col items-start justify-center rounded-lg border px-2 py-1.5 text-left active:scale-[0.97] ${held ? "border-amber-200/60 bg-amber-900/60" : "border-emerald-200/30 bg-emerald-950/60"}`}>
+                    <span className="text-[13px] font-bold text-emerald-50">{t(`ground.comms.tactic.${id}`, TACTIC_READ[id].name)}</span>
+                    <span className="text-[11px] leading-snug text-emerald-100/70">{t(`ground.comms.tactic.${id}.trade`, TACTIC_READ[id].trade)}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {(() => {
+              const squads = partyRef.current?.squads ?? [];
+              const shown = commsSquad !== null ? squads.filter((sq) => sq.n === commsSquad) : squads;
+              const heldTactics = [...new Set(shown.map((sq) => sq.tactic).filter((x): x is Tactic => x !== null))];
+              if (heldTactics.length === 0) return null;
+              return (
+                <div className="mt-1.5 flex items-center justify-between gap-2">
+                  <p className="text-[11px] leading-snug text-amber-100/80">
+                    {heldTactics.map((id) => t("ground.comms.tacticNow", "Now: {name}", { name: t(`ground.comms.tactic.${id}`, TACTIC_READ[id].name) })).join(" · ")}
+                  </p>
+                  <button type="button" data-testid="ground-comms-tactic-standard"
+                    onClick={() => quickTacticClear()}
+                    className="flex min-h-[36px] shrink-0 items-center justify-center rounded-md border border-emerald-200/40 bg-emerald-950/60 px-2 text-[12px] font-semibold text-emerald-50">
+                    {t("ground.comms.tacticStandard", "Standard posture")}
+                  </button>
+                </div>
+              );
+            })()}
+          </div>
           {/* THE MICROPHONE (item 6): push-to-talk — the press asks for
               the mic if the browser hasn't granted it; a spoken hail
               rides the same radio as a typed one. */}
@@ -17390,90 +17645,22 @@ export default function GroundView({
         // note's standing copy also lives in the Machines panel
         // (veh-note); this one is the hot switch's voice, when the
         // panel is hidden and the refusal still has to land.
-        <div className="pointer-events-none absolute bottom-3 right-[104px] z-30 flex flex-col items-end gap-1.5">
-          {/* THE SEAT'S STANDING READS (Machines window build, Nov 10
-              2026): when the standing panel died, its live reads did
-              NOT die with it — speed (buggy) and altitude + speed
-              (ship) stand HERE as bare text (the Nov 9 law: words
-              with a shadow, no box), owning their testids, readable
-              at a glance with the Machines window shut. They ride
-              this stack's own hot-switch posture, like the jump-out
-              pill below: a driver mid-fight keeps his numbers. */}
-          {vehMode === "buggy" && (
-            <div data-testid="veh-speed" className="font-mono text-base font-bold text-white [text-shadow:0_1px_4px_rgba(0,0,0,0.95),0_0_2px_rgba(0,0,0,0.9)]">
-              {Math.round(vehHud.speed * 3.6)} km/h
-            </div>
-          )}
-          {vehMode === "ship" && (
-            <div data-testid="veh-altitude" className="font-mono text-base font-bold text-white [text-shadow:0_1px_4px_rgba(0,0,0,0.95),0_0_2px_rgba(0,0,0,0.9)]">
-              {vehHud.altitude >= 400 && vehHud.shipMode === "flying"
-                ? <>🛰 {t("veh.orbit", "ORBIT")} · {Math.round(vehHud.altitude)} m · {Math.round(vehHud.speed * 3.6)} km/h</>
-                : <>{t("veh.altitude", "Altitude {m} m", { m: Math.round(vehHud.altitude) })} · {Math.round(vehHud.speed * 3.6)} km/h</>}
-            </div>
-          )}
-          {vehMode === "ship" && (
-            /* THE THROTTLE, ALWAYS IN THE SEAT (jet stick + Machines
-               window, Nov 10 2026): the full slider lives in the
-               Machines window (veh-throttle-full); this compact
-               lever stands in the seat and owns veh-throttle, so a
-               pilot flies the thrust without opening anything.
-               Same ref, same setting — one lever, two handles.
-               HIT GEOMETRY (the seat's third root, convicted by the
-               proof drive's autopsy, Nov 10 2026): the label is NOT
-               a press target — no pointer-events, no panel claim.
-               Its box is ~200 px wide (word + lever) and the seat
-               stack's right anchor puts its left edge across the
-               ground stick's centre on a phone; as a target it ate
-               every stick press whole (the ground bailed on the
-               panel claim) and the ship rolled at full speed with
-               pitch dead at 0.000. Only the slider itself takes
-               pointer events; the ground's form-control bail owns
-               its drags, and every other press inside the label's
-               box falls through to the ground it visually covers. */
-            <label className="flex items-center gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wide text-sky-100 [text-shadow:0_1px_4px_rgba(0,0,0,0.95)]">
-                {t("veh.throttle", "Throttle")} {Math.round(vehHud.throttlePct * 100)}%
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                step={1}
-                value={Math.round(vehHud.throttlePct * 100)}
-                data-testid="veh-throttle"
-                className="pointer-events-auto min-h-[44px] w-[104px]"
-                onChange={(e) => { apCancelByHand(); shipThrottleRef.current = Number(e.target.value) / 100; }}
-              />
-            </label>
-          )}
-          {vehNote && (
-            <div data-testid="veh-jump-note" className="max-w-[220px] rounded-md border border-amber-200/40 bg-black/75 px-2 py-1 text-right text-[11px] font-semibold text-amber-100">
-              {vehNote}
-            </div>
-          )}
-          {/* SHIP FIRE CONTROL (Nov 26 2026): the rundown + gunner
-              panels stand in the seat stack above the station
-              buttons — Logistics' list and the Gunner's priority,
-              fed by game/ship-fire-control.ts through the handlers
-              beside openLogisticsWheel. Ship seat only. */}
-          {vehMode === "ship" && shipfcPanel === "rundown" && (
-            <ShipLogisticsRundown
-              rows={shipfcRundownRows}
-              onPaint={shipfcPaint}
-              onUnpaint={shipfcUnpaint}
-              onClose={() => setShipfcPanel(null)}
-            />
-          )}
-          {vehMode === "ship" && shipfcPanel === "gunner" && (
-            <ShipGunnerPanel
-              rows={shipfcGunnerRows}
-              lockTargetId={shipfcLockId}
-              onLock={shipfcLock}
-              onUnlock={shipfcUnlock}
-              onClose={() => setShipfcPanel(null)}
-            />
-          )}
-          <div className="flex items-end gap-1.5">
+        <div className="pointer-events-none absolute bottom-[172px] right-[104px] z-30 flex flex-col items-end gap-1.5">
+          {/* THE DOORS WRAP (Dec 1 2026): this row stands every
+              door of the seat at once — Logistics, Rundown, Gunner,
+              Land, Recovery, Autopilot, Step out — and unwrapped at
+              the stack's bottom it ran ~700 px wide on a phone
+              stage: the left doors slid off the stage's left edge
+              whole (drive-measured: 'Bring her down' at x=−92 in
+              flight — present, correct, untappable at any point).
+              Wrapped at the bottom it covered the ground stick's
+              knob instead (drive-measured twice: Recovery, then
+              Gunner, over the knob's centre; the pull dead). The
+              row therefore rides at the TOP of this stack and
+              wraps inside the stage, right-aligned: the bottom
+              band belongs to the stick (left), the throttle, and
+              the fire pad (right), and no door stands on them. */}
+          <div className="flex max-w-[calc(100vw-116px)] flex-wrap-reverse items-end justify-end gap-1.5">
             {vehMode === "ship" && (
               <button
                 type="button"
@@ -17582,6 +17769,89 @@ export default function GroundView({
               {vehMode === "buggy" ? t("veh.jumpOut", "JUMP OUT") : t("veh.stepOut", "Step out")}
             </button>
           </div>
+          {/* THE SEAT'S STANDING READS (Machines window build, Nov 10
+              2026): when the standing panel died, its live reads did
+              NOT die with it — speed (buggy) and altitude + speed
+              (ship) stand HERE as bare text (the Nov 9 law: words
+              with a shadow, no box), owning their testids, readable
+              at a glance with the Machines window shut. They ride
+              this stack's own hot-switch posture, like the jump-out
+              pill below: a driver mid-fight keeps his numbers. */}
+          {vehMode === "buggy" && (
+            <div data-testid="veh-speed" className="font-mono text-base font-bold text-white [text-shadow:0_1px_4px_rgba(0,0,0,0.95),0_0_2px_rgba(0,0,0,0.9)]">
+              {Math.round(vehHud.speed * 3.6)} km/h
+            </div>
+          )}
+          {vehMode === "ship" && (
+            <div data-testid="veh-altitude" className="font-mono text-base font-bold text-white [text-shadow:0_1px_4px_rgba(0,0,0,0.95),0_0_2px_rgba(0,0,0,0.9)]">
+              {vehHud.altitude >= 400 && vehHud.shipMode === "flying"
+                ? <>🛰 {t("veh.orbit", "ORBIT")} · {Math.round(vehHud.altitude)} m · {Math.round(vehHud.speed * 3.6)} km/h</>
+                : <>{t("veh.altitude", "Altitude {m} m", { m: Math.round(vehHud.altitude) })} · {Math.round(vehHud.speed * 3.6)} km/h</>}
+            </div>
+          )}
+          {vehMode === "ship" && (
+            /* THE THROTTLE, ALWAYS IN THE SEAT (jet stick + Machines
+               window, Nov 10 2026): the full slider lives in the
+               Machines window (veh-throttle-full); this compact
+               lever stands in the seat and owns veh-throttle, so a
+               pilot flies the thrust without opening anything.
+               Same ref, same setting — one lever, two handles.
+               HIT GEOMETRY (the seat's third root, convicted by the
+               proof drive's autopsy, Nov 10 2026): the label is NOT
+               a press target — no pointer-events, no panel claim.
+               Its box is ~200 px wide (word + lever) and the seat
+               stack's right anchor puts its left edge across the
+               ground stick's centre on a phone; as a target it ate
+               every stick press whole (the ground bailed on the
+               panel claim) and the ship rolled at full speed with
+               pitch dead at 0.000. Only the slider itself takes
+               pointer events; the ground's form-control bail owns
+               its drags, and every other press inside the label's
+               box falls through to the ground it visually covers. */
+            <label className="flex items-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-sky-100 [text-shadow:0_1px_4px_rgba(0,0,0,0.95)]">
+                {t("veh.throttle", "Throttle")} {Math.round(vehHud.throttlePct * 100)}%
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={Math.round(vehHud.throttlePct * 100)}
+                data-testid="veh-throttle"
+                className="pointer-events-auto min-h-[44px] w-[104px]"
+                onChange={(e) => { apCancelByHand(); shipThrottleRef.current = Number(e.target.value) / 100; }}
+              />
+            </label>
+          )}
+          {vehNote && (
+            <div data-testid="veh-jump-note" className="max-w-[220px] rounded-md border border-amber-200/40 bg-black/75 px-2 py-1 text-right text-[11px] font-semibold text-amber-100">
+              {vehNote}
+            </div>
+          )}
+          {/* SHIP FIRE CONTROL (Nov 26 2026): the rundown + gunner
+              panels stand in the seat stack above the station
+              buttons — Logistics' list and the Gunner's priority,
+              fed by game/ship-fire-control.ts through the handlers
+              beside openLogisticsWheel. Ship seat only. */}
+          {vehMode === "ship" && shipfcPanel === "rundown" && (
+            <ShipLogisticsRundown
+              rows={shipfcRundownRows}
+              onPaint={shipfcPaint}
+              onUnpaint={shipfcUnpaint}
+              onClose={() => setShipfcPanel(null)}
+            />
+          )}
+          {vehMode === "ship" && shipfcPanel === "gunner" && (
+            <ShipGunnerPanel
+              rows={shipfcGunnerRows}
+              lockTargetId={shipfcLockId}
+              gunnerPosted={shipfcGunnerPosted}
+              onLock={shipfcLock}
+              onUnlock={shipfcUnlock}
+              onClose={() => setShipfcPanel(null)}
+            />
+          )}
         </div>
       )}
       {/* THE PAD'S SPOKEN LINE (owner, Nov 20 2026): when a gate

@@ -3,6 +3,7 @@ import {
   MAX_GROUND_DOORS,
   commandDoorCrossing,
   doorNameFor,
+  doorWalkSteer,
   nearestCrossableDoor,
   placeDoor,
   strikeDoor,
@@ -72,5 +73,41 @@ describe("ground doors — the four crossings", () => {
     );
     expect(mid?.id).toBe("command");
     expect(mid !== null && mid.distM <= 2.5).toBe(true);
+  });
+});
+
+describe("door walk-to — the tap's answer is movement", () => {
+  test("a door dead ahead walks him straight (fwd only)", () => {
+    // yaw 0 faces +z; the door stands 10 m along +z.
+    const s = doorWalkSteer(0, 0, 0, 0, 10);
+    expect(s.dist).toBe(10);
+    expect(s.fwd).toBeCloseTo(1, 5);
+    expect(s.strafe).toBeCloseTo(0, 5);
+  });
+  test("a door to his right reads as strafe (yaw 0, door on +x)", () => {
+    const s = doorWalkSteer(0, 0, 0, 10, 0);
+    expect(s.fwd).toBeCloseTo(0, 5);
+    expect(s.strafe).toBeCloseTo(1, 5);
+  });
+  test("the steer is view-relative: facing the door is straight at any yaw", () => {
+    const yaw = Math.PI / 3;
+    const tx = Math.sin(yaw) * 8;
+    const tz = Math.cos(yaw) * 8;
+    const s = doorWalkSteer(0, 0, yaw, tx, tz);
+    expect(s.fwd).toBeCloseTo(1, 5);
+    expect(s.strafe).toBeCloseTo(0, 5);
+  });
+  test("a door behind him walks him backward (he turns by walking, not by camera)", () => {
+    const s = doorWalkSteer(0, 0, 0, 0, -10);
+    expect(s.fwd).toBeCloseTo(-1, 5);
+  });
+  test("the pace eases inside 2 m but never stalls above the floor", () => {
+    const near = doorWalkSteer(0, 0, 0, 0, 1);
+    expect(near.fwd).toBeCloseTo(0.5, 5);
+    const step = doorWalkSteer(0, 0, 0, 0, 0.4);
+    expect(step.fwd).toBeCloseTo(0.35, 5);
+    const on = doorWalkSteer(3, 4, 0, 3, 4);
+    expect(on.dist).toBe(0);
+    expect(on.fwd).toBe(0);
   });
 });

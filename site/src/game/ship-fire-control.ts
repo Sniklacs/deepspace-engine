@@ -305,6 +305,13 @@ export type GunLockOrder =
 /** THE SWING-AND-LOCK ORDER, judged: the gunner clicks a target on
  *  his priority list and the gun swings to him and locks. The order
  *  refuses, in words:
+ *    · NO GUNNER POSTED (owner, Nov 30 2026 — the Gunner hard-lock
+ *      closed): the lock is the GUNNER's serve — when the caller
+ *      knows the fit and the Gunner post stands empty, the order
+ *      refuses in the plain words and no lock is laid. A caller
+ *      that does not pass the seat (opts.gunnerId absent) is
+ *      judged as before — the seat is stepped by the caller who
+ *      knows it, exactly as the scrambled fit is below;
  *    · a target this ship has not painted (the gunner works the
  *      painted list — paint him at Logistics first);
  *    · a paint that has faded;
@@ -323,8 +330,14 @@ export function orderGunLock(
   ship: { x: number; z: number },
   target: { x: number; z: number } | null,
   now: number,
-  opts?: { scrambled?: boolean },
+  opts?: { scrambled?: boolean; gunnerId?: string | null },
 ): GunLockOrder {
+  if (opts && "gunnerId" in opts && !opts.gunnerId) {
+    return {
+      ok: false,
+      error: "GUNNER POST IS EMPTY — the lock is the gunner's to lay. Appoint a gunner at the Gunner post and he works the painted list.",
+    };
+  }
   const paint = liveShipPaints(book, now).find((p) => p.targetId === targetId);
   if (!paint) {
     const stood = book.some((p) => p && p.targetId === targetId);

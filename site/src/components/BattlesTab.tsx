@@ -22,6 +22,9 @@ import { battleMoment, battleEndAt } from "../game/war/battle-engine";
 import { warBoardPostings } from "../game/war/war-board";
 import { WarBoard } from "./WarBoard";
 import BattleReplay from "./BattleReplay";
+import type { BattleReportOrigin } from "../game/battle-report-link";
+import BattleReportDoor from "./BattleReportDoor";
+import BattleReportBattleView from "./BattleReportBattleView";
 import { BattleScene } from "./BattleScene/BattleScene";
 import { BattleSceneFullscreen } from "./BattleScene/BattleSceneFullscreen";
 import { buildDemoScene, sceneFromBattle } from "../game/war/battle-scene-model";
@@ -393,7 +396,7 @@ function battleRaces(state: GameState, battle: Battle): { attackerRace: string |
 }
 
 /** The live list + detail for ongoing battles. */
-function ActiveBattles({ state, now, token, onDecision, onAction, tutorialEnabled, muted = false, onOpenArena }: {
+function ActiveBattles({ state, now, token, onDecision, onAction, tutorialEnabled, muted = false, onOpenArena, onOpenBattle }: {
   state: GameState;
   now: number;
   token?: string;
@@ -406,6 +409,10 @@ function ActiveBattles({ state, now, token, onDecision, onAction, tutorialEnable
   /** THE WAR BOARD's arena door (owner, Nov 26 2026) — the host's
    *  tab switch, threaded down. Absent = the board paints no door. */
   onOpenArena?: () => void;
+  /** THE BATTLE DOOR on the resolved card (owner, Nov 29 2026): the
+   *  filed report opens its battle in the battle design. The host
+   *  (BattlesTab root) stacks the view; Back returns to this card. */
+  onOpenBattle?: (origin: BattleReportOrigin) => void;
 }) {
   const t = useT();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -548,6 +555,17 @@ function ActiveBattles({ state, now, token, onDecision, onAction, tutorialEnable
       <p className="text-[11px] text-text-3">
         {t("battles.reportFiledNote", "Filed as your after-action report — the full shelf stands in the World desk.")}
       </p>
+      {onOpenBattle && (
+        <div>
+          <BattleReportDoor
+            state={state}
+            battleId={resolvedCard.battle.id}
+            origin={{ surface: "battles-resolved", reportId: resolvedCard.report?.id }}
+            onOpen={onOpenBattle}
+            idPrefix="resolved"
+          />
+        </div>
+      )}
     </div>
   ) : null;
 
@@ -1455,8 +1473,14 @@ function BattleDetail({ state, battle, now, token, onDecision, tutorialEnabled =
 }
 
 /** The append-only report ledger, newest first (the §7 History Book's raw
- *  material — composition, duration, casualties, result). */
-function BattleLog({ reports }: { reports: BattleReport[] }) {
+ *  material — composition, duration, casualties, result). Every entry
+ *  carries the battle door (owner, Nov 29 2026): the filed report opens
+ *  its battle in the battle design, and Back returns to this log. */
+function BattleLog({ state, reports, onOpenBattle }: {
+  state: GameState;
+  reports: BattleReport[];
+  onOpenBattle?: (origin: BattleReportOrigin) => void;
+}) {
   const t = useT();
   if (reports.length === 0) {
     return (
@@ -1503,6 +1527,17 @@ function BattleLog({ reports }: { reports: BattleReport[] }) {
               when: new Date(r.resolvedAt).toLocaleString(),
             })}
           </p>
+          {onOpenBattle && (
+            <div className="mt-2">
+              <BattleReportDoor
+                state={state}
+                battleId={r.battleId}
+                origin={{ surface: "battles-log" }}
+                onOpen={onOpenBattle}
+                idPrefix={`battlelog-${r.battleId}`}
+              />
+            </div>
+          )}
         </li>
       ))}
     </ul>
@@ -1532,6 +1567,10 @@ export default function BattlesTab({ state, now, token, onDecision, tutorial, mu
 }) {
   const t = useT();
   const tutUi = useTutorial();
+  /** The battle view's origin, when a report's door is open anywhere
+   *  on this tab (the log's rows, the resolved card). The view stacks
+   *  above the tab; Back clears this and the tab stands as it was. */
+  const [battleOrigin, setBattleOrigin] = useState<BattleReportOrigin | null>(null);
   const showTutOffer =
     !tutUi.progress.offerDismissed && !isActComplete(tutUi.progress, BATTLE_TUT_ACT);
   return (
@@ -1593,11 +1632,14 @@ export default function BattlesTab({ state, now, token, onDecision, tutorial, mu
       {(state.beachheads ?? []).length > 0 && (
         <BeachheadDoor state={state} onEnter={onEnterBeachhead} />
       )}
-      <ActiveBattles state={state} now={now} token={token} onDecision={onDecision} onAction={onAction} tutorialEnabled={tutorial ?? true} muted={muted} onOpenArena={onOpenArena} />
+      <ActiveBattles state={state} now={now} token={token} onDecision={onDecision} onAction={onAction} tutorialEnabled={tutorial ?? true} muted={muted} onOpenArena={onOpenArena} onOpenBattle={setBattleOrigin} />
       <div className="rounded-xl border border-line bg-surf-2/40 dial-plate">
         <h3 className="mb-2 text-sm font-semibold text-text-1">{t("battles.battleLogTitle", "Battle log")}</h3>
-        <BattleLog reports={state.battleReports ?? []} />
+        <BattleLog state={state} reports={state.battleReports ?? []} onOpenBattle={setBattleOrigin} />
       </div>
+      {battleOrigin && (
+        <BattleReportBattleView state={state} origin={battleOrigin} onBack={() => setBattleOrigin(null)} />
+      )}
     </div>
   );
 }

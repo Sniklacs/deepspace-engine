@@ -19,6 +19,8 @@ import {
 } from "./vehicle-loadouts";
 import { crewChangesFor, crewSeatsFor, stageCrewPick } from "./crew-seats";
 import { createShip, stepShipInternalRepairs } from "./ground/ship-flight";
+import { buggyGunFire, buggyGunTarget, createBuggy, type GroundFigure } from "./ground/vehicles";
+import { engineerSeatBends } from "./mech-skills";
 
 function holder(): VehicleFitHolder {
   return {
@@ -78,20 +80,26 @@ describe("stations — one hero per station, one station per hero", () => {
     expect(fits.ship.logisticsId).toBeNull();
   });
 
-  test("the change door carries seat-station for the ship; the buggy's crew rides her own doors", () => {
-    // CHANGED Nov 26 2026 (owner order — the buggy gunner): this
-    // test once pinned "the buggy refuses stations in plain words"
-    // as the whole story — the refusal that fenced the buggy out of
-    // a gunner entirely. Stations still refuse on the buggy (they
-    // are the ship's shape), but the buggy now seats her gunner
-    // through her own door, seat-gunner — proven in the describe
-    // below.
+  test("the change door carries seat-station for the ship — and the buggy's gunner lands through it too", () => {
+    // REWRITTEN Nov 30 2026 (owner order — the buggy gunner, full
+    // completion): this test once pinned the fence — EVERY
+    // seat-station change refused on the buggy ("Stations are the
+    // command ship's crew"), so a station-named gunner appointment
+    // bounced off a buggy whose own record runs driver + gunner.
+    // The fence is gone: the buggy's gunner is the same seat
+    // whichever door names him, and the appointment LANDS.
     const h = holder();
     const ok = applyVehicleFit(h, "ship", { type: "seat-station", station: "gunner", heroId: "gunner-gail" }, { atBase: true });
     expect(ok.ok).toBe(true);
-    const no = applyVehicleFit(h, "buggy", { type: "seat-station", station: "gunner", heroId: "gunner-gail" }, { atBase: true });
+    expect(stationHeroOf(h, "gunner")).toBe("gunner-gail");
+    const landed = applyVehicleFit(h, "buggy", { type: "seat-station", station: "gunner", heroId: "gunner-gail" }, { atBase: true });
+    expect(landed.ok).toBe(true);
+    expect(buggyCrewOf(h).gunnerId).toBe("gunner-gail");
+    // The stations the buggy does not carry still refuse — in the
+    // buggy's own words, naming her own crew, never the old fence.
+    const no = applyVehicleFit(h, "buggy", { type: "seat-station", station: "engineer", heroId: "senna" }, { atBase: true });
     expect(no.ok).toBe(false);
-    expect(no.error).toContain("command ship");
+    expect(no.error).toContain("driver and a gunner");
   });
 });
 
@@ -133,6 +141,38 @@ describe("the buggy's gunner — the seat beside the driver (owner, Nov 26 2026)
     // Only standing the gunner down himself empties the seat.
     expect(seatBuggyGunner(h, null).ok).toBe(true);
     expect(buggyCrewOf(h).gunnerId).toBeNull();
+  });
+
+  test("the appointed gunner SERVES: posted with the driver off, his gun bears and fires", () => {
+    // The full-completion pin (owner, Nov 30 2026): the seat is
+    // done only when the appointed gunner works the gun. This
+    // drives the exact circuit GroundView runs for the posted
+    // gunner — the crew read off the fit record names him, the
+    // mount's target judge bears on the nearest living figure,
+    // and the gun judge fires priced with HIS seat bends.
+    const h = holder();
+    // Nobody posted: the read the view gates on names no gunner.
+    expect(buggyCrewOf(h).gunnerId).toBeNull();
+    // Appointed through the once-fenced station door.
+    expect(applyVehicleFit(h, "buggy", { type: "seat-station", station: "gunner", heroId: "gunner-gail" }, { atBase: true }).ok).toBe(true);
+    const gunnerId = buggyCrewOf(h).gunnerId;
+    expect(gunnerId).toBe("gunner-gail");
+    // His serve: the target judge bears, the gun judge fires, the
+    // target's hull pays — with the gunner's own dispersion bends.
+    const b = createBuggy(0, 0, 0);
+    const f: GroundFigure = { id: "t", x: 10, z: 0, hp01: 1 };
+    const tgt = buggyGunTarget(b, [f]);
+    expect(tgt?.id).toBe("t");
+    const bends = engineerSeatBends(h, gunnerId!);
+    const r = buggyGunFire(b, tgt!, { roll: 0, dispersionFactor: bends.dispersionFactor });
+    expect(r.fired).toBe(true);
+    expect(f.hp01).toBeLessThan(1);
+    // And the crew-changes door (the crew window / cockpit room
+    // save) appoints the same seat the same way.
+    const h2 = holder();
+    const changes = crewChangesFor({ driver: null, gunner: null }, { driver: null, gunner: "gunner-gail" }, "buggy");
+    for (const c of changes) expect(applyVehicleFit(h2, "buggy", c, { atBase: true }).ok).toBe(true);
+    expect(buggyCrewOf(h2).gunnerId).toBe("gunner-gail");
   });
 
   test("the ship refuses the buggy's door in plain words", () => {

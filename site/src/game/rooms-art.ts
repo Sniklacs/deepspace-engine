@@ -17,6 +17,10 @@
  * art is OWED and is named as a gap in ROOMS-INTEGRATION-CHECKPOINT.md.
  *
  *   · raceLock / race "draconians"  → LAB PAINTING (the true skin).
+ *   · a race with its OWN graded painting for the room
+ *     (ROOM_RACE_SKINS)             → that painting, source
+ *     "race-painting": the room's true skin for that race — no
+ *     holding-skin plate stands over it.
  *   · any other race                → RACE-FAMILY FALLBACK: that race's
  *     own existing in-game skin family, resolved with the same
  *     convention PageBanner (skinDir) and CradleSkin use —
@@ -82,6 +86,29 @@ export const ROOM_LAB_SKINS: Record<RoomId, string | null> = {
   "beachhead": "/art/rooms/shared/colony-ground.webp",
   "operations": "/art/rooms/shared/planet-orbit.webp",
   "camp": "/art/rooms/shared/colony-ground.webp",
+};
+
+/**
+ * Per-race TRUE paintings — a race's own cockpit/room painting,
+ * drawn for that race and graded by the owner (the page-by-page
+ * cockpit law: one race at a time, the owner's grade gates each
+ * piece). A room+race standing here resolves to the painting
+ * itself (source "race-painting") and NO holding-skin plate is
+ * named over it. Races not standing here keep the race-family
+ * holding skin until their own painting is graded — that is the
+ * owner's law, not a gap to paper over.
+ *
+ * Grays buggy cockpit: Hans graded it ❤️ PASS, Nov 30 2026.
+ * Grays ship cockpit: Hans passed it the same day ("that's a
+ * nice cockpit").
+ */
+export const ROOM_RACE_SKINS: Partial<Record<RoomId, Partial<Record<string, string>>>> = {
+  "buggy-cockpit": {
+    grays: "/art/rooms/buggy-cockpit/grays-cockpit.webp",
+  },
+  "ship-cockpit": {
+    grays: "/art/rooms/ship-cockpit/grays-cockpit.webp",
+  },
 };
 
 /** Barracks wears three Lab paintings (Cave / hall / quarters). */
@@ -222,7 +249,7 @@ export const ROOM_RACE_FALLBACK_DIR: Record<RoomId, string | null> = {
   "camp": "cradle",
 };
 
-export type RoomSkinSource = "lab-painting" | "race-family" | "shared-ground";
+export type RoomSkinSource = "lab-painting" | "race-painting" | "race-family" | "shared-ground";
 
 export interface RoomSkinResolution {
   url: string | null;
@@ -235,8 +262,10 @@ function normRace(raceId?: string | null): string {
 
 /**
  * The one resolution every room stage uses. Draconians get the Lab
- * painting; other races get their own family's skin where one
- * exists, else the shared colony ground (camp/ground rooms) or null.
+ * painting; a race with its own graded painting for the room
+ * (ROOM_RACE_SKINS) stands on it; other races get their own
+ * family's skin where one exists, else the shared colony ground
+ * (camp/ground rooms) or null.
  */
 export function roomSkinResolution(room: RoomId, raceId?: string | null): RoomSkinResolution {
   const race = normRace(raceId);
@@ -246,6 +275,8 @@ export function roomSkinResolution(room: RoomId, raceId?: string | null): RoomSk
       ? { url: lab, source: room === "camp" || room === "formation" || room === "beachhead" || room === "radar" ? "shared-ground" : "lab-painting" }
       : { url: null, source: "lab-painting" };
   }
+  const own = ROOM_RACE_SKINS[room]?.[race];
+  if (own) return { url: own, source: "race-painting" };
   const dir = ROOM_RACE_FALLBACK_DIR[room];
   if (dir) return { url: `/art/${dir}/${race}-skin.webp`, source: "race-family" };
   if (room === "camp" || room === "formation" || room === "radar" || room === "beachhead") {

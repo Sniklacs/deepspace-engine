@@ -42,6 +42,23 @@ describe("the focus guard", () => {
     expect(isTypingTarget(undefined)).toBe(false);
     expect(isTypingTarget("W")).toBe(false);
   });
+  test("a lever does not swallow the keys (the throttle slider's focus)", () => {
+    // The control that matches `closest` is a range input — it takes
+    // no typed text, so the pilot's keys still answer after a drag.
+    const lever = {
+      closest: (s: string) => (s.includes("input") ? { type: "range" } : null),
+    };
+    expect(isTypingTarget(lever)).toBe(false);
+    const toggle = {
+      closest: (s: string) => (s.includes("input") ? { type: "checkbox" } : null),
+    };
+    expect(isTypingTarget(toggle)).toBe(false);
+    // …while a text-typed input still stands the keys down.
+    const text = {
+      closest: (s: string) => (s.includes("input") ? { type: "text" } : null),
+    };
+    expect(isTypingTarget(text)).toBe(true);
+  });
 });
 
 describe("browser chords are not game keys", () => {

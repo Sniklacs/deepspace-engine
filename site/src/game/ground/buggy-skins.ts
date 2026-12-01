@@ -438,15 +438,15 @@ export function frigateRaceFineArt(
 /** The view-master set the ground ship wears: a FRIGATE with a
  *  known race wears her race's baked masters; every other class —
  *  and a frigate whose race is absent — reads the class seam
- *  (groundShipArtAngles) exactly as before. */
+ *  (groundShipArtAngles) exactly as before. (The frigate special
+ *  case below is now the SHIP MODEL TABLE's first entry — the read
+ *  is generalized, the frigate's objects are the same objects.) */
 export function groundShipArtAnglesFor(
   shipClass: string,
   race: RaceId | string | null | undefined,
 ): Readonly<Record<BuggyAngle, string>> | null {
-  if (shipClass === "frigate") {
-    const set = frigateRaceArt(race);
-    if (set) return set;
-  }
+  const model = shipModelArt(shipClass, race);
+  if (model) return model;
   return groundShipArtAngles(shipClass);
 }
 
@@ -457,9 +457,93 @@ export function shipFineArtAnglesFor(
   shipClass: string,
   race: RaceId | string | null | undefined,
 ): Readonly<Record<BuggyFineAngle, string>> | null {
-  if (shipClass === "frigate") {
-    const set = frigateRaceFineArt(race);
-    if (set) return set;
-  }
+  const model = shipModelFineArt(shipClass, race);
+  if (model) return model;
   return shipFineArtAngles(shipClass);
+}
+
+// ---- THE SHIP MODEL TABLE (ship-models build, Nov 29 2026) --------
+// Hans's order: the ship MODELS go in — every class, every surface.
+// The audit that opened this build found the honest state of the
+// fleet: the vehicle 3D program cooked exactly ONE ship hull per
+// race — the frigate. Bulwark, vanguard, fatcat, herald and tender
+// have no painted GLB anywhere on disk (never cooked), so there is
+// nothing to bake for them yet. What stands ready for them is this
+// ONE table: class → race → her baked masters (coarse + fine). The
+// frigate's entries ARE the frigate sets above (the same objects —
+// SHIP_FRIGATE_RACE_ART stays the single source of her paths), and
+// every resolver and flat surface reads model-first through here.
+// The day another hull is cooked and baked, ONE entry in this table
+// lights her up on the ground, in the lists, and on the yard's flat
+// face at once — no surface keeps a private copy of the truth.
+export interface ShipModelSet {
+  coarse: Readonly<Record<BuggyAngle, string>>;
+  fine: Readonly<Record<BuggyFineAngle, string>>;
+}
+
+const frigateModelSets: Readonly<Record<RaceId, ShipModelSet>> = {
+  grays: { coarse: SHIP_FRIGATE_RACE_ART.grays, fine: SHIP_FRIGATE_RACE_FINE_ART.grays },
+  nephilim: { coarse: SHIP_FRIGATE_RACE_ART.nephilim, fine: SHIP_FRIGATE_RACE_FINE_ART.nephilim },
+  draconians: { coarse: SHIP_FRIGATE_RACE_ART.draconians, fine: SHIP_FRIGATE_RACE_FINE_ART.draconians },
+  anunnaki: { coarse: SHIP_FRIGATE_RACE_ART.anunnaki, fine: SHIP_FRIGATE_RACE_FINE_ART.anunnaki },
+  ashtar: { coarse: SHIP_FRIGATE_RACE_ART.ashtar, fine: SHIP_FRIGATE_RACE_FINE_ART.ashtar },
+  watchers: { coarse: SHIP_FRIGATE_RACE_ART.watchers, fine: SHIP_FRIGATE_RACE_FINE_ART.watchers },
+};
+
+export const SHIP_MODEL_ART: Readonly<
+  Partial<Record<string, Readonly<Partial<Record<RaceId, ShipModelSet>>>>>
+> = {
+  frigate: frigateModelSets,
+};
+
+/** The baked model set for ANY ship class + race, or null when that
+ *  hull has no model baked yet (today: every class but the frigate,
+ *  whose hull is the only one ever cooked). */
+export function shipModelSet(
+  shipClass: string,
+  race: RaceId | string | null | undefined,
+): ShipModelSet | null {
+  if (!race) return null;
+  return SHIP_MODEL_ART[shipClass]?.[race as RaceId] ?? null;
+}
+
+/** The baked coarse masters for a class + race, or null. */
+export function shipModelArt(
+  shipClass: string,
+  race: RaceId | string | null | undefined,
+): Readonly<Record<BuggyAngle, string>> | null {
+  return shipModelSet(shipClass, race)?.coarse ?? null;
+}
+
+/** The baked fine half-steps for a class + race, or null. */
+export function shipModelFineArt(
+  shipClass: string,
+  race: RaceId | string | null | undefined,
+): Readonly<Record<BuggyFineAngle, string>> | null {
+  return shipModelSet(shipClass, race)?.fine ?? null;
+}
+
+/** The baked SIDE master for a class + race — the flat read the
+ *  panel surfaces (landed-ship prop, list thumbs, the yard's flat
+ *  face) stand on when they show one still of the hull. Null when
+ *  the class carries no model for that race. */
+export function shipModelSideArt(
+  shipClass: string,
+  race: RaceId | string | null | undefined,
+): string | null {
+  return shipModelArt(shipClass, race)?.side ?? null;
+}
+
+/** THE LANDED READ — the one flat picture of a ship standing on a
+ *  ground: her race's baked model side when she carries one, the
+ *  class's keyed ground painting when she does not. Never card art
+ *  (an opaque rectangle stamped on a ground reads as a floating
+ *  photograph — the conviction at the head of SHIP_GROUND_ART) and
+ *  never a placeholder: a class with neither (the tender, today)
+ *  resolves null and the caller falls back as it always has. */
+export function landedShipArt(
+  shipClass: string,
+  race: RaceId | string | null | undefined,
+): string | null {
+  return shipModelSideArt(shipClass, race) ?? groundShipArt(shipClass);
 }

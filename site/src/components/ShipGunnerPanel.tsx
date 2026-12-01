@@ -28,6 +28,7 @@ import { PaintDiamond } from "./ShipLogisticsRundown";
 export function ShipGunnerPanel({
   rows,
   lockTargetId,
+  gunnerPosted,
   onLock,
   onUnlock,
   onClose,
@@ -36,6 +37,11 @@ export function ShipGunnerPanel({
   /** The target the gun was ordered onto (the host's order mirror —
    *  the judged lock itself stands in the host's lock ref). */
   lockTargetId: string | null;
+  /** THE POST (owner, Nov 30 2026 — the hard-lock closed): the
+   *  lock is the posted gunner's serve. No gunner at the post:
+   *  the panel reports it plainly and the list cannot be locked
+   *  from — the judged order refuses the same way. */
+  gunnerPosted: boolean;
   onLock: (row: GunnerRow) => void;
   onUnlock: () => void;
   onClose: () => void;
@@ -115,6 +121,12 @@ export function ShipGunnerPanel({
         )}
       </div>
 
+      {!gunnerPosted && (
+        <p data-testid="shipfc-gunner-post-empty" className="border-b border-red-200/25 px-3 py-2 text-[12px] font-bold text-red-200">
+          {t("shipfc.gunner.postEmpty", "GUNNER POST IS EMPTY — appoint a gunner and he works this list.")}
+        </p>
+      )}
+
       <div className="max-h-[46vh] overflow-y-auto px-2 py-2">
         {rows.length === 0 ? (
           <p className="px-1 py-2 text-[12px] font-semibold text-slate-300">
@@ -129,6 +141,7 @@ export function ShipGunnerPanel({
                   <button
                     type="button"
                     data-testid={`shipfc-lock-${row.contact.id}`}
+                    disabled={!gunnerPosted}
                     onClick={() => onLock(row)}
                     className={`flex w-full items-center gap-2 rounded-lg border px-2 py-1.5 text-left ${
                       locked

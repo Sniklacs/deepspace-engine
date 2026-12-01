@@ -87,6 +87,31 @@ export function strikeDoor(doors: GroundDoor[], id: string): GroundDoor[] {
   return doors.filter((d) => d.id !== id);
 }
 
+/** THE WALK-TO STEER (door walk-to, Dec 1 2026 — Hans's ruling:
+ *  clicking a door sends his figure automatically heading toward
+ *  it). Given the hero's stand and view yaw and a door's stand,
+ *  the body-space input (fwd/strafe, the same pair the stick and
+ *  the keys feed the body step) that walks him at the door. The
+ *  magnitude eases inside 2 m so the arrival is a stop at the
+ *  threshold, not an orbit around it; the floor keeps the last
+ *  pace honest against the arrival radius. Pure — the view owns
+ *  the walking, this owns the arithmetic. */
+export function doorWalkSteer(
+  px: number,
+  pz: number,
+  yaw: number,
+  tx: number,
+  tz: number,
+): { fwd: number; strafe: number; dist: number } {
+  const dx = tx - px;
+  const dz = tz - pz;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 1e-6) return { fwd: 0, strafe: 0, dist };
+  const rel = Math.atan2(dx, dz) - yaw;
+  const mag = Math.min(1, Math.max(0.35, dist / 2));
+  return { fwd: Math.cos(rel) * mag, strafe: Math.sin(rel) * mag, dist };
+}
+
 /** The door the hero can cross from where he stands — the nearest
  *  crossable (built doors + the command door) inside the crossing
  *  radius, or null. The command door competes on distance like any

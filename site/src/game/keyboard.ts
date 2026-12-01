@@ -27,6 +27,16 @@
  *  mirror the pad exactly — the same window, measured the same way. */
 export const DOUBLE_TAP_MS = 500;
 
+/** Input types that take no typed text — levers, toggles, clickers.
+ *  A control of one of these types holding focus must NOT stand the
+ *  game keys down: the ship's throttle slider keeps focus after a
+ *  mouse drag, and a pilot who then reaches for R / F / S was met
+ *  with silence (ship rework, Dec 1 2026 — the lever's own keyboard
+ *  twins died on its focus). A lever is not a letter. */
+const NON_TEXT_INPUT_TYPES = new Set([
+  "range", "checkbox", "radio", "file", "button", "submit", "reset", "image", "hidden", "color",
+]);
+
 /** Is this event aimed at a text field? The focus guard: input, textarea,
  *  select, anything contentEditable, and ARIA textboxes. While it holds,
  *  game keys stand down and the keys type. Accepts anything shaped like
@@ -41,7 +51,11 @@ export function isTypingTarget(target: unknown): boolean {
   if (el.isContentEditable) return true;
   if (typeof el.getAttribute === "function" && el.getAttribute("role") === "textbox") return true;
   if (typeof el.closest === "function") {
-    return el.closest("input, textarea, select, [contenteditable]") !== null;
+    const host = el.closest("input, textarea, select, [contenteditable]");
+    if (host === null) return false;
+    const h = host as { type?: unknown };
+    if (typeof h.type === "string" && NON_TEXT_INPUT_TYPES.has(h.type.toLowerCase())) return false;
+    return true;
   }
   return false;
 }

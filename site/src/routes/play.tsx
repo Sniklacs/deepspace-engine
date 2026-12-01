@@ -230,6 +230,7 @@ import ArrivalPage from "../components/ArrivalPage";
 import WorldMapView from "../components/WorldMapView";
 import type { GlobeFocusTarget } from "../components/WorldGlobe";
 import { requestGlobeFocus, subscribeGlobeFocus, takeGlobeFocus } from "../game/globe-focus-store";
+import { subscribeGlobeWaypointOpen, subscribeGlobeWaypointSet, takeGlobeWaypointOpen } from "../game/globe-waypoint-store";
 import { feedCallInFormations, subscribeFormationCallIn } from "../game/formation-callin-store";
 import { formationShortages, formationTroopsByType } from "../game/formations";
 import { pushCommsLine } from "../game/comms-store";
@@ -1479,6 +1480,43 @@ function PlayPage() {
     [],
   );
 
+  // THE WIRE — WAYPOINT (Hans Nov 29 2026): ONE opening, every surface.
+  // "The door is just opening up to the command center. That's the wire.
+  // And then the wire holds same way." A cockpit — buggy or ship — asks
+  // for the floating world via globe-waypoint-store; this host performs
+  // the same switchTab("world") the focus wire uses, so the Origin Law
+  // files the seat the player left. The Globe opens in waypoint mode;
+  // when the waypoint is SET, the Globe closes straight back through
+  // goBack to exactly that seat, destination in effect. No per-surface
+  // door exists — this is the only wire.
+  const [waypointNonce, setWaypointNonce] = useState<number | undefined>(undefined);
+  const waypointVisitRef = useRef(false);
+  // goBack reads the live origin stack — reach the CURRENT one through a
+  // render-time ref (the helpNavRef pattern), never a stale closure.
+  const waypointNavRef = useRef<{ goBack: () => void } | null>(null);
+  waypointNavRef.current = { goBack };
+  useEffect(
+    () =>
+      subscribeGlobeWaypointOpen(() => {
+        if (!takeGlobeWaypointOpen()) return;
+        waypointVisitRef.current = true;
+        setWaypointNonce(Date.now() + Math.random());
+        switchTab("world");
+      }),
+    // switchTab is a stable closure over setTab/sound — subscribe once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  useEffect(
+    () =>
+      subscribeGlobeWaypointSet(() => {
+        if (!waypointVisitRef.current) return;
+        waypointVisitRef.current = false;
+        waypointNavRef.current?.goBack();
+      }),
+    [],
+  );
+
   // FORMATION CALL-IN (Hans, Nov 24 2026): play.tsx feeds the field
   // comms' formation list from state and answers CALL requests on
   // the comms rail with the truth. No engine verb summons a standby
@@ -2284,11 +2322,11 @@ function PlayPage() {
         </StageBoundary>
       ) : tab === "room-buggy" ? (
         <StageBoundary stage="room-buggy" onBack={() => switchTab("camp")} backLabel="Camp">
-        <BuggyCockpitRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onGetIn={() => getInMachine("buggy")} />
+        <BuggyCockpitRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onGetIn={() => getInMachine("buggy")} onSeatCrew={(seat, heroId) => act(() => applyVehicleFitFn({ data: { token: token!, vehicle: "buggy", change: seat === "gunner" ? { type: "seat-gunner", heroId } : { type: "seat", heroId }, atBase: true, moving: false } }), "success")} />
         </StageBoundary>
       ) : tab === "room-ship" ? (
         <StageBoundary stage="room-ship" onBack={() => switchTab("camp")} backLabel="Camp">
-        <ShipCockpitRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onAssignField={(field, heroId) => act(() => assignFieldHeroFn({ data: { token: token!, field, heroId } }), "escort")} onOpenComms={() => { openWindow("comms"); sound.click(); }} onGetIn={() => getInMachine("ship")} />
+        <ShipCockpitRoom state={state} raceId={state.race} onLeave={() => switchTab("camp")} onNavigate={(t) => switchTab(t)} onAssignField={(field, heroId) => act(() => assignFieldHeroFn({ data: { token: token!, field, heroId } }), "escort")} onSeatStation={(station, heroId) => act(() => applyVehicleFitFn({ data: { token: token!, vehicle: "ship", change: { type: "seat-station", station, heroId }, atBase: true, moving: false } }), "success")} onOpenComms={() => { openWindow("comms"); sound.click(); }} onGetIn={() => getInMachine("ship")} />
         </StageBoundary>
       ) : tab === "room-proving" ? (
         <StageBoundary stage="room-proving" onBack={() => switchTab("camp")} backLabel="Camp">
@@ -2641,9 +2679,16 @@ function PlayPage() {
           backTarget={backTarget}
           onOpenCircuitSite={(z) => openCircuitForSite(z)}
           onLaunchSite={(z, s) => act(() => launchFn({ data: { token: token!, zoneId: z, scientists: s } }), "launch")}
+          // THE EXPLORATION QUEUE ON THE GLOBE (Hans, Nov 26 2026): the globe pad's
+          // line-up door posts through queuesFn, same as the CircuitPage mount —
+          // without these props the queue block never renders on the Globe's pad.
+          onQueueExpedition={(z, s) => act(() => queuesFn({ data: { token: token!, queue: "exploration", op: "add", zoneId: z, scientists: s } }), "queue run")}
+          onDropQueuedRun={(itemId) => act(() => queuesFn({ data: { token: token!, queue: "exploration", op: "drop", itemId } }), "drop queued run")}
+          onClearExplorationQueue={() => act(() => queuesFn({ data: { token: token!, queue: "exploration", op: "clear" } }), "clear exploration queue")}
           onCraftSite={(k, n) => act(() => craftFn({ data: { token: token!, kind: k, count: n, eventId: `sitebox-${Date.now()}` } }), "success")}
           onPrepareSite={goPrepareAtBench}
           externalFocus={worldFocus}
+          waypointNonce={waypointNonce}
           onRelocateColony={relocateColony}
           onBuildProbe={() => act(() => buildProbeFn({ data: { token: token! } }), "buildProbe")}
           onLaunchProbe={(sid) => act(() => launchProbeFn({ data: { token: token!, serverId: sid } }), "launchProbe")}

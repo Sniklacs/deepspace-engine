@@ -1332,13 +1332,23 @@ export function applyVehicleFit(
         ? seatBuggyGunner(holder, change.heroId)
         : { ok: false, error: "The buggy's gunner seat is hers alone — the command ship stations her gunner." };
     case "seat-station":
-      // Stations live on the ship alone; a buggy "station" change is
-      // a malformed call, refused in plain words. The buggy's crew
-      // rides her own doors: "seat" for the driver, "seat-gunner"
-      // for the gun.
+      // THE FENCE REMOVED (owner, Nov 30 2026 — the buggy gunner,
+      // full completion): this door once refused EVERY station
+      // change on the buggy ("Stations are the command ship's
+      // crew"), so a gunner appointment that arrived station-named
+      // bounced off a buggy whose own fit record runs driver +
+      // gunner. The buggy's GUNNER is the same seat whichever door
+      // names him: a station-named gunner appointment lands on her
+      // gunner seat through seatBuggyGunner, judged by the same
+      // one-hero-one-seat law. The other stations stay the ship's
+      // shape — the buggy carries no engineer or logistics post to
+      // appoint to, and that refusal names the buggy's own crew.
+      if (vehicle === "buggy" && change.station === "gunner") {
+        return seatBuggyGunner(holder, change.heroId);
+      }
       return vehicle === "ship"
         ? seatStation(holder, change.station, change.heroId)
-        : { ok: false, error: "Stations are the command ship's crew — the buggy seats a driver and a gunner." };
+        : { ok: false, error: `The buggy has no ${change.station} station — her crew is a driver and a gunner.` };
     case "hazard-duty": return setHazardDuty(holder, vehicle, change.duty);
     case "save-preset": return savePreset(holder, vehicle, change.name);
     case "apply-preset": return applyPreset(holder, vehicle, change.name, ctx);

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cockpit Walk Harness</title>
+    <style>
+      html, body { margin: 0; padding: 0; background: #0b0e16; height: 100%; }
+      #root { position: fixed; inset: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      // React-refresh preamble, inlined by hand: this page lives in
+      // public/ (served verbatim), so vite never injects it.
+      import RefreshRuntime from "/@react-refresh";
+      RefreshRuntime.injectIntoGlobalHook(window);
+      window.$RefreshReg$ = () => {};
+      window.$RefreshSig$ = () => (type) => type;
+      window.__vite_plugin_react_preamble_installed__ = true;
+    </script>
+    <script type="module" src="/src/harness/cockpit-harness.tsx"></script>
+  </body>
+</html>

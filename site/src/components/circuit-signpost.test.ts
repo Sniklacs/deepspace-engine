@@ -67,7 +67,7 @@ describe("every site entry outside the Circuit carries the button", () => {
     expect(worldMap.includes("onOpenCircuitSite?: (zoneId: string) => void")).toBe(true);
     expect(worldMap.includes("onOpenCircuitSite={onOpenCircuitSite}")).toBe(true);
     expect(globe.includes("onOpenCircuitSite?: (zoneId: string) => void")).toBe(true);
-    expect(globe.includes("<SiteLaunchPad state={globeState} zone={marker.ref.zone} onLaunch={onLaunchExpedition} onOpenCircuit={onOpenCircuitSite} onPrepare={onPrepareSite ? (zone, sci) => onPrepareSite(zone.id, sci) : undefined} />")).toBe(true);
+    expect(globe.includes("<SiteLaunchPad state={globeState} zone={marker.ref.zone} onLaunch={onLaunchExpedition} onCraft={onCraftSite} onOpenCircuit={onOpenCircuitSite} onPrepare={onPrepareSite ? (zone, sci) => onPrepareSite(zone.id, sci) : undefined} onQueueRun={onQueueExpedition} onDropQueuedRun={onDropQueuedRun} onClearExplorationQueue={onClearExplorationQueue} />")).toBe(true);
     expect(play.includes("onOpenCircuitSite={(z) => openCircuitForSite(z)}")).toBe(true);
   });
   test("the Circuit Map's own node sheet does NOT carry it (never points at itself)", () => {
